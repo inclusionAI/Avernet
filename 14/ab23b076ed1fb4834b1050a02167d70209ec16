@@ -1,0 +1,45 @@
+apps/backend/src/agentclaw/community/core/skill_center/CONTEXT.md
+  s_2866d930b7952e::t_0c9b5544cc1a46 8,11-13
+  s_2866d930b7952e::t_43376f9701fa79 14
+CONTEXT.md
+  s_2866d930b7952e::t_0c9b5544cc1a46 366-368,370-379
+  s_0e5f0c81b31be8::t_c11ea2c8fdefe9 369
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_0e5f0c81b31be8::t_c11ea2c8fdefe9 3-4,31-32,35,43,73,95,99,103,131,137-149,155,157
+  s_2866d930b7952e::t_dad1a784942949 80
+  s_2866d930b7952e::t_b22fe63eff6eb2 1-2,5-30,33-34,36-42,44-72,74-79,81-94,96-98,100-102,104-130,132-136,150-154,156
+  s_0e5f0c81b31be8::t_2cf299c7faaaa2 158-160
+docs/adr/0027-cli-capability-orthogonal-to-passport-grant.md
+  s_2866d930b7952e::t_0c9b5544cc1a46 1-21
+  s_2866d930b7952e::t_f2c79cbe021e7b 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "14ab23b076ed1fb4834b1050a02167d70209ec16",
+  "prompts": {},
+  "sessions": {
+    "s_0e5f0c81b31be8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b7f-2eb1-71a0-850e-04f9710e2004",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_2866d930b7952e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b70-66f5-7270-8fbb-655fad713a59",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c9b5544cc1a46": 2,
+    "t_b22fe63eff6eb2": 2,
+    "t_c11ea2c8fdefe9": 1,
+    "t_dad1a784942949": 2
+  }
+}

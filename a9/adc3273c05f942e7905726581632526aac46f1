@@ -1,0 +1,18 @@
+apps/frontend-nextgen/docs/task-escort-chat-demo.md
+  h_5f06d4d8b4bdd5 1,6,21-48,66,77,99,104-109,115,121
+apps/frontend-nextgen/scripts/public-tests.list
+  h_5f06d4d8b4bdd5 392,396-401
+apps/frontend-nextgen/scripts/test-assemble-public-tests.sh
+  h_5f06d4d8b4bdd5 54,59-64,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a9adc3273c05f942e7905726581632526aac46f1",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+simulator/modules/bcs-distributed/README.md
+  s_f303ce97563574::t_6b5bc6278a31a4 190-220
+simulator/modules/bcs-distributed/acceptance_cell_recovery.py
+  s_f303ce97563574::t_489e40078560c9 1-167
+simulator/modules/bcs-distributed/acceptance_cells.py
+  s_f303ce97563574::t_5303235a2b2855 280-288,357-358,479
+simulator/modules/bcs-distributed/cell_route_probe.py
+  s_f303ce97563574::t_0e23bc5341f430 1-108
+simulator/modules/bcs-distributed/test_cell_recovery.py
+  s_f303ce97563574::t_81de6d84a609b0 1-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b57b41514172ef6259aeb09463428dce47e9c3b4",
+  "prompts": {},
+  "sessions": {
+    "s_f303ce97563574": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c7c-cebf-7190-b49e-f3136ed115e4",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

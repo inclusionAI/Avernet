@@ -1,0 +1,24 @@
+apps/backend/tests/community/core/apply_engine/test_capability_full_replace_contract.py
+  s_665e6ddcf8bdba::t_ab6e70dcdc4429 593,595
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_skill_set_commands.py
+  s_665e6ddcf8bdba::t_ab6e70dcdc4429 45,77,87-90,110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "384c8af8e5005ac3cde990eba1fc596b1cd8f4bb",
+  "prompts": {},
+  "sessions": {
+    "s_665e6ddcf8bdba": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24c07-79e8-7910-902b-ae5b5a83e819",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ab6e70dcdc4429": 1
+  }
+}

@@ -1,0 +1,21 @@
+.gitmodules
+  s_c3ece772cfb1b0::t_a3892ecf154d03 4
+submodules/avernet
+  s_c3ece772cfb1b0::t_89184351504e2b 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4c3bcb094c2dc68359d5ba2e805e4291e009f0e0",
+  "prompts": {},
+  "sessions": {
+    "s_c3ece772cfb1b0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a09ddb-44c3-7291-a427-f725a1955ba0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

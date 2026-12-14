@@ -1,0 +1,124 @@
+apps/backend/docs/diagnostics/README.md
+  h_059e888e5e4e82 13
+apps/backend/docs/diagnostics/sandbox-instance-probe.md
+  h_059e888e5e4e82 1-29
+apps/backend/specs/caller-page-fifty-rel20261201/001-spec-output.md
+  h_059e888e5e4e82 1-5
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/router.py
+  h_059e888e5e4e82 76,295-298,316-317,326,338,348
+apps/backend/src/agentclaw/community/adapters/http/system/router.py
+  h_059e888e5e4e82 6-7,11,19,21,27-30,32-35,39,150-185
+apps/backend/src/agentclaw/community/adapters/http/task/task_list_filters.py
+  h_059e888e5e4e82 1-38
+apps/backend/src/agentclaw/community/adapters/http/task/task_read_routes.py
+  h_059e888e5e4e82 41,146-149,162,170,182,192
+apps/backend/src/agentclaw/community/api/README.md
+  h_059e888e5e4e82 305
+apps/backend/src/agentclaw/community/api/sandbox_instance_probe.py
+  h_059e888e5e4e82 1-8
+apps/backend/src/agentclaw/community/core/devices/README.md
+  h_059e888e5e4e82 36,46,86
+apps/backend/src/agentclaw/community/core/devices/sandbox_instance_probe_protocol.py
+  h_059e888e5e4e82 1-37
+apps/backend/src/agentclaw/community/core/devices/services/sandbox_instance_probe.py
+  h_059e888e5e4e82 1-229
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/expert_chat_instance.py
+  h_059e888e5e4e82 235
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_info_repository.py
+  h_059e888e5e4e82 158,170-171,186,200-201,233-259
+apps/backend/src/agentclaw/community/core/repository/protocols/chat.py
+  h_059e888e5e4e82 232
+apps/backend/src/agentclaw/community/core/repository/protocols/task/core.py
+  h_059e888e5e4e82 69,71,81,88-89,103-111
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  h_059e888e5e4e82 11,69,73,141,209-210,213-217,227-239,589,602,868,871,882,891
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_queries.py
+  h_059e888e5e4e82 10,171,346,348,353,366,368,376
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_relay.py
+  h_059e888e5e4e82 226-228,239-242
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_support.py
+  h_059e888e5e4e82 8-11,19-22,24,28-221
+apps/backend/src/agentclaw/community/core/task/task_harness/harness.py
+  h_059e888e5e4e82 51-52,114-118
+apps/backend/src/agentclaw/community/core/task/task_harness/relay_runtime_monitor.py
+  h_059e888e5e4e82 266-269
+apps/backend/src/agentclaw/community/core/task/task_harness/relay_session_recovery.py
+  h_059e888e5e4e82 147-148,150-172,174-183
+apps/backend/src/agentclaw/community/core/task/task_runner/client/relay_prompt.py
+  h_059e888e5e4e82 132-135
+apps/backend/src/agentclaw/community/core/task/task_service_protocol.py
+  h_059e888e5e4e82 4,78,80,91,93
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_service.py
+  h_059e888e5e4e82 228,248-258
+apps/backend/src/agentclaw/community/di/modules/devices_module.py
+  h_059e888e5e4e82 36,43,99-101,115,117,128-137
+apps/backend/tests/community/adapters/http/task/test_task_internal_dashboard_list.py
+  h_059e888e5e4e82 140-141,145,147,223,232,249,253-282,289,295
+apps/backend/tests/community/contracts/test_sandbox_instance_probe.py
+  h_059e888e5e4e82 1-491
+apps/backend/tests/community/core/task/contracts/test_task_http_adapter.py
+  h_059e888e5e4e82 86,96-98,108,112-114,531-568
+apps/backend/tests/community/core/task/task_center/test_task_service.py
+  h_059e888e5e4e82 631-912
+apps/backend/tests/community/core/task/task_center/test_task_service_relay.py
+  h_059e888e5e4e82 105,135-185,203
+apps/backend/tests/community/core/task/task_harness/test_relay_active_run_resolution.py
+  h_059e888e5e4e82 1-117
+apps/backend/tests/community/core/task/task_harness/test_relay_session_recovery.py
+  h_059e888e5e4e82 20,23,38-41,134,140-147,150-177,188-191,194-199
+apps/backend/tests/community/core/task/task_runner/test_relay_prompt.py
+  h_059e888e5e4e82 84-87
+apps/backend/tests/community/core/task/todos/test_todo_progress_projection.py
+  h_059e888e5e4e82 333-334,353-363
+apps/backend/tests/community/endpoints/test_sandbox_instance_health.py
+  h_059e888e5e4e82 1-73
+apps/backend/tests/community/repository/chat/test_caller_token_expiry.py
+  h_059e888e5e4e82 725-726,733,738
+apps/backend/tests/community/repository/task/test_task_info_repository.py
+  h_059e888e5e4e82 82-111,243-302
+apps/frontend-nextgen/assets/task-panel/README.md
+  h_059e888e5e4e82 96
+apps/frontend-nextgen/assets/task-panel/src/controller/createTaskPanelController.ts
+  h_059e888e5e4e82 51-55,59,144
+apps/frontend-nextgen/assets/task-panel/src/data/taskClient.ts
+  h_059e888e5e4e82 35-36,74-85
+apps/frontend-nextgen/assets/task-panel/src/panel/TaskLoopView.tsx
+  h_059e888e5e4e82 6,38-43,48
+apps/frontend-nextgen/assets/task-panel/test/data/taskClient.test.ts
+  h_059e888e5e4e82 2,48,52-70
+apps/frontend-nextgen/assets/task-panel/test/multiTaskRecovery.test.ts
+  h_059e888e5e4e82 37-48
+apps/frontend-nextgen/assets/task-panel/test/panel/TaskLoopView.switcher.test.tsx
+  h_059e888e5e4e82 31-32
+apps/frontend-nextgen/src/capabilities/types.ts
+  h_059e888e5e4e82 701-702
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatRunIndicator.tsx
+  h_059e888e5e4e82 1,14-15
+apps/frontend-nextgen/src/domain/recovery/types.ts
+  h_059e888e5e4e82 13,103
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBot.tsx
+  h_059e888e5e4e82 1-51
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetail.tsx
+  h_059e888e5e4e82 12,88,117,124,159,161-162
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  h_059e888e5e4e82 15,18,23,48,63,89-90,223
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/recovery.css
+  h_059e888e5e4e82 9
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressStageItem.tsx
+  h_059e888e5e4e82 1,84,92
+apps/frontend-nextgen/test/components/Workspace/ChatMessageList.userCollapse.test.tsx
+  h_059e888e5e4e82 18
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  h_059e888e5e4e82 7-8,13,21-23,134-170
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f7faa6563e3f2d5bfdbb4c0337b20bdfe040656f",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

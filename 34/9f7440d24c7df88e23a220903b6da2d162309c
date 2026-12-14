@@ -1,0 +1,21 @@
+apps/bcs-internal/specs/2026-11-20-native-cas-membership/verification.md
+  s_b033c54cc00da7::t_0ecd3e22f44562 154-185
+  s_b033c54cc00da7::t_52c4f71a51cc91 186-201,207-211
+  s_b033c54cc00da7::t_b278a88c224a1b 202-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "349f7440d24c7df88e23a220903b6da2d162309c",
+  "prompts": {},
+  "sessions": {
+    "s_b033c54cc00da7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f49a-9c74-7520-a98f-cccfab724cf5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

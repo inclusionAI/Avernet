@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/adapters/http/task/router.py
+  s_470cc74f0bcc7d::t_ce619fbf032fa6 289
+apps/backend/tests/community/adapters/http/task/test_settings_router.py
+  s_470cc74f0bcc7d::t_ce619fbf032fa6 92,94-99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7b8beca8bea8d1f6ba6a74d2fbf10290a5c85ec0",
+  "prompts": {},
+  "sessions": {
+    "s_470cc74f0bcc7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ec7-7aa0-72b3-a4b0-47124bf0ff33",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ce619fbf032fa6": 46,
+    "t_ffa50cdb671810": 46
+  }
+}

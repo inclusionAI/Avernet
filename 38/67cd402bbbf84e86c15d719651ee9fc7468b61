@@ -1,0 +1,42 @@
+FEATURE-MAP.md
+  h_9d7cfd405752f5 1-31
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_9d7cfd405752f5 1-14
+apps/backend/tests/e2e/__init__.py
+  h_9d7cfd405752f5 1
+apps/backend/tests/e2e/conftest.py
+  h_9d7cfd405752f5 1-17
+apps/backend/tests/e2e/test_bot_lifecycle.py
+  h_9d7cfd405752f5 1-70
+docs/verify/e2e-standard.md
+  h_9d7cfd405752f5 1-75
+tests/e2e/avernet_e2e/__init__.py
+  h_9d7cfd405752f5 1
+tests/e2e/avernet_e2e/cli.py
+  h_9d7cfd405752f5 1-314
+tests/e2e/avernet_e2e/marker.py
+  h_9d7cfd405752f5 1-62
+tests/e2e/avernet_e2e/plugin.py
+  h_9d7cfd405752f5 1-70
+tests/e2e/avernet_e2e/recorder.py
+  h_9d7cfd405752f5 1-205
+tests/e2e/avernet_e2e/sim_client.py
+  h_9d7cfd405752f5 1-237
+tests/e2e/cli.py
+  h_9d7cfd405752f5 1-16
+tests/e2e/conftest.py
+  h_9d7cfd405752f5 1-17
+tests/e2e/test_framework_self.py
+  h_9d7cfd405752f5 1-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3867cd402bbbf84e86c15d719651ee9fc7468b61",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

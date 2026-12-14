@@ -1,0 +1,14 @@
+apps/backend/src/agentclaw/community/adapters/http/task/todos/human_routes.py
+  h_7d0b9a8bece088 325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "596d53f93b837c1d4904545ff9813e2507161047",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+apps/backend/src/agentclaw/community/di/config.py
+  h_059e888e5e4e82 113-120,123-126
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  h_059e888e5e4e82 238-335
+apps/backend/README.md
+  h_059e888e5e4e82 91-95
+apps/backend/tests/community/di/test_product_bot_delivery.py
+  h_059e888e5e4e82 1-273
+apps/backend/src/agentclaw/community/di/modules/task/product_bot_delivery.py
+  h_059e888e5e4e82 1-34,36-85
+  h_059e888e5e4e82 35
+apps/backend/src/agentclaw/community/di/modules/infrastructure/community/task_runner_integration.py
+  h_059e888e5e4e82 67,72,213
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 245-275,298-307,425-430
+apps/backend/src/agentclaw/community/di/container.py
+  h_059e888e5e4e82 134-135,261-265
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/openapi_bot_delivery.py
+  h_059e888e5e4e82 14,124,128-132,146-157,159,171-177,181
+apps/backend/tests/community/di/modules/test_task_runner_integration.py
+  h_059e888e5e4e82 150-152
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/README.md
+  h_059e888e5e4e82 29-38
+apps/backend/src/agentclaw/community/di/modules/task/product_profile_runtime.py
+  h_059e888e5e4e82 3-6,13,101-103,111-124,126-129,147-151,153
+apps/backend/src/agentclaw/community/di/modules/openapi_bot_config_module.py
+  h_059e888e5e4e82 1-30
+apps/backend/tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_delivery.py
+  h_059e888e5e4e82 151-202
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3e7d08d36ba1cb1f6e62dae4b89020bd859429bf",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
