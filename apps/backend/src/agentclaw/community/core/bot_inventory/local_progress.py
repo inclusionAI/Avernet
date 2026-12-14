@@ -6,7 +6,30 @@ from agentclaw.community.core.bot_inventory.errors import BotInventoryUpstreamEr
 from agentclaw.community.core.bot_inventory.local_bot_workflow_service_protocol import (
     LocalBotWorkflowServiceProtocol,
 )
-from agentclaw.community.core.service_bot.baas_service_errors import BaasServiceError
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasNoActiveDevicesError,
+    BaasNoDevicesFoundError,
+    BaasServiceError,
+    BaasTransientServiceError,
+)
+
+WAITING_DEVICE_STATE = "waiting_device"
+WAITING_DAEMON_STATE = "waiting_daemon"
+
+WAITING_DEVICE_MESSAGE = "未启动：等待设备就绪"
+WAITING_DAEMON_MESSAGE = "等待中：本地服务尚未就绪"
+
+
+def waiting_progress(state: str, message: str) -> dict[str, Any]:
+    """Synthesize a 0% progress payload for a not-yet-started runtime.
+
+    The BaaS ``BotStartProgressResponse`` keeps ``progress`` required and
+    rejects ``None`` on purpose: real progress is owned by the mng daemon.
+    AgentClaw only synthesizes this payload for explicit "not ready" upstream
+    states, so callers can render 0% + waiting instead of an error.
+    """
+
+    return {"progress": "0", "state": state, "message": message}
 
 
 class StartupProgressPort(Protocol):
@@ -37,11 +60,15 @@ class LocalProgressService:
         )
         device_id = bot.get("device_id")
         if not isinstance(device_id, str) or not device_id:
-            raise BotInventoryUpstreamError("desktop bot has no runtime device")
+            return waiting_progress(WAITING_DEVICE_STATE, WAITING_DEVICE_MESSAGE)
         try:
             return self._provider.get_bot_start_progress(
                 bot_uuid=device_id, device_affinity=owner_id
             )
+        except (BaasNoDevicesFoundError, BaasNoActiveDevicesError):
+            return waiting_progress(WAITING_DEVICE_STATE, WAITING_DEVICE_MESSAGE)
+        except BaasTransientServiceError:
+            return waiting_progress(WAITING_DAEMON_STATE, WAITING_DAEMON_MESSAGE)
         except BaasServiceError as exc:
             raise BotInventoryUpstreamError(
                 "desktop startup progress unavailable"

@@ -268,6 +268,59 @@ def _is_bot_not_found_response(response: httpx.Response) -> bool:
     )
 
 
+def _is_local_start_progress_failure(response: httpx.Response) -> bool:
+    """Recognize a LOCAL-platform start-progress failure that is still warming up.
+
+    ``fetch_start_progress`` wraps device/daemon failures (machine not
+    registered, mng daemon offline, command error) as a facade
+    ``PLATFORM_ERROR`` and the router maps that to ``501 NOT_IMPLEMENTED``
+    with ``context.platform_type`` set to the actual platform. For LOCAL
+    devices this means "not ready yet" and must stay retryable; a non-LOCAL
+    platform is a genuine unsupported operation.
+    """
+
+    if response.status_code != 501:
+        return False
+    try:
+        payload = response.json()
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    detail = payload.get("detail")
+    if not isinstance(detail, dict) or detail.get("error") != "NOT_IMPLEMENTED":
+        return False
+    context = detail.get("context")
+    if not isinstance(context, dict):
+        return False
+    return str(context.get("platform_type") or "").upper() == "LOCAL"
+
+
+def _is_terminal_start_progress_bot_response(response: httpx.Response) -> bool:
+    """Recognize a start-progress 404 where the Bot itself is gone/failed.
+
+    The start-progress router refines ``BotNotFoundError`` into
+    ``BOT_NOT_FOUND`` / ``BOT_RELEASED`` / ``BOT_FAILED``. All three are
+    terminal for progress polling; they must not be downgraded to a waiting
+    state (unlike ``NO_DEVICES_FOUND`` / ``NO_ACTIVE_DEVICES``, which are also
+    404 but mean "device not ready yet").
+    """
+
+    if response.status_code != 404:
+        return False
+    try:
+        payload = response.json()
+    except (ValueError, TypeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    detail = payload.get("detail")
+    if not isinstance(detail, dict):
+        return False
+    code = detail.get("error") or detail.get("error_code")
+    return code in {"BOT_NOT_FOUND", "BOT_RELEASED", "BOT_FAILED"}
+
+
 @dataclass
 class BotWsConnectionInfoResponse:
     """BAAS WebSocket connection info.
@@ -4402,13 +4455,41 @@ class BaasService:  # pragma: no cover
             return data
 
         except httpx.HTTPStatusError as e:
+            status_code = e.response.status_code
             logger.error(
                 f"[BaasService.get_bot_start_progress] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"{status_code} - {e.response.text}"
             )
+            if _is_terminal_start_progress_bot_response(e.response):
+                raise BaasBotNotFoundError(
+                    f"BaaS bot not found for start progress: {bot_uuid}"
+                ) from e
+            if _is_no_active_devices_response(e.response):
+                raise BaasNoActiveDevicesError(status_code=status_code) from e
+            if _is_no_devices_response(e.response):
+                raise BaasNoDevicesFoundError(
+                    f"BaaS bot has no devices: {bot_uuid}"
+                ) from e
+            if status_code == 504 or (
+                status_code == 501 and _is_local_start_progress_failure(e.response)
+            ):
+                raise BaasTransientServiceError(
+                    f"BaaS start progress temporarily unavailable: {status_code}"
+                ) from e
+            if status_code in {502, 503}:
+                raise BaasTransientServiceError(
+                    f"BaaS start progress service unavailable: {status_code}"
+                ) from e
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
-            )
+                f"BaaS API error: {status_code} - {e.response.text}"
+            ) from e
+        except httpx.RequestError as e:
+            logger.error(f"[BaasService.get_bot_start_progress] Request error: {e}")
+            raise BaasTransientServiceError(
+                "Failed to get bot start progress: transport error"
+            ) from e
+        except BaasServiceError:
+            raise
         except Exception as e:
             logger.error(
                 f"[BaasService.get_bot_start_progress] Request error: {e}"
