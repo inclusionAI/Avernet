@@ -227,13 +227,16 @@ clients switch to this additive endpoint.
 Per-library policy switches are stored in existing common_config, default OFF.
 The existing queue carries an ON fill task and immutable source lifecycle tasks.
 A single executor pages through current libraries/Bots in memory and invokes the
-external grant port with native grant revisions. Normal fill only creates missing
-records; fresh entry may regrant a prior false. OFF retains actual grants.
+external grant port with native grant revisions. Each OFF-to-ON fill grants all
+current space Bots, including prior false records; already-true grants are not
+rewritten. First enablement uses the same rule. Fresh entry may also regrant a
+prior false. OFF retains actual grants. A completed fill does not periodically
+reconcile manual revocations; reopening the switch requests another fill.
 
 Manual grant APIs are unchanged. There is no manual-priority ledger, per-Bot lane,
 command reservation, progress store, completion marker or dedicated replay tool.
 Retries start from the beginning using existing Worker backoff/deadline. An entry
-still pending after a lost provider response can regrant over a manual revocation
+or ON fill still pending after a lost provider response can regrant over a manual revocation
 made before its retry; continuous-membership manual priority is not guaranteed.
 Current source checks skip stale entry/exit, not a FIFO or cross-service atomic
 guarantee.

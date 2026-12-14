@@ -242,20 +242,48 @@ def test_policy_and_task_roll_back_together(system):
     assert not system.repo.policy(1, "kb-a")["enabled"]
 
 
-def test_fill_pages_and_retry_skip_existing_true_and_false(system):
+def test_fill_pages_reenable_restores_revoked_grants_and_retries_skip_true(system):
     s = system
     for i in range(45):
         create(s, name=f"b-{i}", captured=False)
     value = enable(s)
     fill(s, value)
     assert len(s.gateway.calls) == 45
-    grant(s, "kb-a", name="b-0", granted=False)  # original manual provider operation
-    calls = len(s.gateway.calls)
     fill(s, value)
+    assert len(s.gateway.calls) == 45
+
+    for name in ("b-0", "b-21"):
+        grant(s, "kb-a", name=name, granted=False)
+    calls = len(s.gateway.calls)
+    enable(s, enabled=False, revision=1, op="off")
+    fill(s, value)  # An old task cannot override the closed switch.
     assert len(s.gateway.calls) == calls
     assert not s.gateway.values[("kb-a", "b-0", "owner")]["granted"]
+    assert s.gateway.values[("kb-a", "b-1", "owner")]["granted"]
+
+    reopened = enable(s, revision=2, op="on-again")
+    fill(s, value)  # A stale ON revision cannot grant either.
+    assert len(s.gateway.calls) == calls
+    fill(s, reopened)
+    assert len(s.gateway.calls) == calls + 2
+    assert all(state["granted"] for state in s.gateway.values.values())
+    fill(s, reopened)
+    assert len(s.gateway.calls) == calls + 2
     with s.db.orm_session() as session:
         assert session.query(CommonConfig).count() == 1
+
+
+@pytest.mark.parametrize("previous", [None, False, True])
+def test_first_enable_grants_existing_bot_regardless_of_history(system, previous):
+    s = system
+    create(s, captured=False)
+    if previous is not None:
+        grant(s, "kb-a", granted=previous)
+    calls = len(s.gateway.calls)
+    fill(s, enable(s))
+    state = s.gateway.values[("kb-a", "bot", "owner")]
+    assert state["granted"] is True
+    assert len(s.gateway.calls) == calls + (previous is not True)
 
 
 def test_create_move_delete_revoke_off_library_and_reentry(system):
