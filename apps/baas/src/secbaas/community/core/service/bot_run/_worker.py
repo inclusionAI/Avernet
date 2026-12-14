@@ -133,7 +133,6 @@ class BotRequestWorker(BotRunCancellation):
         self._lock_service = lock_service
         self._config = config
         self._worker_id = worker_id or _default_worker_id()
-
         self._active = 0
         self._last_cap_warn = 0.0
         self._stop_event: asyncio.Event | None = None
@@ -141,6 +140,7 @@ class BotRequestWorker(BotRunCancellation):
         self._timeout_task: asyncio.Task[None] | None = None
         # run_id -> 正在执行的 _run_one task，用于超时扫描/abort 时 cancel 本机任务
         self._running_tasks: dict[str, asyncio.Task[None]] = {}
+        self._aborting_runs: set[str] = set()
 
     @property
     def worker_id(self) -> str:

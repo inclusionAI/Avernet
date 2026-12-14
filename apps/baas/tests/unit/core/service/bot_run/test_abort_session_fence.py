@@ -42,15 +42,15 @@ async def test_queue_abort_keeps_session_locked_until_engine_dispatch(
 
     class Locks:
         @contextmanager
-        def try_lock(self, name, **kwargs):
-            acquired = name not in held
+        def try_lock(self, lock_name, **kwargs):
+            acquired = lock_name not in held
             if acquired:
-                held.add(name)
+                held.add(lock_name)
             try:
                 yield SimpleNamespace(acquired=acquired)
             finally:
                 if acquired:
-                    held.discard(name)
+                    held.discard(lock_name)
 
         def force_unlock(self, name):
             held.discard(name)
@@ -202,3 +202,149 @@ async def test_queue_poller_does_not_repeat_a_dispatched_engine_abort(repo, queu
     with pytest.raises(asyncio.CancelledError):
         await task
     notifier.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "failure", ["mark_abort_dispatched", "request_abort", "force_done"]
+)
+@pytest.mark.parametrize("running", [False, True], ids=["pending", "running"])
+async def test_exact_abort_retry_recovers_interrupted_signalling(
+    repo, queue, monkeypatch, failure, running
+):
+    target = _insert_with_session(repo, queue, "bot", "shared")
+    if running:
+        queue.claim_pending_by_bot("bot", "worker-1")
+        repo.update_status(target, "RUNNING")
+    notifier = AsyncMock()
+    worker = _worker(
+        queue, repo, _CompletingExecutor(repo), engine_abort_notifier=notifier
+    )
+    task = asyncio.create_task(asyncio.Event().wait())
+    worker._running_tasks[target] = task
+    owner = repo if failure == "mark_abort_dispatched" else queue
+    original = getattr(owner, failure)
+    calls = 0
+
+    def fail_once(run_id):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("transient persistence failure")
+        return original(run_id)
+
+    monkeypatch.setattr(owner, failure, fail_once)
+    try:
+        with pytest.raises(RuntimeError, match="transient persistence failure"):
+            await worker.abort_run(target)
+        assert repo.get_by_run_id(target).status == "ABORTED"
+        assert not task.done()
+        await worker.abort_run(target)
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert repo.get_by_run_id(target).result_extra["abort_dispatched"] is True
+        assert queue.is_abort_requested(target)
+        assert queue.get_by_run_id(target).status == "DONE"
+        assert notifier.await_count == int(running)
+        await worker.abort_run(target)
+        assert notifier.await_count == int(running)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_dispatcher_abort_retry_recovers_missing_dispatch_marker(
+    repo, queue, monkeypatch
+):
+    repo.insert_run(
+        run_id="retry",
+        bot_id="bot",
+        api_key_prefix="dummy",
+        message_long="hello",
+        metadata={"session_id": "shared"},
+    )
+    repo.update_status("retry", "RUNNING")
+    dispatcher = TaskMessageDispatcher(repo)
+    task = asyncio.create_task(asyncio.Event().wait())
+    dispatcher._tasks["retry"] = task
+    notifier = AsyncMock()
+    worker = _worker(
+        queue, repo, _CompletingExecutor(repo), engine_abort_notifier=notifier
+    )
+    service = DefaultBotRunAbortService(worker, dispatcher.cancel_run)
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                repo,
+                "mark_abort_dispatched",
+                MagicMock(side_effect=RuntimeError("storage")),
+            )
+            with pytest.raises(RuntimeError, match="storage"):
+                await service.abort_run("retry")
+        dispatcher.cancel_run("retry")
+        assert not task.done()
+        await service.abort_run("retry")
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert repo.get_by_run_id("retry").result_extra["abort_dispatched"] is True
+        assert notifier.await_count == 1
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_exact_abort_fences_another_worker_until_dispatch_finishes(repo, queue):
+    target = _insert_with_session(repo, queue, "bot", "shared")
+    queue.claim_pending_by_bot("bot", "owner")
+    repo.update_status(target, "RUNNING")
+    notifying, dispatched = asyncio.Event(), asyncio.Event()
+    held = set()
+
+    class Locks:
+        @contextmanager
+        def try_lock(self, *, lock_name, **kwargs):
+            acquired = lock_name not in held
+            if acquired:
+                held.add(lock_name)
+            try:
+                yield SimpleNamespace(acquired=acquired)
+            finally:
+                if acquired:
+                    held.discard(lock_name)
+
+    async def notify(session_id, run_id):
+        notifying.set()
+        await dispatched.wait()
+
+    locks = Locks()
+    first = _worker(
+        queue,
+        repo,
+        _CompletingExecutor(repo),
+        lock_service=locks,
+        worker_id="first",
+        engine_abort_notifier=notify,
+    )
+    second = _worker(
+        queue,
+        repo,
+        _CompletingExecutor(repo),
+        lock_service=locks,
+        worker_id="second",
+        engine_abort_notifier=AsyncMock(),
+    )
+    abort = asyncio.create_task(first.abort_run(target))
+    try:
+        await asyncio.wait_for(notifying.wait(), 2)
+        await second.abort_run(target)
+        assert not (repo.get_by_run_id(target).result_extra or {}).get(
+            "abort_dispatched"
+        )
+        assert not queue.is_abort_requested(target)
+        assert queue.get_by_run_id(target).status == "RUNNING"
+        dispatched.set()
+        await asyncio.wait_for(abort, 2)
+        assert repo.get_by_run_id(target).result_extra["abort_dispatched"] is True
+        assert not held
+    finally:
+        dispatched.set()
+        await asyncio.gather(abort, return_exceptions=True)

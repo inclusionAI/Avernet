@@ -13,6 +13,8 @@ from secbaas.community.logger import get_logger
 from ._internal_protocols import AbortOutcome
 
 if TYPE_CHECKING:
+    from secbaas.community.core.service.distributed_lock import DistributedLockService
+
     from ._worker import EngineAbortNotifier
 
 logger = get_logger("core-bot-run")
@@ -23,24 +25,51 @@ class BotRunCancellation:
     _queue: BotRunQueueRepository
     _running_tasks: dict[str, asyncio.Task[None]]
     _worker_id: str
+    _aborting_runs: set[str]
+    _lock_service: DistributedLockService
     _engine_abort_notifier: EngineAbortNotifier | None
 
     async def abort_run(self, run_id: str) -> None:
-        """Cancel one PENDING/RUNNING run; persistence failures reach the caller."""
+        """Resume incomplete cancellation; fence concurrent engine notifications."""
+        if run_id in self._aborting_runs:
+            return
+        self._aborting_runs.add(run_id)
+        try:
+            with self._lock_service.try_lock(
+                lock_name=f"bot-run-abort:{run_id}",
+                lock_holder=self._worker_id,
+                expire_seconds=30,
+                block=False,
+            ) as lock:
+                if lock.acquired:
+                    await self._finish_abort(run_id)
+        finally:
+            self._aborting_runs.discard(run_id)
+
+    async def _finish_abort(self, run_id: str) -> None:
+        # A terminal retry resumes writes only: replaying a session-scoped
+        # notification could abort newer work, including after a PENDING abort.
         run = self._run_repository.get_by_run_id(run_id)
         if run is None:
             raise KeyError(run_id)
-        if run.status not in ("PENDING", "RUNNING"):
+        if run.status not in ("PENDING", "RUNNING", "ABORTED"):
             return
-        self._run_repository.update_aborted(run_id, "aborted by owner")
+        if run.status != "ABORTED":
+            self._run_repository.update_aborted(run_id, "aborted by owner")
         # Completion can win the conditional update; never cancel its successor.
         settled = self._run_repository.get_by_run_id(run_id)
         if settled is None or settled.status != "ABORTED":
             return
         record = self._queue.get_by_run_id(run_id)
-        if self._engine_abort_notifier is not None and (
-            run.status == "RUNNING"
-            or (record is not None and record.status == "RUNNING")
+        dispatched = bool((settled.result_extra or {}).get("abort_dispatched"))
+        if (
+            not dispatched
+            and run.status != "ABORTED"
+            and self._engine_abort_notifier is not None
+            and (
+                run.status == "RUNNING"
+                or (record is not None and record.status == "RUNNING")
+            )
         ):
             metadata = run.metadata or {}
             extra = run.result_extra or {}
@@ -54,7 +83,8 @@ class BotRunCancellation:
 
         # Publish cancellation only after dispatch: both owner pollers and the
         # non-queue dispatcher must keep the old session reservation until then.
-        self._run_repository.mark_abort_dispatched(run_id)
+        if not dispatched:
+            self._run_repository.mark_abort_dispatched(run_id)
         if record is not None:
             self._queue.request_abort(run_id)
             self._queue.force_done(run_id)

@@ -166,7 +166,12 @@ one-second durable-state poll both require this marker for ABORTED runs. A queue
 owner receiving an unhandled abort signal dispatches before cancelling; an owner
 seeing the marker must not dispatch again. The marker records a completed dispatch
 attempt, including best-effort failure, and does not prove engine termination.
-Persistence failures propagate to the API.
+Persistence failures propagate to the API. A retry of an ABORTED run resumes
+unfinished marker, queue signalling and local cleanup without replaying the
+session-scoped engine notification. Concurrent exact-run abort calls on the same
+worker leave the active notification in charge until it finishes. The existing
+auto-renewing distributed lock service fences exact-run aborts across workers;
+both guards are released even when persistence fails, allowing a later retry.
 Repeated cancellation is safe, and late status/result writes cannot replace a
 terminal result. Pending work does not notify the engine because another run may
 currently own the same session.
