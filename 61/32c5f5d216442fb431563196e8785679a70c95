@@ -1,0 +1,45 @@
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/group_client.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 3-6,9,29-32,85-88,91-94,98-104,108-131,135-136,138-150,152-165,167-171,173-174,176-204,207-220,222-238,241-281,283-284,286-294
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/group_http.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 3
+apps/bcs/migrations/README.md
+  s_fa209cc98a1921::t_7d35d132ddcdc3 573
+  s_fa209cc98a1921::t_11e92aeee74815 6-11
+apps/bcs/crates/services/bcs-db-migrations/src/group_support.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 151-155,157-159
+apps/bcs/crates/tools/bcs-admin/src/migrate/history.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 133-135
+  s_fa209cc98a1921::t_3bab10a75ae881 131-132,136-156,241
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/tests/support/group_test_peer.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 4-7,14-20,23-32,37-52,61-62,66-82
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 401-415
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_fa209cc98a1921::t_1b09b8502d08a1 754,787
+apps/bcs/crates/services/bcs-db-migrations/src/lib.rs
+  s_fa209cc98a1921::t_497eaa1b3db1c5 243-247,302-306
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests.rs
+  s_fa209cc98a1921::t_72b10efc60f0e8 290
+apps/bcs/crates/tools/bcs-admin/src/migrate.rs
+  s_fa209cc98a1921::t_48459dd36010ec 272-273,277,329-330,334,355-356,360
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6132c5f5d216442fb431563196e8785679a70c95",
+  "prompts": {},
+  "sessions": {
+    "s_fa209cc98a1921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fe2-de76-78c2-9356-b1ef1b14640c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhangwu.zh <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7d35d132ddcdc3": 9,
+    "t_d98fb074566523": 9
+  }
+}

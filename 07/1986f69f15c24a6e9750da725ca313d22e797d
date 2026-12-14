@@ -1,0 +1,132 @@
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressSection.tsx
+  s_e1e121a06f69fa::t_a0ed046e8513ac 86,96-98,100
+  s_e1e121a06f69fa::t_f2c60aa6942c94 93-94,200-202
+apps/frontend-nextgen/src/hooks/usePublishProgress.ts
+  s_e1e121a06f69fa::t_b650551ad4bc1c 66
+  s_e1e121a06f69fa::t_a486d9253a3f4f 3
+  s_e1e121a06f69fa::t_bcf17209b0dc65 23-26,47,49-52,54-56,58-59,61-62,74,76-78,80,83,88,92-93,99
+  s_e1e121a06f69fa::t_a060c783093dab 44-45,48,53,57,60
+  s_e1e121a06f69fa::t_1db0f28ee2445c 46
+  s_e1e121a06f69fa::t_8f7b4cc4788d97 27,38,75,79,81-82,84-87,89-91,94,96-97
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_e1e121a06f69fa::t_75f38451b58fc9 117-122,160-161
+  s_e1e121a06f69fa::t_f320d4dad14218 62-64,68-71
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressDeviceRetryReport.tsx
+  s_3cc9ffdaef8508::t_0e823c2419cb1a 1-36
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  s_e1e121a06f69fa::t_19894114ce3e7f 524-541
+  s_e1e121a06f69fa::t_c1bfc3bd773c94 158-183
+  s_e1e121a06f69fa::t_8d51e45fcb1100 523
+apps/frontend-nextgen/test/services/botEditorService.deviceRetry.test.ts
+  s_e1e121a06f69fa::t_4430967540d714 1-140
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_e1e121a06f69fa::t_71331d8e00c5c6 10-11
+  s_e1e121a06f69fa::t_7869fc01708a68 456-457,462,464-471
+  s_e1e121a06f69fa::t_677a1c48546195 414
+  s_3cc9ffdaef8508::t_f72df8ad107421 591-596,598
+  s_e1e121a06f69fa::t_0d9a914cdaf813 415-451,453-455,458-461,463,472-473
+  s_e1e121a06f69fa::t_2ca303f1700958 15-20
+  s_e1e121a06f69fa::t_5da527c6128031 452
+  s_3cc9ffdaef8508::t_62e20941c4387e 597
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressModal.tsx
+  s_e1e121a06f69fa::t_df14e36c12735c 568-581
+  s_3cc9ffdaef8508::t_bc74eae0fb7737 506
+  s_e1e121a06f69fa::t_48434f024d6dcd 9-10
+  s_e1e121a06f69fa::t_d64ce17f9c3066 109-116
+  s_e1e121a06f69fa::t_47eaa2313ef052 67-70
+  s_e1e121a06f69fa::t_bc91a8646c0932 48
+  s_e1e121a06f69fa::t_16107dac610289 98-108
+  s_3cc9ffdaef8508::t_7f107e60acb422 5,7,13
+  s_e1e121a06f69fa::t_e3122a6fc54e7a 296-349,352-363
+  s_3cc9ffdaef8508::t_7a9af6d78ecf01 350-351
+  s_e1e121a06f69fa::t_617e4044cf6bb1 403,405,407-435
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_e1e121a06f69fa::t_f51f20500b154d 494,496-514,516-520,522-525,532-539,542-548
+  s_e1e121a06f69fa::t_1d62e3a74ceff0 521,526-531
+  s_e1e121a06f69fa::t_8f22bf00a4d442 541
+  s_e1e121a06f69fa::t_e736a23eb90228 4,495,515,540
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  s_e1e121a06f69fa::t_ba8893f6150960 285-289
+apps/frontend-nextgen/src/domain/botEditor.ts
+  s_e1e121a06f69fa::t_becc828f488d0b 107-135
+apps/frontend-nextgen/src/tracking/points.ts
+  s_e1e121a06f69fa::t_6de74fc234d4c4 117-118
+apps/frontend-nextgen/test/components/BotWorkshop/PublishProgressSection.slot.test.tsx
+  s_e1e121a06f69fa::t_6af6d0be246c4f 1-7,9-86,88-89
+  s_e1e121a06f69fa::t_934308af26456a 8,87
+apps/frontend-nextgen/test/components/BotWorkshop/PublishProgressModal.deviceRetry.test.tsx
+  s_e1e121a06f69fa::t_c097ea581d0ba5 133-134
+  s_e1e121a06f69fa::t_428bd187477cba 121
+  s_3cc9ffdaef8508::t_182189ef2a7dc1 14-27
+  s_e1e121a06f69fa::t_f478f2012ec4cd 1-13,28-120,122-132,135-260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "071986f69f15c24a6e9750da725ca313d22e797d",
+  "prompts": {},
+  "sessions": {
+    "s_3cc9ffdaef8508": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "04ae9e70-0ff0-40af-8ba4-6f9801286724",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": null
+    },
+    "s_e1e121a06f69fa": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b7c950af-837e-4e13-b8de-f65706b0efa8",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d9a914cdaf813": 4,
+    "t_0e823c2419cb1a": 3,
+    "t_16107dac610289": 4,
+    "t_182189ef2a7dc1": 3,
+    "t_19894114ce3e7f": 4,
+    "t_1d62e3a74ceff0": 9,
+    "t_2ca303f1700958": 4,
+    "t_428bd187477cba": 4,
+    "t_4430967540d714": 4,
+    "t_47eaa2313ef052": 4,
+    "t_48434f024d6dcd": 4,
+    "t_5da527c6128031": 4,
+    "t_617e4044cf6bb1": 4,
+    "t_62e20941c4387e": 3,
+    "t_6af6d0be246c4f": 8,
+    "t_6de74fc234d4c4": 4,
+    "t_71331d8e00c5c6": 4,
+    "t_75f38451b58fc9": 9,
+    "t_7869fc01708a68": 4,
+    "t_7a9af6d78ecf01": 3,
+    "t_7f107e60acb422": 3,
+    "t_8f22bf00a4d442": 4,
+    "t_8f7b4cc4788d97": 4,
+    "t_934308af26456a": 8,
+    "t_a060c783093dab": 4,
+    "t_a0ed046e8513ac": 4,
+    "t_a486d9253a3f4f": 4,
+    "t_b650551ad4bc1c": 4,
+    "t_ba8893f6150960": 4,
+    "t_bc74eae0fb7737": 3,
+    "t_bc91a8646c0932": 4,
+    "t_bcf17209b0dc65": 4,
+    "t_becc828f488d0b": 4,
+    "t_c097ea581d0ba5": 4,
+    "t_c1bfc3bd773c94": 4,
+    "t_d64ce17f9c3066": 4,
+    "t_df14e36c12735c": 4,
+    "t_e3122a6fc54e7a": 4,
+    "t_e736a23eb90228": 4,
+    "t_f2c60aa6942c94": 8,
+    "t_f320d4dad14218": 4,
+    "t_f478f2012ec4cd": 4,
+    "t_f51f20500b154d": 4,
+    "t_f72df8ad107421": 3
+  }
+}
