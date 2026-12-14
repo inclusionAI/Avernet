@@ -1397,9 +1397,14 @@ class TestUpdateDevice:
         assert result.status == "FAILED"
 
     @pytest.mark.asyncio
-    async def test_arca_update_success(self):
+    @pytest.mark.parametrize("with_hook", [True, False])
+    async def test_arca_update_success(self, with_hook):
         svc, facade, repo, _, _ = _make_service("ARCA")
         record = _make_record(status="ACTIVE", provider_device_id="dev@42")
+        if with_hook:
+            record.extra_config = {
+                "deploy_config": {"after_create_cmd_hook": "echo ok"}
+            }
         repo.get_by_device_uuid.return_value = record
         facade.destroy_device = AsyncMock()
         facade.create_device = AsyncMock(
@@ -1410,10 +1415,23 @@ class TestUpdateDevice:
                 sandbox_id="new-sb@42",
             )
         )
-        updated = _make_record(status="ACTIVE", provider_device_id="new-sb@42")
+        updated = _make_record(
+            status="PENDING" if with_hook else "ACTIVE", provider_device_id="new-sb@42"
+        )
         repo.get_by_id.return_value = updated
 
-        result = await svc.update_device("t1", "dev-1")
+        with patch(
+            "secbaas.community.core.service.device_manage._device_service.dispatch_start_hook"
+        ) as dispatch:
+            result = await svc.update_device("t1", "dev-1", publish_id=9)
+        if with_hook:
+            dispatch.assert_called_once()
+            assert dispatch.call_args.kwargs["publish_id"] == 9
+            assert dispatch.call_args.kwargs["device_uuid"] == "dev-1"
+            assert result.operation_outcome is DeviceOperationOutcome.HOOK_PENDING
+        else:
+            dispatch.assert_not_called()
+            assert result.operation_outcome is DeviceOperationOutcome.COMPLETED
         facade.destroy_device.assert_awaited_once()
         facade.create_device.assert_awaited_once()
 
