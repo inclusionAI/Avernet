@@ -18,6 +18,63 @@ fn config() -> TaskFeedConfig {
 }
 
 #[tokio::test]
+async fn every_delivered_event_can_resume_inside_one_fetched_page() {
+    let f = Fixture::new().await;
+    let RestoredTask::Live { cursor, .. } = f
+        .feed
+        .restore(&scope(), &Tid(TID.into()))
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("live")
+    };
+    let events = text_events(1);
+    let request = f.append_request(1, None, events.clone()).await;
+    f.feed.append(request).await.unwrap();
+    let mut follow = f.feed.follow(scope(), cursor);
+    let FollowItem::Events { items, next: first, read_at_ms: first_read, replay_through: first_boundary } = follow.next().await.unwrap().unwrap() else {
+        panic!("first event")
+    };
+    assert_eq!(
+        items,
+        events[..1],
+        "the first frame needs its own safe resume position"
+    );
+    let fetched = f.storage.calls().len();
+    let FollowItem::Events {
+        items,
+        next: second,
+        read_at_ms: second_read,
+        replay_through: second_boundary,
+    } = follow.next().await.unwrap().unwrap()
+    else {
+        panic!("second event")
+    };
+    assert_eq!(items, events[1..]);
+    assert_eq!(
+        f.storage.calls().len(),
+        fetched,
+        "do not reread storage per event"
+    );
+    assert_ne!(first, second);
+    assert!(first_read.is_some());
+    assert_eq!((first_read, first_boundary), (second_read, second_boundary));
+    drop(follow);
+    assert_eq!(
+        f.feed.validate_resume(&scope(), &first).await.unwrap(),
+        ResumeCheck::Valid
+    );
+    let FollowItem::Events { items, next, .. } =
+        f.feed.follow(scope(), first).next().await.unwrap().unwrap()
+    else {
+        panic!("resume")
+    };
+    assert_eq!(items, events[1..]);
+    assert_eq!(next, second);
+}
+
+#[tokio::test]
 async fn snapshot_hands_off_trailing_thinking_and_foreign_rows_in_the_session_stream() {
     let f = Fixture::new().await;
     let tid = Tid(TID.into());
