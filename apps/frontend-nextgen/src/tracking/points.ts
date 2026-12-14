@@ -120,6 +120,8 @@ export const Points = {
     publishFileCheckIgnore: 'Bot管理-试运行发布文件预检忽略提交',
     /** params: bot_id — 数量合理态点击「确认提交试运行」 */
     publishFileCheckConfirm: 'Bot管理-试运行发布文件预检确认提交',
+    /** params: bot_id — 提醒态点击「排除发布文件」打开排除配置弹窗（保存成功后重查 effective 数量） */
+    publishFileCheckExclude: 'Bot管理-试运行发布文件预检排除发布文件',
     /** params: bot_id */
     viewLogs: 'Bot管理-查看日志',
     /** params: bot_id */

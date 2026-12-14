@@ -1,13 +1,12 @@
 import type { BotEditorResource } from '@/domain/botEditor';
-import { botEditorService } from '@/services/botWorkshop/botEditorService';
+import { useResourceLazyTree } from '@/hooks/useResourceLazyTree';
 import {
   excludeCheckState,
   toggleExclude,
   type ExcludeCheckState,
 } from '@/services/botWorkshop/excludeTree';
 import { buildProtectedNames, isProtectedPath } from '@/services/botWorkshop/protectedPaths';
-import { buildVisibleResourceTree } from '@/services/botWorkshop/resourceTree';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 export interface UseExcludeFileTreeResult {
   resources: BotEditorResource[];
@@ -29,12 +28,12 @@ export interface UseExcludeFileTreeResult {
 }
 
 /**
- * 复制 Bot 第一步「排除文件」的数据层:对源 Bot 复用 detail 页同一套
- * `botEditorController.listResources` 逐目录懒加载,产出 flat `BotEditorResource[]` +
- * `excluded` Set。excludes 语义与后端契约一致:含目录则整子树排除,空集 = 全量复制。
+ * 复制 Bot 第一步「排除文件」的数据层：懒加载树核心抽至 useResourceLazyTree，
+ * 本 Hook 只叠加复制排除语义——flat `BotEditorResource[]` + `excluded` Set。
+ * excludes 语义与后端契约一致：含目录则整子树排除，空集 = 全量复制。
  *
- * 不复用 `useBotEditor` 是因为它的 fetch 曲线绑定当前 Bot 编辑上下文(ownerId/deployment);
- * 复制场景下源 Bot 是「我可见但归属他人」的只读视图,身份走 `sourceOwnerId`,
+ * 不复用 `useBotEditor` 是因为它的 fetch 曲线绑定当前 Bot 编辑上下文(ownerId/deployment)；
+ * 复制场景下源 Bot 是「我可见但归属他人」的只读视图，身份走 `sourceOwnerId`，
  * 且不应触发 `useBotEditor` 的写入器与协作者策略。
  */
 export function useExcludeFileTree(
@@ -42,79 +41,11 @@ export function useExcludeFileTree(
   sourceOwnerId?: string,
   engineType?: string,
 ): UseExcludeFileTreeResult {
-  const [resources, setResources] = useState<BotEditorResource[]>([]);
-  const [expanded, setExpanded] = useState<string[]>([]);
+  // 懒加载树核心（root + 子目录按需 + 合并去重 + pendingDirs spin）
+  const { resources, expanded, pendingDirs, loading, error, expand, collapse, visibleTree } =
+    useResourceLazyTree(sourceBotId, sourceOwnerId);
+
   const [excluded, setExcluded] = useState<Set<string>>(() => new Set());
-  const [pendingDirs, setPendingDirs] = useState<Set<string>>(() => new Set());
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
-
-  useEffect(() => {
-    let active = true;
-    setResources([]);
-    setExpanded([]);
-    setExcluded(new Set());
-    setError(undefined);
-    if (!sourceBotId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    void (async () => {
-      try {
-        const items = await botEditorService.listResources(sourceBotId, '', sourceOwnerId);
-        if (!active) return;
-        setResources(items);
-      } catch (loadError) {
-        if (!active) return;
-        setError(loadError instanceof Error ? loadError.message : '源 Bot 资源加载失败');
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [sourceBotId, sourceOwnerId]);
-
-  const expand = useCallback(
-    async (path: string) => {
-      if (!sourceBotId) return;
-      setExpanded((current) => (current.includes(path) ? current : [...current, path]));
-      // 判断该目录是否已加载:存在任意以该 path 为 parentPath 的条目。root 用 '' 标识。
-      const loaded = resources.some((item) => item.parentPath === path);
-      if (loaded) return;
-      setPendingDirs((current) => {
-        const next = new Set(current);
-        next.add(path);
-        return next;
-      });
-      try {
-        const children = await botEditorService.listResources(sourceBotId, path, sourceOwnerId);
-        setResources((current) => {
-          const seen = new Set(current.map((item) => item.path));
-          const merged = [...current];
-          children.forEach((child) => {
-            if (!seen.has(child.path)) merged.push(child);
-          });
-          return merged;
-        });
-      } catch (loadError) {
-        setError(loadError instanceof Error ? loadError.message : '子目录加载失败');
-      } finally {
-        setPendingDirs((current) => {
-          const next = new Set(current);
-          next.delete(path);
-          return next;
-        });
-      }
-    },
-    [sourceBotId, sourceOwnerId, resources],
-  );
-
-  const collapse = useCallback((path: string) => {
-    setExpanded((current) => current.filter((item) => item !== path));
-  }, []);
 
   /** 受保护名集合:共享系统目录 + 当前引擎系统 md(名单对齐老前端「发布文件排除」)。 */
   const protectedNames = useMemo(() => buildProtectedNames(engineType), [engineType]);
@@ -136,11 +67,6 @@ export function useExcludeFileTree(
   const checkState = useCallback(
     (path: string, type: 'file' | 'folder') => excludeCheckState(resources, excluded, path, type),
     [resources, excluded],
-  );
-
-  const visibleTree = useMemo(
-    () => buildVisibleResourceTree(resources, expanded),
-    [resources, expanded],
   );
 
   return {
