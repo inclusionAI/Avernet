@@ -706,17 +706,20 @@ describe('Todo Product interaction', () => {
     });
 
     expect(await within(interactionView).findByText('保持当前方案。')).toBeInTheDocument();
+    expect(within(interactionView).queryByText('DO_NOTHING')).not.toBeInTheDocument();
+    expect(within(interactionView).getByText('无需调整')).toBeInTheDocument();
     const restoredActions = within(interactionView).getByRole('region', { name: '人工介入操作' });
     expect(within(restoredActions).getByRole('button', { name: '通过' })).toBeEnabled();
     expect(within(restoredActions).getByRole('button', { name: '退回修改' })).toBeEnabled();
-    expect(
-      within(restoredActions).getByText('待办助手决定保持当前方案，可继续选择通过或再次退回修改。'),
-    ).toBeInTheDocument();
+    const restoredHint = within(restoredActions).getByText(
+      '待办助手已回复：保持当前方案。当前仍在等待人工处理，可继续选择取消、通过或退回修改。',
+    );
+    expect(restoredHint).toHaveClass('text-destructive');
 
     const content = interactionView.textContent ?? '';
     expect(content.indexOf('先测试，不调整当前方案')).toBeLessThan(content.indexOf('保持当前方案。'));
     expect(content.indexOf('保持当前方案。')).toBeLessThan(
-      content.indexOf('待办助手决定保持当前方案，可继续选择通过或再次退回修改。'),
+      content.indexOf('待办助手已回复：保持当前方案。当前仍在等待人工处理，可继续选择取消、通过或退回修改。'),
     );
   });
 
@@ -781,7 +784,7 @@ describe('Todo Product interaction', () => {
     expect(within(interactionView).queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
     expect(within(interactionView).queryByRole('button', { name: '退回修改' })).not.toBeInTheDocument();
     expect(
-      within(interactionView).queryByText('待办助手决定保持当前方案，可继续选择通过或再次退回修改。'),
+      within(interactionView).queryByText('待办助手已回复：保持当前方案。当前仍在等待人工处理，可继续选择取消、通过或退回修改。'),
     ).not.toBeInTheDocument();
   });
 
@@ -1071,7 +1074,7 @@ describe('Todo Product interaction', () => {
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     expect(within(interactionView).getByText('请补充价格来源')).toBeInTheDocument();
     expect(within(interactionView).getByText('已接受补充要求，正在重做。')).toBeInTheDocument();
-    expect(within(interactionView).getByText('RE_DO')).toBeInTheDocument();
+    expect(within(interactionView).getByText('重新执行')).toBeInTheDocument();
 
     fireEvent.change(productCommentInput(), {
       target: { value: ' 补充价格来源 ' },
