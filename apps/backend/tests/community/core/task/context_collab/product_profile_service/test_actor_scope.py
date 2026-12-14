@@ -43,6 +43,7 @@ METHOD_PARAMETERS = {
         "collaboration",
         "mode",
         "candidate_scope_binding",
+        "candidate_scope",
     ),
     "query_collet_rollout": ("self", "collet_id", "all_rollout"),
     "interactive": (

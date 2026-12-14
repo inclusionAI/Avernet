@@ -12,6 +12,7 @@ from uuid import uuid4
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
+from ...collaboration import CandidateScope, CandidateScopeBinding
 from ...errors import (
     ContextCollabNotFoundError as Missing,
     ContextCollabValidationError as Invalid,
@@ -32,6 +33,8 @@ from ...l4_context_primitives.task_handoff import (
     HandoffSkillBindings,
     SkillBinding,
 )
+from .candidate_scope import PRODUCT_COLLET_CANDIDATE_HOOK
+from ...g1_secure_govern.candidate_scope import snapshot_binding
 from .settings import CollaborationSettings
 from .state import RuntimeState
 from ..persistence.product_relational_models import (
@@ -42,6 +45,16 @@ from ..persistence.product_relational_models import (
     EventRow,
 )
 from ..persistence.collaboration_models import CollaborationDispatchRow
+
+
+def _json_list(value, field):
+    try:
+        result = json.loads(value)
+    except (TypeError, ValueError):
+        raise Invalid(f"DSL Stage {field} is corrupt") from None
+    if type(result) is not list:
+        raise Invalid(f"DSL Stage {field} is corrupt")
+    return result
 
 
 class CollaborationStorage:
@@ -139,6 +152,23 @@ class CollaborationStorage:
                 raise Missing("rollout not found")
             return rollout.collet_id
 
+    def locate_task(self, task_id, attempt_id):
+        """Resolve the Collet scope from an exact frozen task attempt."""
+
+        with self.transaction() as session:
+            dispatch = (
+                self.query(session, CollaborationDispatchRow)
+                .filter_by(dispatch_id=attempt_id)
+                .one_or_none()
+            )
+            if (
+                dispatch is None
+                or dispatch.task_id != task_id
+                or dispatch.execution_engine != ENGINE
+            ):
+                raise Missing("Task attempt not found in this scope")
+            return dispatch.collet_id
+
     def _root(self, session, collet_id, actor, action, *, lock=False):
         query = self.query(session, ColletRow).filter_by(id=collet_id)
         row = (query.with_for_update() if lock else query).one_or_none()
@@ -158,6 +188,54 @@ class CollaborationStorage:
         with self.transaction() as session:
             row = self._root(session, collet_id, actor, "read")
             return self._load(session, row)
+
+    def candidate_scope(self, reference, actor):
+        """Return the explicit allowlist frozen on one product Collet.
+
+        The reference is the row's collab-context token from the original
+        server-side binding. Authorization remains owner-scoped and the complete
+        snapshot digest is checked before any participant ID is returned.
+        """
+
+        with self.transaction() as session:
+            row = (
+                self.query(session, ColletRow)
+                .filter_by(collab_context_id="collet_" + reference)
+                .one_or_none()
+            )
+            if row is None:
+                raise Missing("candidate scope Collet not found")
+            if row.execution_engine != ENGINE or row.execution_snapshot is None:
+                raise Invalid("invalid product candidate scope Collet")
+            owner = PrincipalRef.from_dict(json.loads(row.actor_ref))
+            self.authorization.check("read", actor, owner)
+            try:
+                snapshot = json.loads(row.execution_snapshot)
+            except (TypeError, ValueError):
+                raise Invalid("invalid product candidate scope snapshot") from None
+            if type(snapshot) is not dict or digest(
+                {k: v for k, v in snapshot.items() if k != "snapshot_digest"}
+            ) != snapshot.get("snapshot_digest"):
+                raise Invalid("product candidate scope snapshot integrity failure")
+            if snapshot_binding(snapshot) != CandidateScopeBinding(
+                PRODUCT_COLLET_CANDIDATE_HOOK, reference
+            ):
+                raise Invalid("candidate scope hook does not own this Collet")
+            value = snapshot.get("explicit_candidate_scope")
+            if type(value) is not dict or set(value) - {"kind", "bot_ids"}:
+                raise Invalid("missing/invalid explicit candidate scope")
+            bot_ids = value.get("bot_ids")
+            if type(bot_ids) is not list or any(
+                type(identity) is not str for identity in bot_ids
+            ):
+                raise Invalid("invalid explicit candidate scope")
+            try:
+                scope = CandidateScope(value.get("kind"), tuple(bot_ids))
+            except (ValueError, TypeError):
+                raise Invalid("invalid explicit candidate scope") from None
+            if scope.kind != "allowlist" or not scope.bot_ids:
+                raise Invalid("explicit candidate scope contains no eligible Bots")
+            return scope
 
     def mutate(self, collet_id, actor, action, operation):
         with self.transaction(write=True) as session:
@@ -235,6 +313,13 @@ class CollaborationStorage:
                 "name": s.name,
                 "status": s.status,
                 "active_task_id": s.active_task_id,
+                "assignee_type": s.assignee_type,
+                "assignee_uuid": s.assignee_uuid,
+                "session_id": s.session_id,
+                "input": s.input,
+                "acceptances": _json_list(s.acceptances, "acceptances"),
+                "artifacts": _json_list(s.artifacts, "artifacts"),
+                "error_msg": s.error_msg,
             }
             for s in stage_rows
         ]
@@ -288,11 +373,10 @@ class CollaborationStorage:
             if (
                 handoff.task_id != d.task_id
                 or handoff.attempt_id != d.dispatch_id
-                or handoff.render() != d.rendered_instruction
                 or payload["trace"].get("collet_id") != row.id
                 or payload["trace"].get("stage_rollout_id") != d.stage_rollout_id
             ):
-                raise Invalid("DSL handoff identity/render mismatch")
+                raise Invalid("DSL handoff identity mismatch")
             data["payload"], data["instruction"] = payload, d.rendered_instruction
             dispatches[d.dispatch_id] = data
         if (
@@ -389,10 +473,10 @@ class CollaborationStorage:
             active_task_id=None,
             name=value["name"],
             status="CREATED",
-            input="{}",
-            acceptances="[]",
-            error_msg="",
-            artifacts="[]",
+            input=value.get("input", ""),
+            acceptances=canonical(value.get("acceptances", [])),
+            error_msg=value.get("error_msg", ""),
+            artifacts=canonical(value.get("artifacts", [])),
         )
         session.add(row)
         session.flush()
@@ -499,6 +583,13 @@ class CollaborationStorage:
                     {
                         "status": stage["status"],
                         "active_task_id": stage["active_task_id"],
+                        "assignee_type": stage["assignee_type"],
+                        "assignee_uuid": stage["assignee_uuid"],
+                        "session_id": stage["session_id"],
+                        "input": stage["input"],
+                        "acceptances": canonical(stage["acceptances"]),
+                        "error_msg": stage["error_msg"],
+                        "artifacts": canonical(stage["artifacts"]),
                     },
                     synchronize_session=False,
                 )

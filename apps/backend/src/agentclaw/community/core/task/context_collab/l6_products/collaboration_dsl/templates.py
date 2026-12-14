@@ -222,8 +222,11 @@ def system_templates() -> tuple[CollaborationTemplate, ...]:
         ),
         (
             "relay_distributed",
-            'multi_rollout(open(min_participants=1,max_participants=1) --> swarm(planner="current_worker",stage_mode=$stage_mode)'
-            + wrapper,
+            "multi_rollout("
+            "open(min_participants=1,max_participants=1) "
+            "--> swarm("
+            'planner="current_worker",stage_mode=$stage_mode,max_stages=$max_stages'
+            ")" + wrapper,
             {
                 "parameters": {
                     **deepcopy(width),
@@ -231,6 +234,12 @@ def system_templates() -> tuple[CollaborationTemplate, ...]:
                         "type": "modes",
                         "default": ["single", "open"],
                         "enum": ["single", "open"],
+                    },
+                    "max_stages": {
+                        "type": "integer",
+                        "default": 8,
+                        "min": 1,
+                        "max": 100,
                     },
                 }
             },
@@ -274,7 +283,16 @@ def system_templates() -> tuple[CollaborationTemplate, ...]:
     )
     return tuple(
         CollaborationTemplate(
-            key, "1" if key == "open_discuss" else "2", "system", "", source, schema
+            key,
+            "3"
+            if key == "relay_distributed"
+            else "1"
+            if key == "open_discuss"
+            else "2",
+            "system",
+            "",
+            source,
+            schema,
         )
         for key, source, schema in definitions
     )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
     CandidateScopeBinding,
 )
 
@@ -37,9 +38,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     AdjustTypeEnum as A,
     StatusEnum,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
-    ColletRollout,
-)
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ProductRuntimeAuthorization,
     RolloutExecutionPort,
@@ -66,8 +64,6 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     InteractiveResult,
     ProductShutdownResult,
     ReviewApprovalResult,
-    StageRolloutDetails,
-    RolloutList,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.configuration import (
     compile_configuration,
@@ -83,23 +79,18 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     canonical,
 )
 from .candidate_skills import ProductProfileCandidateSkills
+from .queries import ProductProfileQueryMixin
 from ..collaboration_dsl.options import CollaborationOptions
 from ..collaboration_dsl.definition import DslProductProfile
 
 if TYPE_CHECKING:
     from ..collaboration_runtime.service import DslProductRuntime
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
-from ...l6_products.collaboration_runtime.views import (
-    CollaborationRollout,
-    CollaborationStageDetails,
-)
-
 from ...l5_methods.replanning_context import (
     SCHEMA as ITERATION_SCHEMA,
     compact_previous_context,
 )
 from ...l5_methods.stage_replanning import validate_stage_adjustments
-from ...l5_methods.multi_rollout_projection import control_metadata
 from ...l5_methods.multi_rollout_controller import MultiRolloutController
 
 logger = get_logger()
@@ -112,7 +103,7 @@ def _payload_size(value) -> int:
         return 0
 
 
-class ProductProfileService(ProductProfileServiceProtocol):
+class ProductProfileService(ProductProfileQueryMixin, ProductProfileServiceProtocol):
     def __init__(
         self,
         repository: ProductProfileRepository,
@@ -368,33 +359,54 @@ class ProductProfileService(ProductProfileServiceProtocol):
 
     async def create_product_collet(
         self,
-        profile_id: int,
+        profile_id: int | None,
         content: str,
         *,
         collaboration: CollaborationOptions | None = None,
         mode: str = "manual",
         candidate_scope_binding: CandidateScopeBinding | None = None,
+        candidate_scope: CandidateScope | None = None,
     ) -> Collet | CollaborationCollet:
         if type(mode) is not str or mode not in {"manual", "platform_auto"}:
             raise Invalid("unsupported Collet mode")
+        explicit_mode = (
+            type(collaboration) is CollaborationOptions
+            and collaboration.selection is not None
+            and collaboration.selection["kind"] == "standard_mode"
+        )
+        if profile_id is None and not explicit_mode and mode != "platform_auto":
+            raise Invalid("profile_id, an explicit mode or platform_auto is required")
+        if candidate_scope is not None:
+            if type(candidate_scope) is not CandidateScope:
+                raise Invalid("candidate scope is invalid")
+            if candidate_scope.kind != "allowlist" or not candidate_scope.bot_ids:
+                raise Invalid("candidate scope contains no eligible Bots")
+            if candidate_scope_binding is not None:
+                raise Invalid("candidate scope and hook binding are mutually exclusive")
+            if mode == "platform_auto":
+                raise Invalid("platform_auto requires a named candidate scope hook")
         if mode == "platform_auto":
             if type(candidate_scope_binding) is not CandidateScopeBinding:
                 raise Invalid("candidate scope binding is required")
-            if self._platform_auto is None:
-                raise Invalid("platform_auto runtime is not installed")
-            return await self._platform_auto.create(
-                profile_id,
-                content,
-                collaboration,
-                candidate_scope_binding=candidate_scope_binding,
-            )
-        if candidate_scope_binding is not None and self._collaboration is None:
+            if not explicit_mode:
+                if self._platform_auto is None:
+                    raise Invalid("platform_auto runtime is not installed")
+                return await self._platform_auto.create(
+                    profile_id,
+                    content,
+                    collaboration,
+                    candidate_scope_binding=candidate_scope_binding,
+                )
+        if (candidate_scope_binding is not None or candidate_scope is not None) and (
+            self._collaboration is None
+        ):
             raise Invalid("candidate scope requires the DSL runtime")
         if collaboration is not None and self._collaboration is None:
             raise Invalid("DSL runtime is not installed")
         if self._collaboration is not None and (
             collaboration is not None
             or candidate_scope_binding is not None
+            or candidate_scope is not None
             or await self._collaboration.handles("profile", profile_id)
         ):
             return await self._collaboration.create_collet(
@@ -402,6 +414,7 @@ class ProductProfileService(ProductProfileServiceProtocol):
                 content,
                 collaboration,
                 candidate_scope_binding=candidate_scope_binding,
+                candidate_scope=candidate_scope,
             )
         context = current_actor_context()
         operation_id = uuid4().hex
@@ -570,48 +583,6 @@ class ProductProfileService(ProductProfileServiceProtocol):
             specs,
             execution_policy.execution_ref,
             context,
-        )
-
-    @runtime_logged
-    async def query_collet_rollout(
-        self, collet_id: int, all_rollout: bool = True
-    ) -> list[ColletRollout | CollaborationRollout]:
-        if type(all_rollout) is not bool:
-            raise Invalid("all_rollout must be a boolean")
-        if self._platform_auto is not None and await self._platform_auto.is_pending(
-            collet_id
-        ):
-            return RolloutList([], 1, None, False)
-        if self._collaboration is not None and await self._collaboration.handles(
-            "collet", collet_id
-        ):
-            return await self._collaboration.query(collet_id, all_rollout)
-        context = current_actor_context()
-        positive_id(collet_id)
-        if type(all_rollout) is not bool:
-            raise Invalid("all_rollout must be a boolean")
-        if all_rollout:
-            snapshot = await asyncio.to_thread(self._repository.get_collet, collet_id)
-            self._authorization.check("read", context, snapshot.owner)
-            return RolloutList(
-                snapshot.rollouts,
-                snapshot.revision,
-                snapshot.current_rollout_id,
-                snapshot.stopped,
-                multi_rollout_control=control_metadata(snapshot),
-            )
-
-        current = await asyncio.to_thread(
-            self._repository.get_current_collet,
-            collet_id,
-        )
-        self._authorization.check("read", context, current.owner)
-        return RolloutList(
-            [current.rollout],
-            current.revision,
-            current.current_rollout_id,
-            current.stopped,
-            multi_rollout_control=current.multi_rollout_control,
         )
 
     @runtime_logged
@@ -895,85 +866,3 @@ class ProductProfileService(ProductProfileServiceProtocol):
                     if type(rollout_id) is int:
                         return int(rollout_id)
         return None
-
-    async def query_stage_rollout_details(
-        self, stage_rollout_id: int, *, limit: int = 50
-    ) -> StageRolloutDetails | CollaborationStageDetails:
-        if self._collaboration is not None and await self._collaboration.handles(
-            "stage", stage_rollout_id
-        ):
-            return await self._collaboration.stage_details(stage_rollout_id, limit)
-        context = current_actor_context()
-        positive_id(stage_rollout_id)
-        if type(limit) is not int or not 1 <= limit <= 200:
-            raise Invalid("message limit must be an integer in 1..200")
-        snapshot = await asyncio.to_thread(
-            self._repository.locate, stage_rollout_id, "stage"
-        )
-        self._authorization.check("read_session", context, snapshot.owner)
-        stage = next(
-            s
-            for r in snapshot.rollouts
-            for s in r.stages
-            if s.stage_rollout_id == stage_rollout_id
-        )
-        record = next(r for r in snapshot.records if r.stage_id == stage_rollout_id)
-        if not stage.session_id:
-            return StageRolloutDetails(stage_rollout_id, "", [], False, limit)
-        if record.route is None or record.route.session_id != stage.session_id:
-            raise Invalid("stage has no trustworthy persisted session route")
-        messages = await self._messages.read(record.route, limit)
-        if type(messages) is not list or len(messages) > limit:
-            raise Invalid("message provider violated the bounded list contract")
-        return StageRolloutDetails(
-            stage_rollout_id, stage.session_id, messages, True, limit
-        )
-
-    @runtime_logged
-    async def query_open_clarification(self, stage_rollout_id: int):
-        positive_id(stage_rollout_id)
-        if self._collaboration is not None and await self._collaboration.handles(
-            "stage", stage_rollout_id
-        ):
-            return None
-        context = current_actor_context()
-        snapshot = await asyncio.to_thread(
-            self._repository.locate, stage_rollout_id, "stage"
-        )
-        self._authorization.check("read", context, snapshot.owner)
-        return await asyncio.to_thread(
-            self._repository.get_open_clarification, stage_rollout_id
-        )
-
-    @runtime_logged
-    async def query_clarifications(self, stage_rollout_ids: tuple[int, ...]):
-        if not stage_rollout_ids:
-            return ()
-        if any(
-            type(stage_id) is not int or stage_id <= 0
-            for stage_id in stage_rollout_ids
-        ):
-            raise Invalid("stage_rollout_ids must contain positive integers")
-        unique_ids = tuple(dict.fromkeys(stage_rollout_ids))
-        if self._collaboration is not None:
-            handled = [
-                await self._collaboration.handles("stage", stage_id)
-                for stage_id in unique_ids
-            ]
-            if any(handled):
-                return ()
-        context = current_actor_context()
-        snapshot = await asyncio.to_thread(
-            self._repository.locate, unique_ids[0], "stage"
-        )
-        available = {
-            stage.stage_rollout_id
-            for rollout in snapshot.rollouts
-            for stage in rollout.stages
-        }
-        if any(stage_id not in available for stage_id in unique_ids):
-            raise Invalid("stage_rollout_ids must belong to one Product Collet")
-        self._authorization.check("read", context, snapshot.owner)
-        return await asyncio.to_thread(
-            self._repository.list_clarifications, unique_ids
-        )

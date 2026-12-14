@@ -396,6 +396,8 @@ def test_discovery_upsert(
     covers=[
         "POST /api/v1/collaboration/task/dsl/commands",
         "POST /api/v1/collaboration/task/dsl/artifacts",
+        "POST /api/v1/collaboration/task/context/commands",
+        "POST /api/v1/collaboration/task/context/artifacts",
     ],
     summary="Reject invalid DSL events, missing correlation fields and independent size limits without new artifacts",
 )
@@ -404,7 +406,10 @@ def test_dsl_admission(
 ):
     call, _ = local_api
     tid, _sid = completed_collaboration
-    root = "/api/v1/collaboration/task/dsl"
+    roots = (
+        "/api/v1/collaboration/task/dsl",
+        "/api/v1/collaboration/task/context",
+    )
     artifacts = "/api/v1/collaboration/tasks/artifacts"
     graph_path = "/api/v1/collaboration/tasks/" + tid
     before = call("GET", graph_path)
@@ -415,33 +420,121 @@ def test_dsl_admission(
         "attempt_id": "fixture",
         "request_id": e2e_recorder.case_run_id,
     }
-    call(
-        "POST",
-        root + "/commands",
-        422,
-        body={**identity, "event": "unknown", "payload": {}},
-    )
-    call("POST", root + "/commands", 422, body={"event": "report_final", "payload": {}})
-    call(
-        "POST",
-        root + "/commands",
-        413,
-        body={**identity, "event": "report_final", "payload": {"message": "x" * 66000}},
-    )
-    call(
-        "POST",
-        root + "/artifacts",
-        422,
-        body={**identity, "name": "result", "content": "x" * 32769},
-    )
-    call("POST", root + "/artifacts", 422, body={"name": "result", "content": "x"})
-    call(
-        "POST",
-        root + "/artifacts",
-        413,
-        body={**identity, "name": "result", "content": "x" * 66000},
-    )
+    for root in roots:
+        call(
+            "POST",
+            root + "/commands",
+            422,
+            body={**identity, "event": "unknown", "payload": {}},
+        )
+        call(
+            "POST",
+            root + "/commands",
+            422,
+            body={"event": "report_final", "payload": {}},
+        )
+        call(
+            "POST",
+            root + "/commands",
+            413,
+            body={
+                **identity,
+                "event": "report_final",
+                "payload": {"message": "x" * 66000},
+            },
+        )
+        call(
+            "POST",
+            root + "/artifacts",
+            422,
+            body={**identity, "name": "result", "content": "x" * 32769},
+        )
+        call("POST", root + "/artifacts", 422, body={"name": "result", "content": "x"})
+        call(
+            "POST",
+            root + "/artifacts",
+            413,
+            body={**identity, "name": "result", "content": "x" * 66000},
+        )
     e2e_recorder.expect("graph unchanged", call("GET", graph_path), before)
     e2e_recorder.expect(
         "no artifact inserted", call("GET", artifacts, query={"task_id": tid}), []
     )
+
+
+@e2e_case(
+    id="BACKEND-LEGACY-COLLABORATION-010",
+    suite="backend-legacy-collaboration",
+    layer="service-api",
+    state="ready",
+    covers=[
+        "PATCH /api/v1/collaboration/task/context_collab/collaboration_templates/{template_record_id}"
+    ],
+    summary="Maintain a collaboration template without authentication while preserving revision CAS",
+)
+def test_collaboration_template_maintenance(
+    world,
+    projection_snapshot,
+    resource_registry,
+    backend_client,
+    e2e_recorder,
+):
+    from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+        ActorContext,
+        actor_context_scope,
+    )
+    from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+        PrincipalRef,
+    )
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import (
+        DslProductRuntime,
+    )
+
+    template_record_id: int | None = None
+
+    def restored_store_has_no_template():
+        if template_record_id is None:
+            return
+        path = (
+            "/api/v1/collaboration/task/context_collab/collaboration_templates/"
+            + str(template_record_id)
+        )
+        assert (
+            backend_client.patch(
+                path, json={"expected_revision": 1, "description": "restored"}
+            ).status_code
+            == 404
+        )
+
+    projection_snapshot(
+        "collaboration-template-maintenance", restored_store_has_no_template
+    )
+
+    runtime = world.get(DslProductRuntime)
+    actor = ActorContext(
+        PrincipalRef("human", "template-maintenance-seeder"), "service_api_e2e"
+    )
+    with actor_context_scope(actor):
+        template_ids = runtime.templates.install_system(actor)
+    assert template_ids
+    template_record_id = template_ids[0]
+    path = "/api/v1/collaboration/task/context_collab/collaboration_templates/" + str(
+        template_record_id
+    )
+
+    updated = backend_client.patch(
+        path,
+        json={"expected_revision": 1, "description": "maintenance description"},
+    )
+    assert updated.status_code == 200, updated.text
+    result = updated.json()["data"]
+    e2e_recorder.expect(
+        "template updated", result["template_record_id"], template_record_id
+    )
+    e2e_recorder.expect("revision advanced", result["revision"], 2)
+
+    stale = backend_client.patch(
+        path,
+        json={"expected_revision": 1, "description": "stale maintenance description"},
+    )
+    e2e_recorder.expect("stale revision rejected", stale.status_code, 409)

@@ -16,9 +16,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.progress
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
-from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.views import (
-    CollaborationRollout,
-)
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
 )
@@ -191,10 +188,32 @@ class _Products:
             return RolloutList([], 4, None, self.stopped)
         if self.dsl:
             return RolloutList(
-                [CollaborationRollout('{"id": 601, "status": "RUNNING"}')],
+                [
+                    ColletRollout(
+                        22,
+                        601,
+                        [
+                            StageRollout(
+                                "stage_1",
+                                1001,
+                                StatusEnum.RUNNING,
+                                "bot",
+                                "bot_1",
+                                "todo snapshot",
+                                "session_1",
+                                [],
+                                [],
+                                "",
+                            )
+                        ],
+                        '{"id": 601, "status": "RUNNING"}',
+                        StatusEnum.RUNNING,
+                    )
+                ],
                 4,
                 None,
                 self.stopped,
+                execution_engine="collaboration_dsl_v1",
             )
 
         return RolloutList(

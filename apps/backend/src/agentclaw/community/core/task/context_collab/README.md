@@ -75,7 +75,8 @@ state remains process-local.
   MetricSample and Outcome, separate from Work. Root API imports remain compatible.
 - **Consumes:** injected `DatabasePlugin`, product catalog, MethodStore,
   authorization, candidate-scope hooks and delivery ports. The DSL candidate
-  boundary knows public discovery or Bot-ID allowlists, not business Spaces.
+  boundary knows public discovery or Bot IDs/UUID references as allowlists; Business
+  membership is interpreted only by an installed, server-bound hook.
   Business products supply their named hooks through DI (see
   [candidate scopes](l6_products/collaboration_runtime/README.md#candidate-scope-hooks)).
   DI chooses concrete implementations;

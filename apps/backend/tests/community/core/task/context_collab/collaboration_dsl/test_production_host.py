@@ -11,8 +11,14 @@ from agentclaw.community.core.task.context_collab.collaboration import Candidate
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.configuration import (
+    HostSettings,
+)
 from .fixtures import options, TEST_BINDING, inline
 from .host_fixtures import production as production, upload, report
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.service import (
+    ProductionCollaborationHost,
+)
 
 
 async def create(h, selection):
@@ -72,7 +78,7 @@ async def test_three_system_modes_complete_with_native_host_sql_and_http(
     assert any(
         "task-commands" in s["metadata"]["product_capability"] for s in h.providers.sent
     )
-    assert any(
+    assert not any(
         "dsl-review" in s["metadata"]["product_capability"] for s in h.providers.sent
     )
     if mode == "relay_central":
@@ -83,6 +89,70 @@ async def test_three_system_modes_complete_with_native_host_sql_and_http(
             )
             == 2
         )
+
+
+def test_relay_bridge_instruction_exposes_chain_progress_and_final_stop():
+    def handoff(grant):
+        return {
+            "trace": {"collet_id": 1},
+            "task_id": "task-current",
+            "attempt_id": "attempt-current",
+            "relay_grant": grant,
+        }
+
+    first = ProductionCollaborationHost.bridge_instruction(
+        handoff(
+            {
+                "allowed_selection": ["single", "open"],
+                "relay_stage": 1,
+                "max_relay_stages": 8,
+            }
+        ),
+        "overall",
+    )
+    assert "本棒是第 1/8 棒" in first
+    assert "不得提交 propose_next" not in first
+    assert "http://" not in first
+    assert "/commands" not in first
+    assert "/artifacts" not in first
+    assert "bot_id" not in first
+
+    final = ProductionCollaborationHost.bridge_instruction(
+        handoff(
+            {
+                "allowed_selection": ["single", "open"],
+                "relay_stage": 8,
+                "max_relay_stages": 8,
+            }
+        ),
+        "overall",
+    )
+    assert "本棒是第 8/8 棒" in final
+    assert "不得提交 propose_next" in final
+
+    historical = ProductionCollaborationHost.bridge_instruction(
+        handoff({"allowed_selection": ["single", "open"]}),
+        "overall",
+    )
+    assert "本棒是第" not in historical
+
+
+@pytest.mark.asyncio
+async def test_query_receives_persisted_stage_evidence(production):
+    h = production
+    collet = await create(h, inline('single(candidates=["bot-a"])'))
+    d = active(h, collet)
+    artifact = await upload(h, collet, d, "bot-a")
+    await report(h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]})
+
+    rollout = (await h.facade.query_collet_rollout(collet.id, False))[0]
+    stage = rollout.stages[0]
+
+    assert stage.input == "成语接龙\n候选 1/1：独立探索并保留本候选证据。"
+    assert [acceptance.passed for acceptance in stage.acceptances] == [True]
+    assert [(a.name, a.content.text) for a in stage.artifacts] == [
+        ("result.md", "一心一意 → 意气风发")
+    ]
 
 
 @pytest.mark.asyncio
@@ -128,7 +198,7 @@ async def test_actual_shared_group_and_attributed_member_evidence(production):
 
 
 @pytest.mark.asyncio
-async def test_artifact_forgery_conflict_and_rejected_acceptance(production):
+async def test_artifact_forgery_conflict_and_recorded_evidence(production):
     h = production
     collet = await create(h, inline('single(candidates=["bot-a"])'))
     d = active(h, collet)
@@ -147,10 +217,11 @@ async def test_artifact_forgery_conflict_and_rejected_acceptance(production):
             "report_final",
             {"artifacts": [{"artifact_id": "invented"}]},
         )
-    h.providers.bad_review = True
-    with pytest.raises(Conflict):
-        await report(h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]})
-    assert h.storage.read(collet.id, h.actor).tasks[d["task_id"]]["status"] == "RUNNING"
+    accepted = await report(
+        h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]}
+    )
+    assert accepted["accepted"] is True
+    assert h.storage.read(collet.id, h.actor).tasks[d["task_id"]]["status"] != "RUNNING"
 
 
 @pytest.mark.asyncio
@@ -170,6 +241,12 @@ async def test_command_receipt_replay_skips_new_provider_calls(production):
     assert len(h.providers.sent) == count
     with pytest.raises(Conflict):
         await report(h, collet, d, "bot-a", "report_final", {"artifacts": []})
+
+
+def test_removed_reviewer_pool_is_rejected(production):
+    h = production
+    with pytest.raises(Invalid, match="requires planner_bots, group_sender_bot"):
+        HostSettings.parse({**h.host_settings, "reviewer_bots": ["reviewer"]})
 
 
 def test_readiness_and_exact_skill_version_fail_closed(production):
@@ -462,36 +539,20 @@ async def test_completed_select_receipt_replays_without_new_discovery(production
     assert not h.discovery.search_by_keyword.called
 
 
-def test_public_discovery_keeps_strict_filters_and_rejects_private_offline(production):
+def test_public_discovery_reuses_task_catalog_all_public_search(production):
     h = production
     h.discovery.search_by_keyword.return_value = {
-        "items": [
-            {
-                "bot_uuid": "bot-a",
-                "visibility": "public",
-                "user_visibility": "public",
-                "is_online": True,
-            },
-            {
-                "bot_uuid": "bot-b",
-                "visibility": "private",
-                "user_visibility": "public",
-                "is_online": True,
-            },
-            {
-                "bot_uuid": "bot-c",
-                "visibility": "public",
-                "user_visibility": "public",
-                "is_online": False,
-            },
-        ]
+        "items": [{"bot_uuid": "bot-a"}, {"bot_uuid": "bot-b"}]
     }
-    assert h.candidates.pool(CandidateScope("public"), "task") == ["bot-a"]
-    args = h.discovery.search_by_keyword.call_args.kwargs
-    assert args["catalog_filters"].visibility == ("public",)
-    assert (
-        "runtime_state" not in args
-    )  # This option would replace explicit catalog filters.
+    assert h.candidates.pool(CandidateScope("public"), "task") == [
+        "bot-a",
+        "bot-b",
+    ]
+    assert h.discovery.search_by_keyword.call_args.kwargs == {
+        "keyword": "",
+        "user_id": "",
+        "top_k": 100,
+    }
 
 
 def test_missing_host_schema_fails_before_any_provider_mutation(production):
@@ -511,10 +572,7 @@ def test_missing_host_schema_fails_before_any_provider_mutation(production):
 
 
 @pytest.mark.asyncio
-async def test_group_handoff_remains_exact_despite_mentions(production):
-    import base64
-    import json
-
+async def test_group_dispatch_keeps_one_mention_and_omits_base64_handoff(production):
     h = production
     collet = await create(
         h,
@@ -523,21 +581,17 @@ async def test_group_handoff_remains_exact_despite_mentions(production):
             {"discussion_mode": "group", "min_participants": 1, "max_participants": 1},
         ),
     )
-    dispatch = active(h, collet)
+    active(h, collet)
     instruction = h.providers.group_chats[0]["message"]
-    encoded = next(
-        line.partition("=")[2]
-        for line in instruction.splitlines()
-        if line.startswith("TASK_HANDOFF_BASE64=")
-    )
-    assert json.loads(base64.b64decode(encoded)) == dispatch["payload"]
+    assert "TASK_HANDOFF_BASE64=" not in instruction
+    assert "payload_digest" not in instruction
+    assert "完整受信任务交接" not in instruction
+    assert "本次消息不携带完整结构化 handoff 或 base64" not in instruction
+    assert "read_dependencies" in instruction
     assert instruction.count("@") == 1
-    assert "data.dependencies" in instruction
-    assert "总体目标" in instruction
-    bot_id = next(iter(dispatch["members"]))
-    assert '"bot_id":"' + bot_id + '"' in instruction
-    assert "无需登录" in instruction
-    assert "Authorization:" not in instruction
+    assert instruction.rfind("read_dependencies") < instruction.index(
+        "本次任务信息如下："
+    )
 
 
 @pytest.mark.asyncio
@@ -548,6 +602,9 @@ async def test_verification_request_cannot_change_evidence_under_same_identity(
     collet = await create(h, inline('single(candidates=["bot-a"])'))
     d = active(h, collet)
     artifact = await upload(h, collet, d, "bot-a")
+    second = await upload(
+        h, collet, d, "bot-a", request="second", content="A different corrected result"
+    )
     with pytest.raises(Invalid, match="hash"):
         await report(
             h,
@@ -557,13 +614,11 @@ async def test_verification_request_cannot_change_evidence_under_same_identity(
             "report_final",
             {"artifacts": [{**artifact, "content_hash": "wrong"}]},
         )
-    h.providers.bad_review = True
-    with pytest.raises(Conflict):
-        await report(h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]})
-    second = await upload(
-        h, collet, d, "bot-a", request="second", content="A different corrected result"
+    accepted = await report(
+        h, collet, d, "bot-a", "report_final", {"artifacts": [artifact]}
     )
-    with pytest.raises(Conflict, match="different evidence"):
+    assert accepted["accepted"] is True
+    with pytest.raises(Conflict, match="task command receipt conflict"):
         await report(h, collet, d, "bot-a", "report_final", {"artifacts": [second]})
 
 
@@ -640,8 +695,8 @@ async def test_platform_auto_recovers_selected_collet_with_native_host_without_r
         async def predict(self, content, actor):
             self.calls += 1
             return {
-                "schema": "context-collab/mode-prediction@1",
-                "template_id": "relay_central",
+                "schema": "context-collab/mode-prediction@2",
+                "mode": "CollabModeReact",
                 "parameters": {"max_rollout_num": 1},
             }
 
