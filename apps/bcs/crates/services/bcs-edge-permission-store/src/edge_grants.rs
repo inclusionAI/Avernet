@@ -1,6 +1,4 @@
 //! Edge grant SQL persistence.
-use bcs_edge_log_context::current_edge_log_context;
-use super::logging::{edge_trace_id, log_friend_revoke};
 use super::*;
 
 /// DB-backed `EdgeGrantRepoPort` implementation.
@@ -27,10 +25,6 @@ impl DbEdgeGrantStore {
 
     pub fn flavor(&self) -> EdgeGrantSqlFlavor {
         self.flavor
-    }
-
-    async fn execute(&self, operation: &'static str, statement: DbStatement) -> ServiceResult<()> {
-        self.execute_result(operation, statement).await.map(|_| ())
     }
 
     async fn execute_result(
@@ -68,7 +62,7 @@ impl DbEdgeGrantStore {
     /// carries `grant_kind`: owner/manager management edges use
     /// `grant_ref_id = 0` for the same (from, to) pair as runtime
     /// profile/rules edges, and owner/manager must coexist.
-    fn insert_grant_sql(&self) -> String {
+    pub(super) fn insert_grant_sql(&self) -> String {
         let upsert = self.flavor.on_conflict_update(
             &["from_id", "to_id", "env", "grant_kind", "grant_ref_id"],
             &["rules", "status", "originator_policy_type", "originator_policy_data"],
@@ -191,6 +185,9 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
     }
 
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
+        if matches!(grant.grant_kind, GrantKind::PermissionProfile | GrantKind::Rules) {
+            return self.insert_runtime_grant(grant).await;
+        }
         let EdgeGrant {
             edge_id: _,
             env,
@@ -224,14 +221,6 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 ),
             )
             .await?;
-        let context = current_edge_log_context();
-        tracing::info!(target: "bcs_edge_grants", operation = "insert_grant", env = %env,
-            from_id = %from_id, to_id = %to_id, grant_kind = grant_kind_str(grant_kind), grant_ref_id,
-            status = edge_status_str(status), policy = originator_policy_type_str(originator_policy_type),
-            rules_present = rules.is_some(), policy_data_present = originator_policy_data.is_some(),
-            traceId = %edge_trace_id(&context), request_id = context.request_id(),
-            actor_id = %context.actor_id(), caller_type = context.caller_type(), providerId = context.provider_id(), affected_rows = result.affected_rows,
-            change = "unknown", result = "committed", "edge grant upsert committed");
         if let Some(id) = result.last_insert_id {
             if id != 0 {
                 return Ok(id);
@@ -267,24 +256,8 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
     }
 
     async fn revoke_grant(&self, edge_id: u64, env: &str) -> ServiceResult<()> {
-        self.execute(
-            "revoke_grant",
-            DbStatement::with_params(
-                "UPDATE edge_grants SET status = 'revoked', \
-                     gmt_modified = CURRENT_TIMESTAMP \
-                 WHERE id = ? AND env = ?",
-                vec![DbValue::from(edge_id), DbValue::from(env)],
-            ),
-        )
-        .await?;
-        let context = current_edge_log_context();
-        tracing::info!(target: "bcs_edge_grants", operation = "revoke_grant", env,
-            edge_id, traceId = %edge_trace_id(&context), request_id = context.request_id(),
-            actor_id = %context.actor_id(), caller_type = context.caller_type(), providerId = context.provider_id(), status = "revoked", change = "unknown",
-            result = "committed", "edge grant revoke committed");
-        Ok(())
+        self.revoke_with_change(edge_id, env).await
     }
-
 
 
     async fn revoke_friend_relation(
@@ -314,7 +287,7 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
         // One active default per target/env and one edge per (from,to,env,kind,ref):
         // the current profile can match at most one edge in each of the two directions.
         let candidates_sql = format!(
-            "SELECT g.id FROM edge_grants g \
+            "SELECT g.id, g.env, g.from_id, g.to_id, g.grant_ref_id FROM edge_grants g \
              JOIN permission_profiles p ON p.id = g.grant_ref_id \
                AND p.bot_id = g.to_id AND p.env = g.env \
                AND p.is_default = 1 AND p.status = 'active' \
@@ -356,8 +329,27 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
             _ => return Err(ServiceError::InternalError("friend revoke candidate query returned no result".into())),
         };
         for (index, edge_id) in ids.iter().enumerate() {
-            if matches!(results.get(index + 1), Some(bcs_db_api::DbTransactionStepResult::Executed(result)) if result.affected_rows > 0) {
-                log_friend_revoke(env, *edge_id);
+            if !matches!(results.get(index + 1), Some(bcs_db_api::DbTransactionStepResult::Executed(result)) if result.affected_rows > 0) {
+                continue;
+            }
+            let Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) = results.first() else {
+                continue;
+            };
+            let row = &rows[index];
+            let decoded = (
+                required_string(row, "from_id"),
+                required_string(row, "to_id"),
+                required_u64(row, "grant_ref_id"),
+            );
+            if let (Ok(from_id), Ok(to_id), Ok(grant_ref_id)) = &decoded {
+                logging::log_edge_change("revoke_friend_relation", &EdgeGrant {
+                    edge_id: *edge_id, env: env.into(), from_id: from_id.clone(), to_id: to_id.clone(), grant_ref_id: *grant_ref_id,
+                    grant_kind: GrantKind::PermissionProfile, status: EdgeStatus::Revoked,
+                    rules: None, originator_policy_type: OriginatorPolicyType::Any, originator_policy_data: None,
+                }, Some("approved"));
+            } else {
+                warn!(operation = "revoke_friend_relation", error = ?decoded,
+                    "changed edge row could not be audited");
             }
         }
         Ok(ids)

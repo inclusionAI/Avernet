@@ -33,22 +33,21 @@ impl DirectedEdgeService for DirectedEdgeManagement {
                 provider_id: provider.provider_id,
             }, action)).await.map_err(map_error)
         }.await;
-        // Relationship audit output is write-only, including failure outcomes.
-        if action == DirectedEdgeAction::Get { return result; }
-        // No token, request Debug or raw dependency error is ever logged.
-        let (status, change, error_kind) = match &result {
-            Ok(value) => ("success", value.outcome.map(|o| o.as_str()).unwrap_or("none"), "none"),
-            Err(ApplicationError::Unauthenticated) => ("failed", "none", "unauthenticated"),
-            Err(ApplicationError::Forbidden(_)) => ("failed", "none", "forbidden"),
-            Err(ApplicationError::InvalidInput {..}) => ("failed", "none", "invalid_request"),
-            Err(_) => ("failed", "unknown", "internal"),
+        // Only confirmed relationship transitions belong in the audit output.
+        let change = match &result {
+            Ok(value) => match value.outcome {
+                Some(DirectedEdgeOutcome::Created | DirectedEdgeOutcome::Reactivated | DirectedEdgeOutcome::Revoked) => value.outcome.map(|o| o.as_str()),
+                _ => None,
+            },
+            Err(_) => None,
         };
+        let Some(change) = change else { return result; };
         tracing::info!(target: "bcs_directed_edges", operation = action.as_str(),
             from_id = ?request.from_bot_id, to_id = ?request.to_bot_id, env = %self.env,
             providerId = context.provider_id(),
             actor_id = %context.actor_id(),
             caller_type = context.caller_type(), request_id = context.request_id(),
-            traceId = context.trace_id.as_deref().unwrap_or("missing"), result = status, change, error_kind,
+            traceId = context.trace_id.as_deref().unwrap_or("missing"), result = "success", change,
             elapsed_ms = start.elapsed().as_millis() as u64, "directed relationship request completed");
         result
     }

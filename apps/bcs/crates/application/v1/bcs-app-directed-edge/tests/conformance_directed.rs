@@ -20,7 +20,7 @@ impl DirectedEdgeRepoPort for RecordingRepo {
         self.1.lock().unwrap().push(current_edge_log_context());
         if c.to_bot_id == "broken" { return Err(ServiceError::InternalError("private-storage-detail".into())); }
         Ok(DirectedEdgeResult { env: "server-env".into(), state: DirectedEdgeState::Approved,
-            outcome: (action != DirectedEdgeAction::Get).then_some(DirectedEdgeOutcome::Unchanged) })
+            outcome: match action { DirectedEdgeAction::Get => None, DirectedEdgeAction::Grant => Some(DirectedEdgeOutcome::Created), DirectedEdgeAction::Revoke => Some(DirectedEdgeOutcome::Revoked) } })
     }
 }
 fn request(token: &str, from: &str, to: &str) -> DirectedEdgeRequest {
@@ -79,7 +79,7 @@ async fn authenticates_real_provider_credentials_before_the_repo_and_preserves_c
     })).await;
     assert_eq!(current_edge_log_context(), EdgeLogContext::default());
     let events: Vec<_> = logs.iter().filter(|e| e["target"] == "bcs_directed_edges").collect();
-    assert_eq!(events.len(), 10);
+    assert_eq!(events.len(), 2);
     assert!(events.iter().all(|event| event["fields"]["operation"] != "get"));
     assert_eq!(events.iter().filter(|event| event["fields"]["result"] == "success").count(), 2);
     for event in events {

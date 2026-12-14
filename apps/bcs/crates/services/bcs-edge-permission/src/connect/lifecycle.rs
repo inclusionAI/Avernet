@@ -268,7 +268,7 @@ impl ConnectService for DbConnectService {
         let approval_edges = self
             .connect_approval_edges(&caller, &to_bot, caller_kind, target_kind)
             .await?;
-        let decision = self.requests.decide_connect(ConnectDecisionCommand {
+        let decision = audit::relationship_change("accept_connect", self.requests.decide_connect(ConnectDecisionCommand {
             request_id: req.request_id.clone(),
             env: self.env.clone(),
             status: RequestStatus::Approved,
@@ -276,7 +276,7 @@ impl ConnectService for DbConnectService {
             decision_reason: None,
             reverse_request_id,
             approval_edges,
-        }).await?;
+        })).await?;
         let edge_ids = match decision {
             ConnectDecisionOutcome::Applied { edge_ids } => edge_ids,
             ConnectDecisionOutcome::NotPending => {
@@ -431,10 +431,8 @@ impl ConnectService for DbConnectService {
         target: &str,
         request_auth: Option<RequestAuthHeaders>,
     ) -> ServiceResult<Vec<u64>> {
-        let revoked = self
-            .edge_grants
-            .revoke_friend_relation(caller, target, &self.env)
-            .await?;
+        let revoked = audit::relationship_change("delete_friend",
+            self.edge_grants.revoke_friend_relation(caller, target, &self.env)).await?;
 
         // Keep the existing Human→Bot sync on explicit DELETE (including a replay).
         // A local storage failure returns above; an external failure stays best effort.
