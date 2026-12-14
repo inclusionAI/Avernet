@@ -179,7 +179,10 @@ export function useCollaborationSquareFriendActions({
       void runScopedFriendAction(bot.id, busyKey, async (isCurrent) => {
         // ① 取消当前 pending（有单号才可取消；无单号直接重发，由后端 dedup 幂等吸收）。
         if (bot.pendingFriendRequestId) {
-          await collaborationSquareBotService.cancelBotFriendRequest(bot.pendingFriendRequestId);
+          await collaborationSquareBotService.cancelBotFriendRequest(
+            bot.pendingFriendRequestId,
+            humanBotContext.userId,
+          );
           if (!isCurrent()) return;
         }
         // ② 重新发起申请（新建 pending 申请单 + 重发一次 owner 通知）。
