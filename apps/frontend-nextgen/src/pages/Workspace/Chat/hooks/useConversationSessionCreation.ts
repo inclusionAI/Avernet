@@ -1,5 +1,5 @@
 import { getCapabilities } from '@/capabilities';
-import type { ConversationBotView, ConversationSessionScope } from '@/domain/conversation';
+import type { ConversationBotSection, ConversationBotView, ConversationSessionScope } from '@/domain/conversation';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import { useConversationStore } from '@/stores/conversationStore';
@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { writeSessionState } from './conversationSessionCache';
 
 export interface ConversationSessionCreationModel {
-  createSession(botId: string): Promise<void>;
+  createSession(botId: string, section?: ConversationBotSection): Promise<void>;
   /** 行尾 + 与空态创建按钮共享的 Bot 级在途标记。 */
   isCreatingSession(botId: string): boolean;
 }
@@ -16,8 +16,15 @@ export interface ConversationSessionCreationModel {
 /** 从列表 Hook 提取既有创建链路：仍调用同一服务、缓存及选中合同。 */
 export function useConversationSessionCreation(
   userId: string | null,
-  botByBotId: Map<string, ConversationBotView>,
+  findViewOrMap:
+    | Map<string, ConversationBotView>
+    | ((botId: string, section?: ConversationBotSection) => ConversationBotView | undefined),
 ): ConversationSessionCreationModel {
+  const findView = useCallback(
+    (botId: string, section?: ConversationBotSection): ConversationBotView | undefined =>
+      typeof findViewOrMap === 'function' ? findViewOrMap(botId, section) : findViewOrMap.get(botId),
+    [findViewOrMap],
+  );
   const generation = useRef(0);
   const pendingBotIdsRef = useRef<Set<string>>(new Set());
   const pendingControllersRef = useRef<Map<string, AbortController>>(new Map());
@@ -41,8 +48,8 @@ export function useConversationSessionCreation(
     useConversationStore.getState().effectiveScopeByManagedBotId[botId] ?? 'all';
 
   const createSession = useCallback(
-    async (botId: string): Promise<void> => {
-      const view = botByBotId.get(botId);
+    async (botId: string, section?: ConversationBotSection): Promise<void> => {
+      const view = findView(botId, section);
       const userIdNow = userIdRef.current;
       if (!userIdNow || !view?.bot.chatable) return;
       if (pendingBotIdsRef.current.has(botId)) return;
@@ -222,7 +229,7 @@ export function useConversationSessionCreation(
         refreshPending((value) => value + 1);
       }
     },
-    [botByBotId],
+    [findView],
   );
 
   const isCreatingSession = useCallback((botId: string): boolean => pendingBotIdsRef.current.has(botId), []);
