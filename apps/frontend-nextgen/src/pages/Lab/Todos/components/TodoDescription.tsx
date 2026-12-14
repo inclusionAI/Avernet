@@ -1,8 +1,13 @@
-import { SafeHtml, sanitizeMarkdownHtml } from '@/components/Common/RichContent';
+import { highlightCode, SafeHtml, sanitizeMarkdownHtml } from '@/components/Common/RichContent';
 import MarkdownIt from 'markdown-it';
 import { useMemo } from 'react';
 
-const markdown = new MarkdownIt({ html: false, breaks: true, linkify: true });
+const markdown = new MarkdownIt({
+  html: false,
+  breaks: true,
+  linkify: true,
+  highlight: highlightCode,
+});
 
 /** 将后端标准化后的安全 Markdown 渲染为待办描述，不直接执行来源 HTML。 */
 export function TodoDescription({ content, clamped }: { content: string; clamped: boolean }) {

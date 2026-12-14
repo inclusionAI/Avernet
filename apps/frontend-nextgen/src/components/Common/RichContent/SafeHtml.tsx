@@ -86,6 +86,25 @@ function isBlankHeading(element: HTMLElement): boolean {
   );
 }
 
+/** 与 sanitizeMarkdownHtml 保持同一份白名单：只放行 hljs-* / language-* 前缀的类名。 */
+const SAFE_CLASS_RE = /^(?:hljs-[a-z0-9_-]+|language-[a-z0-9_+#.-]+)$/i;
+const TABLE_ALIGN_DECLARATION_RE = /^text-align\s*:\s*(left|center|right)$/i;
+
+function safeClassName(value: string | null): string | undefined {
+  if (!value) return undefined;
+  const kept = value.split(/\s+/).filter((token) => SAFE_CLASS_RE.test(token));
+  return kept.length ? kept.join(' ') : undefined;
+}
+
+function safeTableAlignStyle(tagName: string, value: string | null): CSSProperties | undefined {
+  if ((tagName !== 'th' && tagName !== 'td') || !value) return undefined;
+  for (const declaration of value.split(';')) {
+    const match = declaration.trim().match(TABLE_ALIGN_DECLARATION_RE);
+    if (match) return { textAlign: match[1].toLowerCase() as CSSProperties['textAlign'] };
+  }
+  return undefined;
+}
+
 function renderSafeNode(
   node: Node,
   key: string,
@@ -115,6 +134,7 @@ function renderSafeNode(
 
   const props: {
     key: string;
+    className?: string;
     title?: string;
     href?: string;
     rel?: string;
@@ -124,6 +144,10 @@ function renderSafeNode(
     loading?: string;
     style?: CSSProperties;
   } = { key };
+  const className = safeClassName(element.getAttribute('class'));
+  if (className) props.className = className;
+  const alignStyle = safeTableAlignStyle(tagName, element.getAttribute('style'));
+  if (alignStyle) props.style = alignStyle;
   const title = element.getAttribute('title');
   if (title) props.title = title;
 
@@ -147,7 +171,7 @@ function renderSafeNode(
 
   if (richText) {
     const style = parseRichTextStyle(element.getAttribute('style'));
-    if (style) props.style = style;
+    if (style) props.style = { ...(props.style ?? {}), ...style };
   }
 
   return VOID_TAGS.has(tagName) ? createElement(tagName, props) : createElement(tagName, props, children);

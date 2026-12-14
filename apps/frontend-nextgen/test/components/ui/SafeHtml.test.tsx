@@ -102,6 +102,26 @@ describe('SafeHtml richText 模式', () => {
     expect(container.querySelector('p[style]')).toBeNull();
   });
 
+  it('renders allowlisted highlight classes and table alignment without leaking other attributes', () => {
+    const { container } = render(
+      <SafeHtml
+        html={
+          '<pre><code class="language-js"><span class="hljs-keyword evil" onclick="alert(1)">const</span></code></pre>' +
+          '<table><tr><th style="text-align:center;color:red">A</th></tr></table>'
+        }
+      />,
+    );
+
+    const token = container.querySelector('span');
+    expect(token).toHaveClass('hljs-keyword');
+    expect(token).not.toHaveClass('evil');
+    expect(token).not.toHaveAttribute('onclick');
+    expect(container.querySelector('code')).toHaveClass('language-js');
+    const th = container.querySelector('th') as HTMLTableCellElement;
+    expect(th.style.textAlign).toBe('center');
+    expect(th.style.color).toBe('');
+  });
+
   it('prunes whitespace-only headings in richText mode', () => {
     const { container } = render(
       <SafeHtml richText html={'<h2>&nbsp;</h2><h2><span>【20260101】</span></h2>'} />,
@@ -131,9 +151,30 @@ describe('host-owned sanitizers', () => {
     expect(root.querySelector('a')?.hasAttribute('href')).toBe(false);
   });
 
-  it('keeps rich formatting attributes separate from markdown attributes', () => {
-    const html = '<span class="md" style="color:red" data-secret="x">text</span>';
-    expect(sanitizeMarkdownHtml(html)).toBe('<span class="md">text</span>');
+  it('keeps only allowlisted highlight classes in markdown mode and rich attributes in rich mode', () => {
+    const html = '<span class="hljs-keyword md" style="color:red" data-secret="x">text</span>';
+    expect(sanitizeMarkdownHtml(html)).toBe('<span class="hljs-keyword">text</span>');
     expect(sanitizeRichHtml(html)).toBe('<span style="color:red">text</span>');
+  });
+
+  it('keeps highlight token classes and table alignment while stripping other classes, styles and attributes', () => {
+    const html = [
+      '<pre><code class="language-js extra">',
+      '<span class="hljs-keyword evil" onclick="alert(1)" style="color:red">const</span>',
+      '</code></pre>',
+      '<table><thead><tr><th style="text-align:center">A</th></tr></thead>',
+      '<tbody><tr><td style="color:red" onmouseover="alert(2)">B</td></tr></tbody></table>',
+    ].join('');
+    const root = document.createElement('div');
+    root.innerHTML = sanitizeMarkdownHtml(html);
+
+    expect(root.querySelector('code')?.getAttribute('class')).toBe('language-js');
+    const token = root.querySelector('span');
+    expect(token?.getAttribute('class')).toBe('hljs-keyword');
+    expect(token?.hasAttribute('onclick')).toBe(false);
+    expect(token?.hasAttribute('style')).toBe(false);
+    expect(root.querySelector('th')?.getAttribute('style')).toBe('text-align:center');
+    expect(root.querySelector('td')?.hasAttribute('style')).toBe(false);
+    expect(root.querySelector('td')?.hasAttribute('onmouseover')).toBe(false);
   });
 });

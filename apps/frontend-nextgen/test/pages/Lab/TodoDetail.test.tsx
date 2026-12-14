@@ -336,7 +336,9 @@ describe('TodoDetailPage', () => {
     const description = summary.querySelector('.todo-description') as HTMLElement;
     expect(description).toHaveClass('markdown-body');
     expect(within(summary).getByRole('table')).toBeInTheDocument();
-    expect(summary.querySelector('pre code')).toHaveTextContent('def hello():');
+    const codeBlock = summary.querySelector('code.language-python');
+    expect(codeBlock).toHaveTextContent('def hello():');
+    expect(codeBlock?.querySelector('.hljs-keyword')).toHaveTextContent('def');
     expect(summary.querySelector('blockquote')).toHaveTextContent('引用内容');
     const link = within(summary).getByRole('link', { name: '官网' });
     expect(link).toHaveAttribute('href', 'https://example.com');
