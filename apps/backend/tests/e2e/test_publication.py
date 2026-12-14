@@ -46,6 +46,7 @@ def test_publication_approval_policy(service_bot, api, sim_api, e2e_recorder):
         "POST /openapi/v1/bots/{bot_id}/lifecycle/offline",
         "POST /openapi/v1/bots/{bot_id}/lifecycle/cancel-staging",
         "POST /openapi/v1/bots/{bot_id}/lifecycle/advance",
+        "POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve-next-batch",
         "GET /openapi/v1/bots/{bot_id}/lifecycle",
     ],
     summary="Reject out-of-order release commands on a fresh service bot and preserve its version cards",
@@ -60,6 +61,7 @@ def test_unpublished_transition_guards(service_bot, api, sim_api, e2e_recorder):
         ]
 
     before = states()
+    assert before, "service Bot should expose its initial draft publication"
     for action, body in (
         ("restart", {"stage": "online"}),
         ("retry", None),
@@ -69,6 +71,11 @@ def test_unpublished_transition_guards(service_bot, api, sim_api, e2e_recorder):
     ):
         api("POST", path + "/" + action, 409, body=body)
         e2e_recorder.expect("cards after " + action, states(), before)
+    # The manual batch gate is meaningless before an online workflow exists: a
+    # draft publication carries no publish_mode=manual ext, so BaaS is never
+    # asked and the gate refuses with a conflict instead of approving anything.
+    api("POST", f"{path}/{before[0][0]}/approve-next-batch", 409)
+    e2e_recorder.expect("cards after approve-next-batch", states(), before)
 
 
 @e2e_case(
