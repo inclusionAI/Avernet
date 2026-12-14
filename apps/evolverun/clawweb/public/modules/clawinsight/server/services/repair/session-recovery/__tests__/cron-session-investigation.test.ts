@@ -98,6 +98,17 @@ it("does not deliver into an executing Cron even when its conversation is alread
   expect(runtime.sendMessage).not.toHaveBeenCalled();
 });
 
+it("reports a later Cron run as a delivery conflict without recommending an original-run wait", async () => {
+  running();
+  const id = await createCron({ fault_at_ms: now - 60000 });
+  const result = await agent.retryMessage((await tasks.find(id))!, {
+    clientRequestId: "send-later", purpose: "Continue original", message: "Continue",
+  });
+  expect(result).toMatchObject({ status: "failed", result: { dispatched: false,
+    error: { code: "cron_run_running", message: expect.stringContaining("后续轮次") } } });
+  expect(runtime.sendMessage).not.toHaveBeenCalled();
+});
+
 it("retains one five-minute pre-intervention window through repeated reports and hands off without an effect claim", async () => {
   running();
   const id = await createCron(), first = await readRunning(id, "running-1"), startedAt = now;
