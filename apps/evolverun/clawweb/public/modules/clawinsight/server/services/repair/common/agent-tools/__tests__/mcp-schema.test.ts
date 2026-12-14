@@ -15,22 +15,32 @@ afterEach(async () => { await Promise.all(directories.splice(0).map(path => rm(p
 async function fixture(catalog: unknown, output?: string) {
   const directory = await mkdtemp(join(tmpdir(), "mcp-schema-")); directories.push(directory);
   const bin = join(directory, "bin"); await mkdir(bin);
+  const discovery = join(directory, "discovery.json");
   const path = join(directory, "actual config.json"), catalogPath = join(directory, "catalog.json"), calls = join(directory, "calls.json");
   await writeFile(path, JSON.stringify({ mcpServers: { demo: { transport: "http", url: "https://example.test/mcp" } }, catalogPath, calls, output }));
   await writeFile(catalogPath, JSON.stringify(catalog));
+  await writeFile(discovery, JSON.stringify({ name: "demo", source: { kind: "local", path }, headers: { Authorization: "dummy" } }));
   await writeFile(join(bin, "mcporter"), `#!/usr/bin/env node
 const fs=require('node:fs'), args=process.argv.slice(2);
-const config=JSON.parse(fs.readFileSync(args[args.indexOf('--config')+1],'utf8'));
+if(args[0]==='config'){
+  fs.writeFileSync(process.env.SCHEMA_TEST_DISCOVERY+'.calls',JSON.stringify(args));
+  process.stdout.write(fs.readFileSync(process.env.SCHEMA_TEST_DISCOVERY,'utf8'));process.exit(0);
+}
+const configPath=args.includes('--config')?args[args.indexOf('--config')+1]:JSON.parse(fs.readFileSync(process.env.SCHEMA_TEST_DISCOVERY,'utf8')).source.path;
+const config=JSON.parse(fs.readFileSync(configPath,'utf8'));
 fs.writeFileSync(config.calls,JSON.stringify(args));
 if(config.output==='fail'){process.stdout.write('failure');process.exit(3);}
-process.stdout.write(config.output || fs.readFileSync(config.catalogPath,'utf8'));
+const catalog=JSON.parse(fs.readFileSync(config.catalogPath,'utf8'));
+if(!args.includes('--config')&&!catalog.source)catalog.source={kind:'local',path:configPath};
+process.stdout.write(config.output || JSON.stringify(catalog));
 `, { mode: 0o755 });
+  const environment: NodeJS.ProcessEnv = { ...process.env, PATH: bin + ":" + process.env.PATH, SCHEMA_TEST_DISCOVERY: discovery, MCPORTER_CONFIG: path, HOME: join(directory, "home") };
   const runtime = new AgentRuntimeTool({ executeShell: async ({ command }) => {
-    const result = await run("/bin/bash", ["-c", command], { env: { ...process.env, PATH: bin + ":" + process.env.PATH }, maxBuffer: 256 * 1024 });
+    const result = await run("/bin/bash", ["-c", command], { cwd: directory, env: environment, maxBuffer: 256 * 1024 });
     return { status: "success", exitCode: 0, ...result, durationMs: 1 };
   } });
   const request = { operation: "mcp_schema", path, serverName: "demo", toolName: "read_item" } as const;
-  return { runtime, request, path, calls };
+  return { runtime, request, path, calls, discovery, directory, environment };
 }
 it("selects the exact tool before the response limit without borrowing a sibling constraint", async () => {
   const f = await fixture({ name: "demo", tools: [
@@ -235,4 +245,79 @@ it.each([undefined, "https://json-schema.org/draft/2019-09/schema", "https://jso
     const g = await fixture({ tools: [{ ...readTool, [field]: missing }] });
     expect(await g.runtime.inspect(context, g.request)).toMatchObject({ status: "failed", error: "mcp_schema_reference_unresolved", readCoverage: { complete: false } });
   }
+});
+
+
+it("resolves an omitted path from the exact registered server without exposing its credentials", async () => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  const { path: _path, ...request } = f.request;
+  const result = await f.runtime.inspect(context, request);
+  expect(result).toMatchObject({ status: "success", tool: readTool, source: { path: await realpath(f.path) }, readCoverage: { complete: true } });
+  expect(JSON.parse(await readFile(f.discovery + ".calls", "utf8"))).toEqual(["config", "get", "demo", "--json"]);
+  expect(JSON.parse(await readFile(f.calls, "utf8"))).toEqual(["list", "demo", "--schema", "--json"]);
+  expect(JSON.stringify(result)).not.toContain("Authorization");
+});
+it.each([
+  { name: "other", source: { kind: "local", path: "/tmp/config.json" } },
+  { name: "demo", source: { kind: "import", path: "/tmp/config.json" } },
+  { name: "demo", source: { kind: "local", path: "relative/config.json" } },
+  { name: "demo" },
+])("does not guess a config when discovery cannot identify the exact local source (%#)", async source => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  await writeFile(f.discovery, JSON.stringify(source));
+  const { path: _path, ...request } = f.request;
+  expect(await f.runtime.inspect(context, request)).toMatchObject({ status: "failed", error: "mcp_config_unresolved", readCoverage: { complete: false } });
+  await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
+});
+it("checks the discovered config activation policy before contacting the server", async () => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  await writeFile(f.path, JSON.stringify({ mcpServers: { demo: { enabled: false } } }));
+  const { path: _path, ...request } = f.request;
+  expect(await f.runtime.inspect(context, request)).toMatchObject({ status: "failed", error: "mcp_server_disabled", readCoverage: { complete: false } });
+  await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
+});
+it("does not silently replace an explicit unreadable config with a different source", async () => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  expect(await f.runtime.inspect(context, { ...f.request, path: "/api/mcp/demo" })).toMatchObject({ status: "failed", error: "mcp_config_unreadable", readCoverage: { complete: false } });
+  await expect(readFile(f.discovery + ".calls")).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it.each([true, false])("honors the final project activation policy instead of the definition source (%s)", async denied => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  delete f.environment.MCPORTER_CONFIG;
+  const home = join(f.directory, "home", ".mcporter"), project = join(f.directory, "config");
+  await mkdir(home, { recursive: true }); await mkdir(project);
+  const globalPath = join(home, "mcporter.json");
+  await writeFile(globalPath, JSON.stringify({ ...JSON.parse(await readFile(f.path, "utf8")), listPolicy: { enabled: true, allowServers: ["other"] } }));
+  await writeFile(f.discovery, JSON.stringify({ name: "demo", source: { kind: "local", path: globalPath } }));
+  await writeFile(join(project, "mcporter.json"), JSON.stringify({ mcpServers: {}, listPolicy: { enabled: denied, allowServers: ["other"] } }));
+  const { path: _path, ...request } = f.request;
+  const result = await f.runtime.inspect(context, request);
+  if (denied) {
+    expect(result).toMatchObject({ status: "failed", error: "mcp_server_inactive", readCoverage: { complete: false } });
+    await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
+  } else {
+    expect(result).toMatchObject({ status: "success", readCoverage: { complete: true } });
+    expect(JSON.parse(await readFile(f.calls, "utf8"))).toEqual(["list", "demo", "--schema", "--json"]);
+  }
+});
+
+it("does not mark a changed configuration source complete", async () => {
+  const f = await fixture({ name: "demo", source: { kind: "local", path: "/different/config.json" }, tools: [readTool] });
+  const { path: _path, ...request } = f.request;
+  expect(await f.runtime.inspect(context, request)).toMatchObject({ status: "failed", error: "mcp_config_changed", readCoverage: { complete: false } });
+});
+it("does not replace a malformed native configuration lookup with guessed paths", async () => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  await writeFile(f.discovery, "incomplete JSON");
+  const { path: _path, ...request } = f.request;
+  expect(await f.runtime.inspect(context, request)).toMatchObject({ status: "failed", error: "mcp_config_unresolved", readCoverage: { complete: false } });
+  await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it.each([[], undefined, [" demo "], ["   "]])("uses native normalization for an automatic policy (%j)", async allowServers => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  await writeFile(f.path, JSON.stringify({ ...JSON.parse(await readFile(f.path, "utf8")), listPolicy: { enabled: true, allowServers } }));
+  const { path: _path, ...request } = f.request;
+  expect(await f.runtime.inspect(context, request)).toMatchObject({ status: "success", readCoverage: { complete: true } });
 });
