@@ -10,7 +10,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-GOLDEN-C2-READBACK-001",
     suite="backend-c2-readback-golden",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots",
         "POST /openapi/v1/bots/with-manifest",

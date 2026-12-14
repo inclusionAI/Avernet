@@ -11,7 +11,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-GOLDEN-AUTH-001",
     suite="backend-auth-golden",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/spaces/create",
         "POST /openapi/v1/bots/spaces/{space_id}/members",

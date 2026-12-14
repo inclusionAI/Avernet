@@ -11,7 +11,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-GOLDEN-SKILL-CENTER-001",
     suite="backend-skill-center-golden",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/skills/repository",
         "GET /openapi/v1/bots/skills/repository/{skill_id}",
