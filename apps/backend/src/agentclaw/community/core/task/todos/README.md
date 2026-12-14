@@ -360,10 +360,9 @@ directly. The Product Collet and gate-failure schedulers therefore do not call t
 Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
 start and advance the runtime while remaining the Human owner. After an automatic
 import creates the Todo, Backend best-effort adds that owner as a plain Space
-member through the trusted internal `ensure_plain_member` capability. This
-system action does not borrow or check the rule creator's Space role. An
-already-active member is left unchanged; a missing or inactive owner enters as
-`MEMBER`. Membership failure is logged without changing the successful Todo
+member through the existing Space member service, using the auto-import rule
+creator as the authorized Space administrator. An already-active member is left
+unchanged, and membership failure is logged without changing the successful Todo
 import or its checkpoint.
 
 Todo and source binding are inserted in one database transaction. A friendly
