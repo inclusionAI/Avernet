@@ -27,6 +27,9 @@ def wait_cache_window(seconds):
     layer="simulator",
     state="draft",
     covers=[
+        "POST /api/v1/system-configs",
+        "GET /api/v1/system-configs/{conf_key}",
+        "DELETE /api/v1/system-configs/{conf_key}",
         "POST /api/v1/bot-qpm",
         "GET /api/v1/bot-qpm/{bot_id}",
         "DELETE /api/v1/bot-qpm/{bot_id}",
@@ -107,6 +110,35 @@ def test_concurrency_abort_and_policy(
         result = wait_for_execution(backend, call, path, app_headers)
         pending = False
         return result
+
+    # Only this disposable Bot enters the QPM-enforcing queue dispatcher.
+    route_key = "bot_run.dispatcher_route." + bot_id
+    route_path = "/api/v1/system-configs/" + route_key
+    missing_route = expect_json(simulator_baas("GET", route_path), 404)
+    assert missing_route["detail"]["error_code"] == "CONFIG_NOT_FOUND"
+    expect_json(
+        simulator_baas(
+            "POST",
+            "/api/v1/system-configs",
+            json={
+                "conf_key": route_key,
+                "conf_value": "QueueTaskMessageDispatcher",
+                "name": "Golden policy temporary Bot route",
+            },
+        ),
+        201,
+    )
+
+    def cleanup_route():
+        expect_json(simulator_baas("DELETE", route_path))
+        missing = expect_json(simulator_baas("GET", route_path), 404)
+        assert missing["detail"]["error_code"] == "CONFIG_NOT_FOUND"
+
+    resource_registry.register("Golden dispatcher route", route_key, cleanup_route)
+    route = expect_json(simulator_baas("GET", route_path))["data"]
+    e2e_recorder.expect(
+        "temporary Bot queue route", route["conf_value"], "QueueTaskMessageDispatcher"
+    )
 
     # This Bot was created by this test; a pre-existing QPM row is a failure,
     # rather than permission to overwrite someone else's configuration.

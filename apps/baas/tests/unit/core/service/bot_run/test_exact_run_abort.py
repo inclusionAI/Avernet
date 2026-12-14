@@ -1,0 +1,242 @@
+"""Exact run cancellation across durable queue and local dispatch paths."""
+
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from secbaas.community.api.sse import StreamChunk
+from secbaas.community.core.service.bot_run._abort_service import (
+    DefaultBotRunAbortService,
+)
+from secbaas.community.core.service.bot_run._chat_errors import BotSessionError
+from secbaas.community.core.service.bot_run._run_outcome import (
+    StreamRunOutcomeTracker,
+    record_run_failure,
+)
+from secbaas.community.core.service.bot_run._task_message_dispatcher import (
+    TaskMessageDispatcher,
+)
+
+from .test_worker import (
+    _CompletingExecutor,
+    _worker,
+)
+from .test_worker import (
+    _mock_db_manager as _mock_db_manager,
+)
+from .test_worker import (
+    db as db,
+)
+from .test_worker import (
+    queue as queue,
+)
+from .test_worker import (
+    repo as repo,
+)
+from .test_worker_abort import _insert_with_session
+
+
+@pytest.mark.parametrize("status", ["PENDING", "RUNNING"])
+async def test_exact_queue_abort_preserves_sibling_and_terminal(repo, queue, status):
+    target = _insert_with_session(repo, queue, "bot", "shared-session")
+    sibling = _insert_with_session(repo, queue, "bot", "shared-session")
+    repo.update_status(target, status)
+    notifier = AsyncMock(side_effect=RuntimeError("engine unavailable"))
+    worker = _worker(
+        queue, repo, _CompletingExecutor(repo), engine_abort_notifier=notifier
+    )
+    await worker.abort_run(target)
+    await worker.abort_run(target)
+    assert repo.get_by_run_id(target).status == "ABORTED"
+    assert queue.get_by_run_id(target).status == "DONE"
+    assert queue.is_abort_requested(target)
+    assert repo.get_by_run_id(sibling).status == "PENDING"
+    assert queue.get_by_run_id(sibling).status == "PENDING"
+    # Pending work must not send a session-scoped engine abort.
+    assert notifier.await_count == (1 if status == "RUNNING" else 0)
+    repo.update_status(target, "RUNNING")
+    repo.update_status(target, "COMPLETED")
+    repo.update_result(target, "late completion", None)
+    assert repo.get_by_run_id(target).status == "ABORTED"
+
+
+async def test_exact_abort_cancels_queue_owner(repo, queue):
+    target = _insert_with_session(repo, queue, "bot", "session")
+    queue.claim_pending_by_bot("bot", "worker-1")
+    task = asyncio.create_task(asyncio.Event().wait())
+    worker = _worker(queue, repo, _CompletingExecutor(repo))
+    worker._running_tasks[target] = task
+    await worker.abort_run(target)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+
+@pytest.mark.parametrize("request_type", ["send", "inject"])
+@pytest.mark.parametrize("remote", [False, True])
+async def test_nonqueue_abort_cancels_exact_task(repo, queue, request_type, remote):
+    repo.insert_run(
+        run_id="local",
+        bot_id="bot",
+        api_key_prefix="dummy",
+        message_long="hello",
+        metadata={"session_id": "shared"},
+    )
+    repo.insert_run(
+        run_id="sibling",
+        bot_id="bot",
+        api_key_prefix="dummy",
+        message_long="other",
+        metadata={"session_id": "shared"},
+    )
+    started = asyncio.Event()
+
+    async def block(**kwargs):
+        started.set()
+        await asyncio.Event().wait()
+
+    bot_service = MagicMock(
+        send_message=AsyncMock(side_effect=block),
+        inject_message=AsyncMock(side_effect=block),
+    )
+    dispatcher = TaskMessageDispatcher(repo)
+    method = (
+        dispatcher.dispatch_send
+        if request_type == "send"
+        else dispatcher.dispatch_inject
+    )
+    kwargs = {"timeout": 30} if request_type == "send" else {}
+    await method(
+        bot_service=bot_service,
+        run_id="local",
+        session_id="shared",
+        message="hello",
+        binding_info=MagicMock(),
+        **kwargs,
+    )
+    await started.wait()
+    task = dispatcher._tasks["local"]
+    worker = _worker(queue, repo, _CompletingExecutor(repo))
+    # A different API instance has no local task reference; durable polling cancels it.
+    cancel = (lambda run_id: None) if remote else dispatcher.cancel_run
+    service = DefaultBotRunAbortService(worker, cancel)
+    await service.abort_run("local")
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(asyncio.shield(task), 3)
+    await asyncio.sleep(0)
+    assert repo.get_by_run_id("local").status == "ABORTED"
+    assert repo.get_by_run_id("sibling").status == "PENDING"
+    assert dispatcher._tasks == {}
+
+
+async def test_exact_abort_propagates_persistence_failure(repo, queue):
+    target = _insert_with_session(repo, queue, "bot", "session")
+    worker = _worker(queue, repo, _CompletingExecutor(repo))
+    repo.update_aborted = MagicMock(side_effect=RuntimeError("write failed"))
+    with pytest.raises(RuntimeError, match="write failed"):
+        await worker.abort_run(target)
+    assert queue.get_by_run_id(target).status == "PENDING"
+
+
+def test_engine_abort_outcome_is_not_completion():
+    repository = MagicMock()
+    record_run_failure(
+        repository, "run", BotSessionError("cancelled", ws_error_code="BOT_RUN_ABORTED")
+    )
+    repository.update_aborted.assert_called_once_with("run", "cancelled")
+    tracker = StreamRunOutcomeTracker()
+    tracker.observe(StreamChunk(type="aborted", content="cancelled"))
+    tracker.finalize(repository, "stream", extra=None)
+    repository.update_aborted.assert_called_with("stream", "cancelled")
+    repository.update_result.assert_not_called()
+
+
+async def test_bot_claim_lock_prevents_overlapping_claims(repo, queue):
+    """A second claimant cannot enter count/update while the Bot lock is held."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    target = _insert_with_session(repo, queue, "bot-1", "session")
+    held = {"bot-run-claim:bot-1"}
+    entered = []
+
+    class Locks:
+        @contextmanager
+        def try_lock(self, *, lock_name, **kwargs):
+            acquired = lock_name not in held
+            if acquired:
+                held.add(lock_name)
+            try:
+                yield SimpleNamespace(acquired=acquired)
+            finally:
+                if acquired:
+                    held.remove(lock_name)
+
+    original_claim = queue.claim_pending_by_bot
+
+    def guarded_claim(*args, **kwargs):
+        assert "bot-run-claim:bot-1" in held
+        entered.append(args)
+        return original_claim(*args, **kwargs)
+
+    queue.claim_pending_by_bot = guarded_claim
+    worker = _worker(queue, repo, _CompletingExecutor(repo), lock_service=Locks())
+    assert await worker._tick() == 0
+    assert entered == []
+    assert queue.get_by_run_id(target).status == "PENDING"
+    held.clear()
+    assert await worker._tick() == 1
+    assert queue.get_by_run_id(target).status == "RUNNING"
+    await asyncio.gather(*worker._running_tasks.values())
+    assert queue.get_by_run_id(target).status == "DONE"
+
+
+async def test_pending_local_abort_never_calls_engine(repo, queue):
+    repo.insert_run(
+        run_id="pending",
+        bot_id="bot",
+        api_key_prefix="dummy",
+        message_long="hello",
+        metadata={"session_id": "shared"},
+    )
+    bot_service = MagicMock(send_message=AsyncMock())
+    dispatcher = TaskMessageDispatcher(repo)
+    await dispatcher.dispatch_send(
+        bot_service=bot_service,
+        run_id="pending",
+        session_id="shared",
+        message="hello",
+        binding_info=MagicMock(),
+        timeout=30,
+    )
+    task = dispatcher._tasks["pending"]
+    notifier = AsyncMock()
+    worker = _worker(
+        queue, repo, _CompletingExecutor(repo), engine_abort_notifier=notifier
+    )
+    service = DefaultBotRunAbortService(worker, dispatcher.cancel_run)
+    await service.abort_run("pending")
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert repo.get_by_run_id("pending").status == "ABORTED"
+    bot_service.send_message.assert_not_awaited()
+    notifier.assert_not_awaited()
+
+
+async def test_aborted_stream_stops_and_nonstream_raises():
+    from secbaas.community.core.service.bot_run._async_chat_client import (
+        AsyncChatClient,
+    )
+    from secbaas.community.core.service.bot_run._session_state import SessionState
+
+    state = SessionState()
+    state.state = "aborted"
+    with pytest.raises(BotSessionError) as error:
+        AsyncChatClient._raise_terminal_error(state, "session")
+    assert error.value.ws_error_code == "BOT_RUN_ABORTED"
+    chunks = asyncio.Queue()
+    chunks.put_nowait(StreamChunk(type="aborted", content="stopped"))
+    chunks.put_nowait(StreamChunk(type="final", content="late"))
+    result = [chunk async for chunk in AsyncChatClient._drain_stream_queue(chunks, 1)]
+    assert [chunk.type for chunk in result] == ["aborted"]
+    assert chunks.qsize() == 1

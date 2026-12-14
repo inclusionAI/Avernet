@@ -151,3 +151,28 @@ The community suite uses real loopback TCP for streaming, errors, cancellation
 and HITL; it needs permission to bind local ports. Buffered ASGI transport is
 not an equivalent streaming-timing test. Unit/architecture suites require no
 external services. The full Singlebox product gate remains a separate check.
+
+## Run cancellation boundary
+
+Engine notification alone cannot settle a durable Run. After ownership validation,
+`POST /openapi/v1/runs/{run_id}/abort` delegates exactly that ID to
+`BotRunAbortService.abort_run`; it never expands cancellation to a session query.
+The worker conditionally marks PENDING/RUNNING results ABORTED, writes the queue
+abort signal, finishes queue work and cancels its local task. The service also
+cancels the default dispatcher's task by ID; other instances observe ABORTED via
+its one-second durable-state poll. Persistence failures propagate to the API.
+Repeated cancellation is safe, and late status/result writes cannot replace a
+terminal result. Pending work does not notify the engine because another run may
+currently own the same session.
+
+`BotRunner.abort` remains a best-effort engine notifier. A received chat
+`state=aborted` settles the facade waiter and emits an `aborted` terminal chunk;
+both ordinary and streaming dispatch preserve ABORTED instead of completing it.
+Queue workers serialize each Bot's count-and-claim operation with the existing
+distributed lock, so different pending candidates cannot race past its concurrency
+limit. The temporary Golden policy Bot explicitly selects
+`bot_run.dispatcher_route.<bot_id>=QueueTaskMessageDispatcher` and deletes that
+configuration during registry cleanup; global routing defaults remain unchanged.
+
+Regression evidence: `tests/unit/core/service/bot_run/test_exact_run_abort.py`,
+`test_async_chat_events.py`, and `tests/e2e/contracts/test_runtime_policy_golden.py`.

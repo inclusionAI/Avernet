@@ -210,12 +210,16 @@ class BotHttpConnInfoDispatcher(Protocol):
 
 @runtime_checkable
 class BotRunAbortService(Protocol):
-    """Abort the running runs for a bot/session pair.
+    """Transport-neutral cancellation by exact run ID or bot/session pair.
 
-    This is the transport-neutral run-cancellation surface. Callers resolve
-    their own message/run identity, then delegate cancellation by these two
-    domain dimensions.
+    Callers validate ownership before delegating cancellation. Exact run
+    cancellation also includes pending work; session cancellation retains
+    its existing running-only semantics.
     """
+
+    async def abort_run(self, run_id: str) -> None:
+        """Idempotently cancel exactly one run after caller ownership validation."""
+        ...
 
     async def abort_runs_by_session(
         self, session_id: str, bot_id: str

@@ -77,7 +77,10 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
         log.info("update_status: run_id=%s, status=%s", run_id, status)
         from sqlalchemy import func
 
-        self._session.query(BotRunModel).filter(BotRunModel.run_id == run_id).update(
+        self._session.query(BotRunModel).filter(
+            BotRunModel.run_id == run_id,
+            BotRunModel.status.in_(("PENDING", "RUNNING")),
+        ).update(
             {"status": status, "error_code": None, "gmt_modified": func.now()},
             synchronize_session=False,
         )
