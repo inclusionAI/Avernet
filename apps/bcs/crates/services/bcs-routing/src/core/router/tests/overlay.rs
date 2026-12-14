@@ -496,3 +496,30 @@ async fn manager_worker_route_with_overlay_excludes_workers() {
     assert!(target_for(&decision, "worker1").is_none());
     assert!(target_for(&decision, "worker2").is_none());
 }
+
+#[tokio::test]
+async fn test_overlay_keeps_email_at_sign_and_routes_adjacent_mentions() {
+    let router = MessageRouter::new();
+    let session = create_overlay_test_session();
+    let overlay = vec![
+        ov_bot("driver", None, ActorStatus::Online),
+        ov_bot("bot_x", None, ActorStatus::Online),
+        ov_human("human_alice", ParticipantMode::Present, ActorStatus::Online),
+        ov_bot("sender", None, ActorStatus::Online),
+    ];
+
+    let d = router
+        .route_with_overlay(
+            &session,
+            "@Driver Bot@bot_x 请联系 ops@bot_x.example.com",
+            Some("sender"),
+            &overlay,
+        )
+        .await;
+
+    assert_eq!(d.mentions, vec!["driver".to_string(), "bot_x".to_string()]);
+    assert_eq!(d.cleaned_message, "Driver Botbot_x 请联系 ops@bot_x.example.com");
+    for target in &d.targets {
+        assert_eq!(target.delivery_type, DeliveryType::Send);
+    }
+}

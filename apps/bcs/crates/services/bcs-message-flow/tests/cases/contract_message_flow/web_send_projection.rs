@@ -516,6 +516,57 @@ async fn web_send_prefers_human_from_name_in_delivered_frame() {
 }
 
 #[tokio::test]
+async fn web_send_explicit_mention_keeps_email_at_sign_for_bots() {
+    let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
+    let flow = BcsMessageFlow::new(
+        support.group.clone(),
+        support.routing.clone(),
+        support.registry.clone(),
+        support.bot_delivery.clone(),
+        support.frontend_delivery.clone(),
+    );
+
+    flow.handle_web_send(WebSendCommand {
+        caller_execution: None,
+        caller_ingress: None,
+        speaking_lease: None,
+        caller: CallerContext::Human(HumanActor {
+            actor_id: "human_1".to_string(),
+            staff_no: "1".to_string(),
+        }),
+        group_id: "group-1".to_string(),
+        session_id: None,
+        from_actor_id: "human_1".to_string(),
+        from_name: Some("Human One".to_string()),
+        message: "@Driver 把报告发到 alice@example.com".to_string(),
+        mentions: vec!["bot-driver".to_string()],
+        attachments: None,
+        thinking: None,
+        idempotency_key: None,
+        source_im_message_id: None,
+        channel_sender_identity: None,
+        sender_conn_id: None,
+        provider_bypass_headers: Vec::new(),
+    })
+    .await
+    .unwrap();
+
+    let frames = support.bot_delivery.frames().await;
+    assert!(!frames.is_empty());
+    for frame in frames {
+        let BcsFrame::Request(req) = frame else {
+            panic!("expected request frame");
+        };
+        let params = req.params.as_ref().expect("params");
+        let text = params["message"]["content"][0]["text"]
+            .as_str()
+            .expect("text");
+        assert!(text.contains("Driver 把报告发到 alice@example.com"), "text: {text}");
+        assert!(!text.contains("@Driver"), "text: {text}");
+    }
+}
+
+#[tokio::test]
 async fn web_send_persists_raw_mention_text_while_bots_receive_cleaned_text() {
     let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
     let repo = Arc::new(RecordingMessageRepo::default());
