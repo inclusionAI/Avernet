@@ -71,6 +71,19 @@ async def trusted_collet_creator() -> AsyncIterator[None]:
         yield
 
 
+async def internal_rollout_reader() -> AsyncIterator[None]:
+    """Bind a fixed read actor for trusted deployment ingress, never claims.
+
+    Deployment must restrict the trusted product routes using this dependency.
+    It does not implement a network ACL. Tenant/environment and service G1 read
+    checks remain server-owned.
+    """
+    with actor_context_scope(
+        ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")
+    ):
+        yield
+
+
 router = APIRouter(
     prefix="/api/v1/collaboration/task/products",
     tags=["product-profiles"],
@@ -443,8 +456,10 @@ async def create_collet(
     return envelope(asdict(result), request)
 
 
-@_authenticated_routes.get(
-    "/collets/{collet_id}/rollouts", response_model=Envelope[RolloutQueryResponse]
+@router.get(
+    "/collets/{collet_id}/rollouts",
+    response_model=Envelope[RolloutQueryResponse],
+    dependencies=[Depends(internal_rollout_reader)],
 )
 @envelope_errors
 async def query_rollouts(
@@ -495,8 +510,10 @@ async def interactive(
     return envelope(asdict(result), request)
 
 
-@_authenticated_routes.get(
-    "/stages/{stage_rollout_id}/messages", response_model=Envelope[dict]
+@router.get(
+    "/stages/{stage_rollout_id}/messages",
+    response_model=Envelope[dict],
+    dependencies=[Depends(internal_rollout_reader)],
 )
 @envelope_errors
 async def stage_messages(

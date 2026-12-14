@@ -356,17 +356,22 @@ rewrite is performed.
 ## Stage rollout details
 
 `GET /api/v1/collaboration/task/context_collab/stages/{stage_rollout_id}/messages`
-exposes `ProductProfileServiceProtocol.query_stage_rollout_details`. It reuses the
-[existing product handler](../product_profiles.py) and the same authenticated
-human actor dependency as creation; the original
+exposes `ProductProfileServiceProtocol.query_stage_rollout_details` with the
+authenticated human actor dependency. The original
 `GET /api/v1/collaboration/task/products/stages/{stage_rollout_id}/messages`
-remains supported. `stage_rollout_id` identifies a persisted stage and must be a
-positive integer. The optional query parameter `limit` defaults to 50 and accepts
-integers from 1 through 200.
+also remains supported, but is reserved for deployment-network trusted callers:
+it resolves no login, Cookie, Bearer token or Gateway-signed principal and binds
+the fixed
+`ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")`.
+`stage_rollout_id` identifies a persisted stage and must be a positive integer.
+The optional query parameter `limit` defaults to 50 and accepts integers from 1
+through 200.
 
-Example request (using the normal authenticated internal HTTP session):
+Examples show the deployment-trusted original path and the authenticated
+internal alias:
 
 ```http
+GET /api/v1/collaboration/task/products/stages/3/messages?limit=50
 GET /api/v1/collaboration/task/context_collab/stages/3/messages?limit=50
 ```
 
@@ -403,25 +408,25 @@ exposes `ProductProfileServiceProtocol.interactive`. Both reuse the
 [existing product handlers](../product_profiles.py) and body guard, but their
 identity boundaries differ:
 
-- The **context-collab rollout GET only** does not resolve browser login or require
-  a Cookie. It is reserved for deployment-network trusted callers, including
+- Both Collet rollout query paths do not resolve browser login or require a
+  Cookie. They are reserved for deployment-network trusted callers, including
   planning Bots. Delivery binds the fixed
   `ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")`
   for the read, never a supplied identity or the persisted owner. Caller headers,
   cookies, query claims and ambient actors do not select the read principal.
   Service/repository G1 read authorization and tenant/environment isolation remain
   enforced; the task-local actor is restored on success and failure.
-- Interactive feedback, Profile creation, the `/context_collab/collets` alias and
-  Stage-message queries retain their authenticated human dependency. All original
-  `/products` routes except `POST /products/collets`, including `GET
-  /api/v1/collaboration/task/products/collets/{collet_id}/rollouts` and `POST
-  /api/v1/collaboration/task/products/rollouts/{rollout_id}/interactive`, remain
-  login-protected and supported. `POST /products/collets` uses the fixed trusted
-  create actor described in [Product creation](#product-creation).
+- Interactive feedback and Profile creation retain their authenticated human
+  dependency. The `/context_collab/collets` alias and context-collab Stage-message
+  query also retain that dependency. On the original `/products` surface,
+  `POST /collets`, `GET /collets/{collet_id}/rollouts` and
+  `GET /stages/{stage_rollout_id}/messages` replace login with fixed
+  deployment-network actors; `POST /rollouts/{rollout_id}/interactive`
+  remains login-protected.
 
-**Deployment ingress must restrict this no-login GET.** The route returns task
-content, execution inputs, evidence and errors; it must not be exposed as a public
-anonymous API. Its URL prefix is not a network ACL, and the application does not
+**Deployment ingress must restrict these no-login GETs.** They return task
+content, execution inputs, evidence and errors and must not be exposed as public
+anonymous APIs. Their URL prefixes are not network ACLs, and the application does not
 implement one. If an upstream gateway still requires login, its deployment rule
 must also be updated for this exact read route; removing the application dependency
 cannot bypass an upstream redirect. `collet_id` and `rollout_id` are positive integers.
@@ -627,11 +632,11 @@ for commit, replay, stage dispatch, Worker recovery and MultiRollout decisions.
 The original `POST /api/v1/collaboration/task/products/profiles` and
 `POST /api/v1/collaboration/task/products/collets` paths remain supported. The
 original rollout query, interactive and stage-detail product paths also remain
-supported. All path pairs use the same handlers, schemas and body limits. The
-context-collab rollout GET replaces login with a fixed deployment-network
-reader; its original `/products` counterpart remains login-protected. The
-original `POST /products/collets` replaces login with the fixed deployment-network
-create actor, while the `/context_collab/collets` alias remains authenticated.
+supported. All path pairs use the same handlers, schemas and body limits. Both rollout GET paths replace login with a fixed deployment-network reader. On
+the original `/products` surface, `POST /products/collets` and
+`GET /products/stages/{stage_rollout_id}/messages` also replace login with fixed
+deployment-network actors. The `/context_collab/collets` alias and context-collab
+Stage-message query remain authenticated.
 The original legacy context create/event/status routes are unchanged. The canonical
 product adapter also exposes `PATCH /products/profiles/{profile_id}` for
 Profile updates; it is not duplicated under this alias in this phase. There are
@@ -659,7 +664,7 @@ tests cover shared route registration on both faces, route-specific actor
 provenance, view-flag forwarding and strict-schema rejection before any service
 call. The [internal rollout-query integration tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_internal_rollout_query.py)
 exercise real DI/service/five-table SQL without login, including tenant/environment
-isolation, unchanged legacy login, G1 denial, validation/not-found errors and the
+isolation, no-login legacy rollouts, G1 denial, validation/not-found errors and the
 absence of persistence/provider side effects. Event-ingress tests use normal
 user authentication, real DI and the five-table SQLite repository, checking full
 event persistence, actual human caller provenance, same-caller replay, next-stage dispatch,
@@ -668,8 +673,9 @@ and removal of the old report route. Missing/malformed Bot signatures do not gat
 a normally authenticated user report; a Bot principal alone cannot replace login.
 
 Stage detail tests additionally cover shared route registration, OpenAPI limit
-bounds, authenticated actor restoration, actual message serialization, unbound
-sessions, domain/provider failures and real-service SQL not-found and non-owner access.
+bounds, route-specific actor restoration, actual message serialization, unbound
+sessions, domain/provider failures and real-service SQL not-found and non-owner
+access. The original product GETs also have direct no-login regression coverage.
 
 Object-file verification covers credential-free upload/download, fixed Task
 scope, Stage ID validation, removed legacy/credential inputs, binary download
@@ -708,9 +714,11 @@ Both bodies require nonempty `bot_id`, exact `task_id`, `attempt_id` and stable
 `request_id` (at most 128 characters). `collet_id` is optional: when omitted, the bridge
 resolves the server-owned Collet scope from the exact frozen task attempt. A supplied value
 remains accepted and must resolve to the same scope. Commands add `event` and structured
-`payload`. Events are `read_dependencies`, `report_final`, `report_error`, `propose_next`,
-`propose_finish`; existing relay permissions, coordinator rules, task/attempt fences,
-receipts and independent acceptance verification remain. `read_dependencies` additionally
+`payload`. Events are `read_dependencies`, `report_final`, `report_error`,
+`report_blocked`, `propose_next`, `propose_finish`; existing relay permissions,
+coordinator rules, task/attempt fences, receipts and independent acceptance
+verification remain. `report_blocked` requires exactly a bounded nonempty `reason`
+and records it with the `RUN_BLOCKED` task/stage state. `read_dependencies` additionally
 returns a validated task-context bundle containing the frozen handoff, current Stage
 Rollout, predecessor Stage Rollouts and current/root Collet Rollouts. Artifacts add `name`
 and nonempty UTF-8 `content` (32 KiB), returning immutable `artifact_id`/`content_hash`.

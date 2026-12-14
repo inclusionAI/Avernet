@@ -93,6 +93,26 @@ async def test_no_auth_artifact_report_and_replay(production, internal_client):
 
 
 @pytest.mark.asyncio
+async def test_no_auth_task_bridge_accepts_blocked_reports(production, internal_client):
+    h, client = production, internal_client
+    collet = await create(h, inline('single(candidates=["bot-a"])'))
+    d = active(h, collet)
+    payload = {
+        **identity(collet, d, request_id="blocked"),
+        "event": "report_blocked",
+        "payload": {"reason": "需要 Human 确认生产数据授权"},
+    }
+    response = client.post("/context/commands", json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {"accepted": True, "status": "RUN_BLOCKED"}
+    state = h.storage.read(collet.id, h.actor)
+    task = state.tasks[d["task_id"]]
+    stage = next(value for value in state.stages if value["id"] == d["stage_id"])
+    assert (task["status"], stage["status"]) == ("RUN_BLOCKED", "RUN_BLOCKED")
+    assert stage["error_msg"] == "需要 Human 确认生产数据授权"
+
+
+@pytest.mark.asyncio
 async def test_task_context_reverse_lookup_returns_stage_and_rollouts(
     production, internal_client
 ):

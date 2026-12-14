@@ -125,12 +125,12 @@ context retrieval/rendering and decision guidance:
   content is expanded as data, distinguishing historical feedback from the
   current request. The API's default remains `all_rollout=true` for history consumers;
   the skill explicitly requests the current-only view.
-- This context-collab GET is a **deployment-network trusted read**, with no browser
+- Both rollout GET paths are **deployment-network trusted reads**, with no browser
   login or Cookie required. Delivery binds a fixed system reader, retaining G1
-  read checks and tenant/environment isolation. Deployment must restrict this exact
-  route at ingress; it is not a public anonymous API, and an upstream gateway can
-  still reject a request before it reaches the application. The original `/products`
-  GET and interactive writes remain login-protected. See the
+  read checks and tenant/environment isolation. Deployment must restrict these exact
+  routes at ingress; they are not public anonymous APIs, and an upstream gateway can
+  still reject a request before it reaches the application. Interactive writes
+  remain login-protected. See the
   [delivery contract](../../../../adapters/http/task/context_collab/README.md#collet-rollout-queries-and-interactive-feedback).
   Deployment supplies the intended base URL; no browser cookie, token, private
   endpoint or external skill path is embedded in Avernet.
