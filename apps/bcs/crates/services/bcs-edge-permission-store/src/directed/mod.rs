@@ -3,7 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use bcs_edge_log_context::current_edge_log_context;
 use bcs_db_api::{DbError, DbPlugin, DbRow, DbSqlFlavor, DbStatement, DbTransactionParam as Param,
-    DbTransactionStep as Step, DbTransactionStepResult as StepResult};
+    DbTransactionStep as Step, DbTransactionStepResult as StepResult, DbValue};
 use bcs_service_api::{ServiceError, ServiceResult};
 use bcs_service_api::port::repo::directed_edge::DirectedEdgeRepoPort;
 use bcs_service_api::types::directed_edge::*;
@@ -35,14 +35,41 @@ impl DbDirectedEdgeStore {
         match self.flavor { DbSqlFlavor::Mysql => " FOR UPDATE", DbSqlFlavor::Sqlite => "" }
     }
 
-    /// Byte-exact identity on MySQL's case-insensitive default collation
-    /// (`utf8mb4_0900_ai_ci`), plain `=` on SQLite. The snapshot and the write
-    /// transaction share it so `env`/`bot_id` mean the same thing on both
-    /// sides: `env = 'test'` must never address `env = 'TEST'`.
-    fn exact_eq(&self, left: &str, right: &str) -> String {
+    /// Indexed point lookup followed by a byte-exact residual on MySQL.
+    /// The plain `=` keeps the column index usable (the write transaction runs
+    /// while holding Bot locks); the CAST only disambiguates case variants that
+    /// the default collation would collapse. Bind the plain value first, then
+    /// the exact one — see `point_params`.
+    fn point_lookup(&self, column: &str) -> String {
         match self.flavor {
-            DbSqlFlavor::Mysql => format!("CAST({left} AS BINARY) = CAST({right} AS BINARY)"),
+            DbSqlFlavor::Mysql => format!("{column} = ? AND CAST({column} AS BINARY) = CAST(? AS BINARY)"),
+            DbSqlFlavor::Sqlite => format!("{column} = ?"),
+        }
+    }
+
+    /// Column-to-column join with the same plain-then-exact shape, no binds.
+    fn join_lookup(&self, left: &str, right: &str) -> String {
+        match self.flavor {
+            DbSqlFlavor::Mysql => format!("{left} = {right} AND CAST({left} AS BINARY) = CAST({right} AS BINARY)"),
             DbSqlFlavor::Sqlite => format!("{left} = {right}"),
+        }
+    }
+
+    /// Parameters for one `point_lookup`, in placeholder order.
+    fn point_params(&self, value: &str) -> Vec<DbValue> {
+        match self.flavor {
+            DbSqlFlavor::Mysql => vec![DbValue::from(value), DbValue::from(value)],
+            DbSqlFlavor::Sqlite => vec![DbValue::from(value)],
+        }
+    }
+
+    /// Keep every profile status visible except the exact lowercase tombstone.
+    /// `utf8mb4_0900_ai_ci` makes 'DELETED' = 'deleted', so a plain `<>` would
+    /// still hide an unknown case variant before the parser can report it.
+    fn profile_status_visible(&self, column: &str) -> String {
+        match self.flavor {
+            DbSqlFlavor::Mysql => format!("NOT (CAST({column} AS BINARY) = CAST('deleted' AS BINARY))"),
+            DbSqlFlavor::Sqlite => format!("{column} <> 'deleted'"),
         }
     }
 
@@ -69,6 +96,7 @@ impl DbDirectedEdgeStore {
             ),
             DbSqlFlavor::Sqlite => ("", "", "", "", "p.id IS NULL OR p.bot_id <> g.to_id OR p.env <> g.env"),
         };
+        let (profile_visible, ref_visible) = (self.profile_status_visible("status"), self.profile_status_visible("p.status"));
         let mut bot_params = vec![self.env.clone().into(), c.from_bot_id.clone().into(), c.to_bot_id.clone().into()];
         let mut profile_params = vec![c.to_bot_id.clone().into(), self.env.clone().into()];
         let mut edge_params = vec![c.from_bot_id.clone().into(), c.to_bot_id.clone().into(), self.env.clone().into()];
@@ -87,7 +115,7 @@ impl DbDirectedEdgeStore {
             // Skip only the legitimate `deleted` history: an unknown status stays
             // visible so the row parser reports it instead of hiding the row.
             Step::Query(DbStatement::with_params(format!(
-                "SELECT * FROM permission_profiles WHERE bot_id = ? AND env = ? AND is_default = 1 AND status <> 'deleted'{profile_exact} LIMIT 2"), profile_params)),
+                "SELECT * FROM permission_profiles WHERE bot_id = ? AND env = ? AND is_default = 1 AND {profile_visible}{profile_exact} LIMIT 2"), profile_params)),
             // Select the current default, but keep broken references visible
             // even when the referenced profile is deleted or non-default.
             Step::Query(DbStatement::with_params(format!(
@@ -96,7 +124,7 @@ impl DbDirectedEdgeStore {
                     p.bot_id AS profile_bot, p.env AS profile_env, p.status AS profile_status \
                  FROM edge_grants g LEFT JOIN permission_profiles p ON p.id = g.grant_ref_id \
                  WHERE g.from_id = ? AND g.to_id = ? AND g.env = ? AND g.grant_kind = 'permission_profile'{edge_exact} \
-                   AND ({invalid_ref} OR (p.is_default = 1 AND p.status <> 'deleted')) LIMIT 2"), edge_params)),
+                   AND ({invalid_ref} OR (p.is_default = 1 AND {ref_visible})) LIMIT 2"), edge_params)),
         ];
         let results = self.db.transaction(steps).await.map_err(|e| self.db_error(c, "read", &e))?;
         let bots = rows(&results, 0)?;

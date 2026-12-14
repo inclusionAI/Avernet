@@ -179,8 +179,12 @@ print(json.dumps({
     # Read back the state the run actually holds; cancel never rewrites it.
     cancel_terminal=$(json_path "$RESPONSE" "run.status")
     case "$cancel_terminal" in
-        completed|failed|aborted) pass "cancelled state-machine run is terminal" ;;
-        *) fail "cancelled state-machine run is terminal (actual='$cancel_terminal')" ;;
+        completed|failed|aborted)
+            pass "cancelled state-machine run is terminal"
+            TESTS_PASSED=$((TESTS_PASSED + 1)) ;;
+        *)
+            fail "cancelled state-machine run is terminal (actual='$cancel_terminal')"
+            TESTS_FAILED=$((TESTS_FAILED + 1)) ;;
     esac
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
 
@@ -191,14 +195,23 @@ print(json.dumps({
         # the rerun started so the fixture cleanup stays deterministic.
         if [[ "$HTTP_STATUS" == "201" || "$HTTP_STATUS" == "200" ]]; then
             pass "user reruns a failed state-machine run"
+            TESTS_PASSED=$((TESTS_PASSED + 1))
         else
             fail "user reruns a failed state-machine run (status=${HTTP_STATUS})"
+            TESTS_FAILED=$((TESTS_FAILED + 1))
         fi
         TESTS_TOTAL=$((TESTS_TOTAL + 1))
+        # The route flattens the run view, so the new id lives at `run.run_id`
+        # (contract: collaboration_run_routes rerun cases), not `view.run_id`.
         local rerun_id
-        rerun_id=$(json_path "$RESPONSE" "view.run_id")
-        if [[ -n "$rerun_id" ]]; then
-            api_post "/state-machine-runs/${rerun_id}/cancel" '{"reason":"E2E rerun cleanup"}'
+        rerun_id=$(json_path "$RESPONSE" "run.run_id")
+        assert_not_empty "rerun returns the new run id" "$rerun_id"
+        [[ -n "$rerun_id" ]] || return
+        api_post "/state-machine-runs/${rerun_id}/cancel" '{"reason":"E2E rerun cleanup"}'
+        if [[ "$HTTP_STATUS" == "409" ]]; then
+            assert_status "rerun fixture was already converged before cleanup" "409"
+        else
+            require_status "rerun fixture is cancelled for cleanup" "200" || return
         fi
     else
         require_status "user cannot rerun a completed or aborted state-machine run" "409" || return

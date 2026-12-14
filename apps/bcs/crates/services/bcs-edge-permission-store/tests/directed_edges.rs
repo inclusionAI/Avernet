@@ -97,6 +97,27 @@ async fn deleted_default_profile_history_is_skipped_and_replaced() {
 }
 
 #[tokio::test]
+async fn case_variant_deleted_status_stays_visible_and_is_reported() {
+    // Only the exact lowercase tombstone is history. MySQL's default collation
+    // makes 'DELETED' = 'deleted', so a plain `<>` would hide this unknown value
+    // and report `absent` (the pre-fix behaviour). It must reach the parser and
+    // fail instead; SQLite proves the row is not filtered.
+    for variant in ["DELETED", "Deleted"] {
+        let (db, store) = fixture().await; let c = command("A","B");
+        store.execute(&c, DirectedEdgeAction::Grant).await.unwrap();
+        db.execute(DbStatement::new(format!("UPDATE permission_profiles SET status='{variant}'"))).await.unwrap();
+        for action in [DirectedEdgeAction::Get, DirectedEdgeAction::Revoke, DirectedEdgeAction::Grant] {
+            assert!(matches!(store.execute(&c, action).await, Err(ServiceError::InternalError(_))),
+                "{variant} must stay visible to the parser, not be filtered by {action:?}");
+        }
+        assert_eq!(count(db.as_ref(), "permission_profiles").await, 1, "{variant}: no replacement profile");
+        assert_eq!(count(db.as_ref(), "edge_grants").await, 1, "{variant}: no replacement edge");
+        let row = &db.query(DbStatement::new("SELECT status FROM permission_profiles")).await.unwrap()[0];
+        assert_eq!(row.get_string("status").unwrap().as_deref(), Some(variant));
+    }
+}
+
+#[tokio::test]
 async fn retired_endpoint_allows_revoke_and_read_but_never_grant() {
     let (db, store) = fixture().await; let c = command("A","B");
     store.execute(&c, DirectedEdgeAction::Grant).await.unwrap();
