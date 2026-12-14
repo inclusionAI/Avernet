@@ -155,32 +155,69 @@ print(json.dumps({
             "$RESPONSE" "not a human_input node"
     fi
 
-    # This bot-only run may finish during the preceding probes. Cancellation
-    # is idempotent: runtime returns the existing terminal view when there is
-    # nothing left to abort (200/completed, not necessarily 409). Do not assert
-    # that an already completed run was rewritten to aborted.
-    local cancel_terminal="completed"
+    # This bot-only run may converge during the preceding probes, and any
+    # terminal state is legal: cancellation is idempotent and the runtime then
+    # returns the existing view (200, not necessarily 409). Do not assume
+    # `completed` — a failed run is terminal too, and unlike completed/aborted it
+    # is still rerun-able.
+    local cancel_terminal
     api_post "/state-machine-runs/${run_id}/cancel" '{"reason":"E2E fixture completed"}'
     if [[ "$HTTP_STATUS" == "409" ]]; then
         assert_status "user cancel reports the run is already converged" "409"
     else
         require_status "user cancels the state-machine run" "200" || return
         cancel_terminal=$(json_path "$RESPONSE" "run.status")
-        if [[ "$cancel_terminal" == "completed" ]]; then
-            assert_json_eq "cancel preserves an already completed run" "$RESPONSE" "run.status" "completed"
-        else
-            assert_json_eq "cancelled running state-machine run is aborted" "$RESPONSE" "run.status" "aborted"
-        fi
+        case "$cancel_terminal" in
+            completed) assert_json_eq "cancel preserves an already completed run" "$RESPONSE" "run.status" "completed" ;;
+            failed) assert_json_eq "cancel preserves an already failed run" "$RESPONSE" "run.status" "failed" ;;
+            *) assert_json_eq "cancelled running state-machine run is aborted" "$RESPONSE" "run.status" "aborted" ;;
+        esac
     fi
 
     api_get "/state-machine-runs/${run_id}"
     require_status "user reads cancelled state-machine run" "200" || return
-    assert_json_eq "cancelled state-machine run preserves its terminal state" "$RESPONSE" "run.status" "$cancel_terminal"
+    # Read back the state the run actually holds; cancel never rewrites it.
+    cancel_terminal=$(json_path "$RESPONSE" "run.status")
+    case "$cancel_terminal" in
+        completed|failed|aborted)
+            pass "cancelled state-machine run is terminal"
+            TESTS_PASSED=$((TESTS_PASSED + 1)) ;;
+        *)
+            fail "cancelled state-machine run is terminal (actual='$cancel_terminal')"
+            TESTS_FAILED=$((TESTS_FAILED + 1)) ;;
+    esac
+    TESTS_TOTAL=$((TESTS_TOTAL + 1))
 
+    # Only a failed run is rerun-able; completed and aborted sources are rejected.
     api_post "/state-machine-runs/${run_id}/reruns"
-    require_status "user cannot rerun a completed or aborted state-machine run" "409" || return
-    assert_contains "rerun rejection explains the Failed-only source rule" \
-        "$RESPONSE" "must be failed before rerun"
+    if [[ "$cancel_terminal" == "failed" ]]; then
+        # Accept the new Run (201) or an idempotent replay (200), then cancel what
+        # the rerun started so the fixture cleanup stays deterministic.
+        if [[ "$HTTP_STATUS" == "201" || "$HTTP_STATUS" == "200" ]]; then
+            pass "user reruns a failed state-machine run"
+            TESTS_PASSED=$((TESTS_PASSED + 1))
+        else
+            fail "user reruns a failed state-machine run (status=${HTTP_STATUS})"
+            TESTS_FAILED=$((TESTS_FAILED + 1))
+        fi
+        TESTS_TOTAL=$((TESTS_TOTAL + 1))
+        # The route flattens the run view, so the new id lives at `run.run_id`
+        # (contract: collaboration_run_routes rerun cases), not `view.run_id`.
+        local rerun_id
+        rerun_id=$(json_path "$RESPONSE" "run.run_id")
+        assert_not_empty "rerun returns the new run id" "$rerun_id"
+        [[ -n "$rerun_id" ]] || return
+        api_post "/state-machine-runs/${rerun_id}/cancel" '{"reason":"E2E rerun cleanup"}'
+        if [[ "$HTTP_STATUS" == "409" ]]; then
+            assert_status "rerun fixture was already converged before cleanup" "409"
+        else
+            require_status "rerun fixture is cancelled for cleanup" "200" || return
+        fi
+    else
+        require_status "user cannot rerun a completed or aborted state-machine run" "409" || return
+        assert_contains "rerun rejection explains the Failed-only source rule" \
+            "$RESPONSE" "must be failed before rerun"
+    fi
 
     api_delete "/groups/${group_id}?bot_id=${BOT_CEO_UUID}"
     require_status "structured collaboration fixture is cleaned up" "200" || return

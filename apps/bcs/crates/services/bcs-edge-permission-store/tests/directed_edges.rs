@@ -68,6 +68,56 @@ async fn default_is_preserved_and_malformed_edges_are_not_repaired() {
 }
 
 #[tokio::test]
+async fn unknown_profile_status_is_reported_not_hidden_and_not_repaired() {
+    // A referenced default profile with a status the parser does not know is
+    // corruption: hiding the edge would report `absent` and the next Grant would
+    // seed a second profile plus edge. Every operation must fail instead.
+    let (db, store) = fixture().await; let c = command("A","B");
+    assert_eq!(store.execute(&c, DirectedEdgeAction::Grant).await.unwrap().outcome, Some(DirectedEdgeOutcome::Created));
+    db.execute(DbStatement::new("UPDATE permission_profiles SET status='inactive'")).await.unwrap();
+    for action in [DirectedEdgeAction::Get, DirectedEdgeAction::Revoke, DirectedEdgeAction::Grant] {
+        assert!(matches!(store.execute(&c, action).await, Err(ServiceError::InternalError(_))), "{action:?} must report the unknown status");
+    }
+    assert_eq!(count(db.as_ref(), "permission_profiles").await, 1, "no replacement profile");
+    assert_eq!(count(db.as_ref(), "edge_grants").await, 1, "no replacement edge");
+    let row = &db.query(DbStatement::new("SELECT status FROM permission_profiles")).await.unwrap()[0];
+    assert_eq!(row.get_string("status").unwrap().as_deref(), Some("inactive"));
+}
+
+#[tokio::test]
+async fn deleted_default_profile_history_is_skipped_and_replaced() {
+    // `deleted` is the one legitimate historical status: it stays invisible and
+    // the next Grant seeds a fresh active default.
+    let (db, store) = fixture().await; let c = command("A","B");
+    store.execute(&c, DirectedEdgeAction::Grant).await.unwrap();
+    db.execute(DbStatement::new("UPDATE permission_profiles SET status='deleted'")).await.unwrap();
+    assert_eq!(state(&store, &c).await, DirectedEdgeState::Absent);
+    assert_eq!(store.execute(&c, DirectedEdgeAction::Grant).await.unwrap().outcome, Some(DirectedEdgeOutcome::Created));
+    assert_eq!(count(db.as_ref(), "permission_profiles").await, 2);
+}
+
+#[tokio::test]
+async fn case_variant_deleted_status_stays_visible_and_is_reported() {
+    // Only the exact lowercase tombstone is history. MySQL's default collation
+    // makes 'DELETED' = 'deleted', so a plain `<>` would hide this unknown value
+    // and report `absent` (the pre-fix behaviour). It must reach the parser and
+    // fail instead; SQLite proves the row is not filtered.
+    for variant in ["DELETED", "Deleted"] {
+        let (db, store) = fixture().await; let c = command("A","B");
+        store.execute(&c, DirectedEdgeAction::Grant).await.unwrap();
+        db.execute(DbStatement::new(format!("UPDATE permission_profiles SET status='{variant}'"))).await.unwrap();
+        for action in [DirectedEdgeAction::Get, DirectedEdgeAction::Revoke, DirectedEdgeAction::Grant] {
+            assert!(matches!(store.execute(&c, action).await, Err(ServiceError::InternalError(_))),
+                "{variant} must stay visible to the parser, not be filtered by {action:?}");
+        }
+        assert_eq!(count(db.as_ref(), "permission_profiles").await, 1, "{variant}: no replacement profile");
+        assert_eq!(count(db.as_ref(), "edge_grants").await, 1, "{variant}: no replacement edge");
+        let row = &db.query(DbStatement::new("SELECT status FROM permission_profiles")).await.unwrap()[0];
+        assert_eq!(row.get_string("status").unwrap().as_deref(), Some(variant));
+    }
+}
+
+#[tokio::test]
 async fn retired_endpoint_allows_revoke_and_read_but_never_grant() {
     let (db, store) = fixture().await; let c = command("A","B");
     store.execute(&c, DirectedEdgeAction::Grant).await.unwrap();

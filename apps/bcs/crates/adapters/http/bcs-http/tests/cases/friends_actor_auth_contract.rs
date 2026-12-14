@@ -558,8 +558,10 @@ async fn legacy_friend_logs_attribute_managed_bot_actions_to_authenticated_user(
         assert_eq!(response.status(), expected);
         let contexts = fixture.friends.log_contexts.lock().await;
         let c = contexts.last().unwrap();
-        assert!(!c.request_id().is_empty());
-        assert_ne!(c.request_id(), "missing");
+        // This fixture has no gateway trace layer (it installs `x-request-id` in
+        // production), so the log reports the absence instead of minting an ID
+        // that matches neither the response nor the access log.
+        assert_eq!(c.request_id(), "missing");
         assert_eq!(c.subject, Some(EdgeLogSubject::User("user-alice".into())));
         assert_eq!(c.actor_id(), "human_user-alice");
         assert_eq!(c.provider_id(), "missing");
