@@ -1,0 +1,23 @@
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_d71ae403f21f41::t_c076eae5f80e12 70-71
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  s_d71ae403f21f41::t_e094d0d50bddd3 14,231-235,237-238,244-245,249-323
+autocoding/skills/teamclaw-verifier/tests/test_local_light.py
+  s_d71ae403f21f41::t_be70a63a7943b7 267-301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "50a35aac481b43a4ddc63f84b3c413cd64487d40",
+  "prompts": {},
+  "sessions": {
+    "s_d71ae403f21f41": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26615-845c-7563-9c10-4aa284f5788c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
