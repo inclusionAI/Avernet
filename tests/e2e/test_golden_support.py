@@ -78,9 +78,12 @@ def test_marker_elf_executes_on_linux_x86_64(tmp_path):
     assert result.stderr == b""
 
 
-def test_after_matrix_keeps_taxonomy_and_runtime_unknown():
+@pytest.mark.parametrize("state", ["draft", "ready"])
+def test_after_matrix_keeps_taxonomy_and_runtime_unknown(monkeypatch, state):
     import copy
+    from dataclasses import replace
 
+    from avernet_e2e import matrix
     from avernet_e2e.matrix import JOURNEYS, RUNTIME_STATUS, build_after
 
     baseline = {
@@ -122,6 +125,11 @@ def test_after_matrix_keeps_taxonomy_and_runtime_unknown():
     }
     original = copy.deepcopy(baseline)
     repo_root = Path(__file__).resolve().parents[2]
+    # Keep the input lifecycle explicit: real cases can be promoted independently
+    # of this accounting contract. Exercise both lifecycle states without changing
+    # the source assertions inspected by build_after.
+    cases = [replace(case, state=state) for case in matrix.scan_cases(repo_root)]
+    monkeypatch.setattr(matrix, "scan_cases", lambda root: cases)
     result = build_after(baseline, repo_root)
     assert baseline == original
     assert result["before_metrics"] == baseline["metrics"]
@@ -130,14 +138,18 @@ def test_after_matrix_keeps_taxonomy_and_runtime_unknown():
         item[1] for item in JOURNEYS
     }
     assert all(case["runtime_status"] == RUNTIME_STATUS for case in result["new_cases"])
-    assert result["metrics"]["backend"]["p0_true_coverage"]["numerator"] == 0
-    assert result["metrics"]["baas"]["p0_true_coverage"]["numerator"] == 0
+    assert result["metrics"]["backend"]["p0_true_coverage"]["numerator"] == (
+        5 if state == "ready" else 0
+    )
+    assert result["metrics"]["baas"]["p0_true_coverage"]["numerator"] == (
+        10 if state == "ready" else 0
+    )
     assert result["metrics"]["backend"]["including_draft_sensitivity"]["numerator"] == 5
     assert result["metrics"]["baas"]["including_draft_sensitivity"]["numerator"] == 10
     for app in ("backend", "baas"):
         for row in result[app]:
             for cell in row["cells"]:
-                assert not cell["case_ids"]["ready"]
+                assert not cell["case_ids"]["draft" if state == "ready" else "ready"]
     assert result["metrics"]["seams"]["current_head_accepted"] == 0
     for app in ("backend", "baas"):
         assert (
