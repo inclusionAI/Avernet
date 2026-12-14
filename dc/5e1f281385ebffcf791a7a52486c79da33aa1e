@@ -1,0 +1,14 @@
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  h_b601d8706f5d44 426-427,494-495
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "dc5e1f281385ebffcf791a7a52486c79da33aa1e",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

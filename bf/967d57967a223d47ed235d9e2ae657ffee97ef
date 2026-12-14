@@ -1,0 +1,18 @@
+engine/installer/install/06_install_bcn_ext.sh
+  h_10f6235a5d078a 11
+engine/plugins/packages/openclaw-channel-bcn-internal/README.md
+  h_10f6235a5d078a 17
+engine/plugins/packages/openclaw-channel-bcn-internal/package.json
+  h_10f6235a5d078a 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf967d57967a223d47ed235d9e2ae657ffee97ef",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

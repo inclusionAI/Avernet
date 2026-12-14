@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/bot-workflow-permission-mount.test.ts
+  h_bb3ca6fb13c5df 8,129-166
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-composition.test.ts
+  h_bb3ca6fb13c5df 12-13,172-178,182-183
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/__tests__/internal-audited-retry-canary.test.ts
+  h_bb3ca6fb13c5df 9,144-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "17e23d78a8a81a08ebf9e0aeedc1f906d0ebfb7c",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

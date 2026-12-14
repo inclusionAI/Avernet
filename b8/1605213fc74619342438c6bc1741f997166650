@@ -1,0 +1,67 @@
+apps/backend/src/agentclaw/community/core/task/task_runner/client/prompt_formatter.py
+  s_470cc74f0bcc7d::t_83e015387a8205 66-71,73-74
+apps/backend/src/agentclaw/community/adapters/http/task/schemas.py
+  s_470cc74f0bcc7d::t_6e7a9ce593c744 286-291
+apps/backend/tests/community/core/task/task_runner/test_relay_prompt.py
+  s_470cc74f0bcc7d::t_242267e8986fc7 37-42,45-47,50-51,55-61,80,83
+  s_470cc74f0bcc7d::t_75717ef2a6deb3 6-17,49,67
+  s_470cc74f0bcc7d::t_c0f0954b2b5b52 20,24-25,27-31,34-35,65,71,74,77-78,81-82,84-85,88-89,91-100,103,120-121
+apps/backend/tests/community/core/task/task_center/test_task_service_relay.py
+  s_470cc74f0bcc7d::t_242267e8986fc7 5,302,325,331-345
+  s_470cc74f0bcc7d::t_90be07451a2a34 346-351
+apps/backend/specs/2026-09-23-task-cli/end-to-end-relay-design.md
+  s_470cc74f0bcc7d::t_f0125d18f48ecf 185
+  s_470cc74f0bcc7d::t_89a5f4d554fe2f 167,187,213
+  s_470cc74f0bcc7d::t_56d7865941ee0b 43,158,168-184,186,261-262
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_relay.py
+  s_470cc74f0bcc7d::t_242267e8986fc7 130
+  s_470cc74f0bcc7d::t_6e7a9ce593c744 95-96,111-117,127-129,132-136
+  s_470cc74f0bcc7d::t_83e015387a8205 118
+  s_470cc74f0bcc7d::t_c279a78a6f93a2 131
+apps/backend/src/agentclaw/community/core/task/task_runner/client/relay_prompt.py
+  s_470cc74f0bcc7d::t_83e015387a8205 14,18-25,33-36
+  s_470cc74f0bcc7d::t_6e7a9ce593c744 9-12,37-38
+  s_470cc74f0bcc7d::t_1aee96d183f0b4 1,40-43
+apps/backend/specs/2026-09-23-task-cli/design.md
+  s_470cc74f0bcc7d::t_b41adcd6924c6a 893
+  s_470cc74f0bcc7d::t_56d7865941ee0b 892
+apps/backend/tests/community/core/task/task_center/test_task_service.py
+  s_470cc74f0bcc7d::t_242267e8986fc7 480-485
+apps/backend/specs/2026-09-16-distributed-relay-execution/bot-s1-s8-functional-contract.md
+  s_470cc74f0bcc7d::t_d73717c541d91f 83,476
+  s_470cc74f0bcc7d::t_3a9d6784fa2796 34,437-443,481
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  s_470cc74f0bcc7d::t_6e7a9ce593c744 464-471,536-543,567
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b81605213fc74619342438c6bc1741f997166650",
+  "prompts": {},
+  "sessions": {
+    "s_470cc74f0bcc7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ec7-7aa0-72b3-a4b0-47124bf0ff33",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_242267e8986fc7": 49,
+    "t_3a9d6784fa2796": 49,
+    "t_56d7865941ee0b": 49,
+    "t_57e710fb8e9710": 49,
+    "t_6e7a9ce593c744": 49,
+    "t_75717ef2a6deb3": 49,
+    "t_83e015387a8205": 49,
+    "t_89a5f4d554fe2f": 49,
+    "t_b41adcd6924c6a": 49,
+    "t_c7a27a6b45f2ea": 49,
+    "t_cf6ffcac9dde72": 49,
+    "t_d73717c541d91f": 49,
+    "t_e4b631ba1020f9": 49,
+    "t_f0125d18f48ecf": 49
+  }
+}

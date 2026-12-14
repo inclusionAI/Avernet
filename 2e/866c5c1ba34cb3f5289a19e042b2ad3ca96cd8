@@ -1,0 +1,32 @@
+autocoding/AGENTS.md
+  h_059e888e5e4e82 18
+autocoding/README.md
+  h_059e888e5e4e82 26,68,155
+autocoding/skills/teamclaw-goal/tests/test_goal_contracts.py
+  h_059e888e5e4e82 675,708
+autocoding/skills/teamclaw-implement/references/delivery.md
+  h_059e888e5e4e82 127,156
+autocoding/skills/teamclaw-implement/tests/test_reporting.py
+  h_059e888e5e4e82 633,638
+autocoding/skills/teamclaw-req-clarify/references/status-tags.md
+  h_059e888e5e4e82 134,140
+autocoding/skills/teamclaw-req-clarify/tests/test_contract_texts.py
+  h_059e888e5e4e82 566-568
+autocoding/skills/teamclaw-simulator-feature/SKILL.md
+  h_059e888e5e4e82 3,6,8,10,12,14,16,18-21,23-25,27,29,31-36,38,40,42-47,49-57,60,62,64,66,76-77,79,115,124,133-154,156,158-160
+autocoding/skills/teamclaw-simulator-feature/scripts/parse_source.py
+  h_059e888e5e4e82 2-9,21-22,26-28,32,36-37,39-43,63-75,78-79,81-82,85-90,93-102,104,106-121,126-128,130-132,140-143
+autocoding/skills/teamclaw-simulator-feature/tests/test_parse_source.py
+  h_059e888e5e4e82 1-2,6,9-10,13,19-26,28-51,77-257,259-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e866c5c1ba34cb3f5289a19e042b2ad3ca96cd8",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

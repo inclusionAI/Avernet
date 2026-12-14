@@ -1,0 +1,82 @@
+apps/baas/docs/adr/README.md
+  h_9d7cfd405752f5 52
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/management_router.py
+  h_9d7cfd405752f5 28,572-575
+apps/baas/src/secbaas/community/api/bot_manage/_protocols.py
+  h_9d7cfd405752f5 12,219
+apps/baas/src/secbaas/community/api/publish_manage/_models.py
+  h_9d7cfd405752f5 323
+apps/baas/src/secbaas/community/core/repository/device/_orm_repository.py
+  h_9d7cfd405752f5 386-394,396
+apps/baas/src/secbaas/community/core/service/bot_manage/_bot_management_service.py
+  h_9d7cfd405752f5 1084
+apps/baas/src/secbaas/community/core/service/device_manage/_device_service.py
+  h_9d7cfd405752f5 1847,1865,1910,1912,2029-2035,2048-2055,2132-2138
+apps/baas/src/secbaas/community/core/service/device_manage/_device_service_arca_ttl.py
+  h_9d7cfd405752f5 145,167
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  h_9d7cfd405752f5 4010-4015,4093,4110-4115,5145-5147,5152-5166,6031
+apps/baas/tests/unit/adapters/web/test_bot_management_router.py
+  h_9d7cfd405752f5 52
+apps/baas/tests/unit/adapters/web/test_paas_facade_router.py
+  h_9d7cfd405752f5 1245-1266
+apps/baas/tests/unit/core/service/bot_manage/test_bot_management_service.py
+  h_9d7cfd405752f5 3262,3266,3306-3308
+apps/baas/tests/unit/core/service/paas/test_arca_paas_service.py
+  h_9d7cfd405752f5 456-473
+apps/backend/src/agentclaw/community/api/baas_service.py
+  h_9d7cfd405752f5 247,272
+apps/backend/src/agentclaw/community/core/bot_management/README.md
+  h_9d7cfd405752f5 238-240
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_arca_lifecycle.py
+  h_9d7cfd405752f5 59
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_baas.py
+  h_9d7cfd405752f5 35,38-39,84,249,259-266,268,284-290
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_request.py
+  h_9d7cfd405752f5 11,56,148-160,211
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_state.py
+  h_9d7cfd405752f5 167,189,257,341-342,344
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_task.py
+  h_9d7cfd405752f5 31,112,115-120,122-123,125-132,144-145,147-155,157-163,182,187-188,207-208,213-218,268,299,303-304,404,413-415,420,513,536
+apps/backend/src/agentclaw/community/core/bot_management/passport_device_update.py
+  h_9d7cfd405752f5 5
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  h_9d7cfd405752f5 1038-1053,2400,4647-4648,4653,4670-4674,4922-4924,4947,4957-4959,4967,4977-4986,5004,5087-5092,5094-5098,5190,5228-5230,5241,5244-5249,5270,5325-5331,5333-5342,5348-5350,5361-5363,5386,5540,5633-5639,5645,5665
+apps/backend/src/agentclaw/community/core/devices/README.md
+  h_9d7cfd405752f5 20-29
+apps/backend/src/agentclaw/community/core/devices/services/baas_publish_task_handlers.py
+  h_9d7cfd405752f5 120-149
+apps/backend/src/agentclaw/community/core/devices/services/device_service.py
+  h_9d7cfd405752f5 876-883
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/mutations.py
+  h_9d7cfd405752f5 52,63,68-76
+apps/backend/src/agentclaw/community/core/repository/implementations/devices/guarded_restart.py
+  h_9d7cfd405752f5 8,21,24,26-28,53,60
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/bot.py
+  h_9d7cfd405752f5 359,361
+apps/backend/src/agentclaw/community/core/service_bot/services/baas_service.py
+  h_9d7cfd405752f5 3066,3304
+apps/backend/src/agentclaw/community/di/modules/bot_management_module.py
+  h_9d7cfd405752f5 205,410,416
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_service.py
+  h_9d7cfd405752f5 68
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_task.py
+  h_9d7cfd405752f5 941-942,945-952,954-984,986-1015
+apps/backend/tests/community/core/bot_management/services/test_bot_service_restart_idempotency.py
+  h_9d7cfd405752f5 2394,2410,2417-2430,2434-2437,2439-2440,2442-2443,2447-2489,2495,2505-2507,2509-2513,2515-2522,2525,2528-2540
+apps/backend/tests/community/repository/bot/test_bot_repository_unified.py
+  h_9d7cfd405752f5 1054-1055,1057-1058,1060-1061,1063-1068,1070-1077,1079
+apps/backend/tests/community/repository/devices/test_device_repository_unified.py
+  h_9d7cfd405752f5 2680-2702
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95e4ebb982d6583a06b8054b3b204d71b8594388",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

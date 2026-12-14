@@ -1,0 +1,53 @@
+apps/backend/tests/corp/plugins/test_passport_cli_identity.py
+  s_ba0ca6acc608c7::t_59a2ec6b302653 1-2,4-54
+  s_ba0ca6acc608c7::t_16c8eb025c2ac7 3,55-74
+apps/backend/src/agentclaw/corp/plugins/simulator/passport.py
+  s_ba0ca6acc608c7::t_a8b1ec0654c0b8 1-248
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_ba0ca6acc608c7::t_a8b1ec0654c0b8 37-39
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/passport.py
+  s_ba0ca6acc608c7::t_a8b1ec0654c0b8 1-15
+simulator/modules/mock-services/README.md
+  s_ba0ca6acc608c7::t_59a2ec6b302653 212-214,218
+  s_ba0ca6acc608c7::t_16c8eb025c2ac7 215-217
+apps/backend/src/agentclaw/corp/plugins/simulator/__init__.py
+  s_ba0ca6acc608c7::t_9203f3b4fd63aa 1
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_ba0ca6acc608c7::t_59a2ec6b302653 1,4,7,17-18,20,82,86-91,93-106,109-110,112
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_ba0ca6acc608c7::t_a8b1ec0654c0b8 242-244,265-267,277
+apps/backend/tests/corp/plugins/test_simulator_passport.py
+  s_ba0ca6acc608c7::t_9203f3b4fd63aa 14,18-30,35,41-42,72-73
+  s_ba0ca6acc608c7::t_59a2ec6b302653 1-13,15-17,31-34,36-40,43-71,74-91
+apps/backend/src/agentclaw/corp/plugins/prod/passport.py
+  s_ba0ca6acc608c7::t_37880f3ab5a71e 597-604,615-624,626,636,644-655
+  s_ba0ca6acc608c7::t_9203f3b4fd63aa 634,637,639
+  s_ba0ca6acc608c7::t_db56b845411d93 656
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a196ee7193a6cd7ee1d3d5dfdbdb82520861bf53",
+  "prompts": {},
+  "sessions": {
+    "s_ba0ca6acc608c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b9e-ca83-7420-a2f5-cc9f915d4845",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16c8eb025c2ac7": 1,
+    "t_37880f3ab5a71e": 1,
+    "t_59a2ec6b302653": 1,
+    "t_653ade26bc360b": 1,
+    "t_79e7603b5c9ca9": 1,
+    "t_9203f3b4fd63aa": 1,
+    "t_a8b1ec0654c0b8": 1,
+    "t_b8b15ce2c4ef73": 1,
+    "t_c570d1df0bd502": 1
+  }
+}

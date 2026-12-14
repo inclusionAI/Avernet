@@ -1,0 +1,37 @@
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_e23b1aff6b7ee5::t_7b4d7fb744a719 3019-3023,3042,3058
+  s_e23b1aff6b7ee5::t_ea348e82acde4b 3048,3051
+  s_e23b1aff6b7ee5::t_de66afd29d77a9 3052
+  s_e23b1aff6b7ee5::t_d6139672586c02 3010-3018,3024-3041,3043-3047,3049-3050,3053-3057,3059-3061
+apps/backend/src/agentclaw/community/adapters/http/bot_management/router.py
+  s_e23b1aff6b7ee5::t_3d9eac100f2a4e 1855
+  s_e23b1aff6b7ee5::t_93eb05366f4bf3 1843-1845,1856-1857
+  s_e23b1aff6b7ee5::t_f94b945e069739 1854
+  s_e23b1aff6b7ee5::t_e2436f6a374635 137-141
+  s_e23b1aff6b7ee5::t_8aea568210621d 1831-1842,1846-1851,1858-1896
+  s_e23b1aff6b7ee5::t_27b18a254e6639 1852-1853
+apps/backend/src/agentclaw/community/core/bot_management/bot_service_protocol.py
+  s_e23b1aff6b7ee5::t_4a1f4b52e4c81f 45-46
+apps/backend/tests/community/endpoints/test_bots_by_ids_router.py
+  s_e23b1aff6b7ee5::t_eea0d7a6bac05a 1-4,7-72,76-77,79-80,82-200
+  s_e23b1aff6b7ee5::t_aef1786c268632 74-75
+  s_e23b1aff6b7ee5::t_b830d5b0f83a51 73,78
+  s_e23b1aff6b7ee5::t_96f61a1e4fa1eb 5-6
+  s_e23b1aff6b7ee5::t_76828b60680ee2 81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fc33b76d46ee1fdb73f78a3260c5ba3487800375",
+  "prompts": {},
+  "sessions": {
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": null
+    }
+  }
+}
