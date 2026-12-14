@@ -33,6 +33,7 @@ interface TodoProductInteractionTimelineViewProps {
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
   activeStage?: TodoStageProgress;
   renderActiveStageFooter?: ReactNode;
+  renderInteractionFooter?: (interaction: TodoProductInteraction) => ReactNode;
 }
 
 export function TodoProductInteractionTimelineView({
@@ -45,6 +46,7 @@ export function TodoProductInteractionTimelineView({
   onCancel,
   activeStage,
   renderActiveStageFooter,
+  renderInteractionFooter,
 }: TodoProductInteractionTimelineViewProps) {
   const sessions = useMemo(() => buildProductInteractionSessionViews(timeline, interactions), [timeline, interactions]);
   const sessionViews = useMemo(
@@ -225,16 +227,18 @@ export function TodoProductInteractionTimelineView({
                     {content.map((block) => {
                       if (block.kind === 'interaction') {
                         return (
-                          <InteractionMessage
-                            key={`interaction-${block.interaction.interactionId}`}
-                            interaction={block.interaction}
-                            blocking={
-                              block.interaction.kind === 'human_message' &&
-                              block.interaction.interactionId === blockingInteractionId
-                            }
-                            canStop={canStop}
-                            onCancel={onCancel}
-                          />
+                          <div key={`interaction-${block.interaction.interactionId}`} className="space-y-3">
+                            <InteractionMessage
+                              interaction={block.interaction}
+                              blocking={
+                                block.interaction.kind === 'human_message' &&
+                                block.interaction.interactionId === blockingInteractionId
+                              }
+                              canStop={canStop}
+                              onCancel={onCancel}
+                            />
+                            {renderInteractionFooter?.(block.interaction)}
+                          </div>
                         );
                       }
 

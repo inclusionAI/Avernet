@@ -12,6 +12,13 @@ Application-only OpenAPI access is deliberately not decided here. The HTTP
 adapter inventories every operation as `AdmissionMode.REFUSED` until a
 Space-specific delegation model is approved.
 
+Trusted server-side automation may call
+`SpaceMemberService.ensure_plain_member` to establish one ordinary Team Space
+membership without borrowing an end-user administrator identity. The capability
+is not exposed by the member-management HTTP routes: it preserves an existing
+ACTIVE role, creates a missing user as `MEMBER`, and reactivates an INACTIVE user
+as `MEMBER` so automation cannot create or restore an administrator.
+
 ## Context Boundary
 
 ```yaml
@@ -37,6 +44,7 @@ consumed_by:
   - "adapters/http/openapi_v1/spaces — public Space and member operations"
   - "core/market_favorites — Space membership authorization"
   - "core/bot_collaborator — Team Space membership guard for public Bot editors"
+  - "core/task/todos — trusted membership provisioning for automatic Dima import owners"
 internal_dependencies:
   - agentclaw.community.core.bot_collaborator.manager_sync.notifications
   - agentclaw.community.api.bot_manager_sync

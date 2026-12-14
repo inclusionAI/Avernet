@@ -575,3 +575,81 @@ def test_add_member_rechecks_parent_before_insert(db, parent_state):
         )
     with db.orm_session() as session:
         assert session.query(SpaceMemberModel).filter_by(user_id="new-user").count() == 0
+
+
+def test_ensure_plain_member_is_idempotent_and_keeps_active_role(db) -> None:
+    spaces = SpaceRepository(db, NoKnowledgeSpacePersistenceEffects())
+    team = _team(spaces)
+
+    first = spaces.ensure_plain_member(
+        space_id=team.id,
+        user_id="member-1",
+        user_name="Member One",
+        creator_id="system:space-membership-automation",
+        env="dev",
+    )
+    with db.transactional_orm_session() as session:
+        row = (
+            session.query(SpaceMemberModel)
+            .filter_by(space_id=team.id, user_id="member-1", env="dev")
+            .one()
+        )
+        row.role = "ADMIN"
+    second = spaces.ensure_plain_member(
+        space_id=team.id,
+        user_id="member-1",
+        creator_id="system:space-membership-automation",
+        env="dev",
+    )
+
+    assert first.role is SpaceRole.MEMBER
+    assert second.id == first.id
+    assert second.role is SpaceRole.ADMIN
+    with db.orm_session() as session:
+        rows = (
+            session.query(SpaceMemberModel)
+            .filter_by(space_id=team.id, user_id="member-1", env="dev")
+            .all()
+        )
+        assert len(rows) == 1
+        assert rows[0].status == "ACTIVE"
+
+
+def test_ensure_plain_member_reactivates_inactive_admin_as_member(db) -> None:
+    spaces = SpaceRepository(db, NoKnowledgeSpacePersistenceEffects())
+    team = _team(spaces)
+    with db.transactional_orm_session() as session:
+        session.add(
+            SpaceMemberModel(
+                space_id=team.id,
+                user_id="member-1",
+                user_name=None,
+                role="ADMIN",
+                status="INACTIVE",
+                env="dev",
+                created_by="owner-1",
+                removed_at=datetime.now(),
+                removed_by="owner-1",
+            )
+        )
+
+    reactivated = spaces.ensure_plain_member(
+        space_id=team.id,
+        user_id="member-1",
+        user_name="Member One",
+        creator_id="system:space-membership-automation",
+        env="dev",
+    )
+
+    assert reactivated.role is SpaceRole.MEMBER
+    with db.orm_session() as session:
+        row = (
+            session.query(SpaceMemberModel)
+            .filter_by(space_id=team.id, user_id="member-1", env="dev")
+            .one()
+        )
+        assert row.status == "ACTIVE"
+        assert row.role == "MEMBER"
+        assert row.removed_at is None
+        assert row.removed_by is None
+        assert row.user_name == "Member One"

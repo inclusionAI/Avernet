@@ -48,6 +48,8 @@ from agentclaw.community.core.spaces.space_service_protocol import SpaceMemberSe
 
 logger = get_logger()
 
+_AUTOMATED_MEMBERSHIP_CREATOR_ID = "system:space-membership-automation"
+
 
 class SpaceMemberService(SpaceMemberServiceProtocol):
     @staticmethod
@@ -164,6 +166,52 @@ class SpaceMemberService(SpaceMemberServiceProtocol):
         self._submit_manager_sync_hint(
             space=space, env=get_current_env(), user_ids=(normalized,)
         )
+        return record
+
+    def ensure_plain_member(
+        self,
+        *,
+        space_id: int,
+        user_id: str,
+        user_name: str | None = None,
+    ) -> SpaceMemberRecord:
+        """Ensure a plain member for trusted server-side automation.
+
+        This is not a user-authorized member-management operation. It validates
+        the target Space but deliberately has no actor permission check and is
+        not exposed through the member-administration HTTP routes. Existing
+        ACTIVE roles stay unchanged; missing or INACTIVE users enter as MEMBER.
+        """
+        space = self._access.require_space(space_id=space_id)
+        if space.space_type is SpaceType.PERSONAL:
+            raise PersonalSpaceInvariantError("personal space cannot add members")
+        normalized = self._user_id(user_id)
+        env = get_current_env()
+        existing = self._repository.get_member(
+            space_id=space_id, user_id=normalized, env=env
+        )
+        if existing is not None:
+            return existing
+        supplied_user_name = (user_name or "").strip()[:128]
+        resolved_user_name = supplied_user_name or self._resolve_member_user_name(
+            user_id=normalized
+        )
+        try:
+            record = self._repository.ensure_plain_member(
+                space_id=space_id,
+                user_id=normalized,
+                user_name=resolved_user_name,
+                creator_id=_AUTOMATED_MEMBERSHIP_CREATOR_ID,
+                env=env,
+            )
+        except SpaceMemberAlreadyExistsError:
+            existing = self._repository.get_member(
+                space_id=space_id, user_id=normalized, env=env
+            )
+            if existing is None:
+                raise
+            return existing
+        self._submit_manager_sync_hint(space=space, env=env, user_ids=(normalized,))
         return record
 
     def delete_member(self, *, space_id: int, actor_id: str, user_id: str) -> bool:

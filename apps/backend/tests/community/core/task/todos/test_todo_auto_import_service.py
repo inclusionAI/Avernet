@@ -81,7 +81,7 @@ class _SpaceMembers:
         self.calls: list[dict[str, Any]] = []
         self.failure = False
 
-    def add_member(self, **kwargs: Any):
+    def ensure_plain_member(self, **kwargs: Any):
         self.calls.append(kwargs)
         if self.failure:
             raise RuntimeError("space member provider unavailable")
@@ -652,14 +652,13 @@ def test_auto_import_adds_dima_processor_as_plain_space_member() -> None:
     assert members.calls == [
         {
             "space_id": 7,
-            "actor_id": "user_1",
             "user_id": "user_2",
-            "role": SpaceRole.MEMBER,
+            "user_name": "Dima 负责人",
         }
     ]
 
 
-def test_auto_import_does_not_readd_existing_space_member() -> None:
+def test_auto_import_delegates_existing_member_idempotency_to_space_service() -> None:
     service, _, access, _, members = _service_with_members()
     access.member_roles[(7, "user_2")] = SpaceRole.MEMBER
     rule = service.create_rule(
@@ -680,7 +679,13 @@ def test_auto_import_does_not_readd_existing_space_member() -> None:
     )
 
     assert result.status is TodoAutoImportProgressStatus.IMPORTED
-    assert members.calls == []
+    assert members.calls == [
+        {
+            "space_id": 7,
+            "user_id": "user_2",
+            "user_name": "Dima 负责人",
+        }
+    ]
 
 
 def test_auto_import_adds_only_processor_and_never_participants() -> None:
@@ -712,9 +717,8 @@ def test_auto_import_adds_only_processor_and_never_participants() -> None:
     assert members.calls == [
         {
             "space_id": 7,
-            "actor_id": "user_1",
             "user_id": "user_2",
-            "role": SpaceRole.MEMBER,
+            "user_name": "Dima 负责人",
         }
     ]
 
@@ -750,9 +754,8 @@ def test_auto_import_member_failure_does_not_block_process_item() -> None:
     assert members.calls == [
         {
             "space_id": 7,
-            "actor_id": "user_1",
             "user_id": "external_owner",
-            "role": SpaceRole.MEMBER,
+            "user_name": "空间外负责人",
         }
     ]
 
@@ -834,9 +837,8 @@ def test_process_item_provisions_membership_before_checkpoint_failure() -> None:
     assert members.calls == [
         {
             "space_id": 7,
-            "actor_id": "user_1",
             "user_id": "user_2",
-            "role": SpaceRole.MEMBER,
+            "user_name": "Dima 负责人",
         }
     ]
 
@@ -882,9 +884,8 @@ def test_process_item_member_failure_still_records_import_checkpoint() -> None:
     assert members.calls == [
         {
             "space_id": 7,
-            "actor_id": "user_1",
             "user_id": "user_2",
-            "role": SpaceRole.MEMBER,
+            "user_name": "Dima 负责人",
         }
     ]
 

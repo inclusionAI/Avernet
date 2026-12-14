@@ -101,15 +101,15 @@ visible runtime stages are loaded in one batch rather than one query per stage.
 The timeline is a Backend projection from Todo-local facts
 (Todo start and visible stage starts), persisted incremental progress steps, and
 Product stage artifact names. It also returns display `sessions`: an initial
-`待办助手` card covers the first Product rollout, and each outer Human dialog
-card covers that Human request, its protocol response, and the Product rollout
-versions triggered within that dialog until the next outer dialog begins. Events
-carry the owning `rollout_id`; grouping uses the rollout version captured before
-each request as the previous card boundary, so an artifact from an earlier
-rollout is never displayed in the later Human card. A reply in the current dialog
-stays in that card together with any rollout facts it triggers; a Human message
-from the outer composer opens the next card. A later `DO_NOTHING` reply does not
-hide rollout facts already produced within the same dialog. A visible stage fact belongs to that stage in the timeline: its start uses the persisted stage start, an artifact is anchored to stage completion when available, and the configured stage order is an internal tie-breaker, so a completed stage's artifact never appears behind its successor's start. Timeline events from
+`待办助手` card covers the first Product rollout, and every visible Human
+interaction opens an independent display card containing that request and its
+protocol response. `target_interaction_id` remains protocol metadata but does not
+merge timeline display sessions. Events carry the owning `rollout_id`; grouping
+uses the rollout version captured before each request as the previous card
+boundary, so an artifact from an earlier rollout is never displayed in the later
+Human card. Runtime events that expose `trigger_interaction_id` are assigned to
+the exact Human interaction that triggered them. A `DO_NOTHING` response keeps
+its card visible without claiming later rollout facts. A visible stage fact belongs to that stage in the timeline: its start uses the persisted stage start, an artifact is anchored to stage completion when available, and the configured stage order is an internal tie-breaker, so a completed stage's artifact never appears behind its successor's start. Timeline events from
 a successor rollout expose the `trigger_interaction_id` of the latest preceding
 `RE_DO` or `OPTIMIZE` interaction. `DO_NOTHING` and `SHUTDOWN` never replace that
 execution attribution, so delayed progress and artifacts remain rendered under
@@ -360,9 +360,11 @@ directly. The Product Collet and gate-failure schedulers therefore do not call t
 Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
 start and advance the runtime while remaining the Human owner. After an automatic
 import creates the Todo, Backend best-effort adds that owner as a plain Space
-member through the existing Space member service. An already-active member is
-left unchanged, and membership failure is logged without changing the successful
-Todo import or its checkpoint.
+member through the trusted internal `ensure_plain_member` capability. This
+system action does not borrow or check the rule creator's Space role. An
+already-active member is left unchanged; a missing or inactive owner enters as
+`MEMBER`. Membership failure is logged without changing the successful Todo
+import or its checkpoint.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database

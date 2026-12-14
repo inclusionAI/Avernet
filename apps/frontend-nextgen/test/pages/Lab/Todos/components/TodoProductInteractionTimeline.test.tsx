@@ -323,7 +323,7 @@ describe('TodoProductInteractionTimelineView', () => {
     expect(screen.queryByText('失败码：gate_failure_not_replanned')).not.toBeInTheDocument();
   });
 
-  it('同框多轮互动与 stage 分组按时间穿插展示', () => {
+  it('targetInteractionId 链在 fallback 中仍拆成独立 Human session', () => {
     const secondInteraction: TodoProductInteraction = {
       ...interaction,
       interactionId: 'interaction-2',
@@ -364,23 +364,7 @@ describe('TodoProductInteractionTimelineView', () => {
           triggerInteractionId: secondInteraction.interactionId,
         },
       ],
-      sessions: [
-        timeline.sessions[0],
-        {
-          ...timeline.sessions[1],
-          interactionIds: [interaction.interactionId, secondInteraction.interactionId, thirdInteraction.interactionId],
-          eventIds: ['artifact-created', 'supplement-progress'],
-        },
-        {
-          sessionId: 'outer-human-session',
-          speaker: 'human',
-          startedAt: outerInteraction.createdAt,
-          actorId: outerInteraction.actorId,
-          actorName: outerInteraction.actorName,
-          interactionIds: [outerInteraction.interactionId],
-          eventIds: [],
-        },
-      ],
+      sessions: [],
     };
 
     render(
@@ -391,18 +375,40 @@ describe('TodoProductInteractionTimelineView', () => {
       />,
     );
 
-    expect(stageButtons()).toHaveLength(3);
-    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
-    expect(screen.getByText('再补充同类产品的价格变化')).toBeInTheDocument();
-    expect(screen.getByText('不用回复，我测试下')).toBeInTheDocument();
+    expect(stageButtons()).toHaveLength(4);
+    const requestMessages = [
+      '请补充最近一周的数据',
+      '再补充同类产品的价格变化',
+      '不用回复，我测试下',
+      '开启另一项分析',
+    ].map((message) => screen.getByText(message));
     expect(screen.getByText('不用调整方案')).toBeInTheDocument();
-    expect(screen.getByText('开启另一项分析')).toBeInTheDocument();
+
+    const sessionList = screen.getByRole('list', { name: '待办助手互动会话' });
+    expect(sessionList.querySelectorAll(':scope > li')).toHaveLength(5);
+    expect(new Set(requestMessages.map((message) => message.closest('li'))).size).toBe(4);
+  });
+
+  it('互动 footer 紧跟在该条助手回复之后渲染', () => {
+    const doNothingInteraction: TodoProductInteraction = {
+      ...interaction,
+      clientRequestId: 'client-do-nothing',
+      response: { type: 'DO_NOTHING', message: '保持当前方案。' },
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={timeline}
+        interactions={[doNothingInteraction]}
+        onCancel={jest.fn()}
+        renderInteractionFooter={(item) =>
+          item.clientRequestId === 'client-do-nothing' ? <div>继续人工介入</div> : undefined
+        }
+      />,
+    );
 
     const content = document.body.textContent ?? '';
-    expect(content.indexOf('请补充最近一周的数据')).toBeLessThan(content.indexOf('产出产物「事件分析报告」'));
-    expect(content.indexOf('产出产物「事件分析报告」')).toBeLessThan(content.indexOf('进度：已完成补充维度'));
-    expect(content.indexOf('进度：已完成补充维度')).toBeLessThan(content.indexOf('再补充同类产品的价格变化'));
-    expect(content.indexOf('再补充同类产品的价格变化')).toBeLessThan(content.indexOf('不用回复，我测试下'));
+    expect(content.indexOf('保持当前方案。')).toBeLessThan(content.indexOf('继续人工介入'));
   });
 
   it('同名 stage 按 rollout 分开展示，人工介入挂在最新一轮而不是被旧轮次合并', () => {
@@ -491,6 +497,7 @@ describe('TodoProductInteractionTimelineView', () => {
       />,
     );
 
+    expect(screen.queryByText('已收到当前任务，开始处理。')).not.toBeInTheDocument();
     const sections = screen.getAllByRole('region', { name: '代码开发 阶段执行情况' });
     expect(sections).toHaveLength(2);
     expect(within(sections[0]).queryByText('当前轮次人工介入')).not.toBeInTheDocument();

@@ -221,42 +221,20 @@ class _InteractionSessionDraft:
 def _interaction_sessions(
     interactions: tuple[TodoProductInteraction, ...],
 ) -> tuple[_InteractionSessionDraft, ...]:
-    by_id = {interaction.interaction_id: interaction for interaction in interactions}
-    session_by_root: dict[str, _InteractionSessionDraft] = {}
-
-    def _root(interaction: TodoProductInteraction) -> str:
-        visited: set[str] = set()
-        current = interaction
-        while current.target_interaction_id:
-            if current.interaction_id in visited:
-                return current.interaction_id
-            visited.add(current.interaction_id)
-            target = by_id.get(current.target_interaction_id)
-            if target is None:
-                return current.interaction_id
-            current = target
-        return current.interaction_id
-
-    for interaction in interactions:
-        if interaction.kind is TodoProductInteractionKind.GATE_FAILURE:
-            continue
-        root_id = _root(interaction)
-        session = session_by_root.get(root_id)
-        if session is None:
-            session = _InteractionSessionDraft(
-                session_id=f"timeline_session_{root_id}",
-                started_at=interaction.created_at,
-                actor_id=interaction.actor_id,
-                actor_name=interaction.actor_name,
-                interactions=[],
-                target_rollout_id=interaction.collet_rollout_id
-                if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
-                else None,
-            )
-            session_by_root[root_id] = session
-        session.interactions.append(interaction)
-
-    return tuple(session_by_root.values())
+    return tuple(
+        _InteractionSessionDraft(
+            session_id=f"timeline_session_{interaction.interaction_id}",
+            started_at=interaction.created_at,
+            actor_id=interaction.actor_id,
+            actor_name=interaction.actor_name,
+            interactions=[interaction],
+            target_rollout_id=interaction.collet_rollout_id
+            if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
+            else None,
+        )
+        for interaction in interactions
+        if interaction.kind is not TodoProductInteractionKind.GATE_FAILURE
+    )
 
 
 def _session_event_ids(
