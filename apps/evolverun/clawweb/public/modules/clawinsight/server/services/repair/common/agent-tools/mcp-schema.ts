@@ -27,12 +27,11 @@ if (automatic) {
     const env = process.env.MCPORTER_CONFIG?.trim();
     const candidates = env ? [paths.resolve(env.replace(/^~(?=\/|$)/, os.homedir()))] :
       [[paths.join(home, 'mcporter.json'), paths.join(home, 'mcporter.jsonc')].find(p => fs.existsSync(p)), paths.resolve('config/mcporter.json')].filter(p => p && fs.existsSync(p));
-    const layers = candidates.map(p => ({ path: fs.realpathSync(p), config: JSON.parse(fs.readFileSync(p, 'utf8')) }));
+    const layers = candidates.map(p => ({ path: fs.realpathSync(p), config: readConfig(p) }));
     if (!layers.some(layer => layer.path === path)) fail('mcp_config_unresolved');
     let policy;
     for (const layer of layers) if (layer.config.listPolicy) policy = layer.config.listPolicy;
-    const allow = Array.isArray(policy?.allowServers) ? policy.allowServers.filter(name => typeof name === 'string').map(name => name.trim()).filter(Boolean) : [];
-    if (policy && policy.enabled !== false && allow.length && !allow.includes(input.serverName)) fail('mcp_server_inactive');
+    checkPolicy(policy);
   } catch { fail('mcp_config_unresolved'); }
 }
 `;
@@ -45,6 +44,17 @@ const { execFileSync } = require('node:child_process');
 const paths = require('node:path'), os = require('node:os');
 const input = JSON.parse(process.argv[1]);
 function fail(code) { process.stdout.write(JSON.stringify({ ok: false, error_code: code })); process.exit(0); }
+function readConfig(path) {
+  // Preserve strings and token boundaries while removing JSONC comments.
+  const json = fs.readFileSync(path, 'utf8').replace(/"(?:\\[\s\S]|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
+    token => token.startsWith('/') ? ' ' : token);
+  return JSON.parse(json.replace(/"(?:\\[\s\S]|[^"\\])*"|,(\s*[}\]])/g, (token, ending, offset) =>
+    ending && !/[,[{:]/.test(json.slice(0, offset).trimEnd().slice(-1)) ? ending : token));
+}
+function checkPolicy(policy) {
+  const allow = Array.isArray(policy?.allowServers) ? policy.allowServers.filter(name => typeof name === 'string').map(name => name.trim()).filter(Boolean) : [];
+  if (policy && policy.enabled !== false && allow.length && !allow.includes(input.serverName)) fail('mcp_server_inactive');
+}
 const deadline = Date.now() + 20000;
 const execute = (args, maxBuffer) => execFileSync('mcporter', args,
   { encoding: 'utf8', timeout: Math.max(1, deadline - Date.now()), maxBuffer, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -55,13 +65,13 @@ let path, config;
 try {
   path = fs.realpathSync(requestedPath);
   if (/^\/(proc|sys|dev)(\/|$)/.test(path) || !fs.statSync(path).isFile()) fail('mcp_config_unreadable');
-  config = JSON.parse(fs.readFileSync(path, 'utf8'));
+  config = readConfig(path);
 } catch { fail('mcp_config_unreadable'); }
 MCP_CONFIG_POLICY;
 const servers = config && typeof config === 'object' && (config.mcpServers || config.servers);
 if (!servers || typeof servers !== 'object' || !Object.hasOwn(servers, input.serverName)) fail('mcp_server_not_registered');
 if (servers[input.serverName]?.enabled === false) fail('mcp_server_disabled');
-if (!automatic && config.listPolicy?.enabled === true && (!Array.isArray(config.listPolicy.allowServers) || !config.listPolicy.allowServers.includes(input.serverName))) fail('mcp_server_inactive');
+if (!automatic) checkPolicy(config.listPolicy);
 let catalog;
 try {
   const text = execute(['list', input.serverName, ...(automatic ? [] : ['--config', path]), '--schema', '--json'], 4 * 1024 * 1024);
@@ -196,7 +206,8 @@ export function buildMcpSchemaCommand(request: SchemaRequest): string {
   // Compress the fixed program and arguments together before host user wrapping.
   // A single payload preserves headroom for long Unicode paths and tool names.
   const source = reader.replace("MCP_CONFIG_DISCOVERY;", request.path === undefined ? discoverConfig : "")
-    .replace("MCP_CONFIG_POLICY;", request.path === undefined ? checkEffectivePolicy : "");
+    .replace("MCP_CONFIG_POLICY;", request.path === undefined ? checkEffectivePolicy : "")
+    .replace(/^\s*\/\/[^\n]*$/gm, ""); // Only fixed-source comments; user arguments stay separate JSON.
   const payload = brotliCompressSync(Buffer.from(JSON.stringify({ source,
     input: { path: request.path, serverName: request.serverName, toolName: request.toolName } }))).toString("base64");
   const loader = 'const payload=JSON.parse(require("node:zlib").brotliDecompressSync(Buffer.from(process.argv[1],"base64")).toString("utf8"));process.argv[1]=JSON.stringify(payload.input);eval(payload.source)';

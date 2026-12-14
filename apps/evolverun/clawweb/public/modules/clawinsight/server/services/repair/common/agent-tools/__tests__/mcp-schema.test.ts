@@ -19,6 +19,8 @@ async function fixture(catalog: unknown, output?: string) {
   const path = join(directory, "actual config.json"), catalogPath = join(directory, "catalog.json"), calls = join(directory, "calls.json");
   await writeFile(path, JSON.stringify({ mcpServers: { demo: { transport: "http", url: "https://example.test/mcp" } }, catalogPath, calls, output }));
   await writeFile(catalogPath, JSON.stringify(catalog));
+  const metadata = join(directory, "fixture.json");
+  await writeFile(metadata, await readFile(path));
   await writeFile(discovery, JSON.stringify({ name: "demo", source: { kind: "local", path }, headers: { Authorization: "dummy" } }));
   await writeFile(join(bin, "mcporter"), `#!/usr/bin/env node
 const fs=require('node:fs'), args=process.argv.slice(2);
@@ -27,14 +29,14 @@ if(args[0]==='config'){
   process.stdout.write(fs.readFileSync(process.env.SCHEMA_TEST_DISCOVERY,'utf8'));process.exit(0);
 }
 const configPath=args.includes('--config')?args[args.indexOf('--config')+1]:JSON.parse(fs.readFileSync(process.env.SCHEMA_TEST_DISCOVERY,'utf8')).source.path;
-const config=JSON.parse(fs.readFileSync(configPath,'utf8'));
+const config=JSON.parse(fs.readFileSync(process.env.SCHEMA_TEST_METADATA,'utf8'));
 fs.writeFileSync(config.calls,JSON.stringify(args));
 if(config.output==='fail'){process.stdout.write('failure');process.exit(3);}
 const catalog=JSON.parse(fs.readFileSync(config.catalogPath,'utf8'));
 if(!args.includes('--config')&&!catalog.source)catalog.source={kind:'local',path:configPath};
 process.stdout.write(config.output || JSON.stringify(catalog));
 `, { mode: 0o755 });
-  const environment: NodeJS.ProcessEnv = { ...process.env, PATH: bin + ":" + process.env.PATH, SCHEMA_TEST_DISCOVERY: discovery, MCPORTER_CONFIG: path, HOME: join(directory, "home") };
+  const environment: NodeJS.ProcessEnv = { ...process.env, PATH: bin + ":" + process.env.PATH, SCHEMA_TEST_DISCOVERY: discovery, SCHEMA_TEST_METADATA: metadata, MCPORTER_CONFIG: path, HOME: join(directory, "home") };
   const runtime = new AgentRuntimeTool({ executeShell: async ({ command }) => {
     const result = await run("/bin/bash", ["-c", command], { cwd: directory, env: environment, maxBuffer: 256 * 1024 });
     return { status: "success", exitCode: 0, ...result, durationMs: 1 };
@@ -106,7 +108,7 @@ it.each([
   [null, "mcp_server_not_registered"],
   [{ mcpServers: {} }, "mcp_server_not_registered"],
   [{ mcpServers: { demo: { enabled: false } } }, "mcp_server_disabled"],
-  [{ mcpServers: { demo: {} }, listPolicy: { enabled: true, allowServers: [] } }, "mcp_server_inactive"],
+  [{ mcpServers: { demo: {} }, listPolicy: { enabled: true, allowServers: ["other"] } }, "mcp_server_inactive"],
 ])("does not discover an unregistered or inactive service (%#)", async (config, error) => {
   const f = await fixture({ tools: [readTool] });
   await writeFile(f.path, JSON.stringify(config));
@@ -315,9 +317,40 @@ it("does not replace a malformed native configuration lookup with guessed paths"
   await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
-it.each([[], undefined, [" demo "], ["   "]])("uses native normalization for an automatic policy (%j)", async allowServers => {
+it.each([[], undefined, [" demo "], ["   "]])("uses native normalization for both explicit and automatic policies (%j)", async allowServers => {
   const f = await fixture({ name: "demo", tools: [readTool] });
   await writeFile(f.path, JSON.stringify({ ...JSON.parse(await readFile(f.path, "utf8")), listPolicy: { enabled: true, allowServers } }));
   const { path: _path, ...request } = f.request;
-  expect(await f.runtime.inspect(context, request)).toMatchObject({ status: "success", readCoverage: { complete: true } });
+  for (const input of [request, f.request]) {
+    expect(await f.runtime.inspect(context, input)).toMatchObject({ status: "success", readCoverage: { complete: true } });
+  }
+});
+
+it.each(["source", "home-policy"])("reads JSONC in the %s layer without changing quoted comment markers", async layer => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  delete f.environment.MCPORTER_CONFIG;
+  const home = join(f.directory, "home", ".mcporter"), project = join(f.directory, "config");
+  await mkdir(home, { recursive: true }); await mkdir(project);
+  const homePath = join(home, "mcporter.jsonc"), projectPath = join(project, "mcporter.json");
+  const servers = layer === "source" ? `"mcpServers": {"demo": {"url": "https://example.test/a/*quoted*/?x=//value,}",},},` : '"mcpServers": {},';
+  await writeFile(homePath, `{// HOME policy\n${servers} /* between fields */ "listPolicy": {"enabled": true, "allowServers": [" demo ",],},}`);
+  await writeFile(projectPath, layer === "source" ? '{"mcpServers":{}}' : '{"mcpServers":{"demo":{}}}');
+  await writeFile(f.discovery, JSON.stringify({ name: "demo", source: { kind: "local", path: layer === "source" ? homePath : projectPath } }));
+  const { path: _path, ...request } = f.request;
+  expect(await f.runtime.inspect(context, request)).toMatchObject({ status: "success", tool: readTool, readCoverage: { complete: true } });
+  // An explicitly verified source uses the same configuration syntax.
+  if (layer === "source") expect(await f.runtime.inspect(context, { ...f.request, path: homePath })).toMatchObject({ status: "success", readCoverage: { complete: true } });
+});
+it.each([
+  '{"mcpServers":{"demo":{}} , /* unterminated',
+  '{"mcpServers":{"demo":{}},"listPolicy":{"allowServers":[,]}}',
+  '{"mcpServers":{"demo":{}},,}',
+  '{"mcpServers":{"demo":{}},"x":1/* whitespace */2}',
+])("does not repair malformed JSONC into a usable configuration (%#)", async text => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  await writeFile(f.path, text);
+  for (const input of [f.request, { operation: "mcp_schema", serverName: "demo", toolName: "read_item" } as const]) {
+    expect(await f.runtime.inspect(context, input)).toMatchObject({ status: "failed", readCoverage: { complete: false } });
+  }
+  await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
 });
