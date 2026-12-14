@@ -83,6 +83,39 @@ it.each([false, true])("isolates the prior review's Owner-feedback scope indepen
   else await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("当前 Owner 反馈后的真实争议");
 });
 
+it.each([0, 1])("rechecked target %s must itself cite a new read, with old context still allowed", async newCheckIndex => {
+  const f = await correctionFixture();
+  const target = { ...f.body.assessmentReview.checks[0], evidenceToolCallIds: ["read"] };
+  const unrelated = { ...f.body.assessmentReview.checks[0], requirement: "A separate supported requirement", evidenceToolCallIds: ["fresh"] };
+  f.body.assessmentReview.checks = newCheckIndex === 0 ? [target, unrelated] : [unrelated, target];
+  f.body.assessmentReview.corrections[0].newCheckIndex = newCheckIndex;
+  await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow("目标核查项本身");
+  target.evidenceToolCallIds.push("fresh");
+  await expect(bindAssessmentReview(f.task, f.body, f.get)).resolves.toHaveProperty("reviewWatermark");
+});
+
+it("binds each rechecked target after its own disputed finding, not the earliest dispute", async () => {
+  const f = await correctionFixture();
+  const oldSecond = structuredClone(f.body);
+  oldSecond.assessmentReview.checks[0].status = "contradicted";
+  delete (oldSecond.assessmentReview as Partial<typeof oldSecond.assessmentReview>).corrections;
+  const payload = await bindAssessmentReview(f.task, oldSecond, f.get);
+  f.task.timeline.push({ event_id: "second-review", kind: "observation", actor: "agent", at_ms: 3, summary: "second disputed finding", payload });
+  const freshSecond = { ...await f.get("fresh"), callId: "fresh-second" };
+  f.task.evidence.push({ ...f.task.evidence[0], evidence_id: "evidence-fresh-second", tool_call_id: "fresh-second" });
+  f.task.timeline.push({ event_id: "fresh-second", kind: "operation", actor: "agent", at_ms: 4, summary: "after both findings", payload: { tool_call_id: "fresh-second", status: "succeeded" } });
+  const get = async (id: string) => id === "fresh-second" ? freshSecond : f.get(id);
+  f.body.sourceToolCallId = "fresh-second";
+  f.body.evidenceToolCallIds.push("fresh-second");
+  f.body.assessmentReview.checks[0].evidenceToolCallIds = ["fresh-second"];
+  f.body.assessmentReview.checks.push({ ...f.body.assessmentReview.checks[0], evidenceToolCallIds: ["fresh"] });
+  f.body.assessmentReview.corrections[0].evidenceToolCallIds = ["fresh-second"];
+  f.body.assessmentReview.corrections.push({ ...f.body.assessmentReview.corrections[0], reviewId: "second-review", newCheckIndex: 1 });
+  await expect(bindAssessmentReview(f.task, f.body, get)).rejects.toThrow("目标核查项本身");
+  f.body.assessmentReview.checks[1].evidenceToolCallIds.push("fresh-second");
+  await expect(bindAssessmentReview(f.task, f.body, get)).resolves.toHaveProperty("reviewWatermark");
+});
+
 function fixture(engine = "OC") {
   const task = { taskId: "task", phase: "assess", execution: { executionId: "execution" },
     request: { session_id: "original", session_key: "original", trace_id: engine === "TE" ? "trace" : undefined, target: { engine } },

@@ -98,9 +98,12 @@ export async function bindAssessmentReview(task: RecoveryStoredTask, body: Recor
       || correction.checkIndex >= checks.length
       || typeof priorStatus !== "string" || !["contradicted", "unknown"].includes(priorStatus)
       || feedbackAt !== undefined && prior.at_ms <= feedbackAt) invalid("补正只能引用同对象、本次执行和当前 Owner 反馈后的真实争议");
-    const hasNewRead = task.timeline.slice(priorIndex + 1).some(event => event.kind === "operation" && event.payload.status === "succeeded"
-      && correction.evidenceToolCallIds.includes(String(event.payload.raw_tool_call_id ?? event.payload.tool_call_id)));
-    if (!hasNewRead) invalid("每项补正必须引用该争议登记后成功取得的新读取，不能仅借其他核查项刷新水印");
+    const hasNewRead = (ids: readonly string[]) => task.timeline.slice(priorIndex + 1).some(event => event.kind === "operation" && event.payload.status === "succeeded"
+      && ids.includes(String(event.payload.raw_tool_call_id ?? event.payload.tool_call_id)));
+    if (!hasNewRead(correction.evidenceToolCallIds)) invalid("每项补正必须引用该争议登记后成功取得的新读取，不能仅借其他核查项刷新水印");
+    if (correction.disposition === "rechecked" && !hasNewRead(review.checks[correction.newCheckIndex!].evidenceToolCallIds)) {
+      invalid("重新核实通过的目标核查项本身必须引用该争议登记后的成功新读，不能由补正或其他核查项代替");
+    }
   }
   const latestReadId = remoteReadIds(task).at(-1);
   const checkedIds = new Set([...review.checks.flatMap(item => item.evidenceToolCallIds), ...(review.policy?.evidenceToolCallIds ?? [])]);
