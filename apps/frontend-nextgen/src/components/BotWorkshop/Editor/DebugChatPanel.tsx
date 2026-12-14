@@ -322,26 +322,34 @@ export function DebugChatPanel({
             ))}
           </SelectContent>
         </Select>
-        <ConfirmDialog
-          title="删除会话"
-          description={`确认删除「${deleteTarget?.title ?? session?.title ?? '当前会话'}」？删除后无法恢复。`}
-          open={deleteTarget !== null}
-          loading={deletingSession}
-          confirmText="删除"
-          confirmVariant="destructive"
-          onCancel={() => setDeleteTarget(null)}
-          onConfirm={removeSession}
-        >
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="删除当前会话"
-            title="删除当前会话"
-            disabled={!session || !identityId || loading || creatingSession || deletingSession || debug.chat.isRequesting || composerDisabled}
-            leftIcon={<Trash2 className="size-4" />}
-            onClick={() => setDeleteTarget(session)}
-          />
-        </ConfirmDialog>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex">
+                <ConfirmDialog
+                  title="删除会话"
+                  description={`确认删除「${deleteTarget?.title ?? session?.title ?? '当前会话'}」？删除后无法恢复。`}
+                  open={deleteTarget !== null}
+                  loading={deletingSession}
+                  confirmText="删除"
+                  confirmVariant="destructive"
+                  onCancel={() => setDeleteTarget(null)}
+                  onConfirm={removeSession}
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="删除当前会话"
+                    disabled={!session || !identityId || loading || creatingSession || deletingSession || debug.chat.isRequesting || composerDisabled}
+                    leftIcon={<Trash2 className="size-4" />}
+                    onClick={() => setDeleteTarget(session)}
+                  />
+                </ConfirmDialog>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>删除当前会话</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
         <TaskEscortTrigger
           open={workflowRunOpen}
           onClick={(event) => {
