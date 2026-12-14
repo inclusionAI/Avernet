@@ -126,7 +126,8 @@ const productProgress: TodoProgress = {
       attemptCount: 1,
       detailsLoaded: true,
       ignoredMessageCount: 0,
-      reviewRequired: false,
+      reviewRequired: true,
+      reviewStageInstanceId: 'approval-stage',
       sessionId: 'session-1',
     },
     {
@@ -349,6 +350,29 @@ describe('Todo Product interaction', () => {
     expect(within(actions).getByRole('button', { name: '取消' })).toBeInTheDocument();
     expect(within(actions).getByRole('button', { name: '通过' })).toBeInTheDocument();
     expect(within(actions).getByRole('button', { name: '退回修改' })).toBeInTheDocument();
+  });
+
+
+  it('pending_action 没有审核阶段 ID 时不展示通过入口，也不会提交 Bot 阶段', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          reviewStageInstanceId: undefined,
+        },
+      ],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
+    expect(productCommentInput()).toBeEnabled();
+    expect(mockedService.completeTodoStageReview).not.toHaveBeenCalled();
   });
 
   it('人工介入操作挂在当前 stage 内，且不使用产物文件名作为说明', async () => {
@@ -771,7 +795,7 @@ describe('Todo Product interaction', () => {
           status: 'pending_action',
           reviewRequired: true,
           stageRolloutId: undefined,
-          reviewStageInstanceId: undefined,
+          reviewStageInstanceId: 'approval-stage',
         },
       ],
     };
@@ -808,7 +832,7 @@ describe('Todo Product interaction', () => {
             {
               ...initialProgress.stages[0],
               stageRolloutId: 21,
-              reviewStageInstanceId: 'approval-stage-21',
+              reviewStageInstanceId: 'approval-stage',
             },
           ],
         },
@@ -830,7 +854,7 @@ describe('Todo Product interaction', () => {
             {
               ...initialProgress.stages[0],
               stageRolloutId: 22,
-              reviewStageInstanceId: 'approval-stage-22',
+              reviewStageInstanceId: 'approval-stage',
             },
           ],
         },

@@ -92,6 +92,7 @@ export default function TodoDetailPage() {
     if (todo.pendingActionKind === 'requirement_confirmation') {
       return { kind: 'requirement_confirmation', stage: currentStage };
     }
+    if (!currentStage.reviewStageInstanceId) return { kind: 'none' };
     return { kind: 'review', stage: currentStage };
   }, [detail.progress, detail.progressError, detail.progressLoading, todo]);
 
