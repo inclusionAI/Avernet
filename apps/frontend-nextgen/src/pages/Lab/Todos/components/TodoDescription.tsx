@@ -19,9 +19,18 @@ export function TodoDescription({ content, clamped }: { content: string; clamped
     <SafeHtml
       html={html}
       className={[
-        'prose prose-sm max-w-none break-words text-sm leading-relaxed text-foreground dark:prose-invert',
-        'prose-headings:mb-2 prose-headings:mt-4 prose-headings:font-semibold prose-headings:first:mt-0',
-        'prose-p:my-2 prose-li:my-0.5 prose-a:text-primary prose-a:no-underline hover:prose-a:underline',
+        'todo-description max-w-none break-words text-sm leading-relaxed text-foreground',
+        '[&>h1]:mt-4 [&>h1]:mb-2 [&>h1]:text-xl [&>h1]:font-semibold [&>h1]:first:mt-0',
+        '[&>h2]:mt-4 [&>h2]:mb-2 [&>h2]:text-lg [&>h2]:font-semibold [&>h2]:first:mt-0',
+        '[&>h3]:mt-4 [&>h3]:mb-2 [&>h3]:text-base [&>h3]:font-semibold [&>h3]:first:mt-0',
+        '[&>h4]:mt-4 [&>h4]:mb-2 [&>h4]:text-[15px] [&>h4]:font-semibold [&>h4]:first:mt-0',
+        '[&>h5]:mt-4 [&>h5]:mb-2 [&>h5]:text-sm [&>h5]:font-semibold [&>h5]:first:mt-0',
+        '[&>h6]:mt-3 [&>h6]:mb-2 [&>h6]:text-sm [&>h6]:font-semibold [&>h6]:first:mt-0',
+        '[&>p]:my-2',
+        '[&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5',
+        '[&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5',
+        '[&_li]:my-0.5',
+        '[&>a]:text-primary [&>a]:no-underline [&>a:hover]:underline',
         clamped ? 'line-clamp-6' : '',
       ].join(' ')}
     />

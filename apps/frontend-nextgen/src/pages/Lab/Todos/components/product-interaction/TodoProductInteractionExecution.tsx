@@ -6,7 +6,6 @@ import { TodoArtifactItem } from '../TodoArtifactList';
 import { formatInteractionTime, TODO_ASSISTANT_NAME } from './interactionConversation';
 import type { TodoProductInteractionSessionView } from './productInteractionSessions';
 
-const RECEIVED_MESSAGE = '已收到当前任务，开始处理。';
 
 export interface TodoStageExecutionBlock {
   id: string;
@@ -295,9 +294,11 @@ export function AssistantIntroMessage({
             </time>
           ) : null}
         </div>
-        <p className="m-0 mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground/85">
-          {event ? eventMessage(event) : RECEIVED_MESSAGE}
-        </p>
+        {event ? (
+          <p className="m-0 mt-1 whitespace-pre-wrap text-sm leading-6 text-foreground/85">
+            {eventMessage(event)}
+          </p>
+        ) : null}
       </div>
     </div>
   );

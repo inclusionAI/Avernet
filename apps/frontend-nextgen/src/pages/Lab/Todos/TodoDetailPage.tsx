@@ -19,7 +19,7 @@ import {
   TodoProductInteractionPanel,
   type ProductInterventionState,
   type ProductReworkTransition,
-  productReviewStageKey,
+  productReviewStageMatchesTransition,
 } from './components/TodoProductInteractionPanel';
 import { TodoProgressPanel } from './components/TodoProgressPanel';
 import { useTodoDetailParticipants } from './components/useTodoDetailParticipants';
@@ -74,10 +74,10 @@ export default function TodoDetailPage() {
   // Todo 状态是异步投影；人工介入操作还必须与最新 Rollout 的 current stage 事实一致。
   const productIntervention = useMemo<ProductInterventionState>(() => {
     if (!todo || todo.status !== 'pending_action') return { kind: 'none' };
-    if (detail.progressLoading) return { kind: 'loading' };
-    if (detail.progressError || !detail.progress || detail.progress.runtimeUnavailable) {
-      return { kind: 'unavailable' };
+    if (!detail.progress) {
+      return detail.progressLoading ? { kind: 'loading' } : { kind: 'unavailable' };
     }
+    if (detail.progress.runtimeUnavailable) return { kind: 'unavailable' };
 
     const currentStageCode = detail.progress.currentStageCode;
     const currentStage = currentStageCode
@@ -138,37 +138,61 @@ export default function TodoDetailPage() {
 
   useEffect(() => {
     if (!reworkTransition) return;
-    if (productIntervention.kind === 'review') {
-      const currentStageKey = productReviewStageKey(productIntervention.stage);
-      if (currentStageKey !== reworkTransition.stageKey) {
-        setReworkTransition(null);
-        return;
-      }
-    }
 
     const interaction = detail.productInteractionPage?.items.find(
       (item) => item.clientRequestId === reworkTransition.clientRequestId,
     );
+    const sourceRolloutRevision = interaction?.expectedRevision ?? reworkTransition.sourceRolloutRevision;
+    const currentRolloutRevision = detail.progress?.rolloutRevision;
+    const rolloutAdvanced =
+      sourceRolloutRevision !== undefined &&
+      currentRolloutRevision !== undefined &&
+      currentRolloutRevision > sourceRolloutRevision;
+
+    if (productIntervention.kind === 'review') {
+      const sameReview = productReviewStageMatchesTransition(reworkTransition, productIntervention.stage);
+      if (rolloutAdvanced || !sameReview) {
+        setReworkTransition(null);
+        return;
+      }
+    } else if (
+      detail.progress &&
+      !detail.progress.runtimeUnavailable &&
+      (productIntervention.kind === 'none' || productIntervention.kind === 'requirement_confirmation')
+    ) {
+      setReworkTransition(null);
+      return;
+    }
+
     if (!interaction) return;
     const nextStatus =
       interaction.deliveryState === 'failed' || interaction.deliveryState === 'cancelled'
         ? 'failed'
-        : interaction.deliveryState === 'succeeded'
-          ? 'settled'
-          : 'processing';
-    if (nextStatus !== reworkTransition.status) {
+        : interaction.deliveryState !== 'succeeded' || !interaction.response
+          ? 'processing'
+          : interaction.response.type === 'DO_NOTHING'
+            ? 'not_applied'
+            : 'settled';
+    if (
+      nextStatus !== reworkTransition.status ||
+      sourceRolloutRevision !== reworkTransition.sourceRolloutRevision
+    ) {
       setReworkTransition((current) =>
         current?.clientRequestId === reworkTransition.clientRequestId
-          ? { ...current, status: nextStatus }
+          ? { ...current, status: nextStatus, sourceRolloutRevision }
           : current,
       );
     }
-  }, [detail.productInteractionPage?.items, productIntervention, reworkTransition]);
+  }, [detail.productInteractionPage?.items, detail.progress, productIntervention, reworkTransition]);
 
   const submitRework = async (stage: TodoStageProgress, message: string) => {
     const clientRequestId = createProductInteractionClientRequestId();
     const transition: ProductReworkTransition = {
-      stageKey: productReviewStageKey(stage),
+      stageCode: stage.code,
+      stageInstanceId: stage.stageInstanceId,
+      stageRolloutId: stage.stageRolloutId,
+      reviewStageInstanceId: stage.reviewStageInstanceId,
+      sourceRolloutRevision: detail.progress?.rolloutRevision,
       clientRequestId,
       message,
       status: 'submitting',
@@ -312,6 +336,7 @@ export default function TodoDetailPage() {
                       artifacts={detail.productInteractionPage?.artifacts ?? []}
                       blockingInteractionId={detail.productInteractionPage?.blockingInteractionId}
                       loading={detail.mutationLoading}
+                      timelineLoading={detail.productInteractionLoading}
                       error={detail.productInteractionError}
                       timeline={detail.productInteractionPage?.timeline}
                       canStop={canCancel}

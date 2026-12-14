@@ -28,7 +28,7 @@ class _MarkdownHTMLParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
-        self._list_stack: list[tuple[str, int]] = []
+        self._list_stack: list[tuple[str, int, int]] = []
         self._link_stack: list[str | None] = []
         self._suppressed_depth = 0
         self._pre_depth = 0
@@ -45,16 +45,21 @@ class _MarkdownHTMLParser(HTMLParser):
         elif tag == "br":
             self.parts.append("\n")
         elif tag in {"ul", "ol"}:
-            self.parts.append("\n")
-            self._list_stack.append((tag, 0))
+            initial_count = _ordered_start(attrs) - 1 if tag == "ol" else 0
+            self._list_stack.append(
+                (tag, initial_count, _lake_list_indent(attrs))
+            )
         elif tag == "li":
             marker = "- "
             if self._list_stack:
-                kind, count = self._list_stack[-1]
+                kind, count, indent = self._list_stack[-1]
                 count += 1
-                self._list_stack[-1] = (kind, count)
+                self._list_stack[-1] = (kind, count, indent)
                 marker = f"{count}. " if kind == "ol" else "- "
-            self.parts.append(f"\n{'  ' * max(len(self._list_stack) - 1, 0)}{marker}")
+                level = max(len(self._list_stack) - 1, indent)
+                self.parts.append(f"\n{' ' * (level * 3)}{marker}")
+            else:
+                self.parts.append("\n- ")
         elif tag in {"strong", "b"}:
             self.parts.append("**")
         elif tag in {"em", "i"}:
@@ -96,7 +101,6 @@ class _MarkdownHTMLParser(HTMLParser):
         elif tag in {"ul", "ol"}:
             if self._list_stack:
                 self._list_stack.pop()
-            self.parts.append("\n\n")
         elif tag == "li":
             pass
         elif tag in {"strong", "b"}:
@@ -253,6 +257,27 @@ def _attribute(attrs: list[tuple[str, str | None]], name: str) -> str | None:
         if key.lower() == name:
             return value
     return None
+
+
+def _nonnegative_int_attribute(
+    attrs: list[tuple[str, str | None]], name: str
+) -> int:
+    raw = _attribute(attrs, name)
+    if raw is None:
+        return 0
+    try:
+        value = int(raw)
+    except ValueError:
+        return 0
+    return max(value, 0)
+
+
+def _lake_list_indent(attrs: list[tuple[str, str | None]]) -> int:
+    return _nonnegative_int_attribute(attrs, "data-lake-indent")
+
+
+def _ordered_start(attrs: list[tuple[str, str | None]]) -> int:
+    return max(_nonnegative_int_attribute(attrs, "start"), 1)
 
 
 def _has_content(value: object) -> bool:

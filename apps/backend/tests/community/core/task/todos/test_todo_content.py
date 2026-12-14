@@ -53,6 +53,43 @@ def test_normalize_todo_description_preserves_safe_markdown_structure(
     assert normalize_todo_description(value) == expected
 
 
+def test_normalize_todo_description_preserves_lake_indent_and_ordered_start() -> None:
+    value = (
+        "<ol><li><strong>来源 Dima</strong></li></ol>"
+        '<ul data-lake-indent="1"><li>详情页上出现入口。</li></ul>'
+        '<ol start="2"><li><strong>新页面打开</strong></li></ol>'
+        '<ul data-lake-indent="1"><li>不替换当前详情页。</li></ul>'
+    )
+
+    assert normalize_todo_description(value) == "\n".join(
+        (
+            "1. **来源 Dima**",
+            "   - 详情页上出现入口。",
+            "2. **新页面打开**",
+            "   - 不替换当前详情页。",
+        )
+    )
+
+
+def test_normalize_todo_description_preserves_structurally_nested_lists() -> (
+    None
+):
+    value = (
+        "<ul><li>一级"
+        '<ul data-lake-indent="2"><li>三级</li></ul>'
+        "</li><li>下一项</li></ul>"
+    )
+
+    assert normalize_todo_description(value) == "\n".join(
+        (
+            "- 一级",
+            "      - 三级",
+            "- 下一项",
+        )
+    )
+
+
+
 def test_normalize_todo_description_is_idempotent() -> None:
     value = "<h3>需求描述</h3><p>**重点**内容</p><ul><li>一</li><li>二</li></ul>"
     normalized = normalize_todo_description(value)

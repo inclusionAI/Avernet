@@ -31,39 +31,10 @@ export function formatInteractionTime(value: string): string {
 }
 
 export function buildInteractionConversations(interactions: TodoProductInteraction[]): InteractionConversation[] {
-  const interactionsById = new Map(interactions.map((interaction) => [interaction.interactionId, interaction]));
-  const conversationIdByInteractionId = new Map<string, string>();
-
-  const resolveConversationId = (interaction: TodoProductInteraction): string => {
-    const cached = conversationIdByInteractionId.get(interaction.interactionId);
-    if (cached) return cached;
-
-    const path: string[] = [];
-    const visited = new Set<string>();
-    let current = interaction;
-    while (current.targetInteractionId) {
-      if (visited.has(current.interactionId)) break;
-      visited.add(current.interactionId);
-      path.push(current.interactionId);
-      const target = interactionsById.get(current.targetInteractionId);
-      if (!target) break;
-      current = target;
-    }
-
-    const conversationId = current.interactionId;
-    conversationIdByInteractionId.set(conversationId, conversationId);
-    path.forEach((interactionId) => conversationIdByInteractionId.set(interactionId, conversationId));
-    return conversationId;
-  };
-
-  const conversationsById = new Map<string, InteractionConversation>();
-  interactions.forEach((interaction) => {
-    const conversationId = resolveConversationId(interaction);
-    const conversation = conversationsById.get(conversationId);
-    if (conversation) conversation.interactions.push(interaction);
-    else conversationsById.set(conversationId, { conversationId, interactions: [interaction] });
-  });
-  return [...conversationsById.values()];
+  return interactions.map((interaction) => ({
+    conversationId: interaction.interactionId,
+    interactions: [interaction],
+  }));
 }
 
 export function interactionMessageCount(conversation: InteractionConversation): number {

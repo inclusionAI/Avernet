@@ -1036,7 +1036,7 @@ def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
     assert "timeline_artifact_501_1001_1" not in human_session.event_ids
 
 
-def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> None:
+def test_each_human_interaction_starts_an_independent_display_session() -> None:
     first = TodoProductInteraction(
         interaction_id="tpi_10",
         client_request_id="tpi_10",
@@ -1131,18 +1131,23 @@ def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> 
 
     human_sessions = result.timeline.sessions[1:]
     assert [session.interaction_ids for session in human_sessions] == [
-        ("tpi_10", "tpi_11", "tpi_12"),
+        ("tpi_10",),
+        ("tpi_11",),
+        ("tpi_12",),
         ("tpi_20",),
     ]
     assert set(human_sessions[0].event_ids) == {
         "timeline_stage_502_1002",
         "timeline_progress_step_1002",
         "timeline_artifact_502_1002_1",
+    }
+    assert set(human_sessions[1].event_ids) == {
         "timeline_stage_503_1003",
         "timeline_progress_step_1003",
         "timeline_artifact_503_1003_1",
     }
-    assert set(human_sessions[1].event_ids) == {
+    assert human_sessions[2].event_ids == ()
+    assert set(human_sessions[3].event_ids) == {
         "timeline_stage_504_1004",
         "timeline_progress_step_1004",
         "timeline_artifact_504_1004_1",

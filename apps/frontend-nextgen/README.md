@@ -735,11 +735,14 @@ identity and existing management/lock requirements are unchanged.
 
 Product interaction comments are submitted optimistically: valid input is
 cleared immediately and the local bubble shows `发送中`; failed sends keep the
-bubble in `发送失败` and restore the text for retry. The interaction view always
-renders the Backend-owned product timeline as the Todo assistant history before
-and after Human intervention, labels it “待办助手”, collapses older stage groups,
-and never uses the Product Bot team or template name as the conversation partner.
-Human dialogs remain the same Todo assistant conversation.
+bubble in `发送失败` and restore the text for retry. On first entry the
+interaction view renders an explicit history-loading state; after a successful
+empty response it renders a neutral empty state. It must never fabricate a Todo
+assistant message while waiting for Backend data. Real Backend-owned Product
+timeline events are rendered as the Todo assistant history before and after Human
+intervention, labeled “待办助手”, with older stage groups collapsed; the Product
+Bot team or template name is never used as the conversation partner. Human
+dialogs remain the same Todo assistant conversation.
 
 When Progress reports a visible Product stage as manual-review
 `pending_action` and provides `reviewStageInstanceId`, the interaction view places
