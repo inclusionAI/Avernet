@@ -12,7 +12,11 @@ from agentclaw.community.adapters.http.openapi_v1.bots.schemas_acli_clis import 
     AcliMarketItem,
     AcliMarketPageResult,
 )
-from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope, ErrorEnvelope
+from agentclaw.community.adapters.http.openapi_v1.contracts import (
+    Envelope,
+    ErrorEnvelope,
+    USER_SCOPED_403,
+)
 from agentclaw.community.adapters.http.openapi_v1.dependencies import Principal, require_principal
 from agentclaw.community.adapters.http.openapi_v1.principal import caller_owner_id
 from agentclaw.community.adapters.http.openapi_v1.responses import (
@@ -41,6 +45,7 @@ async def require_market_cli_caller(
     "/clis",
     response_model=Envelope[AcliMarketPageResult],
     responses={
+        **USER_SCOPED_403,
         502: {"model": ErrorEnvelope, "description": "CLI catalog unavailable."},
     },
     dependencies=[Depends(require_market_cli_caller)],
@@ -95,6 +100,7 @@ async def get_managed_cli_availability(
     "/clis/{cli_code}",
     response_model=Envelope[AcliMarketDetail],
     responses={
+        **USER_SCOPED_403,
         404: {"model": ErrorEnvelope, "description": "Published CLI not found."},
         502: {"model": ErrorEnvelope, "description": "CLI catalog unavailable."},
     },
