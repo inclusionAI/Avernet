@@ -20,12 +20,12 @@ from core.grading import code_grade
 from core.transcript import build_transcript
 from adapters.local.evidence import archived_tool_calls
 from outputs.file import FileOutput
-from test_v3 import RemoteLikeRuntime
+from test_runner import RemoteLikeRuntime
 
 BENCH = ROOT.parents[2] / 'bench-case/bcn-bench-case/local/task_00_connectivity'
 
 
-class V4Tests(unittest.TestCase):
+class GradingProtocolTests(unittest.TestCase):
     def read_case(self, kind, body='', **meta):
         source = {'id': 'original_template', 'grading_type': kind, 'timeout_seconds': 120,
                   'workspace_files': [], **meta}
@@ -128,9 +128,9 @@ class V4Tests(unittest.TestCase):
         self.assertEqual(result['breakdown']['automated'], {'a': 1})
 
     def test_connectivity_rejects_unrelated_worker_run(self):
-        from test_v1 import V1Tests
+        from test_local_runtime import LocalRuntimeTests
         case, _, _ = load_bench(BENCH)
-        evidence = V1Tests().evidence()
+        evidence = LocalRuntimeTests().evidence()
         with tempfile.TemporaryDirectory() as d:
             evidence['messages'][1]['run_id'] = 'another-task'
             (Path(d) / 'bcn-evidence.json').write_text(json.dumps(evidence))

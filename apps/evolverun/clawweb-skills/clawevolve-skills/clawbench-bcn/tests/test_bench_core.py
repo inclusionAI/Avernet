@@ -13,7 +13,7 @@ from adapters.local.runtime import LocalRuntime
 from adapters.local.evidence import collect_member
 from core.grading import code_grade, checked_scores, combine
 
-class P1Tests(unittest.TestCase):
+class BenchCoreTests(unittest.TestCase):
     def setUp(self):
         self.case = load_case(ROOT.parents[2] / "bench-case/bcn-bench-case/local/task_01_singlebox_feedback_plan/case.md")
 

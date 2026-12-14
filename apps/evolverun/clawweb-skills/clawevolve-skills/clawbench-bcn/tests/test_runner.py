@@ -43,7 +43,7 @@ class RemoteLikeRuntime:
         return {'resources_released': True, 'reused_members_running': True}
 
 
-class V3Tests(unittest.TestCase):
+class RunnerTests(unittest.TestCase):
     def case(self):
         case, _, _ = load_bench(BENCH)
         case['code'] = "def grade(transcript, workspace): return {'delivery': 1}"
