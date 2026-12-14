@@ -31,7 +31,13 @@ export const pollLocalAuthorization = (botId: string, params: LocalBotCreateRequ
     { params: { ...params } },
   );
 export const getLocalStartProgress = (botId: string) =>
-  backendRequest<BackendApiEnvelope<BackendUnknownRecord>>(`${root}/${encodeURIComponent(botId)}/local/start-progress`);
+  backendRequest<BackendApiEnvelope<BackendUnknownRecord>>(
+    `${root}/${encodeURIComponent(botId)}/local/start-progress`,
+    {
+      // 启动进度轮询由面板内联展示状态，失败不向全局 toast 刷屏。
+      suppressErrorNotification: true,
+    },
+  );
 export const openLocalFolder = (botId: string, folderPath?: string) =>
   backendRequest(`${root}/${encodeURIComponent(botId)}/local/open-folder`, {
     method: 'POST',

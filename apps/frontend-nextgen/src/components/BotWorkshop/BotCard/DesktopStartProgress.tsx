@@ -1,18 +1,21 @@
 import { Button } from '@/components/ui/Button';
 import { useDesktopStartProgress } from '@/hooks/useDesktopStartProgress';
-import { DESKTOP_START_STEP_LABELS } from '@/services/botWorkshop/desktopStartProgress';
+import { DESKTOP_START_STEP_LABELS, DESKTOP_START_WAITING_LABELS } from '@/services/botWorkshop/desktopStartProgress';
 import { Check, Circle, LoaderCircle, X } from 'lucide-react';
 
 export function DesktopStartProgress({ botId }: { botId: string }) {
   const { state, error, retry } = useDesktopStartProgress(botId);
   const failed = Boolean(error) || state.outcome === 'failed';
+  const waitingLabel = state.waitingState ? DESKTOP_START_WAITING_LABELS[state.waitingState] : undefined;
   return (
     <div id={`desktop-progress-${botId}`} className="space-y-4 px-6 py-4 text-xs" aria-live="polite">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="m-0 text-sm font-medium">桌面环境初始化</p>
           <p className="m-0 mt-1 text-muted-foreground">
-            {state.outcome === 'success' ? '环境已就绪，等待 Bot 状态更新' : DESKTOP_START_STEP_LABELS[state.stepIndex]}
+            {state.outcome === 'success'
+              ? '环境已就绪，等待 Bot 状态更新'
+              : waitingLabel || DESKTOP_START_STEP_LABELS[state.stepIndex]}
           </p>
         </div>
         {failed ? (
@@ -50,7 +53,7 @@ export function DesktopStartProgress({ botId }: { botId: string }) {
       {state.percent !== undefined ? (
         <div className="space-y-1">
           <div className="flex justify-between text-muted-foreground">
-            <span>运行环境下载</span>
+            <span>{state.waitingState ? '启动进度' : '运行环境下载'}</span>
             <span>{state.percent}%</span>
           </div>
           <progress className="h-2 w-full" max={100} value={state.percent} aria-label="下载进度" />
@@ -71,7 +74,10 @@ export function DesktopStartProgress({ botId }: { botId: string }) {
 /** 离线状态不查询初始化进度，避免把「打开客户端」和状态徽章挤在同一单元格中。 */
 export function DesktopOfflineNotice({ botId }: { botId: string }) {
   return (
-    <div id={`desktop-progress-${botId}`} className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 text-xs">
+    <div
+      id={`desktop-progress-${botId}`}
+      className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 text-xs"
+    >
       <div>
         <p className="m-0 text-sm font-medium">设备离线</p>
         <p className="m-0 mt-1 text-muted-foreground">打开桌面客户端并保持在线后，即可继续使用此 Bot。</p>

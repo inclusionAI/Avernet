@@ -21,6 +21,8 @@
 export interface DesktopBotStartProgressData {
   status?: string;
   progress?: string;
+  /** AgentClaw 在「未就绪」时合成的展示语义：waiting_device / waiting_daemon */
+  state?: string;
   message?: string;
   current_phase?: string;
   overall_status?: string;
@@ -32,6 +34,8 @@ export interface DesktopBotStartProgressData {
 
 export type DesktopStartOutcome = 'running' | 'success' | 'failed';
 
+export type DesktopStartWaitingState = 'waiting_device' | 'waiting_daemon';
+
 export interface DesktopStartProgressState {
   /** 当前步骤：0=检查 1=下载 2=启动 3=激活 */
   stepIndex: number;
@@ -41,10 +45,17 @@ export interface DesktopStartProgressState {
   percent?: number;
   /** 下载明细文案，如「110.4 MB / 470.5 MB · 2.5 MB/s」，无字节信息时为 undefined */
   detail?: string;
+  /** 未启动/等待中语义；仅在后端明确返回等待态时存在 */
+  waitingState?: DesktopStartWaitingState;
 }
 
 /** 四个步骤的展示文案 */
 export const DESKTOP_START_STEP_LABELS = ['检查运行环境', '下载运行环境', '启动 Bot', '激活就绪'] as const;
+
+export const DESKTOP_START_WAITING_LABELS: Record<DesktopStartWaitingState, string> = {
+  waiting_device: '未启动，等待设备就绪',
+  waiting_daemon: '等待中，本地服务尚未就绪',
+};
 
 const STEP_CHECK = 0;
 const STEP_DOWNLOAD = 1;
@@ -53,6 +64,22 @@ const STEP_ACTIVATE = 3;
 
 const FAIL_KEYWORDS = ['FAIL', 'ERROR', 'EXCEPTION', 'TIMEOUT', 'CANCEL'];
 const SUCCESS_KEYWORDS = ['COMPLETE', 'SUCCESS', 'DONE', 'FINISH', 'READY'];
+
+const WAITING_STATE_ALIASES: Record<string, DesktopStartWaitingState> = {
+  waiting_device: 'waiting_device',
+  no_devices: 'waiting_device',
+  no_active_devices: 'waiting_device',
+  waiting_daemon: 'waiting_daemon',
+  daemon_not_ready: 'waiting_daemon',
+  machine_not_registered: 'waiting_daemon',
+  machine_not_ready: 'waiting_daemon',
+  machine_offline: 'waiting_daemon',
+};
+
+export function normalizeDesktopStartWaitingState(raw?: string): DesktopStartWaitingState | undefined {
+  if (!raw) return undefined;
+  return WAITING_STATE_ALIASES[raw.trim().toLowerCase()];
+}
 
 /**
  * 后端 status 权威枚举 → UI 步骤/结果 的精确映射。
@@ -156,6 +183,19 @@ export function deriveDesktopStartProgress(
   const phase = String(data?.current_phase ?? '').toUpperCase();
   const errorMessage = data?.error_message || undefined;
   const message = data?.message || undefined;
+  const waitingState = normalizeDesktopStartWaitingState(data?.state);
+
+  // 未启动/等待中：后端已明确区分「设备未就绪」与「daemon 未就绪」，
+  // 固定展示 0%，并保留轮询（outcome=running）。
+  if (waitingState) {
+    return {
+      stepIndex: prevStepIndex,
+      outcome: 'running',
+      message: message || DESKTOP_START_WAITING_LABELS[waitingState],
+      percent: (data ? parsePercent(data) : undefined) ?? 0,
+      waitingState,
+    };
+  }
 
   // 权威 status 精确映射（有则优先），未命中时用关键词兜底
   const mapped = STATUS_STEP_MAP[status];

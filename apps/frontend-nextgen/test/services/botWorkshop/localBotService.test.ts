@@ -47,3 +47,51 @@ test('directory failure does not synthesize a local path', async () => {
   jest.mocked(localApi.getLocalDirectory).mockRejectedValue(new Error('device offline'));
   await expect(localBotService.directory('offline')).rejects.toThrow('device offline');
 });
+
+function httpError(status: number, data?: unknown) {
+  const error = new Error(`HTTP ${status}`) as Error & { status?: number; data?: unknown };
+  error.status = status;
+  error.data = data;
+  return error;
+}
+
+test.each([
+  [503, undefined, 'waiting_device', '未启动：等待设备就绪'],
+  [504, { detail: { error: 'COMMAND_TIMEOUT' } }, 'waiting_daemon', '等待中：本地服务尚未就绪'],
+  [501, { detail: { error: 'PROGRESS_FETCH_FAILED' } }, 'waiting_daemon', '等待中：本地服务尚未就绪'],
+  [404, { detail: { error: 'NO_ACTIVE_DEVICES' } }, 'waiting_device', '未启动：等待设备就绪'],
+])('start progress status %s falls back to 0%% waiting state', async (status, data, state, message) => {
+  jest.mocked(localApi.getLocalStartProgress).mockRejectedValue(httpError(status, data));
+
+  await expect(localBotService.progress('b')).resolves.toEqual({ progress: '0', state, message });
+});
+
+test('start progress missing envelope data falls back to daemon waiting', async () => {
+  jest.mocked(localApi.getLocalStartProgress).mockResolvedValue({ code: 200000 });
+
+  await expect(localBotService.progress('b')).resolves.toEqual({
+    progress: '0',
+    state: 'waiting_daemon',
+    message: '等待中：本地服务尚未就绪',
+  });
+});
+
+test.each([
+  [404, { detail: { error: 'BOT_RELEASED' } }],
+  [500, { detail: { error: 'INTERNAL_ERROR' } }],
+  [501, { detail: { error: 'NOT_IMPLEMENTED' } }],
+])('start progress terminal status %s still throws', async (status, data) => {
+  const error = httpError(status, data);
+  jest.mocked(localApi.getLocalStartProgress).mockRejectedValue(error);
+
+  await expect(localBotService.progress('b')).rejects.toBe(error);
+});
+
+test('start progress success payload is passed through', async () => {
+  jest.mocked(localApi.getLocalStartProgress).mockResolvedValue({
+    code: 200000,
+    data: { progress: '35', status: 'downloading' },
+  });
+
+  await expect(localBotService.progress('b')).resolves.toEqual({ progress: '35', status: 'downloading' });
+});
