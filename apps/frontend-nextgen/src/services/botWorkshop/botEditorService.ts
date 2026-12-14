@@ -502,6 +502,9 @@ export const botEditorService = {
       id: item.model_id,
       name: item.name || item.model_id,
       provider: item.provider,
+      ...(item.upstream_provider_id ? { upstream_provider_id: item.upstream_provider_id } : {}),
+      ...(item.upstream_provider_name ? { upstream_provider_name: item.upstream_provider_name } : {}),
+      ...(item.model_provider ? { model_provider: item.model_provider } : {}),
     }));
   },
   saveEngineConfig: (botId: string, config: BotEngineConfig, ownerId?: string) =>
