@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { checkReferences, SchemaReferenceError } from "./mcp-schema-references.js";
 import { brotliCompressSync } from "node:zlib";
 import { agentToolValidation } from "./errors.js";
@@ -11,21 +10,21 @@ const outputLimit = 16 * 1024;
 export type McpSchemaOrigin = { cwd?: string; source?: string; explicit?: string };
 
 const discoverConfig = String.raw`
-if (requestedPath === undefined) {
-  try {
-    if (input.projectSource || input.cwd) {
-      process.chdir(input.cwd || paths.dirname(paths.dirname(input.projectSource)));
-      if (process.env.MCPORTER_CONFIG) fail('mcp_config_unresolved');
-    }
+try {
+  if (input.source || input.cwd) {
+    process.chdir(input.cwd || paths.dirname(paths.dirname(input.source)));
+    if (requestedPath === undefined && process.env.MCPORTER_CONFIG) fail('mcp_config_unresolved');
+  }
+  if (requestedPath === undefined) {
     const entry = JSON.parse(execute(['config', 'get', input.serverName, '--json'], 65536));
     const source = entry?.source;
     if (entry?.name !== input.serverName || source?.kind !== 'local' || typeof source.path !== 'string'
       || !source.path.startsWith('/') || source.path.length > 1024 || /[\r\n\0]/.test(source.path)
       || source.path.split('/').some(part => part === '.' || part === '..')) fail('mcp_config_unresolved');
-    if (input.sourceHash && require('node:crypto').createHash('sha256').update(source.path).digest('hex') !== input.sourceHash) fail('mcp_config_changed');
+    if (input.source && fs.realpathSync(source.path) !== fs.realpathSync(input.source)) fail('mcp_config_changed');
     requestedPath = source.path;
-  } catch { fail('mcp_config_unresolved'); }
-}
+  }
+} catch { fail('mcp_config_unresolved'); }
 `;
 const checkEffectivePolicy = String.raw`
 if (automatic) {
@@ -123,19 +122,11 @@ export function buildMcpSchemaCommand(request: SchemaRequest, origin?: McpSchema
   const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
   // Compress the fixed program and arguments together before host user wrapping.
   // A single payload preserves headroom for long Unicode paths and tool names.
-  const discovery = origin?.source && !origin.cwd ? String.raw`
-try {
-  if (process.env.MCPORTER_CONFIG) fail('mcp_config_unresolved');
-  process.chdir(paths.dirname(paths.dirname(input.projectSource)));
-  requestedPath = input.projectSource;
-} catch { fail('mcp_config_unresolved'); }
-` : discoverConfig;
-  const source = reader.replace("MCP_CONFIG_DISCOVERY;", request.path === undefined ? discovery : "")
+  const source = reader.replace("MCP_CONFIG_DISCOVERY;", discoverConfig)
     .replace("MCP_CONFIG_POLICY;", request.path === undefined ? checkEffectivePolicy : "")
     .replace(/^\s*\/\/[^\n]*$/gm, ""); // Only fixed-source comments; user arguments stay separate JSON.
   const payload = brotliCompressSync(Buffer.from(JSON.stringify({ source,
-    input: { path: request.path, projectSource: origin?.cwd ? undefined : origin?.source, cwd: origin?.cwd,
-      sourceHash: origin?.cwd && origin.source ? createHash("sha256").update(origin.source).digest("hex") : undefined, serverName: request.serverName, toolName: request.toolName } }))).toString("base64");
+    input: { path: request.path, source: origin?.source, cwd: origin?.cwd, serverName: request.serverName, toolName: request.toolName } }))).toString("base64");
   const loader = 'const payload=JSON.parse(require("node:zlib").brotliDecompressSync(Buffer.from(process.argv[1],"base64")).toString("utf8"));process.argv[1]=JSON.stringify(payload.input);eval(payload.source)';
   return `node -e ${quote(loader)} ${quote(payload)}`;
 }
