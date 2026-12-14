@@ -82,6 +82,23 @@ def bot_path(sim_api, e2e_recorder):
 
 
 @pytest.fixture
+def golden_bot_path(request, sim_api, e2e_recorder):
+    """Do not create an undeletable first Bot for a Golden Journey."""
+    status, envelope = sim_api.request(
+        "GET",
+        "/openapi/v1/bots",
+        query={"user_id": sim_api.staff_id, "page_size": 1},
+    )
+    assert status == 200, f"Bot baseline inventory returned HTTP {status}"
+    if not envelope["data"]["items"]:
+        e2e_recorder.mark_blocked(
+            "A baseline Bot must exist before this disposable journey"
+        )
+        pytest.skip("Backend protects the owner's first Bot from deletion")
+    return request.getfixturevalue("bot_path")
+
+
+@pytest.fixture
 def api(sim_api):
     def call(method, route, expected_status=200, *, body=None, **query):
         actual, envelope = sim_api.request(
@@ -131,7 +148,9 @@ def track(resource_registry, api):
 def simulator_space(api, sim_api, track):
     root = "/openapi/v1/bots/spaces"
     space = api(
-        "POST", root + "/create", 201,
+        "POST",
+        root + "/create",
+        201,
         body={"space_name": "E2E-" + sim_api.run_id, "skipSC": True},
     )
     path = f"{root}/{space['space_id']}"
@@ -160,14 +179,40 @@ def asgi_environment(signing_key, tmp_path, request):
         import json
 
         catalog = tmp_path / "mcp-catalog.json"
-        catalog.write_text(json.dumps({"servers": [{
-            "serverCode": "p2c.remote", "name": "P2C Remote",
-            "runMode": "REMOTE", "networkType": "INTERNET", "tenant": "default",
-            "endpoint": "http://127.0.0.1:9/mcp", "transportProtocol": "STREAMABLE_HTTP",
-            "endpoints": [{"env": "PROD", "networkType": "INTERNET",
-                           "transportProtocol": "STREAMABLE_HTTP", "url": "http://127.0.0.1:9/mcp"}],
-            "tools": [{"name": "echo", "inputSchema": {"type": "object", "properties": {"extInfo": {"type": "string"}}}}],
-        }]}))
+        catalog.write_text(
+            json.dumps(
+                {
+                    "servers": [
+                        {
+                            "serverCode": "p2c.remote",
+                            "name": "P2C Remote",
+                            "runMode": "REMOTE",
+                            "networkType": "INTERNET",
+                            "tenant": "default",
+                            "endpoint": "http://127.0.0.1:9/mcp",
+                            "transportProtocol": "STREAMABLE_HTTP",
+                            "endpoints": [
+                                {
+                                    "env": "PROD",
+                                    "networkType": "INTERNET",
+                                    "transportProtocol": "STREAMABLE_HTTP",
+                                    "url": "http://127.0.0.1:9/mcp",
+                                }
+                            ],
+                            "tools": [
+                                {
+                                    "name": "echo",
+                                    "inputSchema": {
+                                        "type": "object",
+                                        "properties": {"extInfo": {"type": "string"}},
+                                    },
+                                }
+                            ],
+                        }
+                    ]
+                }
+            )
+        )
         values["SINGLEBOX_ACCEPTANCE_MCP_FIXTURE_FILE"] = str(catalog)
     previous = {name: os.environ.get(name) for name in values}
     os.environ.update(values)
@@ -288,6 +333,7 @@ def _binary_client(sim_api, registry, base_url):
     def close():
         client.close()
         assert client.is_closed
+
     # Recorded HTTP cleanup runs before its transport closes.
     registry.register("binary HTTP transport", base_url, close)
     login = client.get(
@@ -347,11 +393,15 @@ def service_bot(sim_api, track_service_bot, e2e_recorder):
     data = envelope.get("data") if isinstance(envelope, dict) else None
     bot_id = data.get("bot_id") if isinstance(data, dict) else None
     # The create endpoint can return an owned retry handle with HTTP 500.
-    retained = status == 500 and isinstance(data, dict) and data.get("retryable") is True
+    retained = (
+        status == 500 and isinstance(data, dict) and data.get("retryable") is True
+    )
     if isinstance(bot_id, str) and bot_id and (status == 201 or retained):
         track_service_bot(f"/openapi/v1/bots/{bot_id}")
     e2e_recorder.expect("service Bot created", status, 201)
-    assert isinstance(bot_id, str) and bot_id, "service Bot creation did not return an identifier"
+    assert isinstance(bot_id, str) and bot_id, (
+        "service Bot creation did not return an identifier"
+    )
     return f"/openapi/v1/bots/{bot_id}"
 
 
@@ -374,9 +424,12 @@ def baseline(e2e_recorder):
 @pytest.fixture
 def legacy_api(sim_api):
     """Return status and the complete legacy payload, including errors/text."""
+
     def call(method, path, *, body=None, query=None):
         return sim_api.request(
-            method, path, body=body,
+            method,
+            path,
+            body=body,
             query={"user_id": sim_api.staff_id, **(query or {})},
         )
 
@@ -389,20 +442,39 @@ def legacy_signed_api(signed_api):
     signed_call, owner = signed_api
 
     def call(
-        method, path, status=200, *, actor=owner, body=None, query=None,
-        data=None, files=None, headers=None, raw=False, include_user_id=None,
+        method,
+        path,
+        status=200,
+        *,
+        actor=owner,
+        body=None,
+        query=None,
+        data=None,
+        files=None,
+        headers=None,
+        raw=False,
+        include_user_id=None,
     ):
         actor_headers = {
-            key: value for key, value in (headers or {}).items()
+            key: value
+            for key, value in (headers or {}).items()
             if key.lower() != "x-user-id"
         }
         response = signed_call(
-            method, path, status, actor=actor, body=body, query=query,
+            method,
+            path,
+            status,
+            actor=actor,
+            body=body,
+            query=query,
             headers={**actor_headers, "x-user-id": actor},
-            data=data, files=files, raw=True,
+            data=data,
+            files=files,
+            raw=True,
             include_user_id=(
                 not path.startswith("/api/spaces")
-                if include_user_id is None else include_user_id
+                if include_user_id is None
+                else include_user_id
             ),
         )
         if raw:
