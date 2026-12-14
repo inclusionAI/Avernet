@@ -218,3 +218,45 @@ def test_message_cleanup_failure_still_revokes_key(monkeypatch):
     assert [item["status"] for item in report["items"]] == ["FAIL", "PASS"]
     assert revoked == ["/api/v1/api-keys/prefix/status"]
     assert all(client.closed for client in clients)
+
+
+@pytest.mark.parametrize(
+    "initial,write_sticks,expected,patches",
+    [("ACTIVE", True, "PASS", 1), ("REVOKED", True, "PASS", 0), ("ACTIVE", False, "FAIL", 1)],
+)
+def test_runtime_key_cleanup_honors_revocation_state(monkeypatch, initial, write_sticks, expected, patches):
+    import httpx
+    from avernet_e2e.recorder import ResourceRegistry
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2]))
+    from apps.baas.tests.e2e.contracts.test_openapi_runtime import runtime_key
+
+    state = initial
+    calls = []
+
+    def service(method, path, **kwargs):
+        nonlocal state
+        calls.append(method)
+        status = 200
+        if method == "POST":
+            data = {"api_key_prefix": "dummy-prefix", "api_key": "dummy"}
+        elif method == "PATCH":
+            # Repeating this state transition is rejected by the real API.
+            status = 400 if state == "REVOKED" else 200
+            if write_sticks:
+                state = "REVOKED"
+            data = {"status": "REVOKED"}
+        else:
+            data = {"status": state}
+        return httpx.Response(
+            status, json={"code": 0, "data": data},
+            request=httpx.Request(method, "https://example.test" + path),
+        )
+
+    registry = ResourceRegistry()
+    _, issue = runtime_key.__wrapped__(service, registry)
+    issue("app", "dummy-app")
+    report = registry.cleanup_all()
+    assert report["status"] == expected
+    assert calls.count("PATCH") == patches
+    if expected == "PASS":
+        assert calls[-1] == "GET", "cleanup must confirm the final administrative state"
