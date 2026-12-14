@@ -406,7 +406,7 @@ Todo 的 additive migration 不自动回填模糊历史目标：旧记录按 v1 
 
 ## 10. 兼容、实施与边界
 
-- 正式约束：[架构宪法](../../arch/arch.rules.md)、[CI](../../arch/ci.enforce.md)、[Context Boundary](../../arch/context-boundary-format.md)、[Protocol tests](../../arch/protocol-contract-tests.md)。不改变层间方向，无架构 waiver 计划。
+- 正式约束：[架构宪法](../../../../docs/arch/arch.rules.md)、[CI](../../../../docs/arch/ci.enforce.md)、[Context Boundary](../../../../docs/arch/context-boundary-format.md)、[Protocol tests](../../../../docs/arch/protocol-contract-tests.md)。不改变层间方向，无架构 waiver 计划。
 - 明确演进的当前合同：ProductProfileService/rollout 查询元数据、REPLANNING、关系表 Stage 身份、DSL 干预/Task fence、Todo 本地对话及状态投影。不得仅改 skill 不改 parser/UoW。
 - 新版本控制数据要求兼容 reader 先行；旧二进制不能读取 scoped stop/Stage revision 时必须停写/停 worker 后升级，不能做滚动混写或自动回滚。
 - 先完成统一模型/reader/停止屏障，再启用新 writer；三种引擎以能力矩阵验收，不把某条路径通过当成所有路径已支持。
