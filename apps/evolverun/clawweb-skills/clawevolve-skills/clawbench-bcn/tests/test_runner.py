@@ -16,7 +16,7 @@ from adapters.local.runtime import LocalRuntime
 from adapters.local.config import load_local_config
 from bench import main
 
-BENCH = ROOT.parents[2] / 'bench-case/bcn-bench-case/task_00_connectivity'
+BENCH = ROOT.parents[2] / 'bench-case/bcn-bench-case/local/task_00_connectivity'
 
 
 class RemoteLikeRuntime:
@@ -43,7 +43,7 @@ class RemoteLikeRuntime:
         return {'resources_released': True, 'reused_members_running': True}
 
 
-class V3Tests(unittest.TestCase):
+class RunnerTests(unittest.TestCase):
     def case(self):
         case, _, _ = load_bench(BENCH)
         case['code'] = "def grade(transcript, workspace): return {'delivery': 1}"

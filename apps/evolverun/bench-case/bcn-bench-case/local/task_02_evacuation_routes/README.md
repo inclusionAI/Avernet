@@ -4,7 +4,7 @@
 
 ## 本地运行与评分
 
-从 Avernet 根目录按[案例集合的启动说明](../README.md#本地启动)准备基础服务并运行本案例。四个成员使用 32001、32011、32021、32031 端口，协作时限为 600 秒。
+从 Avernet 根目录按[案例集合的启动说明](../../README.md#本地启动)准备基础服务并运行本案例。四个成员使用 32001、32011、32021、32031 端口，协作时限为 600 秒。
 
 正式完成且证据齐全后，得分为最终选对路线的人数除以 4。超时保留未评分状态，群消息和成员会话仍可用于分析。
 
@@ -41,7 +41,7 @@ HiddenBench 官方数据集标注为 MIT。复制或分发本案例引用的原�
 
 ```bash
 python3 -m unittest discover \
-  -s apps/evolverun/bench-case/bcn-bench-case/task_02_evacuation_routes/tests -v
+  -s apps/evolverun/bench-case/bcn-bench-case/local/task_02_evacuation_routes/tests -v
 ```
 
 测试使用合成证据验证 Judge，不是模型端到端成绩。覆盖资料分配、满分/部分分、伪造转述、无关任务/身份/时间、最后选择覆盖、无效格式以及证据缺失。模型端到端效果由本地运行产生。

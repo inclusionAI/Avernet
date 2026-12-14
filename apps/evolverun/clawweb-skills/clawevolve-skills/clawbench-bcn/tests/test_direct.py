@@ -12,7 +12,7 @@ from adapters.local.direct_runtime import DirectRuntime
 from core.grading import code_grade
 from core.profile_loader import load_bench
 
-CASES = ROOT.parents[2] / 'bench-case/bcn-bench-case'
+CASES = ROOT.parents[2] / 'bench-case/bcn-bench-case/local'
 
 
 class DirectTests(unittest.TestCase):

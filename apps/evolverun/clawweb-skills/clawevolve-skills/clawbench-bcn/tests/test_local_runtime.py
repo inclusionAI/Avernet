@@ -14,10 +14,10 @@ from core.grading import code_grade
 from adapters.local.agents import LocalTeam
 from adapters.local.services import LocalServices
 
-BENCH = ROOT.parents[2] / 'bench-case/bcn-bench-case/task_00_connectivity'
+BENCH = ROOT.parents[2] / 'bench-case/bcn-bench-case/local/task_00_connectivity'
 
 
-class V1Tests(unittest.TestCase):
+class LocalRuntimeTests(unittest.TestCase):
     def test_bundle(self):
         case, profile, manifest = load_bench(BENCH)
         self.assertEqual(len(manifest['bots']), 2)

@@ -58,8 +58,8 @@ def grade(transcript: list, workspace_path: str) -> dict:
     workspace_path：本次冻结的评测 artifacts 目录，不是某个成员的工作区。
       final.md：根任务正式交付
       bcn-evidence.json：run、result、session、messages 等原始群证据
-    可参考 task_00_connectivity/case.md 的身份/任务关联检查，
-    或 task_01_singlebox_feedback_plan/case.md 的交付物检查。
+    可参考 local/task_00_connectivity/case.md 的身份/任务关联检查，
+    或 local/task_01_singlebox_feedback_plan/case.md 的交付物检查。
     """
     raise NotImplementedError("请根据本案例实现 Automated Checks 后再执行评测")
 ```

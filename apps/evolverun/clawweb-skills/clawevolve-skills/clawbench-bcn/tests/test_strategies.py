@@ -16,7 +16,7 @@ from adapters.local.runtime import LocalRuntime
 from adapters.local.evidence import collect_member
 from core.grading import code_grade
 
-CASES = ROOT.parents[2] / 'bench-case/bcn-bench-case'
+CASES = ROOT.parents[2] / 'bench-case/bcn-bench-case/local'
 QUOTE = CASES / 'task_03_quote_selection'
 
 
