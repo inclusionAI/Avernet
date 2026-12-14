@@ -2,11 +2,12 @@
 
 ## Output and lookup
 
-`bcs_edge_grants` (DAL results) and `bcs_directed_edges` (directed application
-results) use the dedicated text output named `edge-grants`. They are excluded
-from console and ordinary file outputs, following the same routing convention
-as business-warning, delivery-monitor and A2A HTTP digest logs. `RUST_LOG` does
-not override that exclusion; there is no edge-specific console switch.
+`bcs_edge_grants` (stored-edge changes), `bcs_directed_edges` (directed
+application summaries), and `bcs_friend_relationships` (Connect application
+summaries) use the dedicated text output named `edge-grants`. They are excluded
+from console and ordinary file outputs, following the same routing convention as
+business-warning, delivery-monitor and A2A HTTP digest logs. `RUST_LOG` does not
+override that exclusion; there is no edge-specific console switch.
 
 The output location is **the configured `logging.outputs` entry's `path/file`**,
 not a hardcoded deployment directory. If `edge-grants` is absent from an explicit
@@ -19,8 +20,9 @@ or collecting the file; `kubectl logs` alone is not the source for these records
 Example text fields (values are illustrative, ordering is not a contract):
 
 ```text
-bcs_edge_grants: edge grant upsert committed operation="insert_grant" request_id="http-42" actor_id=human_user-7 caller_type="user" providerId="missing" traceId=trace-42 change="unknown" result="committed"
-bcs_directed_edges: directed relationship request completed operation="grant" request_id=http-43 actor_id="prv-example" caller_type="provider" providerId="prv-example" traceId="trace-43" change="created" result="success"
+bcs_edge_grants: edge relationship change committed operation="insert_grant" env="dev" from_id="human_user-7" to_id="bot-1" previous_status=absent status=approved change="created" result="committed" request_id="http-42" actor_id="human_user-7" caller_type="user" traceId="trace-42"
+bcs_friend_relationships: friend relationship changed operation="accept_connect" env="dev" from_id="human_user-7" to_id="bot-1" change="created" changed_edges=1 directions="[{\"from_id\":\"human_user-7\",\"to_id\":\"bot-1\",\"change\":\"created\"}]" request_id="http-42" actor_id="human_user-7" traceId="trace-42"
+bcs_directed_edges: directed relationship request completed operation="grant" env="dev" from_id="bot-a" to_id="bot-b" change="created" result="success" request_id="http-43" actor_id="prv-example" caller_type="provider" traceId="trace-43"
 ```
 
 Set `EDGE_LOG_FILE` to the absolute configured file path, then locate a request:
@@ -29,16 +31,41 @@ Set `EDGE_LOG_FILE` to the absolute configured file path, then locate a request:
 grep -F 'http-42' "$EDGE_LOG_FILE"
 ```
 
-Parse named fields rather than positional columns. Use `request_id` to join
-shared-writer records with HTTP access records; directed business/DAL records
-also share their ingress `traceId`. `request_id` here is the **HTTP request ID**,
-not the persisted permission/friendship request ID from an accept/reject URL.
+Parse named fields rather than positional columns. Use `request_id` and `traceId`
+to join records. `request_id` here is the **HTTP request ID**, not the persisted
+permission/friendship request ID from an accept/reject URL. Application summaries
+reuse the trace ID already selected in their committed stored-edge details; if
+no trustworthy trace is available at that point, both layers report `missing`
+rather than inventing one.
 
-This output is for relationship **write operations only**. Directed GET emits
-neither application-result nor DAL audit events, on success or failure. Grant
-and revoke retain success, failure and idempotent/no-change records, including
-failures during their read/preflight phase. Ordinary HTTP access/error logging
-is unchanged; unrelated HTTP writes are not added to this audit scope.
+## Audited behavior
+
+This output contains only final, actual committed relationship transitions:
+
+- `created`: an absent runtime edge became approved.
+- `reactivated`: a revoked runtime edge became approved.
+- `revoked`: an approved runtime edge became revoked.
+
+Other values are not relationship changes and are not emitted to these targets.
+In particular:
+
+- GET/list/query operations emit no edge-relationship audit events, on success
+  or failure.
+- Idempotent repeats and no-change writes emit no event.
+- Failed, rolled-back, rejected, cancelled, preflight-failed and not-found
+  operations emit no event.
+- Request creation, rejection, cancellation and other workflow events emit no
+  event. If approval eventually creates or reactivates an edge, only that edge
+  change is recorded.
+- Owner and Manager management edges are excluded even though they use
+  `edge_grants`. Changing their rules/policy content is also not a relationship
+  transition.
+
+Ordinary HTTP access records and ordinary `WARN` diagnostics remain unchanged and
+independent. Examples include directed read/write storage failure warnings,
+Connect transaction warnings and post-commit audit decode warnings. They are not
+part of `edge-grants.log` and must not be counted as committed-relationship
+facts.
 
 ## Attribution contract
 
@@ -49,6 +76,10 @@ is unchanged; unrelated HTTP writes are not added to this audit scope.
 | `caller_type` | `user`, `bot`, `provider`; `missing` when no trustworthy identity is available. |
 | `providerId` | Authenticated Provider caller only; otherwise `missing`. Never inferred from an endpoint Bot's ownership. |
 | `traceId` | Ingress-selected trace ID propagated to the shared writer; existing ambient trace is a fallback. Without either, `missing`. |
+| `change` | One of `created`, `reactivated`, `revoked`; application summaries use `mixed` only when a bounded multi-edge operation contains different transitions. |
+| `changed_edges` | Application summary count of directions that actually changed (at most two). |
+| `directions` | Application summary JSON array with `from_id`, `to_id` and `change` for every actually changed direction. |
+| `previous_status` / `status` | In-transaction pre-state and committed stored-edge state. |
 
 The log field is `providerId`, not `provider_id`; there is no duplicate legacy
 log-field alias. Database columns, Rust command fields and unrelated API fields
@@ -71,62 +102,79 @@ The log-only task scope does not authorize operations, alter network tracing,
 change business return values or add DB/network calls. It restores context on
 return/error/cancellation, isolates concurrent futures, and is not implicitly
 inherited by detached tasks. Background calls without context report `missing`.
-The retained V1 friend-connections routes and legacy create/accept/reject copy the existing
-`HttpServerTraceId` into the awaited log-only scope and the DAL reads that scope.
-Thus extension-only ingress (without an ambient tracing provider) reaches actual
-writes, including approvals and revocations. The ingress ID takes precedence
-over a different ambient ID; absent/empty ingress IDs fall back to the existing
-ambient correlation. Raw `x-trace-id`/`traceparent` headers are never interpreted
-here, and neither adapter nor DAL generates a replacement trace or span. A
+The retained V1 friend-connections routes and legacy create/accept/reject copy the
+existing `HttpServerTraceId` into the awaited log-only scope and the DAL reads
+that scope. Thus extension-only ingress (without an ambient tracing provider)
+reaches actual writes, including approvals and revocations. The ingress ID takes
+precedence over a different ambient ID; absent/empty ingress IDs fall back to the
+existing ambient correlation. The committed diagnostic fact carries that selected
+trace ID to the application summary, so both records agree. Raw
+`x-trace-id`/`traceparent` headers are never interpreted here, and neither
+adapter, DAL nor the summary layer generates a replacement trace or span. A
 request with tracing disabled/no ingress identity and no ambient correlation
 therefore still reports `missing`; this is not an exporter or sampling change.
 
 Directed routes likewise only consume `HttpServerTraceId` selected by the shared
-HTTP tracing ingress; they do not generate a local ULID when it is absent.
-The shared V1 response middleware omits `traceId` without that extension, while
+HTTP tracing ingress; they do not generate a local ULID when it is absent. The
+shared V1 response middleware omits `traceId` without that extension, while
 `request_id` remains available for request correlation. No tracing provider,
 exporter, sampling or propagation policy is changed by this logging feature.
 
-## Outcomes and limits
+## Coverage and limits
 
-- Directed mutations: `created`, `reactivated`, `revoked`, `unchanged`, `absent`.
-  GET produces no records in this output.
-- Shared `insert_grant` / `revoke_grant`: `unknown`. Affected rows alone cannot
-  distinguish an UPSERT create, update, reactivation or replay across dialects.
-- Atomic Connect `create_connect_requests` / `decide_connect`: one `unknown`
-  UPSERT record per committed approval edge. Pending creation, decision losers,
-  negative decisions and duplicate replays do not produce edge-write events.
-- `revoke_friend_relation`: one `revoked` record per actually changed row;
-  a no-op produces no mutation event.
-- `absent`, `unchanged`, `none` are not new data mutations. `unknown` must not be
-  counted as either a definite transition or definite no-op.
+- Directed Provider management produces one `bcs_directed_edges` application
+  record and one `bcs_edge_grants` detail record for each actual transition. GET,
+  unchanged, absent and failed requests produce neither.
+- Shared `insert_grant` and `revoke_grant` on runtime PermissionProfile/Rules
+  edges read their pre-state in the same transaction as the write, then read the
+  stored row after the write. Only a valid stored pre/post transition emits a
+  detail event with the stored `env`, `from_id` and `to_id`.
+- Atomic Connect `create_connect_requests` and `decide_connect` read the exact
+  pre-state within the existing write transaction. Each actual transition emits
+  one `bcs_edge_grants` detail. The shared Connect application boundary then emits
+  one `bcs_friend_relationships` summary carrying every changed direction.
+- `revoke_friend_relation` emits one detail per actually changed direction;
+  a one-way relation therefore emits one detail and a summary with
+  `changed_edges=1`.
 
-Committed events follow successful DB execution/transaction replies. Shared
-UPSERT and its subsequent ID lookup are not one explicit transaction. Directed
-preflight and guarded write are separate transactions; the write transaction
-atomically includes necessary default creation and the directed edge mutation.
-File output and DB commit are not jointly atomic; log failure cannot roll back
-an already committed authorization. These are operational observations, not a
-durable audit/CDC stream or evidence of atomicity for the entire friend workflow.
+Committed events follow successful database transaction replies. The shared
+runtime UPSERT is now one locked transaction containing its pre/post snapshots;
+audit no longer uses `affected_rows` or an outside-transaction check-back.
+Directed preflight and guarded write remain separate transactions; the write
+transaction atomically includes necessary default creation and the directed edge
+mutation. File output and DB commit are not jointly atomic. Log failure cannot
+roll back an already committed authorization, and a database failure prevents the
+record. Post-commit row-decode/pre-image failures do not fabricate a change; they
+raise an ordinary diagnostic warning and still return the unchanged business
+result. These are operational observations, not a durable audit/CDC stream and
+not evidence of atomicity for the entire friend workflow.
 
-Coverage is limited to the directed repository, shared `DbEdgeGrantStore`
-writers and the atomic Connect approval writes in `DbPermissionRequestStore`. Authority/lifecycle SQL elsewhere and external SQL do not automatically
-emit these events. No deployment, remote dashboard or collector is changed by
-this field update. In-repository consumers/examples must use the fields above;
-no edge-specific parser or remote observation definition is assumed to exist.
+Coverage is limited to directed management, runtime `DbEdgeGrantStore` writers,
+atomic Connect approval writes and the shared Connect summaries that wrap those
+bounded operations. Authority/lifecycle SQL, other writes to `edge_grants` and
+external SQL do not automatically emit these events. No deployment, remote
+dashboard or collector is changed by this field update. In-repository
+consumers/examples must use the fields above; no edge-specific parser or remote
+observation definition is assumed to exist.
 
 ## Architecture ownership
 
-The log-only future scope lives in
+The log-only request and committed-fact scopes live in
 [`bcs-edge-log-context`](../../crates/auxiliary/bcs-edge-log-context/CONTEXT.md),
-a small Tokio-only auxiliary crate. It is not exported by `bcs-service-api`,
-not an authorization context, and not a replacement for network tracing.
-`DirectedEdgeRequest` and `DirectedEdgeCommand` contain no log-only identifiers.
-The HTTP response still carries its existing request/trace identity.
+a small Tokio-only leaf crate. `CommittedEdgeChange` is diagnostic-only: the
+Connect application may summarize it, but neither its presence nor its values
+may decide authorization, business success, retry behavior or API fields. It is
+not exported by `bcs-service-api`. `DirectedEdgeRequest`,
+`DirectedEdgeCommand`, friend Connect commands and Connect service contracts
+contain no log-only identifiers. The HTTP response still carries its existing
+request/trace identity.
 
-Provider authentication and application-result logging live in
+Provider authentication and directed application summaries live in
 [`bcs-app-directed-edge`](../../crates/application/v1/bcs-app-directed-edge/CONTEXT.md).
-Core validation and SQL stores remain behind their respective contracts;
-bootstrap alone selects the implementations. Missing/forged diagnostic context
-cannot change Provider authentication, environment or relation state. Diagnostic
-attribution adds no SQL or identity lookups and does not change transaction plans.
+Connect summaries live at the shared Connect application implementation boundary,
+not in HTTP routes. Core validation and SQL stores remain behind their respective
+contracts; bootstrap alone selects the implementations. Missing/forged diagnostic
+context cannot change Provider authentication, environment or relation state.
+Audit queries are bounded to the existing relation write transactions; no audit
+table, MQ, CDC, event framework, schema migration or authorization-gate change is
+introduced.

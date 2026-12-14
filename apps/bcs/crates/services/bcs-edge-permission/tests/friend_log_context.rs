@@ -55,8 +55,23 @@ async fn connect_approval_auto_grant_and_both_revoke_paths_retain_current_reques
             assert_eq!(f["actor_id"], actor);
             assert_eq!(f["providerId"], "missing");
             assert_eq!(f["traceId"], format!("trace-{request}"));
-            assert_eq!(f["change"], if operation == "revoke_friend_relation" { "revoked" } else { "unknown" });
+            assert_eq!(f["change"], if operation == "revoke_friend_relation" { "revoked" } else { "created" });
             assert!(!event.to_string().contains("do-not-log"));
+        }
+    }
+    let business: Vec<_> = events.iter().filter(|e| e["target"] == "bcs_friend_relationships").collect();
+    assert_eq!(business.len(), 4);
+    for event in business {
+        let f = &event["fields"];
+        assert_eq!(f["changed_edges"], 2);
+        let matching: Vec<_> = logs.iter().filter(|e| e["fields"]["request_id"] == f["request_id"]).collect();
+        assert_eq!(matching.len(), 2);
+        for dal in matching {
+            for key in ["actor_id", "caller_type", "traceId", "env", "change"] {
+                assert_eq!(dal["fields"][key], f[key]);
+            }
+            assert!(dal["fields"]["from_id"].is_string());
+            assert!(dal["fields"]["to_id"].is_string());
         }
     }
     assert_eq!(current_edge_log_context(), EdgeLogContext::default());
@@ -74,7 +89,7 @@ async fn failed_and_replayed_connect_transactions_do_not_fabricate_grant_logs() 
     let (_, failed) = bcs_test_support::capture_request_logs("failed", async {
         assert!(service.create_connect("A", "C", None, None).await.is_err());
     }).await;
-    assert!(!failed.iter().any(|event| event["target"] == "bcs_edge_grants"));
+    assert!(!failed.iter().any(|event| event["target"] == "bcs_edge_grants" || event["target"] == "bcs_friend_relationships"));
     db.execute(DbStatement::new("DROP TRIGGER fail_connect_edge")).await.unwrap();
     let (_, granted) = bcs_test_support::capture_request_logs("grant", async {
         assert_eq!(service.create_connect("A", "C", None, None).await.unwrap().status, ConnectStatus::Approved);
@@ -83,5 +98,35 @@ async fn failed_and_replayed_connect_transactions_do_not_fabricate_grant_logs() 
     let (_, replay) = bcs_test_support::capture_request_logs("replay", async {
         assert_eq!(service.create_connect("A", "C", None, None).await.unwrap().status, ConnectStatus::Approved);
     }).await;
-    assert!(!replay.iter().any(|event| event["target"] == "bcs_edge_grants"));
+    assert!(!replay.iter().any(|event| event["target"] == "bcs_edge_grants" || event["target"] == "bcs_friend_relationships"));
+}
+
+#[tokio::test]
+async fn partial_relation_revoke_logs_only_the_changed_direction() {
+    let (edges, profiles, requests, bots, db) = support::assemble().await;
+    support::seed_bot(&db, "A", "OPEN").await;
+    support::seed_bot(&db, "B", "OPEN").await;
+    let service = DbConnectService::new(edges.clone(), profiles, requests, bots, None,
+        Arc::new(NoopFriendConnectNotificationPort), Arc::new(NoopFriendAuthSyncPort), "dev".into());
+    let created = service.create_connect("A", "B", None, None).await.expect("create pair");
+    assert_eq!(created.edge_ids.len(), 2);
+    edges.revoke_grant(created.edge_ids[1], "dev").await.expect("leave one direction");
+
+    let (_, events) = bcs_test_support::capture_request_logs("half", async {
+        with_edge_log_context(context("http-half", EdgeLogSubject::Bot("A".into())),
+            service.revoke_friend("A", "B", None)).await.expect("revoke one direction");
+        with_edge_log_context(context("http-half-replay", EdgeLogSubject::Bot("A".into())),
+            service.revoke_friend("A", "B", None)).await.expect("replay changes nothing");
+    }).await;
+    let data: Vec<_> = events.iter().filter(|e| e["target"] == "bcs_edge_grants").collect();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0]["fields"]["request_id"], "http-half");
+    assert_eq!(data[0]["fields"]["change"], "revoked");
+    let business: Vec<_> = events.iter().filter(|e| e["target"] == "bcs_friend_relationships").collect();
+    assert_eq!(business.len(), 1);
+    assert_eq!(business[0]["fields"]["request_id"], "http-half");
+    assert_eq!(business[0]["fields"]["changed_edges"], 1);
+    let directions = business[0]["fields"]["directions"].as_str().expect("direction JSON");
+    assert!(directions.contains(data[0]["fields"]["from_id"].as_str().expect("from id")));
+    assert!(directions.contains(data[0]["fields"]["to_id"].as_str().expect("to id")));
 }

@@ -477,6 +477,7 @@ impl DbPlugin for TextIdsDb {
         for step in &mut steps {
             let bcs_db_api::DbTransactionStep::Query(statement) = step else { continue };
             let rewritten = statement.sql()
+                .replace("SELECT g.id, g.env, g.from_id, g.to_id, g.grant_ref_id FROM edge_grants g", "SELECT CAST(g.id AS TEXT) AS id, g.env, g.from_id, g.to_id, g.grant_ref_id FROM edge_grants g")
                 .replace("SELECT g.id FROM edge_grants g", "SELECT CAST(g.id AS TEXT) AS id FROM edge_grants g");
             if rewritten != statement.sql() {
                 *statement = DbStatement::with_params(rewritten, statement.params().to_vec())

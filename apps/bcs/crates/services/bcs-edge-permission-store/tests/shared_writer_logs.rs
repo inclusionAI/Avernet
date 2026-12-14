@@ -25,7 +25,7 @@ fn context(request_id: &str, subject: EdgeLogSubject) -> EdgeLogContext {
 }
 
 #[tokio::test]
-async fn shared_upsert_and_revoke_retain_request_and_subject_without_guessing_outcomes() {
+async fn shared_upsert_and_revoke_record_only_real_transitions() {
     let (db, _) = directed_support::fixture().await;
     let store = DbEdgeGrantStore::sqlite(db.clone());
     let log = Log::default(); let writer = log.clone();
@@ -33,15 +33,16 @@ async fn shared_upsert_and_revoke_retain_request_and_subject_without_guessing_ou
     async {
         with_edge_log_context(context("http-create", EdgeLogSubject::User("alice".into())), async {
             let a = store.insert_grant(grant("A")).await.unwrap();
-            store.insert_grant(grant("A")).await.unwrap(); // UPSERT: still unknown.
+            store.insert_grant(grant("A")).await.unwrap(); // no relationship change.
             store.revoke_grant(a, "test").await.unwrap();
+            assert_eq!(store.insert_grant(grant("A")).await.unwrap(), a); // reactivation.
         }).await;
         store.insert_grant(grant("background")).await.unwrap();
         // Failed writes still must not emit committed attribution.
         db.execute(DbStatement::new("CREATE TRIGGER fail_edge BEFORE INSERT ON edge_grants BEGIN SELECT RAISE(ABORT, 'test-failure'); END")).await.unwrap();
-        let before = log.text().lines().filter(|l| l.contains("upsert committed")).count();
+        let before = log.text().lines().filter(|l| l.contains("change committed")).count();
         assert!(store.insert_grant(grant("failed")).await.is_err());
-        assert_eq!(before, log.text().lines().filter(|l| l.contains("upsert committed")).count());
+        assert_eq!(before, log.text().lines().filter(|l| l.contains("change committed")).count());
     }.with_subscriber(subscriber).await;
     let text = log.text();
     let lines: Vec<_> = text.lines().filter(|l| l.contains("bcs_edge_grants:")).collect();
@@ -50,9 +51,13 @@ async fn shared_upsert_and_revoke_retain_request_and_subject_without_guessing_ou
         let trace = if line.contains("http-create") { "trace-http-create" } else { "missing" };
         assert!(line.contains(&format!("traceId={trace}")), "{line}");
         assert!(line.contains("providerId=\"missing\""), "{line}");
-        if line.contains("http-create") { assert!(line.contains("actor_id=human_alice") && line.contains("caller_type=\"user\"") && line.contains("change=\"unknown\"")); }
+        if line.contains("http-create") { assert!(line.contains("actor_id=human_alice") && line.contains("caller_type=\"user\"")); }
         else { assert!(line.contains("request_id=\"missing\"") && line.contains("actor_id=missing") && line.contains("caller_type=\"missing\"")); }
     }
+    assert_eq!(lines.iter().filter(|line| line.contains("change=\"created\"")).count(), 2);
+    assert_eq!(lines.iter().filter(|line| line.contains("change=\"revoked\"")).count(), 1);
+    assert_eq!(lines.iter().filter(|line| line.contains("change=\"reactivated\"")).count(), 1);
+    assert!(lines.iter().all(|line| line.contains("from_id=") && line.contains("to_id=target")));
     for forbidden in ["Authorization", "Bearer", "staff_no", "provider_id="] { assert!(!text.contains(forbidden)); }
 }
 
@@ -108,4 +113,20 @@ async fn ingress_trace_wins_and_ambient_remains_a_fallback() {
     for actor in ["B", "C"] {
         assert!(text.lines().find(|l| l.contains(&format!("from_id={actor} "))).unwrap().contains("traceId=ambient-trace"));
     }
+}
+
+#[tokio::test]
+async fn owner_and_manager_edges_do_not_enter_relationship_audit() {
+    let (db, _) = directed_support::fixture().await;
+    let store = DbEdgeGrantStore::sqlite(db);
+    let log = Log::default(); let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    async {
+        for kind in [GrantKind::Owner, GrantKind::Manager] {
+            let mut edge = grant("A"); edge.grant_kind = kind; edge.grant_ref_id = 0;
+            let id = store.insert_grant(edge).await.unwrap();
+            store.revoke_grant(id, "test").await.unwrap();
+        }
+    }.with_subscriber(subscriber).await;
+    assert!(!log.text().contains("bcs_edge_grants:"));
 }

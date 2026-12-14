@@ -51,6 +51,7 @@ pub type MysqlEdgeGrantRepo = DbEdgeGrantStore;
 pub type SqliteEdgeGrantRepo = DbEdgeGrantStore;
 
 mod logging;
+mod relationship_write;
 mod edge_grants;
 pub use edge_grants::DbEdgeGrantStore;
 mod profiles;
