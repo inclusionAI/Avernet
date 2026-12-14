@@ -582,13 +582,7 @@ class BotRequestWorker(BotRunCancellation):
         run_task: asyncio.Task[None],
         abort_notifying: asyncio.Event | None = None,
     ) -> None:
-        """轮询 meta 的 ``abort_requested`` 信号，感知后取消本机执行 task。
-
-        供 chat.abort 跨实例通知：``abort_runs_by_session`` 写入
-        ``request_abort`` 信号 + force_done 后，实际持有该 run 的 Worker 由
-        本循环感知信号并 cancel 本机 task；engine 通知 best-effort，失败
-        仅记录日志。run_task 结束（正常完成/超时/被取消）时循环自然退出。
-        """
+        """Dispatch engine abort before cancelling the session-owning execution."""
         interval = self._config.abort_poll_interval_seconds
         run_id = record.run_id
         while not run_task.done():
@@ -615,11 +609,11 @@ class BotRequestWorker(BotRunCancellation):
                 # The owner awaits this poller during teardown, so an abort's
                 # best-effort engine notification is not cancelled with execution.
                 abort_notifying.set()
-            if not run_task.done():
-                run_task.cancel()
-            with contextlib.suppress(Exception):
-                self._queue.force_done(run_id)
-            if self._engine_abort_notifier is not None:
+            run = self._run_repository.get_by_run_id(run_id)
+            dispatched = run is not None and (run.result_extra or {}).get(
+                "abort_dispatched"
+            )
+            if self._engine_abort_notifier is not None and not dispatched:
                 try:
                     await self._engine_abort_notifier(record.session_id, run_id)
                 except Exception as e:
@@ -629,6 +623,11 @@ class BotRequestWorker(BotRunCancellation):
                         e,
                         exc_info=True,
                     )
+            self._run_repository.mark_abort_dispatched(run_id)
+            if not run_task.done():
+                run_task.cancel()
+            with contextlib.suppress(Exception):
+                self._queue.force_done(run_id)
             return
 
     async def _run_guardian(

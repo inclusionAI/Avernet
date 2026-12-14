@@ -98,6 +98,15 @@ class BotRunRepository(Protocol):
         """
         ...
 
+    def mark_abort_dispatched(self, run_id: str) -> None:
+        """Mark an ABORTED run safe for owner cancellation after engine dispatch.
+
+        Stores ``abort_dispatched=True`` in result_extra, preserving its session.
+        This records dispatch completion (including best-effort failure), not
+        confirmation that the engine stopped. Non-ABORTED runs are unchanged.
+        """
+        ...
+
     def update_timeout(self, run_id: str, error: str) -> None:
         """更新超时信息（标记为 TIME_OUT 状态）
 

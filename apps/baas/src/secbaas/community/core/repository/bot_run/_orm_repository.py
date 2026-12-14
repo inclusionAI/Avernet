@@ -189,6 +189,20 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
             log.info("[bot-run:update_aborted] result: done")
 
     @with_orm_session
+    def mark_abort_dispatched(self, run_id: str) -> None:
+        row = (
+            self._session.query(BotRunModel)
+            .filter(BotRunModel.run_id == run_id, BotRunModel.status == "ABORTED")
+            .with_for_update()
+            .first()
+        )
+        if row is None:
+            return
+        extra = json.loads(row.result_extra) if row.result_extra else {}
+        extra["abort_dispatched"] = True
+        row.result_extra = json.dumps(extra, ensure_ascii=False)
+
+    @with_orm_session
     def update_timeout(self, run_id: str, error: str) -> None:
         log.info("update_timeout: run_id=%s", run_id)
         from sqlalchemy import func

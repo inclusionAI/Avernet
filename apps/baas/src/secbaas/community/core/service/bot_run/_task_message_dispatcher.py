@@ -51,6 +51,13 @@ class TaskMessageDispatcher:
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
     def cancel_run(self, run_id: str) -> None:
+        run = self._run_repository.get_by_run_id(run_id)
+        if (
+            run is not None
+            and run.status == "ABORTED"
+            and not (run.result_extra or {}).get("abort_dispatched")
+        ):
+            return
         task = self._tasks.get(run_id)
         if task is not None and not task.done():
             task.cancel()
@@ -70,7 +77,12 @@ class TaskMessageDispatcher:
         # DB state is the cross-instance signal for the non-queue dispatcher.
         while not task.done():
             try:
-                if self._is_aborted(run_id):
+                run = self._run_repository.get_by_run_id(run_id)
+                if (
+                    run is not None
+                    and run.status == "ABORTED"
+                    and (run.result_extra or {}).get("abort_dispatched")
+                ):
                     task.cancel()
                     return
             except Exception:

@@ -157,10 +157,16 @@ external services. The full Singlebox product gate remains a separate check.
 Engine notification alone cannot settle a durable Run. After ownership validation,
 `POST /openapi/v1/runs/{run_id}/abort` delegates exactly that ID to
 `BotRunAbortService.abort_run`; it never expands cancellation to a session query.
-The worker conditionally marks PENDING/RUNNING results ABORTED, writes the queue
-abort signal, finishes queue work and cancels its local task. The service also
-cancels the default dispatcher's task by ID; other instances observe ABORTED via
-its one-second durable-state poll. Persistence failures propagate to the API.
+To prevent a delayed session-scoped abort from cancelling the next request, the
+worker first marks PENDING/RUNNING results ABORTED, then awaits best-effort engine
+abort dispatch before publishing cancellation to execution owners. It records
+`result_extra.abort_dispatched=true`, writes the queue abort signal, finishes queue
+work and cancels its local task. The default dispatcher's local cancellation and
+one-second durable-state poll both require this marker for ABORTED runs. A queue
+owner receiving an unhandled abort signal dispatches before cancelling; an owner
+seeing the marker must not dispatch again. The marker records a completed dispatch
+attempt, including best-effort failure, and does not prove engine termination.
+Persistence failures propagate to the API.
 Repeated cancellation is safe, and late status/result writes cannot replace a
 terminal result. Pending work does not notify the engine because another run may
 currently own the same session.
@@ -175,4 +181,5 @@ limit. The temporary Golden policy Bot explicitly selects
 configuration during registry cleanup; global routing defaults remain unchanged.
 
 Regression evidence: `tests/unit/core/service/bot_run/test_exact_run_abort.py`,
-`test_async_chat_events.py`, and `tests/e2e/contracts/test_runtime_policy_golden.py`.
+`test_abort_session_fence.py`, `test_async_chat_events.py`, and
+`tests/e2e/contracts/test_runtime_policy_golden.py`.
