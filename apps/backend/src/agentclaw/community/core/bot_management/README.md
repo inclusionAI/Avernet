@@ -496,3 +496,15 @@ All engines honor the same recycle journal and resource-release/admission lock.
 Deletion holds it across lifecycle recheck, grant withdrawal, release, Passport
 destruction and soft deletion. Already admitted recycle vetoes conflicting
 start/stop/delete/restart/activation; no extra lock type or state machine is added.
+
+## Legacy search disclosure
+
+`POST /api/bots/search` permits discovery of other users' basic Bot metadata.
+It returns full configuration only for the authenticated Owner or a persisted
+`admin`/`member` collaboration queried using that same authenticated user's ID.
+A foreign `collaborator_user_id` is rejected with the legacy error envelope
+(`success=false`, `error_code=403`) before searching. `owner_id` remains a search
+filter and never grants access. Unbound roles are removed, and unrelated results
+use the explicit basic-field allowlist, excluding `ext`, publication snapshots
+and template configuration. See the
+[route regression tests](../../../../../tests/community/api/bot_management/test_search_authorization.py).

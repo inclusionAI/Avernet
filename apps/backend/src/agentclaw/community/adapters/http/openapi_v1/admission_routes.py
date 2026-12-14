@@ -969,6 +969,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("GET", "/openapi/v1/bots/work-orders/{work_order_id}"): AdmissionMode.USER_GATED,
     (
         "POST",
+        "/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    ): AdmissionMode.USER_GATED,
+    (
+        "POST",
         "/openapi/v1/bots/work-orders/{work_order_id}/approval",
     ): AdmissionMode.USER_GATED,
     (

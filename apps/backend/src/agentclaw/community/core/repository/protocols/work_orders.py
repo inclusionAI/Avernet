@@ -152,6 +152,19 @@ class WorkOrderRepositoryProtocol(Protocol):
         env: str,
         source_event_type: str | None = None,
     ) -> WorkOrderReviewResult: ...
+
+    @abstractmethod
+    def withdraw_friend_request_work_order(
+        self,
+        *,
+        request_id: str,
+        applicant_user_id: str,
+        resolved_by_user_id: str,
+        review_remark: str,
+        env: str,
+    ) -> WorkOrderReviewResult | None:
+        """Terminally close the applicant's pending friend-request work order."""
+        ...
     @abstractmethod
     def create_space_join_request(
         self,

@@ -17,6 +17,7 @@ from agentclaw.community.core.work_orders.callbacks import (
 )
 from agentclaw.community.core.work_orders.errors import (
     WorkOrderCallbackError,
+    WorkOrderFriendRequestTerminalError,
     WorkOrderInvalidEventError,
 )
 from agentclaw.community.core.work_orders.models import (
@@ -340,6 +341,27 @@ def test_friend_handler_accepts_openapi_success_envelope() -> None:
             headers={"x-avernet-principal": "principal-token"}
         ),
     )
+
+
+def test_friend_handler_classifies_terminal_friend_request_conflict() -> None:
+    http = MagicMock(spec=HttpClient)
+    http.post.return_value = _response(
+        {
+            "code": 40_900,
+            "message": "cannot accept a rejected friend request",
+            "data": {"error_code": "conflict"},
+        },
+        status_code=409,
+    )
+    handler = _handler(http)
+
+    with pytest.raises(WorkOrderFriendRequestTerminalError):
+        handler.handle(
+            context=_context(),
+            decision=WorkOrderDecision.APPROVED,
+            review_remark=None,
+            credential=WorkOrderCallbackCredential(headers={}),
+        )
 
 
 def test_friend_handler_logs_non_json_bcn_response(caplog) -> None:

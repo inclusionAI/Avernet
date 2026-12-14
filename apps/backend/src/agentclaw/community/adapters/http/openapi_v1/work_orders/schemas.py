@@ -348,6 +348,14 @@ class WorkOrderApprovalRequest(BaseModel):
     )
 
 
+class FriendRequestWithdrawalResponse(BaseModel):
+    """Idempotent local work-order synchronization after BCN cancellation."""
+
+    withdrawn: bool = Field(
+        description="True when a pending local work order was terminally closed."
+    )
+
+
 class WorkOrderReviewRequest(BaseModel):
     """Review comment supplied with an approval or rejection."""
 
