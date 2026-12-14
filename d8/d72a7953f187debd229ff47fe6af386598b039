@@ -1,6 +1,7 @@
 apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_assessment_review.py
   s_7a625a864009d9::t_4efcf77eecde33 1,3-4,7-8,10-11,14-52,122-160,163-173,176-181,184-186,189-194,197-198,200-207,209-211,213-244,246-248,250-303,306,309,312-313,315-316,319-335
   s_7a625a864009d9::t_e35709e38b2c71 336-338
+  s_7a625a864009d9::t_a02f69ae9d05d2 65,69,86,90,104,113,161-162,174-175,182-183,199,208,212,304-305,307-308,310-311,314,317-318,339-370
 apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
   s_7a625a864009d9::t_5ff3968374df92 113-118
 apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
