@@ -280,7 +280,7 @@ it("checks the discovered config activation policy before contacting the server"
 });
 it("does not silently replace an explicit unreadable config with a different source", async () => {
   const f = await fixture({ name: "demo", tools: [readTool] });
-  expect(await f.runtime.inspect(context, { ...f.request, path: "/api/mcp/demo" })).toMatchObject({ status: "failed", error: "mcp_config_unreadable", readCoverage: { complete: false } });
+  await expect(f.runtime.inspect(context, { ...f.request, path: "/api/mcp/demo" })).rejects.toMatchObject({ code: "invalid_mcp_config_path" });
   await expect(readFile(f.discovery + ".calls")).rejects.toMatchObject({ code: "ENOENT" });
 });
 
@@ -353,4 +353,19 @@ it.each([
     expect(await f.runtime.inspect(context, input)).toMatchObject({ status: "failed", readCoverage: { complete: false } });
   }
   await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("uses the observed project context even when the host shell starts elsewhere", async () => {
+  const f = await fixture({ name: "demo", tools: [readTool] });
+  delete f.environment.MCPORTER_CONFIG;
+  const project = join(f.directory, "workspace"), source = join(project, "config/mcporter.json");
+  await mkdir(dirname(source), { recursive: true });
+  await writeFile(source, JSON.stringify({ mcpServers: { demo: {} } }));
+  await writeFile(f.discovery, JSON.stringify({ name: "demo", source: { kind: "local", path: source } }));
+  const request = { operation: "mcp_schema", serverName: "demo", toolName: "read_item" } as const;
+  const inspect = () => f.runtime.inspect(context, request, { mcpOrigin: { source } });
+  expect(await inspect()).toMatchObject({ status: "success", source: { path: await realpath(source), cwd: await realpath(project) },
+    readCoverage: { complete: true } });
+  await writeFile(f.discovery, JSON.stringify({ name: "demo", source: { kind: "local", path: f.path } }));
+  expect(await inspect()).toMatchObject({ status: "failed", error: "mcp_config_changed", readCoverage: { complete: false } });
 });

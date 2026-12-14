@@ -677,3 +677,29 @@ it("binds a public review through the real service and consumes its ref before c
   expect((await tasks.find(ack.task_id))?.completionReason).toBe("no_recovery_needed");
   expect(runtime.sendMessage).not.toHaveBeenCalled();
 });
+
+it("binds Schema inspection to the original read even after a successful empty tail read", async () => {
+  const ack = await service.create({ ...request, session_id: "original" }, actor);
+  await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
+  const project = "/bot-workspace/config/mcporter.json";
+  const page = (messages: unknown[]) => ({ status: "success" as const, exitCode: 0, stderr: "", durationMs: 1,
+    stdout: JSON.stringify({ session_id: "original", messages, next_line: null }) });
+  vi.mocked(runtime.executeShell).mockResolvedValueOnce(page([
+    { line_no: 1, record: { message: { role: "assistant", content: [
+      { type: "toolCall", name: "exec", id: "list", arguments: { command: "mcporter list demo --schema --json" } }] } } },
+    { line_no: 2, record: { message: { role: "toolResult", toolName: "exec", toolCallId: "list", content: [
+      { type: "text", text: JSON.stringify({ mode: "server", status: "ok", name: "demo", source: { kind: "local", path: project }, tools: [] }) }] } } },
+  ])).mockResolvedValueOnce(page([]));
+  for (const line of [1, 3]) {
+    await agent.sessionRead((await tasks.find(ack.task_id))!, { clientRequestId: "read-" + line, purpose: "读取原调用和最新现场", from_line: line });
+  }
+  const task = (await tasks.find(ack.task_id))!;
+  const query = { clientRequestId: "schema", purpose: "检查原工具的完整定义", operation: "mcp_schema", serverName: "demo", toolName: "read" };
+  expect(await agent.inspect(task, { ...query, clientRequestId: "other", path: "/another/config.json" }))
+    .toMatchObject({ status: "failed", result: { readCoverage: { complete: false } } });
+  expect(runtime.executeShell).toHaveBeenCalledTimes(2);
+  vi.mocked(runtime.executeShell).mockResolvedValueOnce({ status: "success", exitCode: 0, durationMs: 1, stderr: "",
+    stdout: JSON.stringify({ ok: true, serverName: "demo", toolName: "read", tool: { name: "read", inputSchema: {} } }) });
+  expect(await agent.inspect(task, query)).toMatchObject({ status: "succeeded", result: { readCoverage: { complete: true } } });
+  expect(runtime.executeShell).toHaveBeenCalledTimes(3);
+});
