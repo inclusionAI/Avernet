@@ -957,10 +957,10 @@ div[data-qiankun='aix-card'] * {
   color: hsl(var(--warning));
 }
 .markdown-body .hljs-title,
-.markdown-body .hljs-title.class_,
-.markdown-body .hljs-title.function_,
+.markdown-body .hljs-title[class~="class_"],
+.markdown-body .hljs-title[class~="function_"],
 .markdown-body .hljs-type,
-.markdown-body .hljs-built_in,
+.markdown-body [class~="hljs-built_in"],
 .markdown-body .hljs-selector-id,
 .markdown-body .hljs-selector-class {
   color: hsl(var(--info));
