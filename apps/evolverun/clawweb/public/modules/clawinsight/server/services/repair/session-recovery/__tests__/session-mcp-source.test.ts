@@ -34,4 +34,8 @@ it("combines a matching cwd with the catalog and ignores temporary transports", 
   const failed = page({ role: "toolResult", toolName: "exec", toolCallId: "business", isError: true, content: [] });
   expect(resolve(call, result(source), exec("mcporter call demo.read"), failed)).toEqual({ source });
   expect(resolve(exec("mcporter call --server demo --tool read --http-url http://localhost"), failed)).toBeUndefined();
+  for (const command of ["mcporter call --server demo --tool read --http-url http://localhost",
+    "cd /other && mcporter call demo.read", "MCPORTER_CONFIG=/other.json mcporter call demo.read"]) {
+    expect(resolve(call, result(source), exec(command), failed)).toBeUndefined();
+  }
 });
