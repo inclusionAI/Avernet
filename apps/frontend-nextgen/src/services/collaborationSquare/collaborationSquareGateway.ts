@@ -40,7 +40,7 @@ export interface CollaborationSquareGateway {
     fromActor?: FriendRequestActor,
   ): Promise<FriendRequestResult>;
   /** 取消当前身份的 pending 好友申请（发起方撤回；「重新申请」自救入口第一步）。 */
-  cancelBotFriendRequest(requestId: string): Promise<void>;
+  cancelBotFriendRequest(requestId: string, userId: string): Promise<void>;
   openBotConversation(
     botId: string,
     context: HumanBotActionContext,
