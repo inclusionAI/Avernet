@@ -1,0 +1,41 @@
+src/ecb/tests/application/task_benchmark/test_task_diagnosis.py
+  s_0ce64e2c707902::t_f467481f263e75 2433-2445
+  s_0ce64e2c707902::t_5ff1867ec84d2d 2417-2432,2447
+  s_0ce64e2c707902::t_a74c77321ad144 2182-2262
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_0ce64e2c707902::t_5a7ab3c568c848 3034-3035
+  s_0ce64e2c707902::t_03a7aa43ce0290 2617-2641
+  s_0ce64e2c707902::t_e0f5ca9c6bf815 2501-2520,3038
+  s_0ce64e2c707902::t_31fb324a74a7c7 2851-2859,2863-2865
+src/ecb/ecb/infrastructure/task_benchmark/zdas_store.py
+  s_0ce64e2c707902::t_0f4e9868a83b51 914-923
+src/ecb/docs/task_benchmark/2026-11-24-dataset-duration-metrics.md
+  s_0ce64e2c707902::t_4741d9c2fe8f2a 13-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ac8cfcf3e9b80dad8e85094da895529eb86f78c9",
+  "prompts": {},
+  "sessions": {
+    "s_0ce64e2c707902": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b0a-eb30-75f0-a344-160ffeeb589c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03a7aa43ce0290": 46,
+    "t_0f4e9868a83b51": 44,
+    "t_31fb324a74a7c7": 46,
+    "t_4741d9c2fe8f2a": 46,
+    "t_5a7ab3c568c848": 44,
+    "t_5ff1867ec84d2d": 46,
+    "t_a74c77321ad144": 44,
+    "t_e0f5ca9c6bf815": 44,
+    "t_f467481f263e75": 46
+  }
+}

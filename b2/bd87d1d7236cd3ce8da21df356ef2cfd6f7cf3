@@ -1,0 +1,96 @@
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/types.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-35
+apps/backend/src/agentclaw/community/di/bot_knowledge_lifecycle_config.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-8
+apps/backend/src/agentclaw/community/core/repository/protocols/bot_knowledge_effects.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-32
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/schemas.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 186-194
+apps/backend/src/agentclaw/community/core/repository/README.md
+  s_b660e1f6e78323::t_b17ec9cac079cf 180-182,432-434,571-577
+apps/backend/tests/community/core/space_knowledge/test_bot_knowledge_lifecycle.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-560
+apps/backend/tests/community/core/space_knowledge/test_bot_knowledge_source_http.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-226
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/bot.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 77-82,116-120,122
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/router.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 37-44,332-372
+apps/backend/src/agentclaw/community/core/repository/protocols/knowledge_automation.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-24
+apps/backend/src/agentclaw/community/core/knowledge_management/repository/source.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 41-62,219-229
+  s_b660e1f6e78323::t_d5eb72eb2dfea3 230
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/tasks.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-61
+apps/backend/tests/community/knowledge_management/test_automation_http.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-247
+apps/backend/src/agentclaw/community/adapters/knowledge_platform/bot_authorization_lifecycle.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-14
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/owner_handoff.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 38-44,64-68,70,336,371-378
+apps/backend/src/agentclaw/community/api/knowledge_automation_service.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-19
+apps/backend/tests/community/knowledge_management/test_owner_automation_access.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-197
+apps/backend/tests/community/core/space_knowledge/test_bot_knowledge_handoff.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-123
+apps/backend/src/agentclaw/community/core/ports/bot_knowledge_lifecycle.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-109
+apps/backend/src/agentclaw/community/adapters/knowledge_platform/automation.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-73
+apps/backend/src/agentclaw/community/core/ports/bot_knowledge_authorization.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-22
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/mutations.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 5,16-19,55,103-106,156-165,218-221,243-251
+apps/backend/src/agentclaw/community/core/repository/implementations/config/knowledge_automation.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-232
+apps/backend/src/agentclaw/community/di/modules/bot_management_module.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 59-61,410-413
+apps/backend/src/agentclaw/community/core/ports/README.md
+  s_b660e1f6e78323::t_b534eaa8a71ead 136-143
+apps/backend/tests/community/knowledge_management/test_auto_authorization.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-326
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/initial_layout.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 14-16,34,38-45,96-103
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/errors.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 12
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/policy.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-69
+apps/backend/src/agentclaw/community/core/space_knowledge/README.md
+  s_b660e1f6e78323::t_b534eaa8a71ead 131-132,138,148,164-184
+apps/backend/src/agentclaw/community/di/modules/space_knowledge_module.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 61-118,210-338
+apps/backend/src/agentclaw/community/di/container.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 179-181,381-382
+apps/backend/src/agentclaw/community/core/space_knowledge/bot_authorization_tasks.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-53
+apps/backend/tests/community/knowledge_management/test_auto_authorization_recovery.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-124
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/knowledge_effects.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-92
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_b660e1f6e78323::t_b17ec9cac079cf 18-19,32-33,223-256
+apps/backend/tests/community/knowledge_management/test_fixed_contract.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 41-43
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/executor.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1-183
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/__init__.py
+  s_b660e1f6e78323::t_b17ec9cac079cf 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b2bd87d1d7236cd3ce8da21df356ef2cfd6f7cf3",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

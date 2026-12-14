@@ -1,0 +1,107 @@
+autocoding/skills/teamclaw-verifier/tests/fixtures/v12_mapping.json
+  s_3ece44ad3d6a03::t_d3985102e25c56 1
+autocoding/skills/teamclaw-verifier/assets/verifier-files.json
+  s_3ece44ad3d6a03::t_139d83df482c77 1-18
+autocoding/skills/teamclaw-verifier/tests/test_v12_transport.py
+  s_3ece44ad3d6a03::t_45a4ccb78083dc 58-60,84
+  s_3ece44ad3d6a03::t_44ef23f6a8292b 1-57,61,64-68,71-83,85-104
+  s_3ece44ad3d6a03::t_870b418176c1ad 62-63,69-70
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_3ece44ad3d6a03::t_36b52fc10241a1 1-47
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_3ece44ad3d6a03::t_51d25ba6a7e2e2 86-88,94,103-105,108,118
+  s_3ece44ad3d6a03::t_0c08c6b261642d 1-85,89-93,95-102,106-107,109-117,119-166,168-176,178-179,184-198,207-211,213-223,226
+  s_3ece44ad3d6a03::t_36b52fc10241a1 177,224-225
+  s_3ece44ad3d6a03::t_a775ad8acdcb99 167,180-183,199-206,212,227-228
+autocoding/skills/teamclaw-verifier/scripts/verifier.py
+  s_3ece44ad3d6a03::t_d3985102e25c56 46-48,80-83
+  s_3ece44ad3d6a03::t_ffd588a9ed4a21 84
+autocoding/skills/teamclaw-verifier/tests/test_blast_radius.py
+  s_3ece44ad3d6a03::t_d3985102e25c56 97
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_process.py
+  s_3ece44ad3d6a03::t_51d25ba6a7e2e2 1-24
+autocoding/skills/teamclaw-verifier/tests/test_v12_vm.py
+  s_3ece44ad3d6a03::t_44ef23f6a8292b 1-20,22-78
+  s_3ece44ad3d6a03::t_45a4ccb78083dc 79-91
+  s_3ece44ad3d6a03::t_36b52fc10241a1 21
+autocoding/skills/teamclaw-verifier/scripts/verifier/red_green.py
+  s_3ece44ad3d6a03::t_10346fe8a33f17 77,81-94
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_runtime.py
+  s_3ece44ad3d6a03::t_51d25ba6a7e2e2 97,116-119
+  s_3ece44ad3d6a03::t_69fe17dd58e69a 1-5,7-41,43-47,56-81,84-85,87-96,98,100-115,120-130
+  s_3ece44ad3d6a03::t_94bee12574466a 6,42,86,99
+  s_3ece44ad3d6a03::t_36b52fc10241a1 48-55,82-83
+autocoding/skills/teamclaw-verifier/scripts/verifier/blast_radius.py
+  s_3ece44ad3d6a03::t_9dcbe60d632f9a 311
+  s_3ece44ad3d6a03::t_371d67627e2df8 46-47,142,265-268,297-298,300-310,344-345
+  s_3ece44ad3d6a03::t_045eb2a115a371 312-313
+autocoding/skills/teamclaw-verifier/tests/test_v12_catalog.py
+  s_3ece44ad3d6a03::t_d3985102e25c56 1-22,28-35,37-55
+  s_3ece44ad3d6a03::t_accff13cd02c63 23-27,36
+autocoding/skills/teamclaw-verifier/references/contract.md
+  s_3ece44ad3d6a03::t_36b52fc10241a1 12,18,30,39-40
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  s_3ece44ad3d6a03::t_9dcbe60d632f9a 112-113,118
+  s_3ece44ad3d6a03::t_36b52fc10241a1 106,136-142
+  s_3ece44ad3d6a03::t_94bee12574466a 49,85-86
+  s_3ece44ad3d6a03::t_10346fe8a33f17 1-48,50-84,87-105,107-111,114-117,119-122,125-135,143-151
+  s_3ece44ad3d6a03::t_166e765c8654ea 123-124
+autocoding/skills/teamclaw-verifier/scripts/verifier/policy.py
+  s_3ece44ad3d6a03::t_9dcbe60d632f9a 55-57
+  s_3ece44ad3d6a03::t_371d67627e2df8 64-69,88-89
+  s_3ece44ad3d6a03::t_c9fd61ce6ab8bb 43-45,62
+autocoding/skills/teamclaw-verifier/tests/test_policy.py
+  s_3ece44ad3d6a03::t_94bee12574466a 53,60
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_3ece44ad3d6a03::t_36b52fc10241a1 10,15-16,29-30
+autocoding/skills/teamclaw-verifier/references/tiering.md
+  s_3ece44ad3d6a03::t_36b52fc10241a1 8,24
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_images.py
+  s_3ece44ad3d6a03::t_69fe17dd58e69a 1-89,91-118
+  s_3ece44ad3d6a03::t_51d25ba6a7e2e2 90
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_3ece44ad3d6a03::t_371d67627e2df8 45
+  s_3ece44ad3d6a03::t_8b23eccc19b52f 41
+autocoding/skills/teamclaw-verifier/tests/test_v12_policy.py
+  s_3ece44ad3d6a03::t_9dcbe60d632f9a 38-43
+  s_3ece44ad3d6a03::t_d3985102e25c56 1-37,48
+  s_3ece44ad3d6a03::t_9a3d13be344410 44-47,49
+autocoding/skills/teamclaw-verifier/scripts/verifier/domain_map.py
+  s_3ece44ad3d6a03::t_94bee12574466a 52-160
+  s_3ece44ad3d6a03::t_371d67627e2df8 1-51,161-166
+autocoding/skills/teamclaw-verifier/scripts/verifier/simulator_e2e.py
+  s_3ece44ad3d6a03::t_cae9b3051c54cb 148-155,219-221,232-234
+autocoding/skills/teamclaw-verifier/tests/test_cli_and_report.py
+  s_3ece44ad3d6a03::t_cc5ab532e9cb16 56-57,83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "268a8e0ece3368ac5aa371d679e3f734f12d5c14",
+  "prompts": {},
+  "sessions": {
+    "s_3ece44ad3d6a03": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26572-66f2-7163-bb4a-57a1e892f326",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c08c6b261642d": 1,
+    "t_10346fe8a33f17": 1,
+    "t_139d83df482c77": 1,
+    "t_36b52fc10241a1": 1,
+    "t_371d67627e2df8": 1,
+    "t_44ef23f6a8292b": 1,
+    "t_45a4ccb78083dc": 1,
+    "t_51d25ba6a7e2e2": 1,
+    "t_69358f7a698ac2": 1,
+    "t_69fe17dd58e69a": 1,
+    "t_94bee12574466a": 1,
+    "t_9dcbe60d632f9a": 1,
+    "t_d3985102e25c56": 1
+  }
+}

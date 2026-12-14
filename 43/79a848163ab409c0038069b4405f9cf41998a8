@@ -1,0 +1,18 @@
+tests/e2e/avernet_e2e/gates.py
+  h_9d7cfd405752f5 168-186,188-193,227-235,237-285,287-288
+tests/e2e/avernet_e2e/recorder.py
+  h_9d7cfd405752f5 144-145,150-151,158
+tests/e2e/test_framework_self.py
+  h_9d7cfd405752f5 82-90,387-447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4379a848163ab409c0038069b4405f9cf41998a8",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
