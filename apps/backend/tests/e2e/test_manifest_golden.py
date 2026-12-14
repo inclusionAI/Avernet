@@ -89,10 +89,10 @@ def test_manifest_drift_replay(
         e2e_recorder.expect(
             "real drift observed", api("GET", identity)["content"], "external drift"
         )
-        repaired = delivered(api("POST", base + "/apply"))
+        repaired = delivered(api("POST", base + "/apply", expected_status=202))
         e2e_recorder.expect("repair owns a new apply", repaired != first, True)
         e2e_recorder.expect("drift repaired", api("GET", identity)["content"], content)
-        delivered(api("POST", base + "/apply"))
+        delivered(api("POST", base + "/apply", expected_status=202))
         e2e_recorder.expect(
             "replay exact persona", api("GET", identity)["content"], content
         )
