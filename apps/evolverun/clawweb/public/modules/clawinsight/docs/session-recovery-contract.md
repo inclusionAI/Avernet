@@ -488,7 +488,7 @@ Recovery discovered during planning uses the existing observation report with `p
 
 ### Assessment review protocol
 
-The bootstrap capability `assessmentReviewProtocol: session-recovery-assessment/v1` enables the runner's bounded review before a candidate `no_recovery_needed` report. An already valid current-execution review is consumed directly; only a missing review triggers one read-only invocation of the same Agent. This is a public findings record, not a reasoning trace or an independent semantic judge.
+The bootstrap capability `assessmentReviewProtocol: session-recovery-assessment/v1` enables the runner's bounded independent review before an initial candidate `no_recovery_needed` report; an initial self-assessment cannot replace that attempt. A valid record produced by that independent attempt can be reused during its bounded completion. This is a public findings record, not a reasoning trace or an independent semantic judge.
 
 `record_conclusion` can include `assessmentReview`: an original message ID (OC/CC) or trace ID and optional observation ID (TE), checks containing requirements, observations, supported/contradicted/unknown findings and successful read-call references, and a completion or non-intervention basis. Non-intervention requires an evidenced policy/normal-wait condition. Completion cannot rely on contradicted/unknown checks. Existing observation events hold the record and server-derived execution/read watermark; no business phase or table is added. New original reads and Owner feedback invalidate it. The source is verified against actual returned records; deciding which business claim matters remains the Agent's responsibility.
 
