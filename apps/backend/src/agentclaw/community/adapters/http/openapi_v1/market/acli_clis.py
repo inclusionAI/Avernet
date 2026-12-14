@@ -12,13 +12,12 @@ from agentclaw.community.adapters.http.openapi_v1.bots.schemas_acli_clis import 
     AcliMarketItem,
     AcliMarketPageResult,
 )
-from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope, ErrorEnvelope
-from agentclaw.community.adapters.http.openapi_v1.dependencies import Principal, require_principal
-from agentclaw.community.adapters.http.openapi_v1.managed_cli_visibility import (
-    MANAGED_CLI_FORBIDDEN,
-    ManagedCliConfigDep,
-    require_market_cli_visible,
+from agentclaw.community.adapters.http.openapi_v1.contracts import (
+    Envelope,
+    ErrorEnvelope,
+    USER_SCOPED_403,
 )
+from agentclaw.community.adapters.http.openapi_v1.dependencies import Principal, require_principal
 from agentclaw.community.adapters.http.openapi_v1.principal import caller_owner_id
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
@@ -26,6 +25,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.di import Injected
+from agentclaw.community.di.managed_cli_config import ManagedCliConfig
 from agentclaw.community.utils.cli_catalog import CLI_CODE_MAX_LENGTH, CLI_CODE_PATTERN
 
 router = APIRouter(
@@ -35,14 +35,20 @@ router = APIRouter(
 )
 
 
+async def require_market_cli_caller(
+    principal: Annotated[Principal, Depends(require_principal)],
+) -> None:
+    caller_owner_id(principal)
+
+
 @router.get(
     "/clis",
     response_model=Envelope[AcliMarketPageResult],
     responses={
-        **MANAGED_CLI_FORBIDDEN,
+        **USER_SCOPED_403,
         502: {"model": ErrorEnvelope, "description": "CLI catalog unavailable."},
     },
-    dependencies=[Depends(require_market_cli_visible)],
+    dependencies=[Depends(require_market_cli_caller)],
 )
 @envelope_errors
 async def search_acli_market(
@@ -72,19 +78,21 @@ async def search_acli_market(
 
 
 class ManagedCliAvailability(BaseModel):
-    """Market CLI availability for the deployment."""
+    """Deployment visibility of the Market CLI UI."""
 
-    visible: bool = Field(description="Whether the market CLI feature is enabled for the deployment.")
+    visible: bool = Field(description="Whether clients should display the Market CLI UI.")
 
 
-@router.get("/clis/availability", response_model=Envelope[ManagedCliAvailability])
+@router.get(
+    "/clis/availability",
+    response_model=Envelope[ManagedCliAvailability],
+    dependencies=[Depends(require_market_cli_caller)],
+)
 async def get_managed_cli_availability(
     request: Request,
-    principal: Annotated[Principal, Depends(require_principal)],
-    config: ManagedCliConfigDep,
+    config: Annotated[ManagedCliConfig, Injected(ManagedCliConfig)],
 ) -> Envelope[ManagedCliAvailability]:
-    """Report whether market CLI is enabled for the deployment."""
-    caller_owner_id(principal)
+    """Report whether clients should display the Market CLI UI."""
     return envelope(ManagedCliAvailability(visible=config.enabled), request)
 
 
@@ -92,11 +100,11 @@ async def get_managed_cli_availability(
     "/clis/{cli_code}",
     response_model=Envelope[AcliMarketDetail],
     responses={
-        **MANAGED_CLI_FORBIDDEN,
+        **USER_SCOPED_403,
         404: {"model": ErrorEnvelope, "description": "Published CLI not found."},
         502: {"model": ErrorEnvelope, "description": "CLI catalog unavailable."},
     },
-    dependencies=[Depends(require_market_cli_visible)],
+    dependencies=[Depends(require_market_cli_caller)],
 )
 @envelope_errors
 async def get_acli_market_detail(

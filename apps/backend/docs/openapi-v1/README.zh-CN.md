@@ -974,9 +974,8 @@ _已定案的决策（PR #610）：路径保持嵌套（`/openapi/v1/bots/mcp/..
 
 以下路径相对于 `/openapi/v1/bots/{bot_id}`，市场接口相对于 `/openapi/v1/bots`。
 
-客户端可在加载市场或 Bot 的 CLI 区块前探测可见性。`managed_cli.enabled` 为
-`false` 时，已通过常规访问校验的调用方访问目录、读写 CLI 成员、读取 Bot CLI 状态、执行 Direct 装卸
-或重试交付，均会收到 HTTP `403`，业务码为 `403000`。设备启动继续供给 Default CLI。
+前端可在展示市场或 Bot 的 CLI 区块前探测可见性。`managed_cli.enabled` 为
+`false` 时，探测接口返回 HTTP `200` 和 `data.visible: false`。CLI API 继续按原有认证和授权规则提供服务。
 
 | 方法 | 路径 | 权限 | 用途 |
 |---|---|---|---|

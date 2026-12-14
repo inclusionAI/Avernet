@@ -1,4 +1,4 @@
-"""Deployment visibility for market CLI entry points."""
+"""Deployment visibility for the Market CLI frontend."""
 
 from pydantic import BaseModel, ConfigDict
 

@@ -209,7 +209,7 @@ flowchart LR
 
 `managed_cli.enabled` 是唯一部署开关。默认开启，企业部署在 `dev`／`prepub` 开启、`prod` 关闭。已认证调用方可通过 `GET /openapi/v1/bots/market/clis/availability` 读取 `data.visible`。路由注册在 `/{cli_code}` 之前。
 
-市场 Tab／路由和 Bot 工坊技能集 CLI 区块读取同一状态。关闭时，通过常规访问校验的目录、CLI 成员读写、Bot CLI 状态、Direct 装卸及重试请求返回 HTTP `403`（业务码 `403000`）。设备启动继续供给 Default CLI。企业部署验收检查开关、市场显隐及 Gateway schema。 [OpenAPI 契约](../../../apps/backend/docs/openapi-v1/README.zh-CN.md#cli-目录技能集成员与交付)
+市场 Tab／路由和 Bot 工坊技能集 CLI 区块读取同一状态。关闭时探测接口返回 HTTP `200` 和 `data.visible: false`，CLI OpenAPI 继续按原有认证和授权规则提供服务。企业部署验收检查开关、市场显隐及 Gateway schema。 [OpenAPI 契约](../../../apps/backend/docs/openapi-v1/README.zh-CN.md#cli-目录技能集成员与交付)
 
 | 任务 | 交付与验收 |
 | --- | --- |
@@ -324,7 +324,7 @@ flowchart LR
 | `ac_bot_cli_bundle`（新增） | 唯一键 `(avernet_tenant, env, bot_pk, stage, platform_key)`，记录 `bundle_sha256`、`oss_key`、`compression`、`size_bytes`、`cli_codes_json`、`gmt_create`、`gmt_modified`。 |
 | `ac_bot_publish.ext.managed_cli`（复用扩展） | 记录 `schema_version`、`platform_key`、`frozen_cli_codes`、`bundle_sha256`、`oss_key`、`compression`、`size_bytes`、`bundle_cli_codes`、`bundled_from_stage`、`bundled_at`。 |
 | `ObjectPresignPutCapability`（新增可选插件协议） | `sign_put_url(key, expires, content_md5, content_type, forbid_overwrite)` + `object_exists(key)`；企业扩展层使用容器可达 OSS endpoint 签名。 |
-| `GET /openapi/v1/bots/market/clis/availability`（新增） | 返回 `{ visible: bool }`（`managed_cli.enabled`），驱动前后端统一显隐与门禁（注册于 `/{cli_code}` 之前）。 |
+| `GET /openapi/v1/bots/market/clis/availability`（新增） | 返回 `{ visible: bool }`（`managed_cli.enabled`），驱动前端显隐（注册于 `/{cli_code}` 之前）。 |
 | `POST /api/v1/devices/callback/bootstrap-auth`（向后兼容扩展） | 保留既有 `cli_manifest_version`/`cli_manifest_digest`/`cli_codes` 服务 Default CLI；新增 `market_cli_runtime`（含 `install_root`、`strict`、`stage`、`publish_id`、`desired_clis: [{code, acli_pkg}]`、`bundle`），无市场 CLI 时为 `null`。 |
 
 #### 阶段二任务切片（T7–T11）
