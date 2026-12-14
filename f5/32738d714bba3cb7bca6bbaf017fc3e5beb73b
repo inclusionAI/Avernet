@@ -332,6 +332,7 @@ apps/bcs/crates/test-support/bcs-test-support/src/contract/distributed/services.
   s_7af4ddc02e1aba::t_5f63e86ada67b2 205-206,216-218
 apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/cell.rs
   s_7af4ddc02e1aba::t_75eebd417330f8 81,151,155,180-183,185,195,203-205,215,220,228-231
+  s_6aafd787ef7eb3::t_b7eb8adacff023 19
 apps/bcs/crates/adapters/http/bcs-dist-gateway-http/tests/a2a.rs
   s_7af4ddc02e1aba::t_957ae8e55579af 7-8
   s_7af4ddc02e1aba::t_1e87151740ab2c 190
@@ -425,6 +426,14 @@ apps/bcs/Cargo.lock
   "base_commit_sha": "f532738d714bba3cb7bca6bbaf017fc3e5beb73b",
   "prompts": {},
   "sessions": {
+    "s_6aafd787ef7eb3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "7168f624-b236-4a7a-b330-94ff70ff9eeb",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
     "s_7af4ddc02e1aba": {
       "agent_id": {
         "tool": "codex",
@@ -449,6 +458,7 @@ apps/bcs/Cargo.lock
     "t_26f362158a5603": 8,
     "t_297aa505958d97": 2,
     "t_368c00e57a1eb7": 2,
+    "t_3c8fffb7c757fb": 6,
     "t_3d6e51ff1cb61b": 2,
     "t_40e6c291d8d139": 2,
     "t_421cb928d2e2e0": 3,
@@ -479,6 +489,8 @@ apps/bcs/Cargo.lock
     "t_a57962f7f1e8b4": 3,
     "t_aee5d5652165bb": 16,
     "t_b5c76d3daf4c16": 3,
+    "t_b7eb8adacff023": 6,
+    "t_bbc1737b51db9a": 6,
     "t_c0b4eae6ea7deb": 2,
     "t_c4c2e0916aba95": 2,
     "t_c684c5288b4d5a": 2,
