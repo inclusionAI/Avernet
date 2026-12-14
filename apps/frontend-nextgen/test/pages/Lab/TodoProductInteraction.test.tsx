@@ -187,7 +187,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventType: 'stage_started',
       occurredAt: '2026-11-27T09:55:00Z',
       title: '阶段开始',
-      stageCode: 'analysis',
+      stageCode: 'analyze',
       stageName: '需求分析',
       description: '已完成需求澄清',
     },
@@ -197,7 +197,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventType: 'progress',
       occurredAt: '2026-11-27T09:56:00Z',
       title: '已完成需求澄清',
-      stageCode: 'analysis',
+      stageCode: 'analyze',
       stageName: '需求分析',
     },
     {
@@ -206,7 +206,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventType: 'artifact',
       occurredAt: '2026-11-27T09:57:00Z',
       title: '旧版本分析报告',
-      stageCode: 'analysis',
+      stageCode: 'analyze',
       stageName: '需求分析',
     },
     {
@@ -215,7 +215,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventType: 'artifact',
       occurredAt: '2026-11-27T10:05:00Z',
       title: '新版本分析报告',
-      stageCode: 'analysis',
+      stageCode: 'analyze',
       stageName: '需求分析',
       artifactId: 'artifact-file',
     },
@@ -253,7 +253,7 @@ const interactionFileArtifact: Extract<TodoArtifact, { kind: 'file' }> = {
     isFinalArtifact: true,
   },
   createdAt: '2026-11-27T10:05:00Z',
-  stageCode: 'analysis',
+  stageCode: 'analyze',
 };
 
 const assistantOnlyTimeline: TodoProductInteractionPage['timeline'] = {
@@ -375,6 +375,34 @@ describe('Todo Product interaction', () => {
     expect(mockedService.completeTodoStageReview).not.toHaveBeenCalled();
   });
 
+  it('门禁未通过时保留自由互动并展示当前阶段提示', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewStageInstanceId: undefined,
+          blocker: {
+            reason: '门禁未通过：\n- 单元测试全部通过：2 个用例失败：test_demo.py::test_case',
+            requestedAction: '请根据门禁反馈调整执行方案',
+          },
+        },
+      ],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    const composer = productComposer();
+    expect(within(composer).getByText('请根据门禁反馈调整执行方案')).toBeInTheDocument();
+    expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
+    expect(productCommentInput()).toBeEnabled();
+  });
+
   it('人工介入操作挂在当前 stage 内，且不使用产物文件名作为说明', async () => {
     mockedService.loadTodoProgress.mockResolvedValue({
       ...productProgress,
@@ -470,7 +498,7 @@ describe('Todo Product interaction', () => {
             eventType: 'clarification_required',
             occurredAt: '2026-11-27T10:06:00Z',
             title: '确认定价口径',
-            stageCode: 'analysis',
+            stageCode: 'analyze',
             stageName: '需求分析',
             clarificationRef: 'clarification-1',
             clarificationQuestion: '竞品价格是否统一按年付折算？',
@@ -491,6 +519,7 @@ describe('Todo Product interaction', () => {
 
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     expect(within(interactionView).getByText('需求确认：竞品价格是否统一按年付折算？')).toBeInTheDocument();
+    expect(within(productComposer()).getByText('竞品价格是否统一按年付折算？')).toBeInTheDocument();
     expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
     expect(within(interactionView).queryByLabelText('继续当前互动')).not.toBeInTheDocument();
     expect(productCommentInput()).toBeEnabled();

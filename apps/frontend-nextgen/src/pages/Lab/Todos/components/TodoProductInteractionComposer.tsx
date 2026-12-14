@@ -15,6 +15,7 @@ interface TodoProductInteractionComposerProps {
   targetRef?: Ref<HTMLElement>;
   textareaRef?: Ref<HTMLTextAreaElement>;
   highlighted?: boolean;
+  interactionHint?: string;
 }
 
 export function TodoProductInteractionComposer({
@@ -26,6 +27,7 @@ export function TodoProductInteractionComposer({
   targetRef,
   textareaRef,
   highlighted = false,
+  interactionHint,
 }: TodoProductInteractionComposerProps) {
   const [message, setMessage] = useState('');
   const statusAllowsInteraction = canInteractWithProductTodo(todoStatus);
@@ -64,6 +66,14 @@ export function TodoProductInteractionComposer({
         highlighted && 'ring-2 ring-primary/40 ring-offset-2 ring-offset-background',
       )}
     >
+      {interactionHint ? (
+        <p
+          className="m-0 border-b border-warning/30 pb-2 text-xs leading-5 text-warning"
+          aria-label="当前阶段互动提示"
+        >
+          {interactionHint}
+        </p>
+      ) : null}
       <Textarea
         ref={textareaRef}
         value={message}
