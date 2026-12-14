@@ -41,7 +41,13 @@ from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.errors import DomainError, Forbidden
-from agentclaw.community.core.task.context_collab.collaboration import CandidateScope
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
+    CandidateScopeBinding,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
+    INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+)
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabNotFoundError,
     ContextCollabValidationError,
@@ -428,6 +434,53 @@ def test_create_collet_accepts_explicit_candidate_scope(delivery):
         "implement the feature",
         candidate_scope=CandidateScope("allowlist", ("bot-a", "bot-b")),
     )
+
+
+def test_trusted_collet_create_maps_initiator_bot_to_candidate_scope_binding(delivery):
+    response = delivery.client.post(
+        LEGACY + "/collets",
+        json={
+            "profile_id": 7,
+            "content": "implement the feature",
+            "initiator_bot_uuid": "bot-a:entity-a",
+        },
+    )
+    assert response.status_code == 200, response.text
+    delivery.service.create_product_collet.assert_awaited_once_with(
+        7,
+        "implement the feature",
+        candidate_scope_binding=CandidateScopeBinding(
+            INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+            "bot-a:entity-a",
+        ),
+    )
+
+
+def test_create_collet_rejects_initiator_bot_on_authenticated_route(delivery):
+    response = delivery.client.post(
+        BASE + "/collets",
+        json={
+            "profile_id": 7,
+            "content": "implement the feature",
+            "initiator_bot_uuid": "bot-a:entity-a",
+        },
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["message"] == "Invalid context collab request"
+    delivery.service.create_product_collet.assert_not_awaited()
+
+
+def test_create_collet_rejects_malformed_or_conflicting_initiator_bot(delivery):
+    for body in (
+        {"initiator_bot_uuid": "bot-without-entity"},
+        {
+            "initiator_bot_uuid": "bot-a:entity-a",
+            "candidate_scope": {"kind": "allowlist", "bot_ids": ["bot-b:entity-b"]},
+        },
+    ):
+        response = delivery.client.post(LEGACY + "/collets", json={**body, "profile_id": 7, "content": "request"})
+        assert response.status_code == 422, response.text
+    delivery.service.create_product_collet.assert_not_awaited()
 
 
 def test_create_collet_rejects_public_candidate_scope(delivery):

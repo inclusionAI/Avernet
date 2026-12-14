@@ -306,6 +306,10 @@ provides `CandidateScopeBinding(hook, reference)`, `CandidateScope` and
 opaque to context_collab; a business hook validates it against its own persistence
 and authorizations. The initiator fields identify the trusted original Collet initiator,
 including when the current caller is a worker system principal or an assigned Bot.
+The deployment-trusted Collet route uses `InitiatorBotSpaceCandidateScopeHook`
+with a Bot UUID reference: a live Space-owned initiator returns all live
+Bot-degree candidates in that Space, and a live initiator with no Space returns
+the public pool. Unknown/inactive initiators and incomplete listings fail closed.
 
 The existing library method accepts the keyword-only
 `candidate_scope_binding=None`; HTTP schemas and DSL/template parameters do not

@@ -17,14 +17,24 @@ from agentclaw.community.api.task.product_profile_service import (
     CollaborationOptions,
     DslProductProfile,
 )
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError,
+)
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
     actor_context_scope,
+    current_actor_context,
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
-from agentclaw.community.core.task.context_collab.collaboration import CandidateScope
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
+    CandidateScopeBinding,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
+    INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfileStatus,
 )
@@ -266,6 +276,15 @@ class ColletCreate(ProductRequest):
         default=None,
         description="Optional explicit participant allowlist; omission uses public Bot discovery.",
     )
+    initiator_bot_uuid: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description=(
+            "Trusted initiator Bot UUID for deployment-network creation; "
+            "space-owned initiators constrain candidates to that Space."
+        ),
+    )
 
     @model_validator(mode="after")
     def require_profile_or_mode(self):
@@ -273,6 +292,14 @@ class ColletCreate(ProductRequest):
             self.collaboration is None or self.collaboration.mode is None
         ):
             raise ValueError("profile_id or an explicit collaboration.mode is required")
+        if self.initiator_bot_uuid is not None:
+            if self.candidate_scope is not None:
+                raise ValueError(
+                    "candidate_scope and initiator_bot_uuid are mutually exclusive"
+                )
+            bot_id, separator, entity_id = self.initiator_bot_uuid.partition(":")
+            if not separator or not bot_id.strip() or not entity_id.strip():
+                raise ValueError("initiator_bot_uuid must be <bot_id>:<entity_id>")
         return self
 
 
@@ -354,6 +381,26 @@ async def update_profile(
     )
 
 
+def _trusted_initiator_binding(body: ColletCreate):
+    if body.initiator_bot_uuid is None:
+        return {}
+    actor = current_actor_context()
+    if (
+        actor.source != "product_create"
+        or actor.actor.principal_type != "system"
+        or actor.actor.principal_id != "product-runtime-ingress"
+    ):
+        raise ContextCollabValidationError(
+            "initiator_bot_uuid requires trusted Collet creation ingress"
+        )
+    return {
+        "candidate_scope_binding": CandidateScopeBinding(
+            INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+            body.initiator_bot_uuid,
+        )
+    }
+
+
 @router.post(
     "/collets",
     response_model=Envelope[dict],
@@ -391,6 +438,7 @@ async def create_collet(
             if private_body.candidate_scope is not None
             else {}
         ),
+        **_trusted_initiator_binding(private_body),
     )
     return envelope(asdict(result), request)
 

@@ -43,23 +43,32 @@ class TodoPlatformAutoModule(Module):
     def candidate_scopes(self, injector: Injector) -> CandidateScopePolicy:
         # Product-only installations can use public discovery without the Todo
         # infrastructure. A Todo binding still fails closed if its hook is absent.
-        dependencies = (
+        todo_dependencies = (
             TodoRepositoryProtocol,
             BotRepository,
             SpaceAccessServiceProtocol,
         )
-        if not all(injector.binder.has_explicit_binding_for(p) for p in dependencies):
-            return CandidateScopePolicy({})
         # Installed provider failures are errors, not an absent hook/public fallback.
-        return CandidateScopePolicy(
-            {
-                TODO_CANDIDATE_HOOK: TodoCandidateScopeHook(
-                    injector.get(TodoRepositoryProtocol),
-                    injector.get(BotRepository),
-                    injector.get(SpaceAccessServiceProtocol),
-                )
-            }
-        )
+        hooks = {}
+        if injector.binder.has_explicit_binding_for(BotRepository):
+            from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
+                INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+                InitiatorBotSpaceCandidateScopeHook,
+            )
+
+            hooks[INITIATOR_BOT_SPACE_CANDIDATE_HOOK] = (
+                InitiatorBotSpaceCandidateScopeHook(injector.get(BotRepository))
+            )
+        if all(
+            injector.binder.has_explicit_binding_for(protocol)
+            for protocol in todo_dependencies
+        ):
+            hooks[TODO_CANDIDATE_HOOK] = TodoCandidateScopeHook(
+                injector.get(TodoRepositoryProtocol),
+                injector.get(BotRepository),
+                injector.get(SpaceAccessServiceProtocol),
+            )
+        return CandidateScopePolicy(hooks)
 
     @singleton
     @provider
