@@ -1,5 +1,9 @@
 // @vitest-environment node
 import express from "express";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import { issueAgentExecutionTicket } from "../../services/repair/common/agent-execution.js";
+import { SessionRecoveryError } from "../../services/repair/session-recovery/errors.js";
 import { expect, it, vi } from "vitest";
 import { createSessionRecoveryRouter } from "../session-recovery.js";
 import { logRepairEvent } from "../../services/repair/common/logging.js";
@@ -52,5 +56,59 @@ it("counts an unavailable recovery service at the creation entry point", async (
   } finally {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     output.mockClear(); error.mockRestore();
+  }
+});
+
+it("limits failed bootstrap authentication before verification without charging completed reads or heartbeats", async () => {
+  const agent = {
+    verify: vi.fn().mockResolvedValue({}),
+    bootstrap: vi.fn().mockResolvedValue({ task: { phase: "assess" } }),
+    heartbeat: vi.fn().mockResolvedValue({ state: "running" }),
+  };
+  const app = express();
+  app.set("trust proxy", true);
+  app.use(createSessionRecoveryRouter({ service: {} as never, agent: agent as never }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const root = `http://127.0.0.1:${(server.address() as { port: number }).port}/internal/monitoring/session-recoveries`;
+    const base = `${root}/task/executions/exec-${randomUUID()}`;
+    const other = `${root}/other/executions/exec-${randomUUID()}`;
+    const headers = { Authorization: `Bearer ${issueAgentExecutionTicket().ticket}` };
+    const read = async (path: string, requestHeaders: Record<string, string>) => {
+      const response = await fetch(base + path, { headers: requestHeaders });
+      await response.text();
+      return response.status;
+    };
+    for (let i = 0; i < 120; i++) expect(await read("/bootstrap", {})).toBe(401);
+    expect((await fetch(other + "/bootstrap")).status).toBe(429);
+    for (let i = 0; i < 121; i++) expect(await read("/bootstrap", headers)).toBe(200);
+    agent.verify.mockRejectedValue(new SessionRecoveryError(401, "recovery_execution_conflict", "expired"));
+    for (let i = 0; i < 120; i++) {
+      expect(await read("/bootstrap", { ...headers, "X-Forwarded-For": `192.0.2.${i + 1}` })).toBe(401);
+    }
+    const limited = await fetch(base + "/bootstrap?assessment_hint=1", { headers });
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBeTruthy();
+    expect(limited.headers.get("cache-control")).toContain("no-store");
+    expect(await limited.json()).toMatchObject({ error: "recovery_bootstrap_rate_limited" });
+    expect(agent.verify).toHaveBeenCalledTimes(241);
+    expect(agent.bootstrap).toHaveBeenCalledTimes(121);
+    // A different execution behind the same proxy still needs its final control read.
+    agent.verify.mockResolvedValue({});
+    agent.bootstrap.mockResolvedValue({ task: { execution: { state: "ended" } } });
+    const otherHeaders = { Authorization: `Bearer ${issueAgentExecutionTicket().ticket}` };
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      const response = await fetch(other + "/bootstrap", { headers: otherHeaders });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ task: { execution: { state: "ended" } } });
+    }));
+    expect(await read("/bootstrap", headers)).toBe(429);
+    const heartbeat = await fetch(base + "/heartbeat", { method: "POST", headers });
+    expect(heartbeat.status).toBe(200);
+    expect(await heartbeat.json()).toEqual({ state: "running" });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
