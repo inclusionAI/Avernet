@@ -229,8 +229,7 @@ describe('PoolabRegistrationPanel 模式切换', () => {
 describe('PoolabRegistrationPanel 命令内容', () => {
   it('一键命令中包含 OSS 脚本 URL 与 poolab-onboard.sh', () => {
     render(<PoolabRegistrationPanel open />);
-    expect(screen.getByText(new RegExp(mockInstallation!.oneClickScriptUrl.replace(/[.:/]/g, '\\$&')))).toBeInTheDocument();
-    expect(screen.getByText(/poolab-onboard\.sh/)).toBeInTheDocument();
+    expect(screen.getByText(/poolab-onboard\.sh/)).toHaveTextContent(mockInstallation!.oneClickScriptUrl);
   });
 
   it('一键命令中包含 --token 和 --name 参数', () => {
