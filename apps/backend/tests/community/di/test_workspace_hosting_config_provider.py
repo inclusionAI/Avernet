@@ -36,6 +36,21 @@ def test_reads_dima_block(monkeypatch):
     assert out.timeout == 5
 
 
+def test_reads_staff_info_timeout_override(monkeypatch):
+    """``dima.staff_info_timeout`` 覆盖 staff-info 辅助查询的专用短超时。"""
+    out = _wh(
+        monkeypatch,
+        {"dima": {"base_url": "https://devapi", "staff_info_timeout": 2.5}},
+    )
+    assert out.staff_info_timeout == 2.5
+
+
+def test_staff_info_timeout_defaults_when_absent(monkeypatch):
+    """块中未配置时 staff-info 超时落到中性默认 5.0s（而非主 API 的 timeout）。"""
+    out = _wh(monkeypatch, {"dima": {"base_url": "https://devapi"}})
+    assert out.staff_info_timeout == 5.0
+
+
 def test_absent_block_uses_neutral_defaults(monkeypatch):
     out = _wh(monkeypatch, {})
     assert out.base_url == ""

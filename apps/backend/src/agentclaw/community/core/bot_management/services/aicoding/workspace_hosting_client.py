@@ -66,6 +66,15 @@ class WorkspaceHostingClient:
         self.session.mount("http://", adapter)
         self.session.mount("https://", adapter)
 
+        # Staff-info lookup is a best-effort auxiliary call: on any failure the
+        # caller falls back to the default department, so it must neither share
+        # the main-API ``timeout`` (a 30s read stalled the calling web worker
+        # online) nor retry through the session above (urllib3 repeats read
+        # timeouts, multiplying the block). A plain session + a short dedicated
+        # timeout fail fast instead.
+        self.staff_info_timeout = config.staff_info_timeout
+        self.staff_info_session = requests.Session()
+
     def _make_request(
         self,
         method: str,
@@ -165,11 +174,11 @@ class WorkspaceHostingClient:
         try:
             logger.info(f"[workspace_hosting_client] Querying staff department: work_no={work_no}")
 
-            response = self.session.request(
+            response = self.staff_info_session.request(
                 method="POST",
                 url=url,
                 json=data,
-                timeout=self.timeout,
+                timeout=self.staff_info_timeout,
                 verify=False,
             )
 
