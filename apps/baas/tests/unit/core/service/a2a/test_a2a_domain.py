@@ -8,7 +8,7 @@ import pytest
 
 from secbaas.community.api.a2a import A2aGatewayRequest
 from secbaas.community.core.service.a2a._dispatch import A2aRunDispatcher
-from secbaas.community.core.service.a2a._event_store import A2aEventStore
+from secbaas.community.core.service.a2a._event_store import A2aEvent, A2aEventStore
 from secbaas.community.core.service.a2a._request_executor_router import (
     RequestExecutorRouter,
 )
@@ -156,6 +156,116 @@ def test_a2a_event_store_appends_and_reads_protocol_frames() -> None:
     assert events[0].payload["state"] == "COMPLETED"
 
 
+def test_a2a_event_store_decodes_empty_non_dict_and_invalid_content() -> None:
+    class FakeChunk:
+        def __init__(self, content: str | None) -> None:
+            self.run_id = "run-123"
+            self.seq = 1
+            self.chunk_type = "A2A_TASK"
+            self.content = content
+            self.metadata = None
+
+    class FakeContentRepository:
+        def get_chunks_after(
+            self,
+            run_id: str,
+            last_seq: int,
+            *,
+            limit: int = 50,
+        ) -> list[FakeChunk]:
+            return [
+                FakeChunk(None),
+                FakeChunk("[1,2,3]"),
+                FakeChunk("{invalid-json"),
+            ]
+
+    store = A2aEventStore(FakeContentRepository())
+
+    events = store.read("run-123")
+
+    assert [event.payload for event in events] == [{}, {}, {}]
+
+
+def test_a2a_task_engine_get_and_events_use_persisted_records() -> None:
+    run = SimpleNamespace(
+        run_id="run-123",
+        bot_id="bot-123",
+        status="COMPLETED",
+        completed_at="2026-12-15T00:00:00Z",
+    )
+
+    class FakeTaskRunRepository:
+        def get_by_run_id(self, run_id: str):
+            return run if run_id == run.run_id else None
+
+    event = A2aEvent(
+        run_id="run-123",
+        seq=1,
+        chunk_type="A2A_TASK",
+        payload={"state": "SUBMITTED"},
+    )
+
+    class FakeEventStore:
+        def read(
+            self,
+            run_id: str,
+            *,
+            last_seq: int = 0,
+            limit: int = 100,
+        ) -> list[A2aEvent]:
+            assert run_id == "run-123"
+            assert last_seq == 2
+            assert limit == 10
+            return [event]
+
+    engine = A2aTaskEngine(
+        FakeTaskRunRepository(),
+        FakeQueueRepository(),
+        FakeEventStore(),
+    )
+
+    assert engine.get("run-123") == {
+        "task_id": "run-123",
+        "bot_id": "bot-123",
+        "status": "COMPLETED",
+        "completed_at": "2026-12-15T00:00:00Z",
+    }
+    assert engine.get_events("run-123", last_seq=2, limit=10) == [event]
+
+
+def test_a2a_task_engine_rejects_missing_task() -> None:
+    class FakeTaskRunRepository:
+        def get_by_run_id(self, run_id: str):
+            return None
+
+    engine = A2aTaskEngine(
+        FakeTaskRunRepository(),
+        FakeQueueRepository(),
+        A2aEventStore(FakeChunkRepository()),
+    )
+
+    with pytest.raises(KeyError):
+        engine.get("missing-run")
+
+
+def test_a2a_task_engine_cancel_rejects_missing_and_terminal_tasks() -> None:
+    def _engine(status: str) -> A2aTaskEngine:
+        run = SimpleNamespace(run_id="run-123", bot_id="bot-123", status=status)
+
+        class RunRepository:
+            def get_by_run_id(self, run_id: str):
+                return run if run_id == run.run_id else None
+
+        return A2aTaskEngine(
+            RunRepository(),  # type: ignore[arg-type]
+            FakeQueueRepository(),
+            A2aEventStore(FakeChunkRepository()),
+        )
+
+    assert _engine("RUNNING").cancel("missing-run") is False
+    assert _engine("COMPLETED").cancel("run-123") is False
+
+
 @pytest.mark.asyncio
 async def test_request_executor_router_selects_a2a_executor() -> None:
     class Router:
@@ -199,3 +309,24 @@ async def test_a2a_task_engine_cancels_persisted_run() -> None:
     assert queue_repo.aborted == ["run-123"]
     assert chunk_repo.chunks[-1].chunk_type == "A2A_TERM"
     assert json.loads(chunk_repo.chunks[-1].content)["state"] == "CANCELED"
+
+
+@pytest.mark.asyncio
+async def test_request_executor_router_routes_normal_run_to_message_executor() -> None:
+    class Executor:
+        def __init__(self, name: str) -> None:
+            self.name = name
+            self.executed = False
+
+        async def execute(self, record) -> None:
+            self.executed = True
+
+    message = Executor("message")
+    a2a = Executor("a2a")
+    router = RequestExecutorRouter(message, a2a)
+
+    record = type("Record", (), {"meta": {}})()
+    await router.execute(record)
+
+    assert message.executed is True
+    assert a2a.executed is False

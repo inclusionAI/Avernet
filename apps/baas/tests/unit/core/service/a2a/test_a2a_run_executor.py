@@ -67,3 +67,24 @@ async def test_a2a_run_executor_calls_gateway_service_and_updates_run() -> None:
     assert event_store.events[-1][0] == "run-123"
     assert event_store.events[-1][1] == "A2A_TERM"
     assert event_store.events[-1][2]["state"] == "COMPLETED"
+
+
+@pytest.mark.asyncio
+async def test_a2a_run_executor_returns_when_run_is_missing() -> None:
+    run_repo = _RunRepository()
+    event_store = _EventStore()
+    executor = A2aRunExecutor(
+        run_repository=run_repo,
+        gateway_service=_GatewayService(),
+        event_store=event_store,
+    )
+    record = SimpleNamespace(
+        run_id="missing-run",
+        bot_id="bot-123",
+        session_id="ctx-123",
+        metadata={},
+    )
+
+    await executor.execute(record)
+
+    assert event_store.events == []
