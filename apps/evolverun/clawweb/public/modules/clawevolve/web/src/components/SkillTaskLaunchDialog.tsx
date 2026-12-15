@@ -188,7 +188,7 @@ export default function SkillTaskLaunchDialog({ asset, action, returnTo, onClose
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[15px] font-semibold leading-6">
           <span className="break-all">{asset.name}</span>
-          {asset.currentVersion && <span className="rounded bg-slate-100 px-2 text-[10px] font-normal leading-5 text-slate-500">{asset.currentVersion}</span>}
+          {asset.currentVersion && <span className="rounded bg-slate-100 px-2 text-[10px] font-normal leading-5 text-slate-500">目录快照 {asset.currentVersion}</span>}
         </div>
       </> : <>
         <h2 id={titleId} className="text-xl font-semibold text-gray-950">确认{actionName[action]} Skill</h2>

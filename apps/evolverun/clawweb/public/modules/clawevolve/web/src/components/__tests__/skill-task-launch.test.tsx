@@ -68,7 +68,7 @@ describe('Skill task launch confirmation', () => {
     expect(within(dialog).getByText(/GLM-5.2/)).toBeTruthy()
     if (action !== 'hardening') expect(within(dialog).queryByRole('combobox')).toBeNull()
     else {
-      expect(within(dialog).getByText(asset.currentVersion)).toBeTruthy()
+      expect(within(dialog).getByText('目录快照 ' + asset.currentVersion)).toBeTruthy()
       expect(within(dialog).getByText('GLM-5.2 · 平台默认')).toBeTruthy()
       expect(within(dialog).getByRole('list', { name: '加固操作指引' }).children).toHaveLength(5)
       expect(within(dialog).queryByText(defaults.hardening.goal)).toBeNull()
