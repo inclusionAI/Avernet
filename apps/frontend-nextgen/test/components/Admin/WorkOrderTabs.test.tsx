@@ -95,6 +95,15 @@ const workOrder = {
   bbsTarget: { topicId: 'topic-1', postId: 'post-1' },
 } as unknown as WorkOrder;
 
+const todoWorkOrder = {
+  ...workOrder,
+  bizType: 'TODO',
+  bizId: 'todo-1',
+  bbsTarget: undefined,
+  title: '待办需要人工处理',
+  todoTarget: { todoId: 'todo-1' },
+} as unknown as WorkOrder;
+
 mockWorkOrder = workOrder;
 
 describe('WorkOrderTabs', () => {
@@ -106,6 +115,23 @@ describe('WorkOrderTabs', () => {
     await screen.findByRole('button', { name: '张三回复了你的帖子' });
     expect(mockMarkOneRead).toHaveBeenCalledWith(9002);
     expect(mockNavigate).toHaveBeenCalledWith('/lab/community?topicId=topic-1&postId=post-1');
+  });
+
+  it('opens a Todo notice with the notification deep-link context', async () => {
+    mockWorkOrder = todoWorkOrder;
+    mockNavigate.mockClear();
+    mockMarkOneRead.mockClear();
+    render(<WorkOrderTabs />);
+    fireEvent.click(screen.getByRole('button', { name: '待办需要人工处理' }));
+
+    await waitFor(() =>
+      expect(mockMarkOneRead).toHaveBeenCalledWith(9002),
+    );
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith(
+        '/lab/todos/todo-1?focus=interaction&from=todo_notification&notification_id=9002&source=inbox',
+      ),
+    );
   });
 });
 

@@ -19,6 +19,12 @@ from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.errors import DomainError
+from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+    ActorContext,
+)
+from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+    PrincipalRef,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.configuration import (
     encode_composition,
 )
@@ -102,7 +108,9 @@ def test_http_schema_has_no_actor_context_or_request_id(schema):
     )
 
 
-def test_http_uses_authenticated_actor_for_every_product_operation(client, created):
+def test_http_uses_route_specific_actors_for_product_runtime_and_management(
+    client, created
+):
     h = created
     saved = h.repository.get_collet(h.collet.id)
     stage_id = saved.current().stages[0].stage_rollout_id
@@ -139,7 +147,9 @@ def test_http_uses_authenticated_actor_for_every_product_operation(client, creat
         == 200
     )
     h.interaction.propose.assert_awaited_once()
-    assert h.interaction.propose.call_args.args[-1].actor.principal_id == "outsider"
+    assert h.interaction.propose.call_args.args[-1] == ActorContext(
+        PrincipalRef("human", "product-runtime-ingress"), "product_interactive"
+    )
     h.bot.get_session_messages.assert_not_awaited()
     assert h.repository.get_collet(h.collet.id).revision == 2
 
@@ -148,6 +158,36 @@ def test_http_uses_authenticated_actor_for_every_product_operation(client, creat
     )
     for path in reads:
         assert client.get(path).status_code == 200
+
+
+def test_product_runtime_routes_do_not_require_http_auth(client, created):
+    def unauthenticated():
+        raise HTTPException(status_code=401, detail="not authenticated")
+
+    client.app.dependency_overrides[get_current_user] = unauthenticated
+    saved = h = created
+    stage_id = saved.repository.get_collet(saved.collet.id).current().stages[
+        0
+    ].stage_rollout_id
+    assert (
+        client.post(
+            BASE + "/collets",
+            json={"profile_id": h.profile.id, "content": "request"},
+        ).status_code
+        == 200
+    )
+    assert client.get(f"{BASE}/collets/{h.collet.id}/rollouts").status_code == 200
+    assert client.get(f"{BASE}/stages/{stage_id}/messages").status_code == 200
+    assert (
+        client.post(
+            f"{BASE}/rollouts/{saved.repository.get_collet(h.collet.id).current_rollout_id}/interactive",
+            json={"interactive_uuid": "anonymous-ingress", "interactive_context": "review"},
+        ).status_code
+        == 200
+    )
+    assert h.interaction.propose.call_args.args[-1] == ActorContext(
+        PrincipalRef("human", "product-runtime-ingress"), "product_interactive"
+    )
 
 
 def test_product_routes_do_not_fall_back_to_an_ambient_actor_without_http_auth(

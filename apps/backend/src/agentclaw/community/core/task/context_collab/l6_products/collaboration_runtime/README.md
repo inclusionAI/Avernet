@@ -136,6 +136,9 @@ require this configuration. Scope comes from the trusted environment, not JSON.
 }
 ```
 
+`timeout_seconds` is an integer from 1 through 604800 seconds (7 days); the
+example uses the 3600-second default.
+
 These names are examples, not proof of installed/active assets. Three base
 operations are mandatory; relay additionally needs `plan_next`. The configured
 `report_error` operation also carries the additive `report_blocked` command used to
