@@ -1,23 +1,36 @@
 use super::decision::DecisionFailure;
 use bcs_dist_model::*;
 
+#[derive(Clone, Copy)]
+pub(super) enum Confirmation {
+    Forbidden,
+    Committed,
+    Final,
+}
+
 pub(super) fn record(
     display: &DisplaySnapshot,
     changes: &mut Vec<ArtifactChange>,
     events: &mut Vec<OutputBody>,
     mut change: ArtifactChange,
-    terminal_confirmation: bool,
+    confirmation: Confirmation,
 ) -> Result<(), DecisionFailure> {
-    let previous = changes.iter().rev().find(|prior| {
+    let pending = changes.iter().rev().find(|prior| {
         prior.source == change.source && prior.artifact_id == change.artifact_id && prior.class == change.class
-    }).map(|prior| prior.completion).or_else(|| {
+    });
+    let previous = pending.map(|prior| prior.completion).or_else(|| {
         display.units.iter().find(|unit| {
             unit.source == change.source && unit.artifact_id == change.artifact_id && unit.class == change.class
         }).map(|unit| unit.completion)
     });
     match previous {
         Some(ArtifactCompletion::Completed) => {
-            if !terminal_confirmation || change.class != OutputClass::Output
+            let allowed = match confirmation {
+                Confirmation::Forbidden => false,
+                Confirmation::Committed => pending.is_none(),
+                Confirmation::Final => true,
+            };
+            if !allowed || change.class != OutputClass::Output
                 || change.completion != ArtifactCompletion::Completed
                 || !matches!(change.update, ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. })
             {
@@ -82,5 +95,5 @@ pub(super) fn complete(
     };
     record(display, changes, events, ArtifactChange {
         source, artifact_id, class, update, completion: ArtifactCompletion::Completed,
-    }, false)
+    }, Confirmation::Forbidden)
 }

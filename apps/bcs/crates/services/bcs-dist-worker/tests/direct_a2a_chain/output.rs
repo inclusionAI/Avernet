@@ -49,9 +49,13 @@ async fn setup() -> (Fixture, Router, Tid) {
 }
 
 async fn report(f: &Fixture, tid: &Tid, seq: u64, kind: AgentEventKind, value: Value) {
+    report_from(f, tid, HolderEpoch(1), seq, kind, value).await;
+}
+
+async fn report_from(f: &Fixture, tid: &Tid, holder_epoch: HolderEpoch, seq: u64, kind: AgentEventKind, value: Value) {
     let dispatch = f.dispatch.get(&Did(format!("{}.agent.1", tid.0))).await.unwrap().unwrap();
     let mut report = DistConnectorRules.report(&dispatch.view,
-        &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(seq - 1) },
+        &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch, last_seq: InputSeq(seq - 1) },
         kind, None, Payload::Inline(value));
     let payload = match &mut report {
         Report::Stream(input) => &mut input.event.payload,
@@ -143,6 +147,52 @@ async fn snapshot_only_output_closes_but_a_snapshot_cannot_hide_a_missing_last_c
             matches!(event.body, OutputBody::Artifact { completion: ArtifactCompletion::Completed, .. })
         }).count();
         assert_eq!(completed, usize::from(!explicit_delta));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn reattachment_confirms_a_completed_artifact_without_republishing_it() {
+    for (epoch, seq, snapshot) in [(HolderEpoch(2), 1, true), (HolderEpoch(1), 3, true), (HolderEpoch(2), 1, false)] {
+        let (fixture, app, tid) = setup().await;
+        let artifact = json!({"artifactId":"answer","parts":[{"text":"你好"}]});
+        for (index, text) in ["你", "好"].iter().enumerate() {
+            report(&fixture, &tid, index as u64 + 1, AgentEventKind::Delta, json!({
+                "artifact":{"artifactId":"answer","parts":[{"text":text}]},
+                "append":index == 1,"last_chunk":index == 1
+            })).await;
+        }
+        if snapshot {
+            report_from(&fixture, &tid, epoch, seq, AgentEventKind::Snapshot,
+                json!({"task":{"status":{"state":"TASK_STATE_WORKING"},"artifacts":[artifact]}})).await;
+        }
+        let replay = seq + u64::from(snapshot);
+        report_from(&fixture, &tid, epoch, replay, AgentEventKind::Delta,
+            json!({"artifact":artifact,"append":false,"last_chunk":true})).await;
+        report_from(&fixture, &tid, epoch, replay + 1, AgentEventKind::Final, json!({"state":"completed"})).await;
+        let task = terminal(&fixture, &app, &tid).await;
+        assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED", "{task}");
+        assert_eq!(task["artifacts"][0]["parts"], artifact["parts"]);
+        let requests = fixture.publisher.append_requests.lock().unwrap();
+        assert_eq!(requests.iter().flat_map(|request| &request.events).filter(|event| {
+            matches!(event.body, OutputBody::Artifact { .. })
+        }).count(), 2);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn reattachment_cannot_change_a_completed_artifact() {
+    for parts in [json!([{"text":"changed"}]), json!([{"text":"hello","metadata":{"lang":"en"}}])] {
+        let (fixture, app, tid) = setup().await;
+        report(&fixture, &tid, 1, AgentEventKind::Delta, json!({
+            "artifact":{"artifactId":"a","parts":[{"text":"hello"}]},"append":false,"last_chunk":true
+        })).await;
+        report_from(&fixture, &tid, HolderEpoch(2), 1, AgentEventKind::Delta, json!({
+            "artifact":{"artifactId":"a","parts":parts},"append":false,"last_chunk":true
+        })).await;
+        report_from(&fixture, &tid, HolderEpoch(2), 2, AgentEventKind::Final, json!({"state":"completed"})).await;
+        let task = terminal(&fixture, &app, &tid).await;
+        assert_eq!(task["status"]["state"], "TASK_STATE_FAILED");
+        assert_eq!(task["artifacts"][0]["parts"], json!([{"text":"hello"}]));
     }
 }
 

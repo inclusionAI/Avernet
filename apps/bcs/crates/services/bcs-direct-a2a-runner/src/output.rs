@@ -11,7 +11,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 enum Origin {
     Snapshot,
-    Delta(ArtifactCompletion),
+    OpenDelta,
+    Completed { holder_epoch: HolderEpoch, snapshot_seen: bool },
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -68,11 +69,11 @@ impl Artifacts {
     pub(super) fn update(
         &mut self,
         tid: &Tid,
-        kind: &AgentEventKind,
+        event: &AgentEvent,
         value: &Value,
         actions: &mut Vec<ActionIntent>,
     ) -> Result<(), RunnerError> {
-        match kind {
+        match &event.kind {
             AgentEventKind::Delta => {
                 let append = value["append"].as_bool().ok_or_else(|| super::invalid("delta_append"))?;
                 let completion = match value["last_chunk"].as_bool() {
@@ -81,14 +82,28 @@ impl Artifacts {
                     None => return Err(super::invalid("delta_last_chunk")),
                 };
                 let slot = self.slot(&value["artifact"]).ok_or_else(|| super::invalid("delta_artifact"))?;
-                if matches!(self.origins.get(&slot), Some(Origin::Delta(ArtifactCompletion::Completed))) {
-                    return Err(super::invalid("delta_after_completion"));
+                if let Some(Origin::Completed { holder_epoch, snapshot_seen }) = self.origins.get(&slot) {
+                    let reattached = event.holder_epoch > *holder_epoch || *snapshot_seen;
+                    if !reattached || append || completion != ArtifactCompletion::Completed {
+                        return Err(super::invalid("delta_after_completion"));
+                    }
                 }
-                self.origins.insert(slot.clone(), Origin::Delta(completion));
+                let origin = match completion {
+                    ArtifactCompletion::InProgress => Origin::OpenDelta,
+                    ArtifactCompletion::Completed => Origin::Completed {
+                        holder_epoch: event.holder_epoch, snapshot_seen: false,
+                    },
+                };
+                self.origins.insert(slot.clone(), origin);
                 actions.push(self.artifact(tid, slot, &value["artifact"], append, completion)
                     .ok_or_else(|| super::invalid("delta_parts"))?);
             }
             AgentEventKind::Snapshot => {
+                for origin in self.origins.values_mut() {
+                    if let Origin::Completed { snapshot_seen, .. } = origin {
+                        *snapshot_seen = true;
+                    }
+                }
                 self.artifact_list(tid, &value["task"]["artifacts"], ArtifactCompletion::InProgress, actions);
             }
             AgentEventKind::Tool => {
@@ -160,7 +175,7 @@ impl Artifacts {
             for artifact in artifacts {
                 let Some(slot) = self.slot(artifact) else { continue };
                 if completion == ArtifactCompletion::InProgress
-                    && matches!(self.origins.get(&slot), Some(Origin::Delta(ArtifactCompletion::Completed)))
+                    && matches!(self.origins.get(&slot), Some(Origin::Completed { .. }))
                 {
                     continue;
                 }

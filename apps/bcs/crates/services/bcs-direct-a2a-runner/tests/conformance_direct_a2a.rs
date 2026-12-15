@@ -151,6 +151,35 @@ async fn malformed_chunk_flags_are_rejected_before_show() {
 }
 
 #[tokio::test]
+async fn sealed_artifacts_only_accept_one_complete_replacement_per_reattachment() {
+    let mut task = Task::new().await;
+    task.start().await;
+    task.reduce(chunk("hello", false, true)).await;
+    for snapshot in [false, true] {
+        if snapshot {
+            task.reduce(event(AgentEventKind::Snapshot, json!({"task":{"artifacts":[]}}))).await;
+        }
+        for (append, last) in [(true, true), (true, false), (false, false), (false, true)] {
+            let result = DirectA2aRunner.reduce_task(
+                &task.spec, &task.config, &tid(), 2, &task.state,
+                &[chunk("hello", append, last)], TimestampMillis(100),
+            ).await;
+            if snapshot && !append && last {
+                assert_show(&result.unwrap().actions[0], upsert("hello"));
+            } else {
+                assert!(matches!(result, Err(RunnerError::InvalidWorkflow { code }) if code == "delta_after_completion"));
+            }
+        }
+    }
+    task.reduce(chunk("hello", false, true)).await;
+    let repeated = DirectA2aRunner.reduce_task(
+        &task.spec, &task.config, &tid(), 2, &task.state,
+        &[chunk("hello", false, true)], TimestampMillis(100),
+    ).await;
+    assert!(matches!(repeated, Err(RunnerError::InvalidWorkflow { code }) if code == "delta_after_completion"));
+}
+
+#[tokio::test]
 async fn delta_snapshot_and_authoritative_final_share_one_output() {
     let mut task = Task::new().await;
     let deadline = task.start().await;
