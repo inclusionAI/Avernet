@@ -1,5 +1,6 @@
 """Real source ownership regressions for ready Backend Simulator suites."""
 
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -249,14 +250,25 @@ def test_golden_suites_selected_for_affected_domains(source, suite):
     assert not selection["unknown_mapping_paths"]
 
 
-def test_draft_manifest_golden_is_not_selected():
-    cases = {case.id: case for case in scan_cases(ROOT)}
-    assert cases["BACKEND-GOLDEN-MANIFEST-001"].state == "draft"
-    selection = select_cases(
-        ROOT,
-        base_ref="origin/dev",
-        paths=[COMMUNITY + "adapters/http/openapi_v1/bots/config_manifest.py"],
-    )
-    assert "backend-manifest-golden" not in selection["selected_suites"]
-    assert "BACKEND-GOLDEN-MANIFEST-001" not in selection["selected_cases"]
+def test_manifest_golden_selection_tracks_readiness(monkeypatch):
+    target = "BACKEND-GOLDEN-MANIFEST-001"
+    cases = scan_cases(ROOT)
+    manifest = next(case for case in cases if case.id == target)
+    assert manifest.state == "ready"
+    paths = [COMMUNITY + "adapters/http/openapi_v1/bots/config_manifest.py"]
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=paths)
+    assert "backend-manifest-golden" in selection["selected_suites"]
+    assert target in selection["selected_cases"]
+    assert manifest.pytest_arg in selection["pytest_args"]
+    assert not selection["unknown_mapping_paths"]
+
+    draft = [
+        replace(case, state="draft") if case.id == target else case for case in cases
+    ]
+    monkeypatch.setattr("avernet_e2e.selector.scan_cases", lambda root: draft)
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=paths)
+    # Domain ownership persists, but a draft must never be scheduled.
+    assert "backend-manifest-golden" in selection["selected_suites"]
+    assert manifest.pytest_arg not in selection["pytest_args"]
+    assert target not in selection["selected_cases"]
     assert not selection["unknown_mapping_paths"]

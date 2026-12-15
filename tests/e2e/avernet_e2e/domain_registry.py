@@ -350,7 +350,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/apply_engine/",
         ),
         (),
-        ("backend-manifest", "backend-auth-golden"),
+        ("backend-manifest", "backend-auth-golden", "backend-manifest-golden"),
     ),
     "cli_tools": (
         (
