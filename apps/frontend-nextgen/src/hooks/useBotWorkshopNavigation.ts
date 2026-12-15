@@ -2,10 +2,12 @@ import { serializeConversationRoute } from '@/domain/conversation';
 import type { BotDomain } from '@/services/botWorkshop';
 import {
   buildDraftOrPrestableServiceCodingBotChatHref,
+  getBotEntryAvailability,
   isDraftOrPrestableServiceCodingBot,
 } from '@/services/botWorkshop/botPolicy';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import { workspaceService } from '@/services/workspace';
+import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { history } from '@umijs/max';
 import { useCallback } from 'react';
@@ -21,6 +23,12 @@ export function useBotWorkshopNavigation() {
     history.push(`/bot-workshop/detail?${params.toString()}`);
   }, []);
   const openConversation = useCallback((bot: BotDomain) => {
+    const currentBot =
+      useBotWorkshopStore.getState().items.find((item) => item.id === bot.id && item.ownerId === bot.ownerId) ?? bot;
+    if (currentBot.pendingRestart) {
+      toast.info(getBotEntryAvailability(currentBot).disabledReason);
+      return;
+    }
     // Draft/verify service Coding Bots are absent from TeamClaw's online chat
     // directory. Route to AIXCoding's standalone app, which owns the
     // non-online service runtime.
