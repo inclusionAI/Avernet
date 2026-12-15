@@ -1,0 +1,39 @@
+apps/backend/conf/docker/Dockerfile
+  s_7aff2db6fe4e83::t_78737afbedaa60 61-70
+apps/backend/docker/Dockerfile.backend
+  s_7aff2db6fe4e83::t_e6a977744ae6da 61-70
+apps/evolution/ci/rsi/prepare-host.sh
+  s_7aff2db6fe4e83::t_037939038d81df 1-20
+apps/evolution/ci/rsi/publish.py
+  s_7aff2db6fe4e83::t_43f1c1edcc8cc5 1-37
+apps/evolution/ci/rsi/release.py
+  s_7aff2db6fe4e83::t_030dd12a3e935b 1-329
+apps/evolution/ci/rsi/test_pipeline.py
+  s_7aff2db6fe4e83::t_397578b0396fa9 1-221
+apps/evolution/ci/rsi/verify-base.sh
+  s_7aff2db6fe4e83::t_8db82aa0f73075 1-18
+apps/evolution/conf/docker/rsi/plugin/Dockerfile
+  s_7aff2db6fe4e83::t_b750c285359900 1-15
+apps/evolution/plugins/README.md
+  s_7aff2db6fe4e83::t_70c865ebabeab1 1-21
+apps/evolution/plugins/arca-first-run.md
+  s_7aff2db6fe4e83::t_4e899b1c724730 1-57
+apps/evolution/plugins/releases.json
+  s_7aff2db6fe4e83::t_7c1454f0c62da0 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd5e72eaaca7dbf6f669c368d381ed4bda8b9bab",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
