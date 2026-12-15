@@ -103,8 +103,8 @@ def _capture_release(svc):
 
 
 _TEARDOWN_PATCH = (
-    "agentclaw.community.core.service_bot.services.publish_flow.tasks"
-    ".enqueue_eval_teardown"
+    "agentclaw.community.core.service_bot.services.publish_flow"
+    ".eval_teardown_enqueue.enqueue_eval_teardown"
 )
 _EXTRA_ENVS_PATCH = (
     "agentclaw.community.core.service_bot.services.publish_flow."

@@ -8,9 +8,11 @@ import pytest
 
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.core.task_queue.types import Complete, Fail, Reschedule
-from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
+from agentclaw.community.core.service_bot.services.publish_flow.eval_teardown_readiness import (
     _EVAL_READY_MAX_WAIT_SECONDS,
     _EVAL_READY_POLL_SECONDS,
+)
+from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
     PROGRESS_POLL_TASK,
     RESTART_POLL_TASK,
     PublishEvalTeardownHandler,

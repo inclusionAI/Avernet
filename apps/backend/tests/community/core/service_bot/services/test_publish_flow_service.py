@@ -3536,7 +3536,7 @@ async def test_eval_publish_success():
     # #197 all-auto: eval CREATE is auto-approved server-side — no client approve.
     baas_service.approve_publish.assert_not_called()
     # #197: a TTL teardown safety-net task is enqueued for the eval bot.
-    from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
+    from agentclaw.community.core.service_bot.services.publish_flow.eval_teardown_enqueue import (
         EVAL_TEARDOWN_TASK,
         _EVAL_TEARDOWN_TTL_SECONDS,
     )

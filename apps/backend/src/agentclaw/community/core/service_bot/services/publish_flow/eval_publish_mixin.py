@@ -223,7 +223,7 @@ class EvalPublishMixin:
         # Enqueue the TTL teardown safety net: if the quality task never reaches
         # to_env_released, the orphaned eval bot is destroyed after the TTL. The
         # explicit post-eval teardown (delay 0) converges on the same runner op.
-        from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
+        from agentclaw.community.core.service_bot.services.publish_flow.eval_teardown_enqueue import (
             enqueue_eval_teardown,
             _EVAL_TEARDOWN_TTL_SECONDS,
         )
@@ -291,7 +291,7 @@ class EvalPublishMixin:
         if not bot_uuid:
             raise PublishFlowServiceError("bot_uuid must not be empty")
 
-        from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
+        from agentclaw.community.core.service_bot.services.publish_flow.eval_teardown_enqueue import (
             enqueue_explicit_eval_teardown,
         )
 
