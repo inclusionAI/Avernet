@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol, TypedDict, runtime_checkable
 
 from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
+from agentclaw.community.core.skill_center.errors import SkillSetConflictContext
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ class BotMCPConfigUpdate:
     changed: bool
     projection_status: Literal["CONVERGED", "SKIPPED", "DEGRADED"]
     projection_reason: str | None = None
+    conflict_context: SkillSetConflictContext | None = None
 
 
 @runtime_checkable

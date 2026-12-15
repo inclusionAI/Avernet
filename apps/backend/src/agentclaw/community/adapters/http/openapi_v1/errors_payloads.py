@@ -34,12 +34,17 @@ from agentclaw.community.core.task.todos.errors import (
 
 def error_data(exc: Exception) -> object | None:
     """Return caller-actionable error data for explicitly admitted types."""
-    if isinstance(exc, SkillSetControlPlaneConflictError) and exc.cli_owner is not None:
-        return {
-            "owning_skill_set_id": str(exc.cli_owner.id),
-            "skill_set_name": exc.cli_owner.name,
-            "skill_set_is_active": exc.cli_owner.is_active,
-        }
+    if isinstance(exc, SkillSetControlPlaneConflictError):
+        data = {}
+        if exc.cli_owner is not None:
+            data.update(
+                owning_skill_set_id=str(exc.cli_owner.id),
+                skill_set_name=exc.cli_owner.name,
+                skill_set_is_active=exc.cli_owner.is_active,
+            )
+        if exc.conflict_context is not None:
+            data["conflict_context"] = exc.conflict_context.to_dict()
+        return data or None
     if isinstance(exc, TodoSourceAlreadyImportedError):
         return {"existing_todo_id": exc.existing_todo_id}
     if isinstance(exc, LocalSkillInvalidPackageError):

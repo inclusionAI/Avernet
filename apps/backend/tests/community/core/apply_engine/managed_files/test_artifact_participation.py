@@ -237,3 +237,22 @@ def test_provision_reads_one_declaration_for_all_category_decisions():
     assert not reader.platform_owns(req, "resources")
     assert not reader.platform_owns(req, "skills")
     assert len(reads) == 1
+
+
+@pytest.mark.parametrize(
+    ("document", "expected"),
+    [
+        ("schema_version: 1\nmanifest: null\n", frozenset()),
+        ("schema_version: 1\nmanifest:\n  skills: []\n", frozenset({"skills"})),
+        (
+            "schema_version: 1\nmanifest:\n  skill_sets: []\n",
+            frozenset({"skills"}),
+        ),
+    ],
+)
+def test_declared_categories_handles_null_manifest_and_legacy_flat_capabilities(
+    document, expected
+):
+    repo = SimpleNamespace(get=lambda **_: SimpleNamespace(document=document))
+    source = BotConfigManifestService(repo, lambda: None)
+    assert source.declared_categories(entity_id="entity", bot_id="b_1") == expected

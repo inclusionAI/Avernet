@@ -40,6 +40,7 @@ predates the split keeps its current behavior.
 from __future__ import annotations
 
 import dataclasses
+from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -337,6 +338,16 @@ class TeclawDeviceSyncService(DeviceSync):
             if isinstance(exc, _DeliveryNotDispatchedError):
                 delivery_attempted = False
                 exc = exc.cause
+            if isinstance(exc, SkillSetControlPlaneConflictError):
+                logger.warning("[TeclawDeviceSyncService] projection conflict bot_id=%s code=%s", self._bot_id, exc.detail)
+                # Boolean MCP delivery methods cannot carry diagnostics. Let their
+                # per-Bot orchestration boundary retain the typed conflict.
+                if caller in {"sync_single_mcp", "sync_all_mcp_servers", "sync_remove_mcp"}:
+                    raise exc
+                result = {"success": False, "synced": False, "reason": exc.detail, "dispatched": False}
+                if exc.conflict_context is not None:
+                    result["conflict_context"] = exc.conflict_context.to_dict()
+                return result
             if isinstance(exc, HttpClientStatusError):
                 message = f"HTTP 错误: {exc.response.status_code}"
             elif isinstance(exc, HttpClientRequestError):

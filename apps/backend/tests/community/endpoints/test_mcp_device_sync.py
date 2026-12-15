@@ -178,7 +178,16 @@ def _assert_runtime_drift_recovers(response, world) -> None:
         for item in plugin.single_pushes
     ), plugin.single_pushes
     result = response.json()["data"]["sync_results"]
-    assert result == [{"bot_id": "bot_mcp_b", "synced": True, "reason": "RUNTIME_DRIFT", "error": None, "conn_info": None}]
+    assert result == [
+        {
+            "bot_id": "bot_mcp_b",
+            "synced": True,
+            "reason": "RUNTIME_DRIFT",
+            "error": None,
+            "conn_info": None,
+            "conflict_context": None,
+        }
+    ]
 
 
 @endpoint_test(

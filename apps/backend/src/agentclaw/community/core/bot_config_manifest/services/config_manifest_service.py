@@ -39,6 +39,9 @@ from agentclaw.community.core.bot_config_manifest.schema import (
     ValidationResult,
     validate_document,
 )
+from agentclaw.community.core.bot_config_manifest.schema.skill_sets import (
+    capability_input,
+)
 from agentclaw.community.core.bot_startup_script.protocols import (
     TeclawEngineTestProtocol,
 )
@@ -141,7 +144,8 @@ class BotConfigManifestService(BotConfigManifestServiceProtocol):
         record = self.get(entity_id=entity_id, bot_id=bot_id)
         if record is None:
             return frozenset()
-        manifest = yaml.safe_load(record.document).get("manifest", {})
+        parsed = yaml.safe_load(record.document) or {}
+        manifest = parsed.get("manifest") or {}
         categories = {
             artifact
             for key, artifact in (
@@ -150,7 +154,7 @@ class BotConfigManifestService(BotConfigManifestServiceProtocol):
             )
             if key in manifest
         }
-        capabilities = manifest.get("capabilities", {})
+        capabilities = capability_input(manifest)
         if "skills" in capabilities or "skill_sets" in capabilities:
             categories.add("skills")
         return frozenset(categories)

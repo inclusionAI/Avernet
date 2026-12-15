@@ -114,3 +114,24 @@ class TestFanOutMcpDetails:
         assert await fan_out_mcp_details(
             mcps=[], push_one=push, concurrency=10, bot_id="bot1",
         ) == ([], [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_typed_conflict_waits_for_siblings_and_keeps_cancellation_priority(cancel):
+    from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
+    completed = []
+    async def push(mcp):
+        if mcp["server_code"] == "conflict":
+            raise SkillSetControlPlaneConflictError("RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET")
+        completed.append(mcp["server_code"])
+        if cancel:
+            raise asyncio.CancelledError()
+        return True
+    expected = asyncio.CancelledError if cancel else SkillSetControlPlaneConflictError
+    with pytest.raises(expected):
+        await fan_out_mcp_details(
+            mcps=[{"server_code": "conflict"}, {"server_code": "sibling"}],
+            push_one=push, concurrency=2, bot_id="bot",
+        )
+    assert completed == ["sibling"]

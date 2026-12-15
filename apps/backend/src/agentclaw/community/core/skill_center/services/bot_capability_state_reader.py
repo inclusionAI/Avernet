@@ -193,6 +193,31 @@ class BotCapabilityStateReader(BotCapabilityStateReaderProtocol):
             ),
         )
 
+    def read_effective_mcp_inputs(
+        self, *, bot_id: str, owner_id: str, bot: Mapping[str, Any] | None = None,
+    ) -> BotCapabilitySnapshot:
+        resolved_bot = self._bot(bot_id=bot_id, owner_id=owner_id, bot=bot)
+        snapshot = self.active_capabilities(
+            bot_id=bot_id, owner_id=owner_id, bot=resolved_bot, synchronize=False,
+        )
+        scope = dict(
+            bot_id=bot_id, owner_id=snapshot.owner_id,
+            engine_type=bot_engine_type(resolved_bot),
+            default_engine_types=bot_default_engine_types(resolved_bot),
+        )
+        codes = set(snapshot.installed_mcp_server_codes)
+        # Include owned legacy Defaults as reconciliation does; list_mcps applies exclusions.
+        for skill_set in self._repository.list_sets(**scope, include_owned_defaults=True):
+            if skill_set["is_default"]:
+                codes.update(
+                    item["server_code"]
+                    for item in self._repository.list_mcps(set_id=str(skill_set["id"]), **scope)
+                )
+        return BotCapabilitySnapshot(
+            bot_id=bot_id, owner_id=snapshot.owner_id, skills=snapshot.skills,
+            installed_mcp_server_codes=frozenset(codes),
+        )
+
     def active_mcp_server_codes(
         self,
         *,
