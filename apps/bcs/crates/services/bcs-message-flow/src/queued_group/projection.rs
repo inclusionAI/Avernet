@@ -250,12 +250,18 @@ impl QueuedGroupProjection {
             return Ok(crate::task_presentation::dispatch(&self.sender_name,
                 task.assignment_intent_id.as_deref(), &task.task_id, text));
         }
-        let pattern = match self.text_projection {
-            TextProjection::Original => return Ok(text.to_string()),
-            TextProjection::RoutedMentions => r"@([-\w\p{Unified_Ideograph}:]+)",
-            TextProjection::ExplicitMentions => r"@([\w\p{Unified_Ideograph}:]+)",
-        };
-        let mentions = regex::Regex::new(pattern).map_err(|_| "invalid mention projection")?;
-        Ok(mentions.replace_all(text, "$1").into_owned())
+        match self.text_projection {
+            TextProjection::Original => Ok(text.to_string()),
+            // Both variants strip only the admitted participants' mentions;
+            // email addresses and other `@` text stay verbatim.
+            TextProjection::RoutedMentions | TextProjection::ExplicitMentions => {
+                let candidates: Vec<_> = self
+                    .participants
+                    .iter()
+                    .map(|p| bcs_domain::mention::MentionCandidate { id: &p.id, name: p.name.as_deref() })
+                    .collect();
+                Ok(bcs_domain::mention::strip_mention_markers(text, &candidates))
+            }
+        }
     }
 }

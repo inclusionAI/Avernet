@@ -757,16 +757,33 @@ impl std::io::Write for Logs {
 }
 
 impl Logs {
-    fn install(&self) -> tracing::subscriber::DefaultGuard {
-        let logs = self.clone();
+    // Scoped subscribers still share tracing's process-wide callsite cache.
+    // Run each log assertion with its own global subscriber in a fresh process.
+    fn isolated() -> Option<Self> {
+        const CHILD: &str = "BCS_DIST_AGENT_LOG_TEST_CHILD";
+        let thread = std::thread::current();
+        let name = thread.name().expect("libtest test name");
+        if std::env::var(CHILD).as_deref() != Ok(name) {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(CHILD, name)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "isolated log test failed ({}):\n{}\n{}",
+                output.status, String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+            return None;
+        }
+        let logs = Self::default();
+        let writer = logs.clone();
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)
             .with_target(false)
             .without_time()
             .with_max_level(tracing::Level::INFO)
-            .with_writer(move || logs.clone())
+            .with_writer(move || writer.clone())
             .finish();
-        tracing::subscriber::set_default(subscriber)
+        tracing::subscriber::set_global_default(subscriber).unwrap();
+        Some(logs)
     }
     /// The client's own lines (not the HTTP client's), printed for review.
     fn lines(&self) -> Vec<String> {
@@ -794,8 +811,7 @@ fn assert_safe(lines: &[String]) {
 
 #[tokio::test]
 async fn an_empty_stream_logs_the_route_and_the_eof_before_any_event() {
-    let logs = Logs::default();
-    let _guard = logs.install();
+    let Some(logs) = Logs::isolated() else { return };
     let (client, agent) = fixture().await;
     agent.on("SendStreamingMessage", Answer::Sse(Vec::new()));
     let mut send = request("s0042.d1:start");
@@ -824,8 +840,7 @@ async fn an_empty_stream_logs_the_route_and_the_eof_before_any_event() {
 
 #[tokio::test]
 async fn a_unary_task_reply_logs_the_method_and_the_remote_task() {
-    let logs = Logs::default();
-    let _guard = logs.install();
+    let Some(logs) = Logs::isolated() else { return };
     let agent = Arc::new(Agent::default());
     let resolver = Arc::new(Unary { url: "http://127.0.0.1:9000/rpc".into(), bearer: Mutex::new(None) });
     let client = A2aDistAgentClient::new(resolver, Arc::new(ScriptedPeer::new(agent.clone(), OutboundUrlGuard::new(false, true))));
@@ -858,8 +873,7 @@ async fn a_unary_task_reply_logs_the_method_and_the_remote_task() {
 
 #[tokio::test]
 async fn sends_that_fail_early_or_on_the_first_event_keep_agent_and_request_id() {
-    let logs = Logs::default();
-    let _guard = logs.install();
+    let Some(logs) = Logs::isolated() else { return };
     let (client, agent) = fixture().await;
     agent.on("SendStreamingMessage", Answer::SseError(-32602));
     assert_eq!(name(&client.start(&target(), request("d-err:start")).await), "unknown:a2a_invalid_params");

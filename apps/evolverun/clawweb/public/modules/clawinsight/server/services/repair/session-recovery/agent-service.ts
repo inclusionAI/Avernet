@@ -1,5 +1,5 @@
 import { originalMcpOrigin } from "./session-mcp-source.js";
-import { ASSESSMENT_REVIEW_PROTOCOL, bindAssessmentReview, currentAssessmentReviews } from "./assessment-review.js";
+import { bindAssessmentReview, isReviewProgress } from "./assessment-review.js";
 import { heartbeatRecoveryExecution, verifyRecoveryExecution } from "./execution-control.js";
 import { recoveryTargetFingerprint, recoveryTargetSnapshot, messageTargetChange } from "./runtime-target.js";
 export { recoveryTargetSnapshot } from "./runtime-target.js";
@@ -9,7 +9,7 @@ import { effectResumeDispatchExpired } from "./effect-resume.js";
 import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "../common/task-control-plane.js";
 import { logRepairEvent, repairLogError } from "../common/logging.js";
 import { simulationReadTools, type RecoverySimulationAssessment } from "./simulation.js";
-import { assertActionScope, engineActionScope, recoveryActionOperations, validateRecoveryAction } from "./action-scope.js";
+import { assertActionScope, engineActionScope, validateRecoveryAction } from "./action-scope.js";
 import { comparableRequestPayload } from "../../../repositories/repair/agent-tool-call-record.js";
 import { withRecoveryHttpLogging } from '../common/http-logging.js';
 import { createHash, randomUUID } from "node:crypto";
@@ -28,15 +28,12 @@ import { SessionRecoveryError } from "./errors.js";
 import { parseOwnerHandoffContent, validateCronWaitEvidence } from "./validation.js";
 import { RecoverySessionReader } from "./session-reader.js";
 import { redactSessionReadEvidence, visibleSessionEvidence } from "./session-argument-evidence.js";
-import { bootstrapEvidence } from "./bootstrap-evidence.js";
-import { bootstrapRequest, bootstrapCreatedEvent } from "./bootstrap-context.js";
+import { recoveryBootstrap } from "./bootstrap-context.js";
 import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-read-coverage.js";
 import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "./session-identity.js";
-import { savedRecoveryHandbook } from "./handbook.js";
 import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperation.js";
 import { recoveryTaskResult, validateRecoveryEvidenceReferences } from "./task-state.js";
-import { recoveryMessagePending, recoveryResult, recoveryToolResult } from "./result.js";
-import { RECOVERY_NO_RECOVERY_REASONS, RECOVERY_SELF_RECOVERY_TIMINGS } from "./task-contracts.js";
+import { recoveryResult, recoveryToolResult } from "./result.js";
 import type { RecoveryAgentExecutor } from "./task-service.js";
 import type { RecoveryActionNotifier, RecoveryExecutionView, RecoveryTermination, SessionRecoveryTaskApi, SessionRecoveryAgentApi } from "./contracts.js";
 import type { RecoveryAssessment, RecoveryEffectConfigCheck, RecoveryEffectRecheckAck, RecoveryStoredTask, RecoveryTaskResult, RecoveryTaskStore, RecoveryJudgment, RecoveryPlan } from "./task-contracts.js";
@@ -374,32 +371,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     return task;
   }
   async bootstrap(task: RecoveryStoredTask) {
-    const { execution: rawExecution, aisExecution: _ais, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, effectWait: _effectWait, effectResumeSlot: _effectSlot, sessionReadCoverage, noRecoveryReadFacts: _reasonFacts, trajectoryIndexReads, ...business } = task;
-    const recheck = rawExecution?.effectRecheck;
-    const { ticketDigest: _digest, effectRecheck: _recheck, ...execution } = task.status === "canceled" && !recheck ? this.executions.end(rawExecution!) : rawExecution!;
-    const latestMessage = [...business.timeline].reverse().find(event => event.kind === "operation"
-      && typeof (event.payload.result as Record<string, unknown> | undefined)?.initial_message === "boolean");
-    const timeline = business.timeline.filter(event => event.payload.channel !== "group_webhook").slice(-60);
-    // Keep the latest send fact available even after many observation reads, within the existing bound.
-    if (latestMessage && !timeline.includes(latestMessage)) timeline.splice(0, 1, latestMessage);
-    const engine = task.runtimeTarget?.target.activeEngine ?? { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw";
-    return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey: this.latestDeliveryKey(task), task: { ...business, request: bootstrapRequest(business.request), execution,
-        ...(recheck ? { status: "running", phase: recheck.phase, observationDeadlineAt: null, requiresFreshObservation: false,
-          ownerRequest: undefined, cronWait: undefined } : {}),
-        sessionReadCoverage: boundedSessionReadCoverage(sessionReadCoverage ?? []),
-        timeline: timeline.map(event => bootstrapCreatedEvent(event, business.request)).map(event => ({ ...event, payload: event.kind === "operation" ? { tool_call_id: event.payload.tool_call_id, status: event.payload.status, evidence_id: event.payload.evidence_id,
-          ...(event === latestMessage ? { result: Object.fromEntries(["status", "delivery_key", "initial_message", "dry_run", "dispatched"].map(key => [key, (event.payload.result as Record<string, unknown>)[key]])) } : {}) } : event.payload })),
-        evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads, business.timeline),
-      }, handbook: savedRecoveryHandbook(task),
-      ...(!recheck && !task.simulation && task.level !== "debug" && task.interventionStatus === "none" && !recoveryMessagePending(task)
-        ? { noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS, selfRecoveryTimings: RECOVERY_SELF_RECOVERY_TIMINGS } : {}),
-      assessmentReviewProtocol: ASSESSMENT_REVIEW_PROTOCOL, assessmentReviews: currentAssessmentReviews(task),
-      timings: { heartbeatSeconds: 20, decisionPollSeconds: 20 }, blockedReasons: ["insufficient_evidence"], ownerCooperationProtocol: "session-recovery-owner/v1", ownerHandoffProtocol: "session-recovery-handoff/v1", ownerHandoffReasons: ["owner_material_needed"], planProtocol: {
-        allowedOperations: recoveryActionOperations,
-        operationScope: "所有 Agent 执行动作需在方案内提供参考 Engine 请求或结构化 operationScope: { operation, target? }。operation 必须取自 allowedOperations，不自行构造动作名；定时任务启用和禁用使用 cron.update，target 填定时任务ID，文件操作的 target 填绝对路径。合法动作名不代表目标支持该操作，实际接口与工具以 tools.engine 和 supportedActionTypes 为准。参数内容可调整，主要动作和对象不可更换。MCP 和用户 Skill 的全部变更交给 Owner，写入 owner_cooperation；无需 Agent 操作时 actions 用空数组。Owner 完成配合后再继续验证和重试。Cron 必须使用声明的接口工具。Shell 仅承载其余获批环境动作，不得绕过接口或变更 MCP／Skill；服务不解析完整 Shell 业务语义。",
-        unknownWrite: "未知写入先读取现场，用 reconcile_write 提交 applied / not_applied 和后续读取证据。原调用记录保持不可变；核实后可继续方案，不会自动重放。",
-      }, tools: { logs_search: !!this.deps.logs, knowledge_read: true,
-        runtime_inspect: true, session_read: task.request.target.engine !== "TE", supportedActionTypes: recheck ? [] : task.request.target.engine === "TE" ? ["engine_operation"] : ["container_command", "engine_operation"], engine: BotEngineOperations.capabilities(engine), trajectory_read: !!this.deps.trajectory && (!task.simulation || this.deps.trajectory.supportsHistoricalBoundary === true), nasSessionRead: task.request.target.engine !== "TE", nasRoots: this.deps.nasRoots ?? [], ocb_operation: false, apply_action: !recheck && !task.simulation && task.plan?.approvedAt != null, retry_message: !recheck && !task.simulation, reconcile_write: !recheck && !task.simulation } };
+    return recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.deps);
   }
   async heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string) {
     return heartbeatRecoveryExecution(this.deps.tasks, this.executions, taskId, executionId, ticket, sessionId);
@@ -703,7 +675,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     const current = await this.required(task.taskId);
     if (body.assessmentReview !== undefined) body = await bindAssessmentReview(current, body, id => this.toolGet(current, id));
     const existing = current.timeline.find(event => event.kind === "observation" && event.payload.sourceToolCallId === source.callId
-      && event.payload.reviewWatermark === body.reviewWatermark);
+      && event.payload.reviewWatermark === body.reviewWatermark && isReviewProgress(event.payload) === isReviewProgress(body));
     if (existing) { if (JSON.stringify(existing.payload) !== JSON.stringify(body)) fail(409, "结论不能被不同内容覆盖"); return { ok: true, reviewId: existing.event_id }; }
     const reviewId = randomUUID();
     await this.save(current, value => ({ ...value, timeline: [...value.timeline, { event_id: reviewId, at_ms: this.now(), kind: "observation", actor: "agent", summary: body.conclusionZh as string, payload: body }] }));

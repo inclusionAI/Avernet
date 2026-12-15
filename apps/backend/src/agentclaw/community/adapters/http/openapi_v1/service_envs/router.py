@@ -91,7 +91,8 @@ async def publish_eval_env(
       `baas_publish_id` 用于查询进度，`bot_uuid` 用于释放环境。
       成功后创建一条 Quality Task，记录返回的 `publish_id`、`bot_uuid` 与
       `baas_publish_id`。服务端内部生成一个业务 ID，并把它作为任务 UUID；
-      可以通过响应中的 `quality_task_uuid` 关联这条任务。
+      可以通过响应中的 `quality_task_uuid` 关联这条任务；任务状态会更新为
+      `rsi_env`。
     """
     resource_spec = None
     if cpu is not None or memory is not None or disk is not None:
@@ -127,6 +128,7 @@ async def publish_eval_env(
         operator_id=operator,
         uuid=biz_id,
     )
+    quality_tasks.update_task_status(quality_task.id, "rsi_env")
     return accepted(
         EvalEnvPublishResult.model_validate({
             **deployment, "quality_task_id": quality_task.id,

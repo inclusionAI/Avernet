@@ -1,10 +1,18 @@
 #![cfg(unix)]
+use std::{os::unix::fs::PermissionsExt, path::Path};
 use std::sync::{Arc, Mutex};
 use bcs_bridge_core::engine::{EngineFactory, SessionObserver, TurnError, TurnRequest};
 use bcs_bridge_core::engine::codex_desktop::CodexDesktopFactory;
 use serde_json::{Value, json};
 use futures::{SinkExt, StreamExt};
 use tokio_util::sync::CancellationToken;
+
+fn bind_private_socket(path: &Path) -> tokio::net::UnixListener {
+    let listener = tokio::net::UnixListener::bind(path).unwrap();
+    // Desktop accepts only sockets that aren't group/world writable.
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    listener
+}
 
 struct Observer;
 #[async_trait::async_trait]
@@ -18,7 +26,7 @@ impl SessionObserver for Observer {
 async fn desktop_reuses_shared_server_streams_resumes_and_interrupts_only_its_turn() {
     let temp = tempfile::tempdir().unwrap();
     let socket = temp.path().join("desktop.sock");
-    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let listener = bind_private_socket(&socket);
     let requests = Arc::new(Mutex::new(Vec::<Value>::new()));
     let log = requests.clone();
     let server = tokio::spawn(async move {
@@ -146,7 +154,7 @@ async fn automatic_detection_initializes_only_and_reconnects_after_host_restart(
     let engine = CodexDesktopFactory::with_codex_home(home.path().into())
         .build(std::path::PathBuf::new(), &toml::Table::new()).unwrap();
     for _ in 0..2 {
-        let listener = tokio::net::UnixListener::bind(&path).unwrap();
+        let listener = bind_private_socket(&path);
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
@@ -168,7 +176,7 @@ async fn automatic_detection_initializes_only_and_reconnects_after_host_restart(
 
 #[tokio::test]
 async fn detection_rejects_files_unsafe_aliases_stale_and_other_protocol_sockets() {
-    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::os::unix::fs::symlink;
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("selected.sock");
     let options = toml::Table::from_iter([("socket".into(), path.to_str().unwrap().into())]);
@@ -177,14 +185,14 @@ async fn detection_rejects_files_unsafe_aliases_stale_and_other_protocol_sockets
     assert!(engine.preflight().await.is_err());
     std::fs::remove_file(&path).unwrap();
     let target = home.path().join("target.sock");
-    let listener = tokio::net::UnixListener::bind(&target).unwrap();
+    let listener = bind_private_socket(&target);
     symlink(&target, &path).unwrap();
     std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(engine.preflight().await.is_err());
     std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::remove_file(&path).unwrap();
     drop(listener);
-    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let listener = bind_private_socket(&path);
     drop(listener);
     assert!(engine.preflight().await.is_err());
     std::fs::remove_file(&path).unwrap();
@@ -207,7 +215,7 @@ async fn detection_rejects_files_unsafe_aliases_stale_and_other_protocol_sockets
 async fn detection_rejects_non_codex_websocket_initialization() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join("other.sock");
-    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let listener = bind_private_socket(&path);
     let server = tokio::spawn(async move {
         let (stream, _) = listener.accept().await.unwrap();
         let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();

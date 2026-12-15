@@ -30,6 +30,25 @@ _SEND_RETRIES = 3
 _SEND_RETRY_DELAY = 1.0
 
 
+def _wrapped_http_error(exc: BaseException) -> httpx.HTTPError | None:
+    """Locate the transport failure an intermediate layer re-raised.
+
+    Deployments may patch the HTTP client and re-raise transport failures as
+    wrapper types that do not subclass ``httpx.HTTPError``; the real failure
+    survives on the explicit cause chain. Walk that chain with a cycle guard
+    so a ``from``-linked ``httpx`` failure is still recognized, while wrapper
+    types without an ``httpx`` cause are left to the caller.
+    """
+    cause = exc.__cause__
+    seen: set[int] = set()
+    while isinstance(cause, BaseException) and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, httpx.HTTPError):
+            return cause
+        cause = cause.__cause__
+    return None
+
+
 @dataclass(frozen=True)
 class BotSendResult:
     """The real BaaS run and session handles returned by a message dispatch."""
@@ -201,6 +220,15 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
                 return await client.request(method, path, params=params, json=json)
         except httpx.HTTPError as exc:
             raise OpenApiBotError("BaaS Open-API transport failed") from exc
+        except Exception as exc:
+            # A patched client re-raises transport failures as its own wrapper
+            # type with the real ``httpx`` failure on the cause chain. Restore
+            # the port contract so callers and retry policies keep seeing
+            # OpenApiBotError; non-transport failures propagate unchanged.
+            transport = _wrapped_http_error(exc)
+            if transport is not None:
+                raise OpenApiBotError("BaaS Open-API transport failed") from transport
+            raise
 
     @staticmethod
     def _map_status(response: httpx.Response) -> None:

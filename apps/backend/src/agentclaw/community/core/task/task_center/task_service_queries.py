@@ -30,6 +30,9 @@ from agentclaw.community.core.task.repository.types import (
     TaskInfoRecord,
     TaskNodeSessionRef,
 )
+from agentclaw.community.core.repository.protocols.task.core import (
+    DEFAULT_TASK_LIST_SORT,
+)
 from agentclaw.community.core.task.task_center.task_service_support import (
     parse_status_filter,
     split_owner_bot_id,
@@ -349,13 +352,19 @@ def list_tasks(
     *,
     keyword: str | None = None,
     task_ids: Sequence[str] | None = None,
+    sort_by: str = DEFAULT_TASK_LIST_SORT,
 ) -> list[TaskInfoRecord]:
-    """列持久化 ``task_info`` 记录,可选按状态、owner、关键字和 task_id 集合过滤。"""
+    """列持久化 ``task_info`` 记录,可选按状态、owner、关键字和 task_id 集合过滤,
+    并按 ``sort_by`` 排序(默认发起时间倒序)。"""
     if self._task_info_repo is None:
         return []
     statuses = parse_status_filter(status)
     records = self._task_info_repo.list_records(
-        statuses, owner_user_id=owner_user_id, keyword=keyword, task_ids=task_ids
+        statuses,
+        owner_user_id=owner_user_id,
+        keyword=keyword,
+        task_ids=task_ids,
+        sort_by=sort_by,
     )
     return self._enrich_task_owner_display(records)
 
@@ -369,8 +378,10 @@ def list_tasks_page(
     *,
     keyword: str | None = None,
     task_ids: Sequence[str] | None = None,
+    sort_by: str = DEFAULT_TASK_LIST_SORT,
 ) -> tuple[list[TaskInfoRecord], int]:
-    """列持久化 ``task_info`` 记录的一页(1-based),可选按状态、owner、关键字和 task_id 集合过滤,返回 (items, total)。"""
+    """列持久化 ``task_info`` 记录的一页(1-based),可选按状态、owner、关键字和
+    task_id 集合过滤,按 ``sort_by`` 排序,返回 (items, total)。"""
     if self._task_info_repo is None:
         return [], 0
     statuses = parse_status_filter(status)
@@ -379,6 +390,7 @@ def list_tasks_page(
         owner_user_id=owner_user_id,
         keyword=keyword,
         task_ids=task_ids,
+        sort_by=sort_by,
         page=page,
         page_size=page_size,
     )
