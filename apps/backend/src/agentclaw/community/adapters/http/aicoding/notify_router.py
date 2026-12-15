@@ -15,8 +15,9 @@ import asyncio
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from agentclaw.community.core.bot_management.errors import BotLookupAmbiguousError
 
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
@@ -29,6 +30,7 @@ from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
 from agentclaw.community.core.notify.protocol import NotifyBotLister, NotifyTarget
+from agentclaw.community.core.notify.selection import NotifyBotSelection
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
@@ -79,6 +81,19 @@ class BotNotifySummary(BaseModel):
 class NotifySummaryResponse(BaseModel):
     success: bool
     data: list[BotNotifySummary]
+
+
+class IdentifiedBotNotifySummary(BotNotifySummary):
+    owner_id: str
+
+
+class IdentifiedNotifyResponse(BaseModel):
+    success: bool
+    data: list[IdentifiedBotNotifySummary]
+
+
+class NotifyBotPageResponse(IdentifiedNotifyResponse):
+    total: int = Field(ge=0)
 
 
 def _summarize_engine_response(
@@ -274,10 +289,15 @@ async def _probe_bot_notify(
         )
 
 
-@router.get("", response_model=NotifySummaryResponse)
+@router.get("", response_model=NotifyBotPageResponse | IdentifiedNotifyResponse | NotifySummaryResponse)
 async def get_notify_summary(
+    bot_id: str | None = Query(None),
+    owner_id: str | None = Query(None),
+    bot_page: int | None = Query(None, ge=1),
+    bot_page_size: int | None = Query(None, ge=1, le=20),
     user: AuthenticatedUser = Depends(get_current_user),
     bot_lister: NotifyBotLister = Injected(NotifyBotLister),
+    selection: NotifyBotSelection = Injected(NotifyBotSelection),
     resolver: DeviceContextResolver = Injected(DeviceContextResolver),
     transport: DeviceAdapterTransport = Injected(DeviceAdapterTransport),
 ):
@@ -288,6 +308,34 @@ async def get_notify_summary(
     interactions from that bot's engine.
     """
     user_id = user.staffId
+    paginated = bot_page is not None or bot_page_size is not None
+    single = bot_id not in (None, "all")
+    if (bot_id == "" or owner_id == "" or (owner_id is not None and not single)
+            or (paginated and (bot_page is None or bot_page_size is None or single))):
+        raise HTTPException(422, "Invalid Notify selection parameters")
+    if paginated or single:
+        try:
+            if paginated:
+                page = selection.select_bot_page(user_id, bot_page, bot_page_size)
+                targets = page.targets
+            else:
+                targets = selection.select_bot(user_id, bot_id, owner_id)
+        except PermissionError as exc:
+            raise HTTPException(403, "Bot not found or not authorized") from exc
+        except BotLookupAmbiguousError as exc:
+            raise HTTPException(409, "Ambiguous Notify Bot locator") from exc
+        except Exception as exc:
+            logger.exception("[notify] Bot selection failed")
+            raise HTTPException(500, "Notify Bot selection failed") from exc
+        summaries = await asyncio.gather(*[
+            _probe_bot_notify(target, resolver, transport) for target in targets
+        ])
+        data = [IdentifiedBotNotifySummary(**summary.model_dump(), owner_id=target.owner_id)
+                for target, summary in zip(targets, summaries) if summary is not None]
+        if paginated:
+            return NotifyBotPageResponse(success=True, data=data, total=page.total)
+        return IdentifiedNotifyResponse(success=True, data=data)
+
     targets = bot_lister.list_bot_mappings(user_id)
 
     if not targets:
