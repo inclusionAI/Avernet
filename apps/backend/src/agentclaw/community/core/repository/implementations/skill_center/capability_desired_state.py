@@ -83,6 +83,8 @@ from agentclaw.community.core.models.skill_installation_source import SkillInsta
 
 from agentclaw.community.core.skill_center.errors import (
     SkillSetControlPlaneConflictError,
+    SkillSetConflictContext,
+    ConflictingSkillSet,
     SkillSetControlPlaneLockUnavailableError,
     SkillSetControlPlaneNotFoundError,
 )
@@ -188,14 +190,15 @@ class CapabilityDesiredStateRepository(
         owner_id: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
+        include_owned_defaults: bool = False,
     ) -> list[dict]:
         with self._db.orm_session() as session:
             owned = self._owned_set_scope(
                 bot_id=bot_id, owner_id=owner_id, engine_type=engine_type
             )
-            ordinary = self._scope(session.query(SkillSet), SkillSet).filter(
-                owned, SkillSet.is_default.is_(False)
-            )
+            owned_sets = self._scope(session.query(SkillSet), SkillSet).filter(owned)
+            if not include_owned_defaults:
+                owned_sets = owned_sets.filter(SkillSet.is_default.is_(False))
             defaults: list[SkillSet] = []
             for candidate in default_engine_types or ((engine_type,) if engine_type else ()):
                 defaults = (
@@ -206,7 +209,7 @@ class CapabilityDesiredStateRepository(
                 )
                 if defaults:
                     break
-            rows = [*defaults, *ordinary.order_by(SkillSet.id).all()]
+            rows = [*defaults, *owned_sets.order_by(SkillSet.id).all()]
             return [_item(row) for row in rows]
 
     def get_set(
@@ -449,6 +452,10 @@ class CapabilityDesiredStateRepository(
             require_can_join_set(
                 is_directly_active=skill.id in old.installations and not active_set_claim,
                 is_in_another_set=bool(conflicting_sets),
+                conflict_context=SkillSetConflictContext(
+                    bot_id, "skill", str(skill.id), skill.skill_uuid, skill.name,
+                    tuple(ConflictingSkillSet(int(item.id), item.name) for item in conflicting_sets),
+                ),
             )
             self._require_unique_runtime_names(
                 session,

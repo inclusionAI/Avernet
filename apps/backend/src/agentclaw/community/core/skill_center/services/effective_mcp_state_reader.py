@@ -54,7 +54,7 @@ class EffectiveMCPStateReader(EffectiveMCPStateReaderProtocol):
         resolved_bot = bot or self._bot_repo.get_by_id_and_owner(bot_id, owner_id)
         if resolved_bot is None:
             raise LocalSkillNotFoundError()
-        snapshot = self._capability_reader.active_capabilities(
+        snapshot = self._capability_reader.read_effective_mcp_inputs(
             bot_id=bot_id, owner_id=owner_id, bot=resolved_bot
         )
         excluded_codes = self._exclusion_reader.list_excluded_server_codes(

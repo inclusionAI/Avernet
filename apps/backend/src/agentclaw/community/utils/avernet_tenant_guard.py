@@ -20,7 +20,10 @@ One listener covers every guarded model rather than one listener per model, so
 there stays a single enforcement point to review. A ``with_loader_criteria``
 option naming an entity a statement does not touch is a no-op — asserted by
 ``tests/community/plugins/test_avernet_tenant_guard.py``, which is what makes
-that safe.
+that safe. Because such options are a no-op, the listener appends criteria only
+for the models a statement can load (see ``_models_in_scope``): with every
+registered model on every statement, building, cache-keying and compiling the
+criteria dominated the Python CPU of each query.
 
 A guarded model must declare ``avernet_tenant``:
 
@@ -38,6 +41,8 @@ from typing import Any, Final
 from sqlalchemy import event
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session, with_loader_criteria
+from sqlalchemy.sql.expression import TableClause
+from sqlalchemy.sql.util import find_tables
 
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 
@@ -79,11 +84,7 @@ def _read_guard(orm_execute_state: Any) -> None:
     if orm_execute_state.execution_options.get(SKIP_GUARD_OPTION):
         return
     tenant = get_current_avernet_tenant()
-    # Iterate a snapshot: model modules are routinely imported lazily inside
-    # functions, so a registration can land on one thread while another is
-    # inside this listener. Iterating the live dict would raise
-    # "dictionary changed size during iteration" from inside do_orm_execute.
-    for model in tuple(_GUARDED_MODELS):
+    for model in _models_in_scope(orm_execute_state):
         # A direct expression, never a lambda: the lambda form of
         # with_loader_criteria is cached and would pin the first tenant it saw
         # — a leak. Verified in Stage 1.
@@ -94,6 +95,138 @@ def _read_guard(orm_execute_state: Any) -> None:
                 include_aliases=True,
             )
         )
+
+
+class _GuardIndex:
+    """Lookups over one snapshot of the registry, built once per registry change.
+
+    ``models`` is the snapshot itself, in registration order. ``by_table`` maps
+    a table's ``(schema, name)`` to the guarded models mapped onto it.
+    ``reach`` memoizes, per mapper, the guarded models a statement on that
+    mapper can load (see :meth:`reachable`).
+    """
+
+    def __init__(self, models: tuple[type, ...]) -> None:
+        self.models = models
+        self.by_table: dict[tuple[str | None, str], tuple[type, ...]] = {}
+        for model in models:
+            for table in sa_inspect(model).tables:
+                key = _table_key(table)
+                self.by_table[key] = self.by_table.get(key, ()) + (model,)
+        self.reach: dict[Any, frozenset[type]] = {}
+
+    def models_on(self, table: Any) -> tuple[type, ...]:
+        return self.by_table.get(_table_key(table), ())
+
+    def reachable(self, mapper: Any) -> frozenset[type]:
+        """Guarded models loadable through ``mapper``, including ``mapper`` itself.
+
+        A statement can load rows of a model it never names: a relationship
+        loaded eagerly (``joinedload``, ``lazy="joined"``) or later (lazy and
+        ``selectin`` loads, which inherit the parent statement's criteria), a
+        polymorphic subclass, a relationship's ``secondary`` table, or a
+        ``column_property`` subquery. The parent statement therefore has to
+        carry criteria for every guarded model reachable through those edges.
+        """
+        cached = self.reach.get(mapper)
+        if cached is not None:
+            return cached
+        found: set[type] = set()
+        seen: set[Any] = set()
+        pending = [mapper]
+        while pending:
+            current = pending.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            pending.extend(current.self_and_descendants)
+            for table in current.tables:
+                found.update(self.models_on(table))
+            for prop in current.relationships:
+                pending.append(prop.mapper)
+                if prop.secondary is not None:
+                    found.update(self._models_in(prop.secondary))
+            for prop in current.column_attrs:
+                for column in prop.columns:
+                    found.update(self._models_in(column))
+        result = frozenset(found)
+        self.reach[mapper] = result
+        return result
+
+    def _models_in(self, clause: Any) -> set[type]:
+        found: set[type] = set()
+        for table in _tables_in(clause):
+            found.update(self.models_on(table))
+        return found
+
+
+_INDEX: _GuardIndex | None = None
+
+
+def _guard_index() -> _GuardIndex:
+    # Snapshot the registry: model modules are routinely imported lazily inside
+    # functions, so a registration can land on one thread while another is
+    # inside the read guard. Iterating the live dict would raise "dictionary
+    # changed size during iteration" from inside do_orm_execute. Rebuilding on
+    # a changed snapshot keeps a late registration from being missed; a race
+    # between two threads only builds the same index twice.
+    global _INDEX
+    models = tuple(_GUARDED_MODELS)
+    index = _INDEX
+    if index is None or index.models != models:
+        index = _GuardIndex(models)
+        _INDEX = index
+    return index
+
+
+def _table_key(table: Any) -> tuple[str | None, str]:
+    return (getattr(table, "schema", None), table.name)
+
+
+def _tables_in(clause: Any) -> list[Any]:
+    """Every table ``clause`` names: FROM, joins, subqueries, aliases, DML targets."""
+    return [
+        element
+        for element in find_tables(
+            clause,
+            check_columns=True,
+            include_aliases=True,
+            include_joins=True,
+            include_selects=True,
+            include_crud=True,
+        )
+        if isinstance(element, TableClause)
+    ]
+
+
+def _models_in_scope(orm_execute_state: Any) -> tuple[type, ...]:
+    """The guarded models whose criteria this statement needs, in registration order.
+
+    Appending one ``with_loader_criteria`` per registered model to every
+    statement is correct but costs every query the construction, cache-key
+    generation and compilation of all of them. Only a model the statement can
+    load needs its criteria: one it names (in any FROM, join, subquery, alias
+    or DML target) or one reachable from those and from the statement's result
+    entities (see :meth:`_GuardIndex.reachable`). Criteria for any other model
+    are a no-op, so leaving them out changes no SQL.
+
+    Fails closed: if the statement cannot be inspected, or names no table at
+    all, every registered model is returned, exactly as before this narrowing.
+    """
+    index = _guard_index()
+    try:
+        tables = _tables_in(orm_execute_state.statement)
+        if not tables:
+            return index.models
+        found: set[type] = set()
+        for table in tables:
+            for model in index.models_on(table):
+                found.update(index.reachable(sa_inspect(model)))
+        for mapper in orm_execute_state.all_mappers:
+            found.update(index.reachable(mapper))
+    except Exception:  # noqa: BLE001 - an uninspectable statement keeps the full guard
+        return index.models
+    return tuple(model for model in index.models if model in found)
 
 
 def _insert_guard(_mapper: Any, _connection: Any, target: Any) -> None:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from agentclaw.community.core.skill_center.errors import SkillSetConflictContext, ConflictingSkillSet
+
 from collections.abc import Callable
 
 from sqlalchemy.orm import Session
@@ -185,6 +187,11 @@ class CliControlPlaneCommands:
                 ),
                 is_in_another_set=bool(sets),
                 cli_owner=next(iter(sets), None),
+                conflict_context=SkillSetConflictContext(
+                    scope.bot_id, "cli", cli_code, cli_code, cli_code,
+                    tuple(ConflictingSkillSet(item.id, item.name) for item in sets)
+                    or (ConflictingSkillSet(None, "Platform Default"),),
+                ),
             )
             session.delete(exclusion)
             return True
@@ -209,6 +216,11 @@ class CliControlPlaneCommands:
                     cli_code in defaults and cli_code not in self._excluded_cli_codes(session, scope)
                 ),
                 cli_owner=next(iter(sets), None),
+                conflict_context=SkillSetConflictContext(
+                    scope.bot_id, "cli", cli_code, cli_code, cli_code,
+                    tuple(ConflictingSkillSet(item.id, item.name) for item in sets)
+                    or (ConflictingSkillSet(None, "Platform Default"),),
+                ),
             )
             session.add(SkillSetCli(
                 avernet_tenant=get_current_avernet_tenant(), env=get_current_env(),

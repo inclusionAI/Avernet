@@ -7,7 +7,9 @@ the exclusion row together with the member's Installation delta.
 
 from __future__ import annotations
 
-from agentclaw.community.core.skill_center.default_skill_allowlist import is_platform_default
+from agentclaw.community.core.skill_center.errors import SkillSetConflictContext, ConflictingSkillSet
+
+from agentclaw.community.core.skill_center.default_skill_allowlist import DefaultSkillEligibility, is_platform_default
 from agentclaw.community.core.repository.implementations.skill_center.bot_mutation_fence import lock_bot_capabilities
 
 from agentclaw.community.core.models.skill import Skill, SkillSet
@@ -196,12 +198,13 @@ class DefaultExclusionCommands:
                 self._scope, session, skill_set_id=int(row.id)
             )
             if int(row.id) in excluded_default_ids and int(skill_id) in member_ids:
-                active_set_claim = self._has_active_skill_set_claim(
-                    session,
-                    bot_sets=self._bot_sets(
+                context_sets = self._bot_sets(
                         session, bot_id=bot_id, owner_id=owner_id,
                         engine_type=engine_type, default_engine_types=default_engine_types,
-                    ),
+                    )
+                active_set_claim = self._has_active_skill_set_claim(
+                    session,
+                    bot_sets=context_sets,
                     skill_id=int(skill_id), bot_id=bot_id, owner_id=owner_id,
                     eligibility=eligibility, source=old.installation_sources.get(int(skill_id)),
                 )
@@ -217,6 +220,11 @@ class DefaultExclusionCommands:
                         )
                         for members in old.memberships.values()
                         for member in members
+                    ),
+                    conflict_context=SkillSetConflictContext(
+                        bot_id, "skill", str(skill.id), skill.skill_uuid, skill.name,
+                        tuple(ConflictingSkillSet(int(item.id), item.name) for item in context_sets
+                              if any(member[0] == int(skill_id) or (membership_skill_uuid is not None and member[2] == membership_skill_uuid) for member in old.memberships.get(int(item.id), ()))),
                     ),
                 )
             removed = default_exclusions.unexclude_skill(
@@ -276,3 +284,73 @@ class DefaultExclusionCommands:
             # reaching here is a routing error, not a state conflict.
             raise SkillSetControlPlaneNotFoundError()
         return row
+
+    def _validate_default_restore(
+        self, session, scope, facts, old, change, before_skills, before_mcps, policy, eligibility: DefaultSkillEligibility
+    ):
+        for set_id, raw_id in change.remove_skills & old.skill_exclusions:
+            fact = next(item for item in facts if item.id == set_id)
+            if raw_id not in fact.skill_ids:
+                continue  # Removing a stale exclusion does not restore a member.
+            excluded = frozenset(
+                member
+                for current_set, member in old.skill_exclusions
+                if current_set == set_id
+            )
+            before = set_member_skill_ids(
+                self._scope,
+                session,
+                skill_set_id=set_id,
+                excluded_raw_ids=excluded,
+            )
+            after = set_member_skill_ids(
+                self._scope,
+                session,
+                skill_set_id=set_id,
+                excluded_raw_ids=excluded - {raw_id},
+            )
+            for skill_id in sorted(after - before):
+                if fact.is_platform_default and not eligibility.is_allowed(skill_id):
+                    raise SkillSetControlPlaneConflictError("DEFAULT_SKILL_OWNER_NOT_ALLOWED")
+                skill = (
+                    self._scope(session.query(Skill), Skill)
+                    .filter(Skill.id == skill_id)
+                    .with_for_update()
+                    .one_or_none()
+                )
+                if skill is None:
+                    raise SkillSetControlPlaneNotFoundError()
+                ordinary = any(
+                    not item.is_default
+                    and self._apply_set_owns_skill(item, skill, old.skill_exclusions)
+                    for item in facts
+                )
+                require_can_join_set(
+                    is_directly_active=skill_id in old.installations
+                    and skill_id not in before_skills,
+                    is_in_another_set=ordinary,
+                    conflict_context=SkillSetConflictContext(
+                        scope.bot_id, "skill", str(skill.id), skill.skill_uuid, skill.name,
+                        tuple(ConflictingSkillSet(item.id, item.name) for item in facts
+                              if not item.is_default and self._apply_set_owns_skill(item, skill, old.skill_exclusions)),
+                    ),
+                )
+                require_skill_online(skill)
+                center_membership_skill_uuid(skill)
+                skill_projection_mcp_dependency_codes(session, skill)
+        for set_id, code in change.remove_mcps & old.mcp_exclusions:
+            fact = next(item for item in facts if item.id == set_id)
+            if code not in set(fact.mcp_codes) | set(policy):
+                continue
+            require_can_join_set(
+                is_directly_active=code in old.mcp_installations
+                and code not in before_mcps,
+                is_in_another_set=any(
+                    not item.is_default and code in item.mcp_codes for item in facts
+                ),
+                conflict_context=SkillSetConflictContext(
+                    scope.bot_id, "mcp", code, code, code,
+                    tuple(ConflictingSkillSet(item.id, item.name) for item in facts
+                          if not item.is_default and code in item.mcp_codes),
+                ),
+            )

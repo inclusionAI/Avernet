@@ -479,3 +479,24 @@ def test_manifest_receipt_requires_a_well_formed_delivered_artifact():
     collaborators["http_client"].post.side_effect = RuntimeError("offline")
     receipt = service.deliver_manifest_apply_with_receipt()
     assert receipt.status == "failed" and receipt.delivered_mcp_codes is None
+
+
+def test_compose_conflict_is_preserved_for_dict_and_boolean_mcp_callers(caplog):
+    from agentclaw.community.core.skill_center.errors import (
+        ConflictingSkillSet, SkillSetConflictContext, SkillSetControlPlaneConflictError,
+    )
+    context = SkillSetConflictContext("bot7", "skill", "101", None, "skill", (ConflictingSkillSet(20, "ordinary"),))
+    conflict = SkillSetControlPlaneConflictError("RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET", conflict_context=context)
+    service, mocks = _make_service()
+    mocks["composer"].compose.side_effect = conflict
+    result = service.sync_symlinks([])
+    assert result == {
+        "success": False, "synced": False, "reason": conflict.detail,
+        "dispatched": False, "conflict_context": context.to_dict(),
+    }
+    with pytest.raises(SkillSetControlPlaneConflictError) as caught:
+        service.sync_single_mcp({"server_code": "weather"}, custom_headers={"X-Synthetic": "synthetic-secret"})
+    assert caught.value is conflict
+    mocks["http_client"].post.assert_not_called()
+    assert "synthetic-secret" not in caplog.text
+    assert "tok-xyz" not in caplog.text
