@@ -1,5 +1,6 @@
 simulator/docs/bcs-e2e.md
   h_61281d7158529e 196-254,293-295
+  s_de98c0fa7103ab::t_7eb4d66ac13d69 292
 simulator/AGENTS.md
   h_61281d7158529e 1679-1685
 simulator/scripts/tests/test_bcs_e2e_coverage.py
@@ -36,5 +37,18 @@ simulator/scripts/tests/test_build_receipt.py
     "h_61281d7158529e": {
       "author": "bingran.wbr <bingran.wbr@antgroup.com>"
     }
+  },
+  "sessions": {
+    "s_de98c0fa7103ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fbf-63ce-74e0-bb79-43ed7ef39f89",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7eb4d66ac13d69": 117
   }
 }
