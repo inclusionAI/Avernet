@@ -1,3 +1,4 @@
+import { recoveryLogWindow, relatedRecovery } from "../repair-v2/ticket.js";
 import { originalMcpOrigin } from "./session-mcp-source.js";
 import { bindAssessmentReview, isReviewProgress } from "./assessment-review.js";
 import { heartbeatRecoveryExecution, verifyRecoveryExecution } from "./execution-control.js";
@@ -32,7 +33,7 @@ import { recoveryBootstrap } from "./bootstrap-context.js";
 import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-read-coverage.js";
 import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "./session-identity.js";
 import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperation.js";
-import { recoveryTaskResult, validateRecoveryEvidenceReferences } from "./task-state.js";
+import { recoveryTaskResult, recoveryBlockCode } from "./task-state.js";
 import { recoveryResult, recoveryToolResult } from "./result.js";
 import type { RecoveryAgentExecutor } from "./task-service.js";
 import { inspectBcsSession, supportsBcsLookup, type BcsSessionLookup } from "./bcs-session.js";
@@ -43,7 +44,6 @@ function recoveryToolRequest(body: Record<string, unknown>): Record<string, unkn
   return { ...redactEvidenceValue(body) as Record<string, unknown>,
     requestDigest: createHash("sha256").update(comparableRequestPayload(body)).digest("hex") };
 }
-/** Business adapter over existing AIS dispatch, workload tickets, tool ledger and Bot runtime. */
 export class SessionRecoveryAgentService implements RecoveryAgentExecutor, SessionRecoveryAgentApi {
   private readonly executions: AgentExecutionService;
   private readonly reader: RecoverySessionReader;
@@ -373,7 +373,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     return task;
   }
   async bootstrap(task: RecoveryStoredTask) {
-    return recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.deps);
+    const context = recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.deps);
+    return task.request.ticket ? { ...context, ...await relatedRecovery(task, this.deps.tasks) } : context;
   }
   async heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string) {
     return heartbeatRecoveryExecution(this.deps.tasks, this.executions, taskId, executionId, ticket, sessionId);
@@ -487,7 +488,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     }
     if (body.operation === "shell_exec") fail(403, "调查阶段只开放结构化读取；环境命令经方案操作入口执行");
     if (task.execution?.effectRecheck && body.operation === "http_get") fail(403, "离线补验仅允许声明的受控读取");
-    if (task.simulation) {
+    if (task.simulation || task.request.ticket && !task.request.session_key) {
       const candidate = JSON.stringify(body.operation === "engine_read" ? body.request : body.path ?? "");
       if (body.operation === "http_get" || /(?:\.openclaw\/agents\/[^/]+\/sessions|\.claude\/projects|\/(?:sessions|trajectories)(?:[\/?."\s]|$))/i.test(candidate)) {
         fail(403, "历史会话和轨迹须通过专用受控工具读取，环境接口使用已声明的结构化只读操作");
@@ -522,7 +523,9 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         }
         request = { ...request, path: mcpOrigin.explicit };
       }
-      const result = await this.runtimeTool.inspect(context, request, { allowSessionHistory: !task.simulation, mcpOrigin });
+      const result = await this.runtimeTool.inspect(context, request, { allowSessionHistory: !task.simulation && !!task.request.session_key, mcpOrigin });
+      if (task.request.ticket && !task.request.session_key && !task.execution?.effectRecheck && task.requiresFreshObservation && result.status === "succeeded")
+        await this.save(task, value => ({ ...value, requiresFreshObservation: false, observationDeadlineAt: this.now() + this.deps.observationMs }), task.execution!.executionId);
       return task.simulation ? { ...result, temporal_context: "current_environment", observed_at_ms: this.now() } : result;
     });
   }
@@ -530,8 +533,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (!this.deps.logs) fail(503, "日志工具未配置");
     const end = task.simulation?.cutoffAtMs ?? this.now();
     const context = { taskId: task.taskId, target: this.logicalTarget(task),
-      issue: { traceId: null, relatedTaskId: null, errorText: null,
-        timeRange: { from: Math.max(1, Math.floor(end / 1000) - 86400), to: Math.floor(end / 1000) } },
+      issue: { traceId: task.request.ticket ? task.request.trace_id ?? null : null, relatedTaskId: null, errorText: task.request.ticket?.errorText ?? null,
+        timeRange: recoveryLogWindow(task.request, end) },
       ...(task.simulation ? { notAfterMs: task.simulation.cutoffAtMs } : {}) };
     return this.tool(task, body, "logs_search", false, () => this.deps.logs!.search(context, body));
   }
@@ -768,20 +771,14 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         { summary: body.summary, evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, body.final_summary, source);
       else if (body.reason === "target_unavailable") await this.deps.business().finishForTargetUnavailable(task.taskId, task.version,
         { summary: body.summary, evidence_ids: body.evidence_ids as string[], executionId: task.execution!.executionId }, body.final_summary, source);
-      else if (body.reason !== undefined && body.reason !== "insufficient_evidence") fail(422, "未知的结束原因。普通受阻请省略 reason；证据不足可使用 insufficient_evidence，保留当前阶段及证据缺口。user_continued 用于已核实的用户续聊，target_unavailable 需要 Provider 明确回执。按当前阶段回报，不改造业务判断以结束任务。");
       else {
-        const insufficientEvidence = body.reason === "insufficient_evidence";
-        if (insufficientEvidence) {
-          if (task.simulation || task.level === "debug" || !["assess", "plan"].includes(task.phase)) fail(422, "证据不足收口仅适用于真实任务的 assess 或 plan；observe/verify 仍按实际效果观察");
-          if (!Array.isArray(body.evidence_ids)) fail(422, "证据不足需保留已有读取回执引用，可为空数组，并在 summary 说明缺口");
-          validateRecoveryEvidenceReferences(task, body.evidence_ids as string[]);
-        }
+        const failureCode = recoveryBlockCode(task, body);
         if (!task.simulation && task.level !== "debug") {
           if (task.phase === "assess" && hasAssessmentDelivery(task)) fail(422, "已有本轮消息投递记录，不能用普通 blocked 跳过效果回收。请回报 kind=assessment、decision=message 进入 observe；保留实际投递和执行事实，不重复发送。投递结果未知不代表已触达，随后按读取证据判断。");
           if (task.phase === "observe" || task.phase === "verify") fail(422, "当前阶段需要 kind=observation，分别回报触达、响应及 recovered / not_recovered / unknown 效果；原任务未恢复不等于自愈执行失败，不能用普通 blocked 代替效果判断。证据不足用 unknown，不能补造恢复或未恢复。observe 中确认未恢复将进入完整方案；verify 中确认未恢复将结束处理。");
         }
         await this.deps.business().executionFailure(task.taskId, redactPersistableText(body.summary, 8000), task.execution!.executionId, false, body.final_summary,
-          insufficientEvidence ? "INSUFFICIENT_EVIDENCE" : undefined, source);
+          failureCode, source);
       }
     }
     else fail(422, "未知业务回报类型");
@@ -819,6 +816,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     return { applied: await this.deps.repo.updateStepStatus(step.step_id, { ...report, expectedStep: { status: step.status, output_json: step.output_json } }) };
   };
   private async tool(task: RecoveryStoredTask, body: Record<string, unknown>, name: string, write: boolean, run: (markDispatched: () => void, sessionReads: unknown[]) => Promise<unknown>) {
+    if (task.request.ticket && !task.request.session_key && (["session_read", "trajectory_read", "retry_message"].includes(name)
+      || body.operation === "trajectory_read" || body.operation === "bcs_session")) fail(403, "未绑定原会话的派单不能读取或发送会话消息");
     if (task.execution?.effectRecheck && (write || !effectRecheckReadTools.has(name))) fail(403, "离线补验只允许读取现场");
     if (task.simulation && (write || !simulationReadTools.has(name))) fail(403, "仿真只允许受控只读调查，不允许真实干预");
     if (typeof body.clientRequestId !== "string" || !body.clientRequestId.trim() || body.clientRequestId.length > 128
