@@ -2,6 +2,8 @@ from collections.abc import Awaitable, Callable
 
 from dependency_injector import containers, providers
 
+from secbaas.community.adapters.web.routers.a2a import A2aGatewayRouteRegistrar
+from secbaas.community.api.a2a import A2aGatewayConfig
 from secbaas.community.api.device_manage import (
     PaasServiceFacade as PaasServiceFacadeProtocol,
 )
@@ -800,6 +802,11 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         plugin=a2a_gateway_plugin,
         target_resolver=a2a_target_resolver,
     )
+
+    a2a_gateway_config = providers.Singleton(
+        A2aGatewayConfig,
+        public_base_url=config.a2a.public_base_url,
+    )
     a2a_event_store = providers.Singleton(
         A2aEventStore, chunk_repository=bot_run_queue_chunk_repository
     )
@@ -814,6 +821,14 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         run_repository=bot_run_repository,
         queue_repository=bot_run_queue_repository,
         event_store=a2a_event_store,
+    )
+
+    a2a_gateway_route_registrar = providers.Singleton(
+        A2aGatewayRouteRegistrar,
+        config=a2a_gateway_config,
+        plugin=a2a_gateway_plugin,
+        run_dispatcher=a2a_run_dispatcher,
+        task_engine=a2a_task_engine,
     )
     a2a_run_executor = providers.Singleton(
         A2aRunExecutor,

@@ -42,6 +42,13 @@ class A2aTaskResult:
     error: str | None = None
 
 
+@dataclass(frozen=True)
+class A2aGatewayConfig:
+    """Deployment-visible A2A gateway configuration."""
+
+    public_base_url: str | None = None
+
+
 @dataclass(slots=True)
 class A2aRunReceipt:
     """Queue receipt returned after an A2A task is accepted by BaaS."""

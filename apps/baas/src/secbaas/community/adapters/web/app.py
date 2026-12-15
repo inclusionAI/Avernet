@@ -4,12 +4,10 @@ import os
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from secbaas.community.adapters.web.routers.a2a import build_a2a_router
-from secbaas.community.adapters.web.routers.a2a.auth import validate_rpc_bearer_token
 from secbaas.community.adapters.web.routers.admin import (
     admin_api_gateway_router,
     publish_admin_router,
@@ -110,10 +108,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """应用生命周期管理"""
     logger.info("Initializing application...")
 
-    # create_app() stores the deployment-visible configuration on state;
-    # this keeps startup-only A2A mounting config-aware without a singleton.
-    config = app.state.config
-
     # ── Initialize DI container ────────────────────────────────────────────────
     container = ApplicationContainer()
     init_container_config(container)
@@ -126,20 +120,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # Mount the A2A transport plugin unconditionally. The plugin selector
     # already chooses between the community no-op implementation and the
     # enterprise SDK transport; no deployment-level enable switch is needed.
-    a2a_config = config.user_config.get("a2a", {}) or {}
-    base_url = a2a_config.get("public_base_url") or (
-        f"http://localhost:{config.module_config.web.port}"
-    )
-    a2a_router = APIRouter(dependencies=[Depends(validate_rpc_bearer_token)])
-    a2a_router.include_router(
-        build_a2a_router(
-            plugin=container.plugins().a2a_gateway_plugin(),
-            run_dispatcher=container.services().a2a_run_dispatcher(),
-            task_engine=container.services().a2a_task_engine(),
-            public_base_url=base_url,
-        )
-    )
-    app.include_router(a2a_router)
+    container.services().a2a_gateway_route_registrar().register_route(app)
 
     try:
         yield
