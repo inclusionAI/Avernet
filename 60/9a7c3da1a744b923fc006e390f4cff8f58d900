@@ -1,0 +1,35 @@
+apps/baas/src/secbaas/community/core/repository/publish/_orm_repository.py
+  s_1450e706ca4721::t_95d970c6f212ac 6,174-181,183-195,198-199,203-206,210-212,225,235,240,242,246-253
+apps/baas/src/secbaas/community/core/repository/publish/_protocol.py
+  s_1450e706ca4721::t_27191b7fbb0a67 68
+apps/baas/src/secbaas/community/core/repository/publish_record/__init__.py
+  s_1450e706ca4721::t_1177dc2faa77b7 6
+apps/baas/src/secbaas/community/core/repository/publish_record/_orm_repository.py
+  s_1450e706ca4721::t_2e2ccc9eadb91d 338-344
+apps/baas/src/secbaas/community/core/repository/publish_record/_record.py
+  s_1450e706ca4721::t_9750de4915d621 6
+apps/baas/src/secbaas/community/core/service/publish_manage/_manual_retry.py
+  s_1450e706ca4721::t_b7f1384a592e99 20-21,31-34,103-104,114,125,139,164-171
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_retry_orchestrator.py
+  s_1450e706ca4721::t_9c7494ec09df4e 543-561
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_1450e706ca4721::t_154adc03f0d1f5 81-83,95-96,811,2537-2594,2604-2608,2618,2626,2666,2668,2678-2680,2683-2728,3256-3257,3427,3509,5379,5456
+apps/baas/tests/unit/core/repository/publish/test_claim_failed_update.py
+  s_1450e706ca4721::t_9293c79eb39741 16-21,64,88,102,118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "609a7c3da1a744b923fc006e390f4cff8f58d900",
+  "prompts": {},
+  "sessions": {
+    "s_1450e706ca4721": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253d9-552c-75e2-ace0-c679c39d359f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}
