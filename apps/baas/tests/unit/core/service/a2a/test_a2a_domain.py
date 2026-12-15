@@ -233,6 +233,35 @@ def test_a2a_task_engine_get_and_events_use_persisted_records() -> None:
     assert engine.get_events("run-123", last_seq=2, limit=10) == [event]
 
 
+@pytest.mark.asyncio
+async def test_a2a_task_engine_waits_for_terminal_result() -> None:
+    run = SimpleNamespace(
+        run_id="run-123",
+        bot_id="bot-123",
+        status="COMPLETED",
+        result_content="hello",
+        result_content_long=None,
+        error=None,
+    )
+
+    class RunRepository:
+        def get_by_run_id(self, run_id: str):
+            return run if run_id == run.run_id else None
+
+    engine = A2aTaskEngine(
+        RunRepository(),
+        FakeQueueRepository(),
+        A2aEventStore(FakeChunkRepository()),
+    )
+
+    result = await engine.wait_result("run-123")
+
+    assert result.task_id == "run-123"
+    assert result.status == "COMPLETED"
+    assert result.text == "hello"
+    assert result.error is None
+
+
 def test_a2a_task_engine_rejects_missing_task() -> None:
     class FakeTaskRunRepository:
         def get_by_run_id(self, run_id: str):

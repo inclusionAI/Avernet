@@ -9,6 +9,7 @@ from secbaas.community.api.a2a import (
     A2aGatewayResult,
     A2aRunReceipt,
     A2aTarget,
+    A2aTaskResult,
 )
 
 
@@ -37,6 +38,9 @@ class A2aTaskManager(Protocol):
 
     def cancel(self, task_id: str) -> bool:
         """Cancel a non-terminal task; return whether state changed."""
+
+    async def wait_result(self, task_id: str) -> A2aTaskResult:
+        """Wait until the BaaS run reaches a terminal state."""
 
 
 @runtime_checkable

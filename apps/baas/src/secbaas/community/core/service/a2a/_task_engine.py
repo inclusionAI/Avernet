@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
+from secbaas.community.api.a2a import A2aTaskResult
 from secbaas.community.core.repository.bot_run import TERMINAL_STATUSES
 
 from ._event_store import A2aEvent, A2aEventStore
@@ -49,6 +51,30 @@ class A2aTaskEngine:
             last_seq=last_seq,
             limit=limit,
         )
+
+    async def wait_result(
+        self,
+        task_id: str,
+        *,
+        poll_interval: float = 0.1,
+    ) -> A2aTaskResult:
+        """Wait until the persisted run reaches a terminal state."""
+
+        while True:
+            run = await asyncio.to_thread(
+                self._run_repository.get_by_run_id,
+                task_id,
+            )
+            if run is None:
+                raise KeyError(task_id)
+            if run.status in TERMINAL_STATUSES:
+                return A2aTaskResult(
+                    task_id=run.run_id,
+                    status=run.status,
+                    text=run.result_content_long or run.result_content or "",
+                    error=run.error,
+                )
+            await asyncio.sleep(poll_interval)
 
     def cancel(self, run_id: str) -> bool:
         run = self._run_repository.get_by_run_id(run_id)

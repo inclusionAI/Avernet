@@ -5,6 +5,7 @@ from ._models import (
     A2aGatewayResult,
     A2aRunReceipt,
     A2aTarget,
+    A2aTaskResult,
 )
 
 __all__ = [
@@ -12,4 +13,5 @@ __all__ = [
     "A2aGatewayResult",
     "A2aRunReceipt",
     "A2aTarget",
+    "A2aTaskResult",
 ]

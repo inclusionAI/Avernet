@@ -33,6 +33,16 @@ class A2aTarget:
 
 
 @dataclass(slots=True)
+class A2aTaskResult:
+    """Terminal result of a BaaS-backed A2A task."""
+
+    task_id: str
+    status: str
+    text: str = ""
+    error: str | None = None
+
+
+@dataclass(slots=True)
 class A2aRunReceipt:
     """Queue receipt returned after an A2A task is accepted by BaaS."""
 

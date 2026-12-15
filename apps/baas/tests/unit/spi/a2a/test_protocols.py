@@ -4,6 +4,7 @@ from secbaas.community.api.a2a import (
     A2aGatewayRequest,
     A2aGatewayResult,
     A2aRunReceipt,
+    A2aTaskResult,
 )
 from secbaas.community.spi.a2a import (
     A2aRemoteClient,
@@ -33,6 +34,9 @@ class _RunDispatcher:
 class _TaskManager:
     def cancel(self, task_id: str) -> bool:
         return False
+
+    async def wait_result(self, task_id: str) -> A2aTaskResult:
+        return A2aTaskResult(task_id=task_id, status="COMPLETED")
 
 
 def test_a2a_remote_client_contract_is_structural() -> None:
