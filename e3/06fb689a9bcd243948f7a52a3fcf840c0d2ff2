@@ -1,0 +1,29 @@
+apps/frontend-nextgen/src/components/rsi/RsiBenchmarkScorecard.tsx
+  s_c78e35598d02f2::t_f3c7a32d49d75e 1-36
+apps/frontend-nextgen/src/components/rsi/RsiEventTimeline.tsx
+  s_c78e35598d02f2::t_30e1e4ca6b1a7e 11
+apps/frontend-nextgen/src/components/rsi/RsiReview.tsx
+  s_c78e35598d02f2::t_29605a7df359bf 2,18,34,123,129,140-152,179-180,231,238-239
+apps/frontend-nextgen/src/components/rsi/RsiRunDetails.tsx
+  s_c78e35598d02f2::t_3d1a029f578ef1 11-21,77
+apps/frontend-nextgen/src/services/rsi/service.ts
+  s_c78e35598d02f2::t_583597bc2514a2 140-148,150-151
+apps/frontend-nextgen/test/components/rsi/RsiRunDetails.test.tsx
+  s_c78e35598d02f2::t_5a58b864388328 60-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e306fb689a9bcd243948f7a52a3fcf840c0d2ff2",
+  "prompts": {},
+  "sessions": {
+    "s_c78e35598d02f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22bdb-7f67-76c3-beaa-444497f807d0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
