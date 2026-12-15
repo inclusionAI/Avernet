@@ -638,19 +638,16 @@ async def delete_resource(
         and hasattr(resource, "link_type") and resource.link_type == "yuque"
     )
 
-    if resource.is_file:
-        device_provider, sandbox_id = device_info_lookup.get_device_info(
-            ebid, effective_user_id, bot_repo
-        )
-        ctx_dev = resolver.resolve_for_bot(ebid, effective_user_id)
-        success = legacy_svc.delete_resource(
-            resource_id,
-            device_provider=device_provider,
-            sandbox_id=sandbox_id,
-            device_fs=device_fs_dispatcher.dispatch(ctx_dev),
-        )
-    else:
-        success = legacy_svc.delete_resource(resource_id)
+    device_provider, sandbox_id = device_info_lookup.get_device_info(
+        ebid, eid, bot_repo
+    )
+    ctx_dev = resolver.resolve_for_bot(ebid, eid)
+    success = legacy_svc.delete_resource(
+        resource_id,
+        device_provider=device_provider,
+        sandbox_id=sandbox_id,
+        device_fs=device_fs_dispatcher.dispatch(ctx_dev),
+    )
     if not success:
         raise HTTPException(status_code=500, detail="Failed to delete resource")
 

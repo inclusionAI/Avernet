@@ -179,7 +179,7 @@ async def test_collaborator_created_resource_workspace(
 ):
     for user in ("u_owner", "u_collab", "outsider"):
         make_staff_user(world, user_id=user)
-    make_bot(world)
+    make_bot(world, binding_id=make_active_local_device(world))
     make_collaborator(world)
     locks = world.get(CollaboratorLockService)
     locks.acquire_lock("bot_test", "u_owner", "u_collab")

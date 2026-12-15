@@ -44,7 +44,9 @@ collaborator who created the row.
 Default Bots and rows without a Bot record fall back to the row's `user_id`.
 Missing rows, workspace mismatches and deleted files return 404. Deleted links
 remain readable with status `deleted`. Legacy deletion uses the same lookup
-and resolves a device only for files.
+and requires a bound device for every resource type, including URLs, nodes and
+links. Device resolution uses the Bot's workspace entity even when a collaborator
+deletes the resource. An unbound default Bot returns 500 and retains the metadata.
 
 ### Desktop link management
 
