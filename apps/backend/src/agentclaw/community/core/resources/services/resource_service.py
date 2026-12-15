@@ -615,9 +615,23 @@ class ResourceService:
     # ==================== Generic Resource Operations ====================
 
     def get_resource(self, resource_id: str) -> Optional[Resource]:
-        """Get any resource by ID."""
+        """Only expose rows belonging to the authorized workspace (hiding deleted files)."""
         item = self._repo.get_by_id(resource_id)
-        return Resource(**item) if item else None
+        if not item:
+            return None
+        if (
+            item.get("status") == ResourceStatus.DELETED
+            and item.get("resource_type") == ResourceType.FILE
+        ):
+            return None
+        if item.get("bolt_id") != (self._bot_id or "default"):
+            return None
+        # File uploads record the workspace entity separately from the uploader.
+        # Older rows (including per-user default Bots) only carry the owner.
+        entity_id = (item.get("metadata") or {}).get("entity_id") or item.get("user_id")
+        if not entity_id or entity_id != self._entity_id:
+            return None
+        return Resource(**item)
 
     def count_resources(
         self,

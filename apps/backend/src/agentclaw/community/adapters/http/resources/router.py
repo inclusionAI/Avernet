@@ -122,9 +122,14 @@ def _get_path_params(
     so the frontend doesn't need to know which engine a bot runs on.
     """
     effective_bot_id = bot_id or ctx.bot_id or "default"
-    owner_id_for_lookup = entity_id if entity_id else (ctx.user_id or "")
+    resolved_entity_id = entity_id
+    if not resolved_entity_id and effective_bot_id != "default":
+        bot = bot_repo.get_by_id(effective_bot_id)
+        if bot:
+            resolved_entity_id = bot.get("entity_id") or bot.get("owner_id")
+    owner_id_for_lookup = resolved_entity_id or ctx.user_id or ""
     return (
-        entity_id or ctx.user_id or "default",
+        resolved_entity_id or ctx.user_id or "default",
         effective_bot_id,
         resolve_runtime_engine_for_bot(
             bot_id=effective_bot_id,
@@ -557,6 +562,11 @@ async def update_link_resource(
 
 
 @router.get("/{resource_id}", response_model=ResourceDetailResponse)
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$ctx.bot_id", owner_id="$entity_id", persist_audit_log=False
+    )
+)
 async def get_resource(
     resource_id: str,
     entity_id: Optional[str] = Query(None),
@@ -780,6 +790,11 @@ async def create_folder(
 
 
 @router.get("/{resource_id}/download")
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$ctx.bot_id", owner_id="$entity_id", persist_audit_log=False
+    )
+)
 async def download_resource(
     resource_id: str,
     entity_id: Optional[str] = Query(None),
@@ -851,6 +866,11 @@ async def download_resource(
 
 
 @router.get("/{resource_id}/preview", response_model=PreviewResponse)
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$ctx.bot_id", owner_id="$entity_id", persist_audit_log=False
+    )
+)
 async def preview_content(
     resource_id: str,
     max_size: int = Query(1024 * 1024),

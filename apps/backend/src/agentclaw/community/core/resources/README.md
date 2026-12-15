@@ -33,6 +33,14 @@ internal_dependencies:
 
 Upload signatures here flow up to api/resources routes — the kw-only (data, filename) shape is the R7-correct contract; reverts to UploadFile pull FastAPI back into core.
 
+### Legacy resource IDs
+
+A numeric ID is global. Detail, preview and download therefore check the same
+Bot permission as list, without an edit lock. The legacy service additionally
+matches the row's `bolt_id` and workspace entity before returning it. The
+entity comes from upload metadata, falling back to `user_id` for older rows
+and per-user default Bots. Missing, mismatched and deleted rows return 404.
+
 ### Desktop link management
 
 LinkWorkflowProtocol exposes owner-scoped list/create/update/delete to the new

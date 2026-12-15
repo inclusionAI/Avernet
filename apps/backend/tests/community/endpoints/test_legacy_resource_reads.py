@@ -1,0 +1,153 @@
+"""Legacy resource IDs must be scoped to the authorized workspace."""
+
+import pytest
+
+from agentclaw.community.core.repository.protocols.platform import (
+    ResourceRepositoryProtocol,
+)
+from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
+from tests.community.factories.access import make_staff_user
+from tests.community.factories.bot_collaborator import make_bot, make_collaborator
+
+
+@pytest.fixture
+def resource_path(world):
+    for user in ("u_owner", "u_collab", "outsider"):
+        make_staff_user(world, user_id=user)
+    make_bot(world)
+    make_bot(world, bot_id="other", owner_id="outsider")
+    make_collaborator(world)
+    row = world.get(ResourceRepositoryProtocol).create(
+        {
+            "name": "marker.txt",
+            "resource_type": "file",
+            "status": "active",
+            "attributes": {"path": "marker.txt"},
+            "metadata": {"entity_id": "u_owner"},
+            "user_id": "u_owner",
+            "bolt_id": "bot_test",
+        }
+    )
+    return f"/api/resources/{row['id']}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("actor", ["u_owner", "u_collab"])
+@pytest.mark.parametrize(
+    "extra_params",
+    [{"entity_id": "u_owner"}, {}],
+)
+async def test_read_without_edit_lock(
+    world, async_client, resource_path, actor, extra_params
+):
+    data = world.get(WorkspacePathFactory).get_bot_data_dir("u_owner", "bot_test")
+    data.mkdir(parents=True, exist_ok=True)
+    (data / "marker.txt").write_bytes(b"legacy bytes")
+    headers = {"x-user-id": actor}
+    params = {"bot_id": "bot_test", "engine_type": "openclaw", **extra_params}
+    response = await async_client.get(resource_path, headers=headers, params=params)
+    assert response.status_code == 200
+    assert response.json()["data"]["name"] == "marker.txt"
+    download = await async_client.get(
+        resource_path + "/download", headers=headers, params=params
+    )
+    assert download.status_code == 200
+    assert download.content == b"legacy bytes"
+    preview = await async_client.get(
+        resource_path + "/preview", headers=headers, params=params
+    )
+    assert preview.status_code == 200
+    assert preview.json()["data"]["content"] == "legacy bytes"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", ["", "/download", "/preview"])
+@pytest.mark.parametrize(
+    "locator",
+    [
+        {"bot_id": "bot_test", "entity_id": "u_owner"},
+        {"default_bot_id": "bot_test", "entity_id": "u_owner"},
+        {"bot_id": "bot_test", "entity_id": "outsider"},
+        {"bot_id": "other", "entity_id": "outsider"},
+        {},
+    ],
+)
+async def test_foreign_id_hidden(async_client, resource_path, suffix, locator):
+    response = await async_client.get(
+        resource_path + suffix,
+        headers={"x-user-id": "outsider"},
+        params={**locator, "engine_type": "openclaw"},
+    )
+    assert response.status_code in (403, 404)
+    assert "marker.txt" not in response.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", ["", "/download", "/preview"])
+async def test_deleted_id_hidden(world, async_client, resource_path, suffix):
+    world.get(ResourceRepositoryProtocol).delete(resource_path.rsplit("/", 1)[1])
+    response = await async_client.get(
+        resource_path + suffix,
+        headers={"x-user-id": "u_owner"},
+        params={
+            "bot_id": "bot_test",
+            "entity_id": "u_owner",
+            "engine_type": "openclaw",
+        },
+    )
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_default_bot_rows_without_workspace_metadata_are_owner_scoped(
+    world, async_client
+):
+    for actor in ("owner", "other"):
+        make_staff_user(world, user_id=actor)
+    row = world.get(ResourceRepositoryProtocol).create(
+        {
+            "name": "private",
+            "resource_type": "url",
+            "attributes": {"url": "https://example.test"},
+            "user_id": "owner",
+            "bolt_id": "default",
+        }
+    )
+    for actor, status in (("owner", 200), ("other", 404)):
+        response = await async_client.get(
+            f"/api/resources/{row['id']}",
+            headers={"x-user-id": actor},
+            params={"engine_type": "openclaw"},
+        )
+        assert response.status_code == status
+
+
+@pytest.mark.asyncio
+async def test_deleted_link_detail_preserves_deleted_status_contract(
+    world, async_client
+):
+    make_staff_user(world, user_id="link_owner")
+    make_bot(world, bot_id="bot_link", owner_id="link_owner")
+    repo = world.get(ResourceRepositoryProtocol)
+    link_row = repo.create(
+        {
+            "name": "Avernet Link",
+            "resource_type": "link",
+            "status": "active",
+            "attributes": {
+                "url": "https://github.com/inclusionAI/Avernet",
+                "link_type": "antcode",
+            },
+            "metadata": {"entity_id": "link_owner"},
+            "user_id": "link_owner",
+            "bolt_id": "bot_link",
+        }
+    )
+    repo.delete(str(link_row["id"]))
+    resp = await async_client.get(
+        f"/api/resources/{link_row['id']}",
+        headers={"x-user-id": "link_owner"},
+        params={"bot_id": "bot_link", "engine_type": "openclaw"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["data"]["status"] == "deleted"
