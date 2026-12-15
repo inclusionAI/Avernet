@@ -206,8 +206,8 @@ class BotCapabilityStateReader(BotCapabilityStateReaderProtocol):
             default_engine_types=bot_default_engine_types(resolved_bot),
         )
         codes = set(snapshot.installed_mcp_server_codes)
-        # list_sets owns Default engine precedence; list_mcps applies exclusions.
-        for skill_set in self._repository.list_sets(**scope):
+        # Include owned legacy Defaults as reconciliation does; list_mcps applies exclusions.
+        for skill_set in self._repository.list_sets(**scope, include_owned_defaults=True):
             if skill_set["is_default"]:
                 codes.update(
                     item["server_code"]

@@ -202,3 +202,72 @@ def test_default_engine_precedence_matches_transactional_supply(world, layout_de
         bot = session.query(BotModel).filter_by(bot_id="bot-1").one()
         assert _supplies_mcp(session, bot, "weather") is (not layout_default_exists)
         assert _supplies_mcp(session, bot, "layout-weather") is layout_default_exists
+
+
+@pytest.mark.parametrize("is_active", [True, False])
+@pytest.mark.parametrize("excluded", [True, False])
+def test_owned_legacy_default_supply_without_materialization(world, is_active, excluded):
+    env = world.bot["env"]
+    with world.db.transactional_orm_session() as session:
+        bot = session.query(BotModel).filter_by(bot_id="bot-1").one()
+        bot.active_engine = "claude_code"
+        bot.template_type = "applicationCoding"
+        session.add_all([
+            SkillSet(id=30, name="legacy-default", is_default=True, is_active=is_active,
+                     user_id="entity-1", bolt_id="bot-1", engine_type="claude_code", env=env),
+            SkillSetMCPServer(skill_set_id=30, server_code="legacy-weather", name="Legacy Weather", env=env),
+        ])
+        if excluded:
+            session.add(DefaultSkillsetMcpExclusion(
+                user_id="entity-1", bot_id="bot-1", skill_set_id=30, server_code="legacy-weather",
+            ))
+    scope = dict(bot_id="bot-1", owner_id="entity-1", engine_type="claude_code",
+                 default_engine_types=("aicoding", "claude_code"))
+    assert world.desired.list_sets(**scope) == []
+    assert [row["id"] for row in world.desired.list_sets(**scope, include_owned_defaults=True)] == ["30"]
+    statements = []
+    def record(_conn, _cursor, statement, *_):
+        statements.append(statement)
+    from unittest.mock import patch
+    event.listen(world.db.engine, "before_cursor_execute", record)
+    try:
+        with patch.object(world.desired, "flush_installations") as full, patch.object(world.desired, "sync_default_installations") as default:
+            codes = world.effective.effective_mcp_server_codes(bot_id="bot-1", owner_id="owner")
+            assert ("legacy-weather" in codes) is (not excluded)
+            with world.db.orm_session() as session:
+                bot = session.query(BotModel).filter_by(bot_id="bot-1").one()
+                assert _supplies_mcp(session, bot, "legacy-weather") is (not excluded)
+                assert session.query(BotMCPInstallation).filter_by(server_code="legacy-weather").count() == 0
+        full.assert_not_called()
+        default.assert_not_called()
+    finally:
+        event.remove(world.db.engine, "before_cursor_execute", record)
+    assert not any(sql.lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE")) for sql in statements)
+
+
+@pytest.mark.parametrize("boundary", ["set-env", "set-tenant", "member-env", "member-tenant", "engine", "owner", "bot"])
+def test_owned_legacy_default_supply_respects_scope(world, boundary):
+    env = world.bot["env"]
+    with world.db.transactional_orm_session() as session:
+        skill_set = SkillSet(id=30, name="legacy-default", is_default=True, is_active=False,
+                             user_id="entity-1", bolt_id="bot-1", engine_type="moltis", env=env)
+        member = SkillSetMCPServer(skill_set_id=30, server_code="legacy-weather", name="Legacy Weather", env=env)
+        session.add_all([skill_set, member])
+    with world.db.transactional_orm_session() as session:
+        skill_set = session.query(SkillSet).filter_by(id=30).one()
+        member = session.query(SkillSetMCPServer).filter_by(skill_set_id=30).one()
+        row = member if boundary.startswith("member-") else skill_set
+        if boundary.endswith("env"):
+            row.env = "other-env"
+        elif boundary.endswith("tenant"):
+            row.avernet_tenant = "other-tenant"
+        elif boundary == "engine":
+            row.engine_type = "other-engine"
+        elif boundary == "owner":
+            row.user_id = "other-entity"
+        else:
+            row.bolt_id = "other-bot"
+    assert "legacy-weather" not in world.effective.effective_mcp_server_codes(bot_id="bot-1", owner_id="owner")
+    with world.db.orm_session() as session:
+        bot = session.query(BotModel).filter_by(bot_id="bot-1").one()
+        assert not _supplies_mcp(session, bot, "legacy-weather")

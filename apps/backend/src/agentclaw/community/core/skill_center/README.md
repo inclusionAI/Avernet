@@ -469,8 +469,10 @@ Default Skill ownership conflict must not prevent saving a user's connection
 settings for otherwise valid consumers. `read_effective_mcp_inputs` therefore
 calls `active_capabilities(synchronize=False)` and adds applicable, unmaterialized
 Default SkillSet MCP association members through `list_sets` / `list_mcps`.
-Those reads preserve Default engine precedence and per-Bot exclusions without
-writing Installation. `active_mcp_server_codes` retains its flush-then-read
+The read explicitly includes Bot-owned legacy Defaults using the logical engine
+scope, regardless of `is_active`, alongside the first available global Default
+engine group. Those reads preserve Default engine precedence and per-Bot
+exclusions without writing Installation. `active_mcp_server_codes` retains its flush-then-read
 contract for consumers that explicitly need reconciliation.
 
 `EffectiveMCPStateReader` combines these inputs with engine/template platform
