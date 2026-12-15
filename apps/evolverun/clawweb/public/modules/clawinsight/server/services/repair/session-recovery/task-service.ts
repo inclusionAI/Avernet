@@ -141,7 +141,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       phase: task.phase, status: task.status, count: 1 });
     setImmediate(() => {
       void this.start(task).catch(error => {
-        logRepairEvent("session-recovery", "session_recovery_task", "startup_result_failed", { environment: this.deps.controlPlaneEnvironment,
+        logRepairEvent("session-recovery", task.request.ticket ? "repair_v2_task" : "session_recovery_task", "startup_result_failed", { environment: this.deps.controlPlaneEnvironment,
           taskId, eventId: request.event_id, ...repairLogError(error) });
       });
     });
@@ -164,7 +164,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     }
     try { await this.deps.agent.start(task); }
     catch (error) {
-      logRepairEvent("session-recovery", "session_recovery_task", "startup_failed", { environment: this.deps.controlPlaneEnvironment,
+      logRepairEvent("session-recovery", task.request.ticket ? "repair_v2_task" : "session_recovery_task", "startup_failed", { environment: this.deps.controlPlaneEnvironment,
         taskId: task.taskId, phase: task.phase, executionId: task.execution?.executionId, ...repairLogError(error) });
       if (error instanceof SessionRecoveryError && (error.code.startsWith('recovery_schedule_') || error.code.startsWith('recovery_quota_'))) return;
       const latest = await this.required(task.taskId);
@@ -953,7 +953,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         if (updated.ownerRequest) this.ownerCards.schedule(updated);
         if (previous && (previous.status !== updated.status || previous.phase !== updated.phase)) {
           const handoff = updated.timeline.findLast(event => event.kind === "termination")?.payload.handoff as RecoveryOwnerHandoffContent | undefined;
-          this.logTask(updated, "session_recovery_task", "state_changed", { status: updated.status,
+          this.logTask(updated, updated.request.ticket ? "repair_v2_task" : "session_recovery_task", "state_changed", { status: updated.status,
             reason: updated.completionReason, effect: updated.judgment?.effect, delivery: updated.judgment?.delivery,
             response: updated.judgment?.response, interventionStatus: updated.interventionStatus,
             handoffReason: handoff?.reason, ownerRequestId: updated.ownerRequest?.requestId,

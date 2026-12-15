@@ -135,12 +135,12 @@ export class SessionRecoveryAdmissionRepository {
       throw error;
     } finally {
       // Logging runs outside the active worker. Only the final rejected result carries count=1.
-      if (check) logRepairEvent('session-recovery', 'session_recovery_quota', 'checked', { ...context, ...check });
+      if (check) logRepairEvent('session-recovery', task.request.ticket ? 'repair_v2_quota' : 'session_recovery_quota', 'checked', { ...context, ...check });
       const rejected = failure instanceof RecoveryAdmissionError ? failure : undefined;
       const canceled = failure instanceof SessionRecoveryError && failure.code === 'recovery_creation_canceled';
       const event = existingTask ? 'existing_task' : rejected ? rejected.status === 429 ? 'rejected' : 'busy'
         : canceled ? 'canceled' : failed ? 'admission_failed' : 'admitted';
-      logRepairEvent('session-recovery', 'session_recovery_quota', event, {
+      logRepairEvent('session-recovery', task.request.ticket ? 'repair_v2_quota' : 'session_recovery_quota', event, {
         ...context, queueWaitMs, creationMs, transactionMs, connectionWaitMs, elapsedMs: Math.round(performance.now() - started),
         ...(rejected ? { reason: rejected.reason, count: 1 } : {}),
         ...(failed && !rejected && !canceled ? { outcome: 'failed' } : {}) });
