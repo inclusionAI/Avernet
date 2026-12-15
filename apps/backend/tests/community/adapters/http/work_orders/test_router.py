@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import jwt
@@ -18,6 +19,9 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
 from agentclaw.community.adapters.http.work_orders.router import router
 from agentclaw.community.api.work_order_service import WorkOrderServiceProtocol
+from agentclaw.community.core.work_orders.work_order_service_protocol import (
+    WorkOrderNotificationServiceProtocol,
+)
 from agentclaw.community.core.errors import (
     DomainError,
 )
@@ -28,8 +32,13 @@ from agentclaw.community.core.work_orders.errors import (
 )
 from agentclaw.community.core.work_orders.models import (
     NotificationCategory,
+    WorkOrderBizType,
     WorkOrderEventCreatedResult,
     WorkOrderEventStatus,
+    WorkOrderNotificationDetail,
+    WorkOrderNotificationLink,
+    WorkOrderNotificationOpenRecord,
+    WorkOrderNotificationRecord,
 )
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
@@ -132,10 +141,16 @@ def service() -> MagicMock:
 
 
 @pytest.fixture
-def app(service: MagicMock):
+def notification_service() -> MagicMock:
+    return MagicMock()
+
+
+@pytest.fixture
+def app(service: MagicMock, notification_service: MagicMock) -> FastAPI:
     class _Bindings(Module):
         def configure(self, binder) -> None:
             binder.bind(WorkOrderServiceProtocol, to=service)
+            binder.bind(WorkOrderNotificationServiceProtocol, to=notification_service)
 
     test_app = FastAPI()
     test_app.include_router(router)
@@ -416,6 +431,179 @@ def test_request_without_a_verified_user_is_enveloped(
         "request_id": "trace-work-order",
     }
     service.create_work_order_event.assert_not_called()
+
+
+_TODO_PATH = "/api/v1/work-orders/notifications/{notification_id}/todo"
+_NOW = datetime(2026, 12, 15, 10, 30, tzinfo=timezone.utc)
+
+
+def _notification_detail(*, biz_type: WorkOrderBizType) -> WorkOrderNotificationDetail:
+    return WorkOrderNotificationDetail(
+        notification=WorkOrderNotificationRecord(
+            id=21,
+            work_order_id=None,
+            recipient_user_id=_USER_ID,
+            notification_category=NotificationCategory.NOTICE,
+            event_type="TODO_HUMAN_ACTION_REQUIRED",
+            biz_type=biz_type.value,
+            biz_id="todo_9" if biz_type is WorkOrderBizType.TODO else "topic-9",
+            title="Todo needs your help",
+            content="Please approve the Todo.",
+            is_read=False,
+            read_at=None,
+            env="pre",
+            gmt_created=_NOW,
+            gmt_modified=_NOW,
+        ),
+        work_order_status=None,
+        approval_mode=None,
+        can_approve=False,
+    )
+
+
+def test_agent_gets_todo_id_from_notification_without_a_browser_cookie(
+    client: TestClient,
+    notification_service: MagicMock,
+) -> None:
+    notification_service.get_todo_notification.return_value = _notification_detail(
+        biz_type=WorkOrderBizType.TODO
+    )
+
+    response = client.get(_TODO_PATH.format(notification_id=21))
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "notification_id": 21,
+        "todo_id": "todo_9",
+        "title": "Todo needs your help",
+        "content": "Please approve the Todo.",
+        "is_read": False,
+        "read_at": None,
+    }
+    kwargs = notification_service.get_todo_notification.call_args.kwargs
+    assert kwargs == {"notification_id": 21, "actor_id": _USER_ID}
+
+
+def test_agent_todo_resolution_rejects_non_todo_notifications(
+    client: TestClient,
+    notification_service: MagicMock,
+) -> None:
+    notification_service.get_todo_notification.return_value = _notification_detail(
+        biz_type=WorkOrderBizType.BBS
+    )
+
+    response = client.get(_TODO_PATH.format(notification_id=21))
+
+    assert response.status_code == 404
+    assert response.json()["code"] == 404202
+
+
+def _notification_link(
+    *,
+    biz_type: WorkOrderBizType = WorkOrderBizType.TODO,
+    opened_from_inbox: bool = False,
+    opened_from_dingtalk: bool = False,
+) -> WorkOrderNotificationLink:
+    detail = _notification_detail(biz_type=biz_type)
+    opens: list[WorkOrderNotificationOpenRecord] = []
+    if opened_from_inbox:
+        opens.append(
+            WorkOrderNotificationOpenRecord(
+                id=1,
+                notification_id=21,
+                recipient_user_id=_USER_ID,
+                source="inbox",
+                biz_type=WorkOrderBizType.TODO.value,
+                biz_id="todo_9",
+                first_opened_at=_NOW,
+                last_opened_at=_NOW,
+                open_count=1,
+                env="pre",
+                gmt_created=_NOW,
+                gmt_modified=_NOW,
+            )
+        )
+    if opened_from_dingtalk:
+        opens.append(
+            WorkOrderNotificationOpenRecord(
+                id=2,
+                notification_id=21,
+                recipient_user_id=_USER_ID,
+                source="dingtalk_card",
+                biz_type=WorkOrderBizType.TODO.value,
+                biz_id="todo_9",
+                first_opened_at=_NOW,
+                last_opened_at=_NOW,
+                open_count=2,
+                env="pre",
+                gmt_created=_NOW,
+                gmt_modified=_NOW,
+            )
+        )
+    return WorkOrderNotificationLink(
+        notification=detail.notification,
+        opens=opens,
+    )
+
+
+def test_agent_todo_resolution_requires_a_verified_user_principal(
+    app: FastAPI,
+    notification_service: MagicMock,
+) -> None:
+    response = TestClient(app, raise_server_exceptions=False).get(
+        _TODO_PATH.format(notification_id=21)
+    )
+
+    assert response.status_code == 401
+    notification_service.get_todo_notification.assert_not_called()
+
+
+_LIST_PATH = "/api/v1/work-orders/todos/{todo_id}/notifications"
+
+
+def test_agent_lists_todo_notifications_and_open_sources_without_a_browser_cookie(
+    client: TestClient,
+    notification_service: MagicMock,
+) -> None:
+    notification_service.list_notification_links.return_value = [
+        _notification_link(
+            opened_from_inbox=True,
+            opened_from_dingtalk=True,
+        )
+    ]
+
+    response = client.get(_LIST_PATH.format(todo_id="todo_9"))
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert len(data) == 1
+    assert data[0]["notification_id"] == 21
+    assert data[0]["event_type"] == "TODO_HUMAN_ACTION_REQUIRED"
+    assert data[0]["title"] == "Todo needs your help"
+    assert data[0]["is_read"] is False
+    assert [open_["source"] for open_ in data[0]["opens"]] == [
+        "inbox",
+        "dingtalk_card",
+    ]
+    assert [open_["open_count"] for open_ in data[0]["opens"]] == [1, 2]
+    kwargs = notification_service.list_notification_links.call_args.kwargs
+    assert kwargs == {
+        "actor_id": _USER_ID,
+        "biz_type": WorkOrderBizType.TODO.value,
+        "biz_id": "todo_9",
+    }
+
+
+def test_agent_todo_notification_list_requires_a_verified_user_principal(
+    app: FastAPI,
+    notification_service: MagicMock,
+) -> None:
+    response = TestClient(app, raise_server_exceptions=False).get(
+        _LIST_PATH.format(todo_id="todo_9")
+    )
+
+    assert response.status_code == 401
+    notification_service.list_notification_links.assert_not_called()
 
 
 def test_user_and_app_principal_still_uses_the_user_as_actor(

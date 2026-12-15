@@ -19,6 +19,8 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderBizType,
     WorkOrderNotificationBadgeSummary,
     WorkOrderNotificationDetail,
+    WorkOrderNotificationLink,
+    WorkOrderNotificationOpenRecord,
     WorkOrderStatus,
     WorkOrderApprovalMode,
 )
@@ -27,6 +29,7 @@ from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
     WorkOrderNotificationGroupModel,
     WorkOrderNotificationModel,
+    WorkOrderNotificationOpenModel,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 
@@ -39,6 +42,7 @@ class _WorkOrderNotificationRepository:
         self._db = db
         self._WorkOrder = WorkOrderModel
         self._Notification = WorkOrderNotificationModel
+        self._Open = WorkOrderNotificationOpenModel
         self._NotificationGroup = WorkOrderNotificationGroupModel
         self._Approver = WorkOrderApproverModel
         self._Member = SpaceMemberModel
@@ -52,9 +56,7 @@ class _WorkOrderNotificationRepository:
         biz_type: str,
         biz_id: str,
         title: str,
-        content_factory: Callable[
-            [dict[str, object] | None], dict[str, object]
-        ],
+        content_factory: Callable[[dict[str, object] | None], dict[str, object]],
         env: str,
     ) -> int:
         """Atomically create one notice or merge it into the open group.
@@ -93,9 +95,7 @@ class _WorkOrderNotificationRepository:
         biz_type: str,
         biz_id: str,
         title: str,
-        content_factory: Callable[
-            [dict[str, object] | None], dict[str, object]
-        ],
+        content_factory: Callable[[dict[str, object] | None], dict[str, object]],
         env: str,
     ) -> int:
         with self._db.transactional_orm_session() as db:
@@ -129,9 +129,7 @@ class _WorkOrderNotificationRepository:
                     db.flush()
                     group = None
                 else:
-                    current_content = self._decode_notice_content(
-                        notification.content
-                    )
+                    current_content = self._decode_notice_content(notification.content)
                     if notification.is_read:
                         candidate_content = self._notice_content_or_error(
                             content_factory(current_content)
@@ -406,3 +404,94 @@ class _WorkOrderNotificationRepository:
                     synchronize_session=False,
                 )
             )
+
+    def list_notification_links(
+        self,
+        *,
+        recipient_user_id: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ) -> list[WorkOrderNotificationLink]:
+        with self._db.orm_session() as db:
+            notifications = (
+                db.query(self._Notification)
+                .filter(
+                    self._Notification.recipient_user_id == recipient_user_id,
+                    self._Notification.biz_type == biz_type,
+                    self._Notification.biz_id == biz_id,
+                    self._Notification.env == env,
+                )
+                .order_by(self._Notification.gmt_modified.desc())
+                .all()
+            )
+            notification_ids = [row.id for row in notifications if row.id is not None]
+            opens_by_id: dict[int, list] = {row: [] for row in notification_ids}
+            if notification_ids:
+                opens = (
+                    db.query(self._Open)
+                    .filter(
+                        self._Open.notification_id.in_(notification_ids),
+                        self._Open.recipient_user_id == recipient_user_id,
+                        self._Open.env == env,
+                    )
+                    .order_by(self._Open.last_opened_at.desc())
+                    .all()
+                )
+                for row in opens:
+                    opens_by_id.setdefault(row.notification_id, []).append(
+                        row.to_record()
+                    )
+            return [
+                WorkOrderNotificationLink(
+                    notification=row.to_record(),
+                    opens=opens_by_id.get(row.id, []),
+                )
+                for row in notifications
+            ]
+
+    def record_notification_open(
+        self,
+        *,
+        notification_id: int,
+        recipient_user_id: str,
+        source: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ) -> WorkOrderNotificationOpenRecord:
+        with self._db.transactional_orm_session() as db:
+            now = db.execute(select(func.now())).scalar_one()
+            row = (
+                db.query(self._Open)
+                .filter(
+                    self._Open.notification_id == notification_id,
+                    self._Open.recipient_user_id == recipient_user_id,
+                    self._Open.source == source,
+                    self._Open.env == env,
+                )
+                .with_for_update()
+                .one_or_none()
+            )
+            if row is None:
+                row = self._Open(
+                    notification_id=notification_id,
+                    recipient_user_id=recipient_user_id,
+                    source=source,
+                    biz_type=biz_type,
+                    biz_id=biz_id,
+                    first_opened_at=now,
+                    last_opened_at=now,
+                    open_count=1,
+                    env=env,
+                )
+                db.add(row)
+                db.flush()
+                db.refresh(row)
+            else:
+                row.last_opened_at = now
+                row.open_count += 1
+                row.gmt_modified = now
+                db.flush()
+                db.refresh(row)
+            return row.to_record()

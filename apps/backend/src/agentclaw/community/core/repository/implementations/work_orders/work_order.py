@@ -595,6 +595,21 @@ class WorkOrderRepository(
             limit=limit,
         )
 
+    def list_notification_links(
+        self,
+        *,
+        recipient_user_id: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ):
+        return self._notifications.list_notification_links(
+            recipient_user_id=recipient_user_id,
+            biz_type=biz_type,
+            biz_id=biz_id,
+            env=env,
+        )
+
     def get_detail(self, *, work_order_id: int, actor_id: str, env: str):
         with self._db.orm_session() as db:
             work_order = (
@@ -962,4 +977,23 @@ class WorkOrderRepository(
     def mark_all_notifications_read(self, *, recipient_user_id: str, env: str) -> int:
         return self._notifications.mark_all_notifications_read(
             recipient_user_id=recipient_user_id, env=env
+        )
+
+    def record_notification_open(
+        self,
+        *,
+        notification_id: int,
+        recipient_user_id: str,
+        source: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ):
+        return self._notifications.record_notification_open(
+            notification_id=notification_id,
+            recipient_user_id=recipient_user_id,
+            source=source,
+            biz_type=biz_type,
+            biz_id=biz_id,
+            env=env,
         )

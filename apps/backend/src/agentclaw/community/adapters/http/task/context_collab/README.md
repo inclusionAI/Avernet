@@ -416,20 +416,21 @@ identity boundaries differ:
   cookies, query claims and ambient actors do not select the read principal.
   Service/repository G1 read authorization and tenant/environment isolation remain
   enforced; the task-local actor is restored on success and failure.
-- Interactive feedback and Profile creation retain their authenticated human
-  dependency. The `/context_collab/collets` alias and context-collab Stage-message
-  query also retain that dependency. On the original `/products` surface,
-  `POST /collets`, `GET /collets/{collet_id}/rollouts` and
-  `GET /stages/{stage_rollout_id}/messages` replace login with fixed
-  deployment-network actors; `POST /rollouts/{rollout_id}/interactive`
-  remains login-protected.
+- The context-collab interactive alias and Profile creation retain their authenticated
+  human dependency. On the original `/products` surface, `POST ...`, `GET ...`, `GET ...`, and
+  `POST .../interactive` all use fixed deployment-network actors and do not resolve
+  login, Cookie, Bearer token or ambient actor identity.
+- Service/repository G1 interactive authorization, tenant and environment isolation,
+  idempotency and Collet scope checks still apply, and the route does not claim the
+  persisted owner or any caller-supplied identity.
 
-**Deployment ingress must restrict these no-login GETs.** They return task
-content, execution inputs, evidence and errors and must not be exposed as public
-anonymous APIs. Their URL prefixes are not network ACLs, and the application does not
-implement one. If an upstream gateway still requires login, its deployment rule
-must also be updated for this exact read route; removing the application dependency
-cannot bypass an upstream redirect. `collet_id` and `rollout_id` are positive integers.
+**Deployment ingress must restrict these no-login product runtime routes.** They
+return task content, execution inputs and errors, and the interactive path can
+mutate a rollout. They must not be exposed as public anonymous APIs. Their URL
+prefixes are not network ACLs, and the application does not implement one. If an
+upstream gateway still requires login, its deployment rule must also be updated
+for this exact route; removing the application dependency cannot bypass an
+upstream redirect. `collet_id` and `rollout_id` are positive integers.
 
 ```http
 GET /api/v1/collaboration/task/context_collab/collets/3/rollouts?all_rollout=true
@@ -633,10 +634,11 @@ The original `POST /api/v1/collaboration/task/products/profiles` and
 `POST /api/v1/collaboration/task/products/collets` paths remain supported. The
 original rollout query, interactive and stage-detail product paths also remain
 supported. All path pairs use the same handlers, schemas and body limits. Both rollout GET paths replace login with a fixed deployment-network reader. On
-the original `/products` surface, `POST /products/collets` and
-`GET /products/stages/{stage_rollout_id}/messages` also replace login with fixed
-deployment-network actors. The `/context_collab/collets` alias and context-collab
-Stage-message query remain authenticated.
+the original `/products` surface, `POST /products/collets`,
+`GET /products/stages/{stage_rollout_id}/messages` and
+`POST /products/rollouts/{rollout_id}/interactive` also replace login with fixed
+deployment-network actors. The `/context_collab/collets` alias, context-collab
+Stage-message query and context-collab interactive suffix remain authenticated.
 The original legacy context create/event/status routes are unchanged. The canonical
 product adapter also exposes `PATCH /products/profiles/{profile_id}` for
 Profile updates; it is not duplicated under this alias in this phase. There are

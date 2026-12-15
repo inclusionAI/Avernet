@@ -14,6 +14,8 @@ if TYPE_CHECKING:
         WorkOrderListItem,
         WorkOrderNotificationDetail,
         WorkOrderNotificationBadgeSummary,
+        WorkOrderNotificationLink,
+        WorkOrderNotificationOpenRecord,
         WorkOrderNotificationDraft,
         WorkOrderNotificationRecord,
         WorkOrderQueryType,
@@ -65,9 +67,7 @@ class WorkOrderRepositoryProtocol(Protocol):
         biz_type: str,
         biz_id: str,
         title: str,
-        content_factory: Callable[
-            [dict[str, object] | None], dict[str, object]
-        ],
+        content_factory: Callable[[dict[str, object] | None], dict[str, object]],
         env: str,
     ) -> int:
         """Create, update, or conditionally reopen one NOTICE aggregate.
@@ -170,6 +170,7 @@ class WorkOrderRepositoryProtocol(Protocol):
     ) -> WorkOrderReviewResult | None:
         """Terminally close the applicant's pending friend-request work order."""
         ...
+
     @abstractmethod
     def create_space_join_request(
         self,
@@ -323,3 +324,25 @@ class WorkOrderRepositoryProtocol(Protocol):
     def mark_all_notifications_read(
         self, *, recipient_user_id: str, env: str
     ) -> int: ...
+
+    @abstractmethod
+    def list_notification_links(
+        self,
+        *,
+        recipient_user_id: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ) -> list[WorkOrderNotificationLink]: ...
+
+    @abstractmethod
+    def record_notification_open(
+        self,
+        *,
+        notification_id: int,
+        recipient_user_id: str,
+        source: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ) -> WorkOrderNotificationOpenRecord: ...

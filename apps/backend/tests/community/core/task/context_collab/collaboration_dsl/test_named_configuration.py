@@ -233,6 +233,27 @@ def test_historical_reader_rejects_partial_or_invalid_exact_identity(fields):
         )
 
 
+@pytest.mark.parametrize("timeout_seconds", [604800])
+def test_collaboration_deadline_accepts_seven_day_upper_bound(runtime, timeout_seconds):
+    data = document(runtime)
+    data["timeout_seconds"] = timeout_seconds
+    settings = configuration(data).settings()
+    assert settings.timeout_seconds == timeout_seconds
+
+
+@pytest.mark.parametrize(
+    "timeout_seconds",
+    [0, -1, 604801, "604800", 604800.0, True],
+)
+def test_collaboration_deadline_rejects_invalid_types_or_bounds(
+    runtime, timeout_seconds
+):
+    data = document(runtime)
+    data["timeout_seconds"] = timeout_seconds
+    with pytest.raises(Invalid, match="invalid collaboration deadline"):
+        configuration(data).settings()
+
+
 def test_multiple_operations_can_bind_the_same_active_name(runtime):
     data = document(runtime)
     data["handoff_skills"]["report_error"] = dict(
