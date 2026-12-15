@@ -21,7 +21,7 @@ export interface ConversationPresentation {
 
 const STANDARD_PRESENTATION: ConversationPresentation = {
   variant: 'standard',
-  composerPlaceholder: '可使用 /skill 查看技能、/mcp 查看 MCP、/file 引用文件',
+  composerPlaceholder: '可使用 /file 引用文件、/skill 调用能力',
   composerExtensions: true,
   taskComposer: true,
   modelSelector: true,
@@ -53,7 +53,7 @@ const FRIEND_CODING_COMPAT_PRESENTATION: ConversationPresentation = {
 };
 
 /** 好友 Bot（非 Coding）连接后的展示：能力位沿用标准形态（/file 会话文件引用可用），
- *  但无 /skill 命令（canUseSkills 排除好友 Bot；能力清单在 useBotCapabilities 内已对
+ *  但无 /skill 命令（canUseSkills 排除好友 Bot；skills 清单接口在 useBotSkills 内已对
  *  isFriendBot 短路不请求），placeholder 不提示 /skill（2026-11-04 用户反馈修正）。 */
 const FRIEND_STANDARD_PRESENTATION: ConversationPresentation = {
   ...STANDARD_PRESENTATION,
@@ -84,7 +84,7 @@ export function resolveConversationPresentation(
     ...STANDARD_PRESENTATION,
     resourceManager: supportsBotSessionFiles(bot),
     composerPlaceholder: supportsBotSessionFiles(bot)
-      ? STANDARD_PRESENTATION.composerPlaceholder : '可使用 /skill 查看技能、/mcp 查看 MCP',
+      ? STANDARD_PRESENTATION.composerPlaceholder : '可使用 /skill 调用能力',
   };
 
   if (connectionRuntime.resolved) {

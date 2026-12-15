@@ -24,6 +24,7 @@ export function DebugChatInput({ onClear, ...props }: Props) {
     <>
       <DebugChatComposer
         {...props}
+        capabilitySets={files.capabilitySets}
         command={files.command}
         fileChip={files.filesSupported ? files.fileChip : undefined}
         senderRef={files.senderRef}

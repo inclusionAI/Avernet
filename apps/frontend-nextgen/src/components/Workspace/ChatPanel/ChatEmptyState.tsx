@@ -12,7 +12,7 @@
 import { Avatar, Button } from '@/components/ui';
 import type { ConversationTarget } from '@/services/workspace/workspaceModel';
 import type { CommandConfig } from '@tc-chat/ui/es/Sender';
-import { Boxes, FileIcon, Zap } from 'lucide-react';
+import { FileIcon, Zap } from 'lucide-react';
 import { useMemo } from 'react';
 
 interface ChatEmptyOpener {
@@ -54,14 +54,6 @@ function buildOpeners(command: CommandConfig | undefined): ChatEmptyOpener[] {
       hint: '/skill',
       insert: '/skill',
       icon: <Zap className="h-4 w-4" aria-hidden="true" />,
-    },
-    ids.has('__mcp_entry__') && {
-      key: 'mcp',
-      label: '调用 MCP 服务',
-      description: '挑一个已激活的 MCP 服务直接使用',
-      hint: '/mcp',
-      insert: '/mcp',
-      icon: <Boxes className="h-4 w-4" aria-hidden="true" />,
     },
   ].filter(Boolean) as ChatEmptyOpener[];
 }

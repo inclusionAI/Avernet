@@ -3,6 +3,7 @@ import { DebugChatPanel } from '@/components/BotWorkshop/Editor/DebugChatPanel';
 import type { BotDomain } from '@/domain/botWorkshop';
 import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
+import { useBotCapabilitySets } from '@/pages/Workspace/hooks/useBotCapabilitySets';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import { clearBotModelCache } from '@/services/workspace/botModelCache';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
@@ -11,6 +12,7 @@ import { render, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 
 jest.mock('@/pages/Workspace/hooks/useBotChat');
+jest.mock('@/pages/Workspace/hooks/useBotCapabilitySets');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFileUpload');
 jest.mock('@umijs/max', () => ({ history: { push: jest.fn(), replace: jest.fn() } }));
 jest.mock('@/services/workspace/botSessionService', () => ({
@@ -57,6 +59,7 @@ beforeEach(() => {
   }] });
   models.mockResolvedValue({ ok: true, data: [] });
   chat.mockReturnValue(botChatRequest);
+  jest.mocked(useBotCapabilitySets).mockReturnValue(null);
 });
 
 afterEach(() => useWorkspaceStore.setState({ activeIdentityId: null }));

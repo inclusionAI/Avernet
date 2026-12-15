@@ -1,14 +1,14 @@
 /** @jest-environment jsdom */
 import { useBotSessionFilesFeature } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
-import { useBotCapabilities } from '@/pages/Workspace/hooks/useBotCapabilities';
+import { useBotSkills } from '@/pages/Workspace/hooks/useBotSkills';
 import { botSessionFileService } from '@/services/workspace/botSessionFileService';
 import { useBotSessionFileStore } from '@/stores/botSessionFileStore';
 import { act, renderHook, waitFor } from '@testing-library/react';
 
 jest.mock('@/services/workspace/botSessionFileService');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFileUpload');
-jest.mock('@/pages/Workspace/hooks/useBotCapabilities');
+jest.mock('@/pages/Workspace/hooks/useBotSkills');
 jest.mock('sonner');
 // useBotResourceJump 引 @umijs/max 的 history:真实加载会带起 umi 运行时,在 jsdom 里触发
 // esbuild 的 Buffer/Uint8Array 不变式报错;stub 掉 history 避免重量级运行时进测试环境。
@@ -22,12 +22,11 @@ it('未打开文件面板时,/file 唤起经 onSearch 动态拉取服务端已�
     submit: jest.fn(),
     removeTask: jest.fn(),
   } as unknown as ReturnType<typeof useBotSessionFileUpload>);
-  jest.mocked(useBotCapabilities).mockReturnValue({
-    loadSkills: jest.fn(async () => []),
-    loadMcps: jest.fn(async () => []),
-    isLoadingSkills: false,
-    isLoadingMcps: false,
-  });
+  jest.mocked(useBotSkills).mockReturnValue({
+    skills: [],
+    isLoading: false,
+    loadSkills: jest.fn(),
+  } as unknown as ReturnType<typeof useBotSkills>);
   jest.mocked(botSessionFileService.loadReady).mockResolvedValue({
     ok: true,
     data: {

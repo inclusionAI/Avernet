@@ -3,12 +3,14 @@ import { defaultCapabilities, extendCapabilities } from '@/capabilities';
 import { DebugChatPanel } from '@/components/BotWorkshop/Editor/DebugChatPanel';
 import type { BotDomain } from '@/domain/botWorkshop';
 import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
+import { useBotCapabilitySets } from '@/pages/Workspace/hooks/useBotCapabilitySets';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import '@testing-library/jest-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 
 jest.mock('@/pages/Workspace/hooks/useBotChat');
+jest.mock('@/pages/Workspace/hooks/useBotCapabilitySets');
 jest.mock('@umijs/max', () => ({ history: { push: jest.fn(), replace: jest.fn() } }));
 jest.mock('@/services/workspace/botSessionService', () => ({
   ...jest.requireActual('@/services/workspace/botSessionService'),
@@ -40,6 +42,7 @@ beforeEach(() => {
     connectionStatus: 'disconnected',
     send: jest.fn(), stop: jest.fn(),
   } as unknown as ReturnType<typeof useBotChat>);
+  jest.mocked(useBotCapabilitySets).mockReturnValue(null);
 });
 
 afterEach(() => useWorkspaceStore.setState({ activeIdentityId: null }));
