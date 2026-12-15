@@ -1,0 +1,96 @@
+apps/bcs/crates/adapters/http/bcs-http/src/router.rs
+  h_45bbed694cc8b0 420-425
+apps/bcs/crates/adapters/http/bcs-http/src/routes/cli_chat_a2a_gray.rs
+  h_45bbed694cc8b0 1-236
+apps/bcs/crates/adapters/http/bcs-http/src/routes/mod.rs
+  h_45bbed694cc8b0 12
+apps/bcs/crates/adapters/http/bcs-http/src/state.rs
+  h_45bbed694cc8b0 533,586,770-777
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/cli_chat_a2a_gray_contract.rs
+  h_45bbed694cc8b0 1-259
+apps/bcs/crates/adapters/http/bcs-http/tests/suite_routes.rs
+  h_45bbed694cc8b0 1-2
+apps/bcs/crates/bootstrap/bcs/src/config/root.rs
+  h_45bbed694cc8b0 397-401,555
+apps/bcs/crates/bootstrap/bcs/src/http_adapter.rs
+  h_45bbed694cc8b0 150,784
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  h_45bbed694cc8b0 735
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  h_45bbed694cc8b0 170,413-423,544-554,571-576,611,857-859,932
+apps/bcs/crates/bootstrap/bcs/src/server/state.rs
+  h_45bbed694cc8b0 61-63,165,205-206
+apps/bcs/crates/bootstrap/bcs/tests/delivery_worker_load.rs
+  h_45bbed694cc8b0 89
+apps/bcs/crates/bootstrap/bcs/tests/e2e_ws_messaging.rs
+  h_45bbed694cc8b0 67
+apps/bcs/crates/bootstrap/bcs/tests/helpers/mod.rs
+  h_45bbed694cc8b0 57
+apps/bcs/crates/bootstrap/bcs/tests/integration_bcsfuse.rs
+  h_45bbed694cc8b0 46
+apps/bcs/crates/bootstrap/bcs/tests/integration_discover_fuse.rs
+  h_45bbed694cc8b0 54
+apps/bcs/crates/bootstrap/bcs/tests/integration_onboarding.rs
+  h_45bbed694cc8b0 72
+apps/bcs/crates/bootstrap/bcs/tests/integration_ownership.rs
+  h_45bbed694cc8b0 74
+apps/bcs/crates/service-api/bcs-config-api/src/cli_chat_a2a_gray.rs
+  h_45bbed694cc8b0 1-130
+apps/bcs/crates/service-api/bcs-config-api/src/lib.rs
+  h_45bbed694cc8b0 17,19-22
+apps/bcs/crates/service-api/bcs-service-api/src/application/cli_chat_a2a_gray.rs
+  h_45bbed694cc8b0 1-24
+apps/bcs/crates/service-api/bcs-service-api/src/application/message_delivery.rs
+  h_45bbed694cc8b0 538-540,562-564
+apps/bcs/crates/service-api/bcs-service-api/src/application/mod.rs
+  h_45bbed694cc8b0 14,47
+apps/bcs/crates/service-api/bcs-service-api/src/lib.rs
+  h_45bbed694cc8b0 195,228,230-232
+apps/bcs/crates/service-api/bcs-service-api/src/port/cli_chat_a2a_gray.rs
+  h_45bbed694cc8b0 1-110
+apps/bcs/crates/service-api/bcs-service-api/src/port/delivery.rs
+  h_45bbed694cc8b0 132-145
+apps/bcs/crates/service-api/bcs-service-api/src/port/mod.rs
+  h_45bbed694cc8b0 13,63-66
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/dispatch.rs
+  h_45bbed694cc8b0 71-94,179-180,269-620,633-638
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/mod.rs
+  h_45bbed694cc8b0 23-26,28-29,31,77-82,131-133,137-149,617-619
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/queued_runtime.rs
+  h_45bbed694cc8b0 36-41,44,53-64,67-68,71,74
+apps/bcs/crates/services/bcs-message-flow/src/cli_chat_a2a_gray_delivery.rs
+  h_45bbed694cc8b0 1-133
+apps/bcs/crates/services/bcs-message-flow/src/cli_chat_a2a_gray_policy.rs
+  h_45bbed694cc8b0 1-507
+apps/bcs/crates/services/bcs-message-flow/src/delivery_runtime.rs
+  h_45bbed694cc8b0 466-495,659-665,775,779-782
+apps/bcs/crates/services/bcs-message-flow/src/delivery_runtime/caller_dispatch.rs
+  h_45bbed694cc8b0 144
+apps/bcs/crates/services/bcs-message-flow/src/lib.rs
+  h_45bbed694cc8b0 3-4,111-112
+apps/bcs/crates/services/bcs-message-flow/src/queued_group.rs
+  h_45bbed694cc8b0 161-163,174-176,195-204,383-398,513-523,965,980
+apps/bcs/crates/services/bcs-message-flow/tests/caller_p2c_e2e_contract.rs
+  h_45bbed694cc8b0 95
+apps/bcs/crates/services/bcs-message-flow/tests/cases/caller_protected_dispatch_runtime_contract.rs
+  h_45bbed694cc8b0 149
+apps/bcs/crates/services/bcs-message-flow/tests/cases/caller_required_routes_gate.rs
+  h_45bbed694cc8b0 79
+apps/bcs/crates/services/bcs-message-flow/tests/cases/contract_a2a_chat.rs
+  h_45bbed694cc8b0 777-778
+apps/bcs/crates/services/bcs-message-flow/tests/cases/contract_a2a_chat/cli_chat_a2a_gray.rs
+  h_45bbed694cc8b0 1-982
+apps/bcs/crates/services/bcs-message-flow/tests/cases/delivery_runtime.rs
+  h_45bbed694cc8b0 103
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eccdd5fbb776ae24658f3b0ff21fabdc945002cd",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+apps/frontend-nextgen/src/internal/knowledge/README.md
+  s_37bd2460cd6230::t_3e02482512f3ac 10-13
+apps/frontend-nextgen/test/internal/knowledge/catalogRefreshFeedback.test.tsx
+  s_37bd2460cd6230::t_5b16db1b5354d3 1-10,13-81
+  s_37bd2460cd6230::t_bf09be6eb632d7 11
+  s_37bd2460cd6230::t_8e745bbc6cfd7f 12
+apps/frontend-nextgen/src/internal/knowledge/pages/KnowledgeListPage.tsx
+  s_37bd2460cd6230::t_3e02482512f3ac 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "800087c56ff3c9c459d415f28444ec7d64ca0eeb",
+  "prompts": {},
+  "sessions": {
+    "s_37bd2460cd6230": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f1e-badc-7b03-880b-8229e76f3859",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  }
+}

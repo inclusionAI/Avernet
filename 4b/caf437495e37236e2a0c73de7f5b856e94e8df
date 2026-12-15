@@ -1,0 +1,43 @@
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/observers.rs
+  s_6aafd787ef7eb3::t_36c6f396b98dde 68-69
+  s_6aafd787ef7eb3::t_e78c0a4f797b91 99
+  s_6aafd787ef7eb3::t_3b7f49b0222872 1-50,52-58,60-67,70-98,100-101
+  s_6aafd787ef7eb3::t_57d5a8aed1db8b 51
+  s_6aafd787ef7eb3::t_111386282a9624 59
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/runner.rs
+  s_6aafd787ef7eb3::t_578bd9f092f2c6 14
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/direct.rs
+  s_6aafd787ef7eb3::t_53dc5dcb42c4be 146-147
+  s_6aafd787ef7eb3::t_c5d2261914ef7c 169-171
+  s_6aafd787ef7eb3::t_c269fc78801cea 167
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/assembly.rs
+  s_6aafd787ef7eb3::t_a2cc4130d7d147 309-311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4bcaf437495e37236e2a0c73de7f5b856e94e8df",
+  "prompts": {},
+  "sessions": {
+    "s_6aafd787ef7eb3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "7168f624-b236-4a7a-b330-94ff70ff9eeb",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_111386282a9624": 4,
+    "t_36c6f396b98dde": 4,
+    "t_3b7f49b0222872": 4,
+    "t_53dc5dcb42c4be": 4,
+    "t_578bd9f092f2c6": 4,
+    "t_57d5a8aed1db8b": 4,
+    "t_a2cc4130d7d147": 4,
+    "t_c269fc78801cea": 4,
+    "t_c5d2261914ef7c": 4,
+    "t_e78c0a4f797b91": 4
+  }
+}

@@ -1,0 +1,62 @@
+apps/evolverun/clawweb/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 3-10,24-30,33-37,44-51,83,86-89,91,104-109,113-115,117,122-149,153-245,249-261,265-270,273,275-276,279-290
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-composition.test.ts
+  h_5f06d4d8b4bdd5 183
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.test.ts
+  h_5f06d4d8b4bdd5 5,9-12,22-24,29-31,53-54,75-76,79-80,84,86-87,89-99,103-109,112-115,129-130,134-142,148,153-154,217-226,237-249,254,459,466,469-472,475,507-509,516-519,522,526-528,532,535,537,541,558-567,573,576,632,654-655,657-659,665-666,669-676,683-701,706,710-902
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-launch-evidence-wiring.test.ts
+  h_5f06d4d8b4bdd5 6,25-29,47-49,61,63,65,69,90
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-launch-proof.test.ts
+  h_5f06d4d8b4bdd5 1-120
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-logging.test.ts
+  h_5f06d4d8b4bdd5 16-18,79,100,104
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-owner-message.test.ts
+  h_5f06d4d8b4bdd5 1-79
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-retry-grant.test.ts
+  h_5f06d4d8b4bdd5 1-149
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-runtime.test.ts
+  h_5f06d4d8b4bdd5 21-22,31-34,37-67,71-72,82-87
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-transport.test.ts
+  h_5f06d4d8b4bdd5 1-196
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 3,480-481,483,929
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/pack-security.ts
+  h_5f06d4d8b4bdd5 139
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/private/config-mist-runtime.ts
+  h_5f06d4d8b4bdd5 12,43,118
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/index.ts
+  h_5f06d4d8b4bdd5 124-125,148-149
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/runs-router.ts
+  h_5f06d4d8b4bdd5 14-15,20-21
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-composition.ts
+  h_5f06d4d8b4bdd5 1-28
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-launch-proof.ts
+  h_5f06d4d8b4bdd5 1-152
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-owner-message.ts
+  h_5f06d4d8b4bdd5 1-40
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-retry-grant.ts
+  h_5f06d4d8b4bdd5 1-127
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-runtime.ts
+  h_5f06d4d8b4bdd5 17,20,35-81,85,95-104,109,127,144,147-155,158-165,170,176-178,185-188,229-232
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-transport.ts
+  h_5f06d4d8b4bdd5 1-2,10-16,18-19,23,36-37,40-54,70,72-73,77-107,109,131-135,147,173,181-182,192-194,197,200,202-208,211,216-229
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/App.tsx
+  h_5f06d4d8b4bdd5 177
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/run-archives-security.test.ts
+  h_5f06d4d8b4bdd5 17-26,43-44,59-82,86-90,147-181
+apps/evolverun/clawweb/internal/modules/archive/server/routes/run-archive-recovery-visibility.ts
+  h_5f06d4d8b4bdd5 1-85
+apps/evolverun/clawweb/internal/modules/archive/server/routes/run-archives.ts
+  h_5f06d4d8b4bdd5 22,159-165,177,180,308,310,324,518
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e05ff3b9bf9cf1b839f0944528dbf63cd2617ecc",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

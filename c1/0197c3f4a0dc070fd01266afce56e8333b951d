@@ -1,0 +1,29 @@
+.github/workflows/unit-tests.yml
+  s_447b7b53283788::t_41846d852f599a 121-150,292-317
+apps/bcs/api-contracts/README.md
+  s_447b7b53283788::t_25790ca8b63312 94-97
+apps/bcs/crates/services/bcs-bot-store/tests/directed_writer_mysql.rs
+  s_447b7b53283788::t_ee95a029cd64b0 1-194
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_447b7b53283788::t_a29cf1ded924e7 257-260,272-277
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/transaction.rs
+  s_447b7b53283788::t_0f8a97def3f5b7 6-7,12,17,95-129
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_mysql.rs
+  s_447b7b53283788::t_ac41c1b35e8724 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c10197c3f4a0dc070fd01266afce56e8333b951d",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

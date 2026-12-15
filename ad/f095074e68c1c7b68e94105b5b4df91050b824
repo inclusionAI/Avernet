@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 16
+apps/evolverun/clawweb/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 3-4,15-21,29-30,35-64,120-121,130-132,136-142,147,149
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/database-init.test.ts
+  h_5f06d4d8b4bdd5 20,23
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.test.ts
+  h_5f06d4d8b4bdd5 28,76,79,87,90,144,178-182,228,275,285-286,367-372,413-414,419,422,425,431,433,450-451,453-464,467-470,472-473,475,483,488-489,492-493,498,500-503,506,508,511-521,523-530,532,556,559
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/database-init.ts
+  h_5f06d4d8b4bdd5 7
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 980
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-runtime.ts
+  h_5f06d4d8b4bdd5 1,5,12-13,15,81,83-88,95-100,125,133
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_5f06d4d8b4bdd5 236-251
+apps/evolverun/clawweb/scripts/ci/tests/run-recovery-contract.test.mjs
+  h_5f06d4d8b4bdd5 31,54,80,82,89,91-102,104,107,136,138-141,144,147-150,153-158,169,173
+apps/evolverun/clawweb/scripts/ci/verify_clawweb_workspace.mjs
+  h_5f06d4d8b4bdd5 216,232,234-243,254,256,259-261,264,270,332-336,350,356-358,360-362,364,366-370,381-382,384-386,388-397,399-400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "adf095074e68c1c7b68e94105b5b4df91050b824",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
