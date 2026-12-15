@@ -6,6 +6,60 @@ use bcs_service_api::{ProviderCredentialRepoPort,ProviderRepoPort};
 use bcs_service_api::port::repo::a2a_bot::*;
 
 #[tokio::test]
+async fn plugin_chat_gateway_keeps_websocket_and_revalidates_frozen_owner() {
+    use bcs_bot_store::provider::MemoryBotProviderStore;
+    use bcs_service_api::{
+        BotCapabilities, bot_provider::{BotConnectionMode, BotProviderRecord},
+        port::repo::bot_provider::BotProviderRepoPort,
+        types::{a2a::{ChatRoute, FrozenGateway}, a2a_auth::CHAT_GATEWAY},
+    };
+    let fixture = fixture().await;
+    let id = "plugin-bot";
+    let metadata = Arc::new(MemoryBotProviderStore::new(fixture.bots.clone(), fixture.store.clone()));
+    metadata.create_provider_bot(BotProviderRecord {
+        bot_uuid: id.into(), provider_id: fixture.provider_id.clone(), provider_bot_ref: "ref".into(),
+        connection_mode: BotConnectionMode::Plugin, webhook_url: None, is_deleted: false,
+    }, BotCapabilities::default(), "alice", "plugin-session").await.unwrap();
+    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
+    bcs_db_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
+    let registry = BotCore::with_provider_repos(fixture.bots.clone(), fixture.store.clone(),
+        fixture.store.clone(), fixture.store.clone()).with_bot_provider_repo(metadata)
+        .with_a2a_cards(Arc::new(DbA2aBotStore::sqlite(db.clone(), "test".into())));
+    let url = "https://gateway.example.org/a2a/agents/plugin-bot";
+    let route = ChatRoute::Gateway { url: url.into() };
+    assert!(matches!(registry.resolve_chat_target(id, &route, "").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
+    let card = json!({"capabilities":{"streaming":true},"supportedInterfaces":[
+        {"url":url,"protocolBinding":"JSONRPC","protocolVersion":"1.0"}
+    ]});
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_bots (bot_uuid, env, name, provider_id, provider_bot_ref, connection_mode, agent_card, agent_card_revision) VALUES (?, 'test', 'Plugin', ?, 'ref', 'plugin', ?, 3)",
+        vec![id.into(), fixture.provider_id.clone().into(), card.to_string().into()],
+    )).await.unwrap();
+    assert!(fixture.store.get_binding_by_bot_uuid(id).await.unwrap().is_none());
+    let selected = registry.resolve_chat_target(id, &route, "run").await.unwrap();
+    let BotDeliveryTarget::A2a { interface, provider_id, provider_bot_ref, credential_kind, bearer, card_revision, .. } = selected
+        else { panic!("expected gateway delivery") };
+    assert_eq!(provider_id, fixture.provider_id);
+    assert_eq!(provider_bot_ref, "ref");
+    assert_eq!(credential_kind, CHAT_GATEWAY);
+    assert!(bearer.expose_secret().is_empty());
+    assert_eq!(interface.url, url);
+    assert_eq!(card_revision, 3);
+    let frozen = ChatRoute::FrozenGateway(FrozenGateway { interface, card_revision, extensions: vec![] });
+    assert!(matches!(registry.resolve_chat_target(id, &ChatRoute::Legacy, "").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
+    assert!(matches!(registry.resolve_delivery_target(id).await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
+    assert!(!registry.has_enabled_provider_binding(id).await.unwrap());
+    db.execute(DbStatement::new("UPDATE bcs_bots SET provider_bot_ref='wrong'")).await.unwrap();
+    assert!(registry.resolve_chat_target(id, &route, "").await.is_err());
+    db.execute(DbStatement::new("UPDATE bcs_bots SET provider_bot_ref='ref', agent_card='{\"supportedInterfaces\":[]}'")).await.unwrap();
+    assert!(matches!(registry.resolve_chat_target(id, &route, "").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
+    assert!(matches!(registry.resolve_chat_target(id, &frozen, "").await.unwrap(),
+        BotDeliveryTarget::A2a { interface, .. } if interface.url == url));
+    fixture.store.update_provider_disabled(&fixture.provider_id, true, 5).await.unwrap();
+    assert!(registry.resolve_chat_target(id, &frozen, "").await.is_err());
+}
+
+#[tokio::test]
 async fn chat_gateway_only_uses_the_expected_interface_and_legacy_skips_card_reads() {
     use bcs_service_api::types::{a2a::ChatRoute, a2a_auth::CHAT_GATEWAY};
     let fixture = fixture().await;

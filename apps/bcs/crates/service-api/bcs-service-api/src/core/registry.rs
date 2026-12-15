@@ -353,6 +353,12 @@ pub trait BotRegistryCoreService: Send + Sync {
         Ok(self.resolve_delivery_target(bot_id).await?.is_gateway())
     }
 
+    async fn resolve_connector_target(
+        &self, _bot_id: &str, _policy: &bcs_domain::a2a::ConnectorA2aPolicy,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        Err(ServiceError::InternalError("connector A2A routing unavailable".into()))
+    }
+
     async fn resolve_chat_target(
         &self, bot_id: &str, route: &bcs_domain::a2a::ChatRoute, _run_id: &str,
     ) -> ServiceResult<BotDeliveryTarget> {
