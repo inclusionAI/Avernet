@@ -335,13 +335,7 @@ class OrmPublishRecordRepository(OrmConnectionMixin, PublishRecordRepository):
             )
             return False
 
-        claimed = dataclasses.replace(
-            current,
-            attempt_started_at=attempt_started_at,
-            publish_manual_retry_count=current.publish_manual_retry_count + 1,
-            publish_manual_retry_at=attempt_started_at,
-            publish_manual_retry_operator=modifier,
-        )
+        claimed = current.manual_attempt(attempt_started_at, modifier)
         values = {
             "extra_config": json.dumps(dataclasses.asdict(claimed), ensure_ascii=False),
             "gmt_modified": func.now(),

@@ -177,6 +177,7 @@ class TestRetryDevicePreconditions:
         svc._publish_record_repo.get_retry_state.return_value = (
             PublishRecordExtraConfig(device_uuid="dev-1")
         )
+        svc._publish_repo.get_by_id.return_value.publish_type = "CREATE"
         svc._drive_record_attempt = AsyncMock(return_value=True)
         await svc.retry_device(
             tenant="t",
@@ -196,7 +197,7 @@ class TestRetryDevicePreconditions:
         svc._publish_record_repo.get_retry_state.return_value = (
             PublishRecordExtraConfig(device_uuid="dev-1")
         )
-        svc._drive_record_attempt = AsyncMock(return_value=False)
+        svc._publish_repo.claim_failed_update.return_value = False
         with pytest.raises(ValueError, match="MANUAL_RETRY_EXHAUSTED"):
             await svc.retry_device(
                 tenant="t", publish_id=9, device_uuid="dev-1", operator="op"
@@ -251,28 +252,40 @@ class TestStageFailuresRecovered:
 
     def test_no_batches_is_not_recovered(self, env):
         svc = self._svc(batches=[], records=[])
-        assert svc._stage_failures_recovered(tenant="t", publish_id=9) is False
+        assert (
+            svc._records_to_resume(tenant="t", publish_id=9, publish_type="UPDATE")
+            is None
+        )
 
     def test_pending_batch_blocks(self, env):
         svc = self._svc(
             batches=[MagicMock(status="PENDING")],
             records=[_record(status="SUCCESS")],
         )
-        assert svc._stage_failures_recovered(tenant="t", publish_id=9) is False
+        assert (
+            svc._records_to_resume(tenant="t", publish_id=9, publish_type="UPDATE")
+            is None
+        )
 
     def test_cleanup_only_failures_count_as_recovered(self, env):
         svc = self._svc(
             batches=[MagicMock(status="COMPLETED")],
             records=[_record(status="FAILED", result_message=STAGE_CLEANUP_MESSAGE)],
         )
-        assert svc._stage_failures_recovered(tenant="t", publish_id=9) is True
+        assert (
+            svc._records_to_resume(tenant="t", publish_id=9, publish_type="UPDATE")
+            == []
+        )
 
     def test_real_failure_blocks(self, env):
         svc = self._svc(
             batches=[MagicMock(status="COMPLETED")],
             records=[_record(status="FAILED", result_message="prov boom")],
         )
-        assert svc._stage_failures_recovered(tenant="t", publish_id=9) is False
+        assert (
+            svc._records_to_resume(tenant="t", publish_id=9, publish_type="UPDATE")
+            is None
+        )
 
 
 class TestResolveReconcileTarget:

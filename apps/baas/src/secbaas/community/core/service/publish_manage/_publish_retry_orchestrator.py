@@ -25,7 +25,13 @@ from secbaas.community.api.publish_manage import (
     PublishType,
 )
 from secbaas.community.core.repository.publish_record import (
+    STAGE_CLEANUP_MESSAGE as STAGE_CLEANUP_MESSAGE,
+)
+from secbaas.community.core.repository.publish_record import (
     PublishRecordExtraConfig,
+)
+from secbaas.community.core.repository.publish_record import (
+    is_cleanup_record as is_cleanup_record,
 )
 from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.core.utils.provision_retry import (
@@ -538,25 +544,6 @@ class PublishAttemptOrchestrator:
 def _is_not_found(exc: Exception) -> bool:
     text = str(exc).lower()
     return "not_found" in text or "not found" in text
-
-
-# Records flipped to FAILED purely because their stage had already failed. They
-# keep the historical message below, which is also the fallback marker for rows
-# written before ``cleanup_reason`` existed.
-STAGE_CLEANUP_MESSAGE = "Publish marked as FAILED before this record could be processed"
-
-
-def is_cleanup_record(record: object) -> bool:
-    """Whether a record never actually ran and only inherited its stage's failure.
-
-    Such records must not count as real failures when deciding whether a failed
-    stage can be reconciled after the genuine failure has been recovered.
-    """
-    raw = getattr(record, "extra_config", None)
-    if isinstance(raw, dict) and raw.get("cleanup_reason"):
-        return True
-    message = getattr(record, "result_message", None) or ""
-    return message.strip() == STAGE_CLEANUP_MESSAGE
 
 
 def _is_usable_retry_state(state: object) -> bool:

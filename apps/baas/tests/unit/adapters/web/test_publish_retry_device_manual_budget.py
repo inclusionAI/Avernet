@@ -72,7 +72,7 @@ def _wire_retry_device(svc, *, manual_retry_count: int = 0) -> None:
         publish_retry_count=0,
         publish_manual_retry_count=manual_retry_count,
     )
-    svc._publish_record_repo.try_claim_manual_retry.return_value = True
+    svc._publish_repo.claim_failed_update.return_value = True
     svc._device_service.prepare_for_reprovision.return_value = True
     svc._device_service.update_device = AsyncMock(
         return_value=MagicMock(
@@ -84,6 +84,12 @@ def _wire_retry_device(svc, *, manual_retry_count: int = 0) -> None:
 @pytest.fixture
 def client():
     svc = _make_service()
+    svc._publish_record_repo.update_result_if_processing.return_value = True
+    svc._publish_record_repo.count_records_by_batch_id.return_value = {"FAILED": 1}
+    svc._publish_batch_repo.get_by_id.return_value = MagicMock(
+        status="RUNNING", stage="GRAY"
+    )
+    svc._publish_batch_repo.list_by_publish_id.return_value = []
     app = FastAPI()
     app.include_router(router)
     for route in iter_api_routes(app):
@@ -104,7 +110,7 @@ class TestRetryDeviceOnZeroAutoBudgetBot:
         assert resp.status_code == 200, resp.text
         assert resp.json()["data"]["result_status"] == "PROCESSING"
 
-    def test_failed_attempt_does_not_finalise_the_record(self, client):
+    def test_failed_attempt_settles_without_consuming_auto_budget(self, client):
         tc, svc = client
         _wire_retry_device(svc)
 
@@ -112,7 +118,12 @@ class TestRetryDeviceOnZeroAutoBudgetBot:
             resp = tc.post(_url(), params={"tenant": "team_claw"}, json=_body())
 
         assert resp.status_code == 200, resp.text
-        svc._publish_record_repo.update_result.assert_not_called()
+        svc._publish_record_repo.try_claim_retry.assert_not_called()
+        svc._publish_repo.claim_failed_update.assert_called_once()
+        settled = svc._publish_record_repo.update_result_if_processing.call_args_list
+        assert len(settled) == 1
+        assert all(call.kwargs["result_status"] == "FAILED" for call in settled)
+        assert svc._publish_repo.update_status.call_args.kwargs["status"] == "FAILED"
 
     def test_exhausted_manual_budget_is_a_409_without_expiry_claim(self, client):
         tc, svc = client
@@ -170,7 +181,7 @@ def _wire_retry_failed(svc, devices: list[tuple[str, int]]) -> None:
             provider_device_id=None,
         )
     )
-    svc._publish_record_repo.try_claim_manual_retry.return_value = True
+    svc._publish_repo.claim_failed_update.return_value = True
     svc._device_service.prepare_for_reprovision.return_value = True
     svc._device_service.update_device = AsyncMock(
         return_value=MagicMock(
@@ -192,7 +203,7 @@ class TestRetryFailedDevicesOnZeroAutoBudgetBot:
         assert data["accepted_count"] == 2
         assert data["skipped_count"] == 0
 
-    def test_one_failed_attempt_does_not_finalise_any_record(self, client):
+    def test_failed_attempts_settle_after_bulk_claim(self, client):
         tc, svc = client
         _wire_retry_failed(svc, [("DEVICE-a", 0), ("DEVICE-b", 1)])
 
@@ -200,7 +211,12 @@ class TestRetryFailedDevicesOnZeroAutoBudgetBot:
             resp = tc.post(_bulk_url(), params={"tenant": "team_claw"}, json=_body())
 
         assert resp.status_code == 200, resp.text
-        svc._publish_record_repo.update_result.assert_not_called()
+        svc._publish_record_repo.try_claim_retry.assert_not_called()
+        svc._publish_repo.claim_failed_update.assert_called_once()
+        settled = svc._publish_record_repo.update_result_if_processing.call_args_list
+        assert len(settled) == 2
+        assert all(call.kwargs["result_status"] == "FAILED" for call in settled)
+        assert svc._publish_repo.update_status.call_args.kwargs["status"] == "FAILED"
 
     def test_device_at_manual_cap_is_skipped_not_fatal(self, client):
         """A device at its manual cap is reported skipped; the others proceed."""
