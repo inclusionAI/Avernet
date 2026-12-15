@@ -9,7 +9,7 @@ export interface UseBotSkillsResult {
   skills: BotSkillView[];
   isLoading: boolean;
   error?: string | null;
-  loadSkills: () => Promise<BotSkillView[]>;
+  loadSkills: (options?: { forceRefresh?: boolean }) => Promise<BotSkillView[]>;
 }
 
 export function useBotSkills(
@@ -33,17 +33,17 @@ export function useBotSkills(
     return () => { currentKey.current = ''; };
   }, [key]);
 
-  const loadSkills = useCallback(() => {
+  const loadSkills = useCallback((options?: { forceRefresh?: boolean }) => {
     if (!bot || bot.isFriendBot || !bot.chatable || !userId) return Promise.resolve([]);
     if (pending.current?.key === key) return pending.current.promise;
-    if (!autoLoad && cached.current?.key === key && cached.current.expiresAt > Date.now()) {
+    if (!options?.forceRefresh && !autoLoad && cached.current?.key === key && cached.current.expiresAt > Date.now()) {
       setError(null);
       return Promise.resolve(cached.current.skills);
     }
     setIsLoading(true);
     setError(null);
     const promise = botSkillService
-      .listAllActiveSkills(bot, userId)
+      .listCommandSkills(bot, userId)
       .then((res) => {
         if (currentKey.current !== key) return [];
         if (res.ok) {
