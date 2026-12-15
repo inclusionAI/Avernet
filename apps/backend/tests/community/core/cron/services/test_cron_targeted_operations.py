@@ -55,6 +55,7 @@ def service(*, caller=False, provider="baas", devices=("instance-a", "instance-b
         MagicMock(),
         bindings,
         MagicMock(),
+        MagicMock(),
     )
 
 

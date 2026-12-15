@@ -575,3 +575,12 @@ Bot repository writes receive BotKnowledgePersistenceEffects; disabled effects
 preserve the original session path. Enabled effects append one immutable source
 task in the same explicit transaction. The policy repository stores only each
 KB's switch in common_config; it does not persist execution lanes or progress.
+
+### Metadata for explicit Bot pages
+
+`BotRepository.list_for_bot_pagination` is additive; existing page APIs keep
+historical caps, ordering and enrichment. See its protocol for complete
+owner/collaborator scope, exact single-Bot filters and deterministic ordering.
+It returns metadata only and propagates query failures; consumers own static
+eligibility and page slicing before runtime work. Cron and Notify do not share
+eligibility or redefine old task totals.
