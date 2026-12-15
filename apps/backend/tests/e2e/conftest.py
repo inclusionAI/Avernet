@@ -11,8 +11,9 @@ import pytest
 
 from tests.community.framework.fixtures import app_with_testing_modules, world  # noqa: F401
 
-_ROOT_E2E_DIR = str(Path(__file__).resolve().parents[4] / "tests" / "e2e")
-if _ROOT_E2E_DIR not in sys.path:
+if (
+    _ROOT_E2E_DIR := str(Path(__file__).resolve().parents[4] / "tests" / "e2e")
+) not in sys.path:
     sys.path.insert(0, _ROOT_E2E_DIR)
 
 from avernet_e2e.plugin import (
@@ -22,7 +23,7 @@ from avernet_e2e.plugin import (
     sim_api,
 )
 from avernet_e2e.recorder import AssertionRecord
-from avernet_e2e.sim_client import BotAuthorizationRequired
+from avernet_e2e.sim_client import BotAuthorizationRequired, ensure_owner_baseline_bot
 
 from tests.e2e.task_projection_fixtures import (  # noqa: F401
     completed_collaboration,
@@ -83,18 +84,7 @@ def bot_path(sim_api, e2e_recorder):
 
 @pytest.fixture
 def golden_bot_path(request, sim_api, e2e_recorder):
-    """Do not create an undeletable first Bot for a Golden Journey."""
-    status, envelope = sim_api.request(
-        "GET",
-        "/openapi/v1/bots",
-        query={"user_id": sim_api.staff_id, "page_size": 1},
-    )
-    assert status == 200, f"Bot baseline inventory returned HTTP {status}"
-    if not envelope["data"]["items"]:
-        e2e_recorder.mark_blocked(
-            "A baseline Bot must exist before this disposable journey"
-        )
-        pytest.skip("Backend protects the owner's first Bot from deletion")
+    ensure_owner_baseline_bot(sim_api, e2e_recorder)
     return request.getfixturevalue("bot_path")
 
 
