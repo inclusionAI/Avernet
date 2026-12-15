@@ -561,6 +561,138 @@ check_prerequisites() {
     return 0
 }
 
+# Detached launch workers own only gateways created by this attempt. Reused
+# gateways never enter the shell job table and are not rolled back on failure.
+start_detached_bots_parallel() {
+    local temp_dir
+    temp_dir="$(mktemp -d)" || return 1
+    local spec bot_id profile port profile_source i rc=0 status
+    trap 'exit 143' TERM
+    trap 'exit 130' INT
+    trap 'cleanup_detached_bot_workers' EXIT
+    _detached_bot_temp="$temp_dir"
+    _detached_bot_workers=()
+    for i in "${!bot_start_specs[@]}"; do
+        spec="${bot_start_specs[$i]}"
+        IFS=':' read -r bot_id profile port profile_source <<< "$spec"
+        (
+            set -m
+            trap 'exit 143' TERM
+            trap 'exit 130' INT
+            trap 'owned=$(jobs -pr); for p in $owned; do terminate_detached_process_group "$p"; done; [ -z "$owned" ] || wait $owned 2>/dev/null || true' EXIT
+            status=0
+            start_openclaw "$bot_id" "$profile" "$port" "$LOG_DIR/${bot_id}.log" "$profile_source" > "$temp_dir/$i.pid" || status=$?
+            jobs -pr > "$temp_dir/$i.owned"
+            if [ "$status" -eq 0 ]; then
+                trap - EXIT
+            fi
+            exit "$status"
+        ) > "$temp_dir/$i.log" 2>&1 &
+        _detached_bot_workers+=("$!")
+    done
+    # Reap every worker, even after a sibling fails, then replay in bot order.
+    for i in "${!_detached_bot_workers[@]}"; do
+        status=0
+        wait "${_detached_bot_workers[$i]}" || status=$?
+        cat "$temp_dir/$i.log"
+        if [ "$status" -ne 0 ]; then
+            fail "${bot_start_specs[$i]} start failed (exit=$status)"
+            rc=1
+        fi
+        printf -v "BOT$((i + 1))_PID" '%s' "$(cat "$temp_dir/$i.pid" 2>/dev/null)"
+    done
+    if [ "$rc" -eq 0 ]; then
+        trap - EXIT INT TERM
+        rm -rf "$temp_dir"
+        _detached_bot_temp=""
+    else
+        cleanup_detached_bot_workers
+        trap - EXIT INT TERM
+    fi
+    return "$rc"
+}
+
+terminate_detached_process_group() {
+    local root_pid="$1"
+    [ -n "$root_pid" ] || return 0
+    local self_pgid pid_pgid target_pgid="" desc_pids="" pid attempt alive
+    self_pgid="$({ ps -o pgid= -p "$$" 2>/dev/null || true; } | tr -d ' ')"
+    pid_pgid="$({ ps -o pgid= -p "$root_pid" 2>/dev/null || true; } | tr -d ' ')"
+    if [ -n "$pid_pgid" ] && [ "$pid_pgid" != "$self_pgid" ]; then
+        target_pgid="$pid_pgid"
+    elif [ "$root_pid" != "$self_pgid" ]; then
+        # Under `set -m`, the launcher's PID is also its process group ID even
+        # if the launcher itself already exited after respawning a child.
+        target_pgid="$root_pid"
+    fi
+    desc_pids="$({ ps -eo pid=,ppid= 2>/dev/null || true; } | awk -v root="$root_pid" '
+        { children[$2] = children[$2] " " $1 }
+        END {
+            n = 1; queue[1] = root
+            for (i = 1; i <= n; i++) {
+                p = queue[i]
+                print p
+                split(children[p], arr, " ")
+                for (j in arr) {
+                    if (arr[j] != "") queue[++n] = arr[j]
+                }
+            }
+        }
+    ')"
+    if [ -n "$target_pgid" ]; then
+        kill -TERM -- "-$target_pgid" 2>/dev/null || true
+    fi
+    for pid in $desc_pids; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        alive=0
+        if [ -n "$target_pgid" ] && kill -0 -- "-$target_pgid" 2>/dev/null; then
+            alive=1
+        else
+            for pid in $desc_pids; do
+                if kill -0 "$pid" 2>/dev/null; then
+                    alive=1
+                    break
+                fi
+            done
+        fi
+        [ "$alive" -eq 0 ] && break
+        sleep 0.05
+    done
+    if [ -n "$target_pgid" ]; then
+        kill -KILL -- "-$target_pgid" 2>/dev/null || true
+    fi
+    for pid in $desc_pids; do
+        kill -KILL "$pid" 2>/dev/null || true
+    done
+}
+
+cleanup_detached_bot_workers() {
+    local pid file
+    for pid in "${_detached_bot_workers[@]}"; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for pid in "${_detached_bot_workers[@]}"; do
+        wait "$pid" 2>/dev/null || true
+    done
+    for file in "$_detached_bot_temp"/*.owned; do
+        [ -f "$file" ] || continue
+        while read -r pid; do
+            [ -n "$pid" ] || continue
+            terminate_detached_process_group "$pid"
+        done < "$file"
+    done
+    # When invoked as a full stack launcher, also stop the BCS server this
+    # attempt created. Reused servers and start-bots have no owned BCS_PID.
+    if [ -n "${BCS_PID:-}" ]; then
+        terminate_detached_process_group "$BCS_PID"
+        wait "$BCS_PID" 2>/dev/null || true
+    fi
+    rm -rf "$_detached_bot_temp"
+    _detached_bot_temp=""
+}
+
 # ============================================================================
 # Main
 # ============================================================================
@@ -678,7 +810,7 @@ case "${1:-start}" in
 
         echo ""
         if [ "$BCS_BOTS_DETACHED" = "1" ]; then
-            info "Starting OpenClaw bots..."
+            info "Starting OpenClaw bots (parallel, detached)..."
         else
             info "Starting OpenClaw bots (parallel)..."
         fi
@@ -692,19 +824,7 @@ case "${1:-start}" in
         )
 
         if [ "$BCS_BOTS_DETACHED" = "1" ]; then
-            _bot_pids=()
-            for spec in "${bot_start_specs[@]}"; do
-                IFS=':' read -r bot_id profile port profile_source <<< "$spec"
-                start_openclaw "$bot_id" "$profile" "$port" "$LOG_DIR/${bot_id}.log" "$profile_source" > /dev/null || exit 1
-                _bot_pids+=("$START_OPENCLAW_PID")
-            done
-
-            BOT1_PID="${_bot_pids[0]}"
-            BOT2_PID="${_bot_pids[1]}"
-            BOT3_PID="${_bot_pids[2]}"
-            BOT4_PID="${_bot_pids[3]}"
-            BOT5_PID="${_bot_pids[4]}"
-            unset _bot_pids
+            start_detached_bots_parallel || exit 1
         else
             # Start all bots in parallel; each start_openclaw waits for its own
             # health check before returning, so they all progress concurrently.

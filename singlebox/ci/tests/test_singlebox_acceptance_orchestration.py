@@ -76,6 +76,11 @@ run_acceptance_smoke
         )
         assert result.returncode == 1, result.stdout + result.stderr
         assert (reports / "acceptance-junit.xml").is_file()
+        if 'collaboration_repair' in targets:
+            assert 'acceptance_serial_pytest: exit=1 elapsed=' in result.stdout
+        if 'bot_ownership_sync' in targets:
+            assert 'acceptance_owner_pytest: exit=1 elapsed=' in result.stdout
+            assert 'acceptance_junit_merge: exit=0 elapsed=' in result.stdout
 
 
 def test_owner_worker_default_and_bounds_are_applied_to_actual_pytest_argv(tmp_path):

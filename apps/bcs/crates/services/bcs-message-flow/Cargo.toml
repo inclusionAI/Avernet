@@ -23,7 +23,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
-regex = { workspace = true }
 tokio = { workspace = true }
 
 bcs-domain = { workspace = true }

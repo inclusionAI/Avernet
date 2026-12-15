@@ -25,7 +25,6 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use regex::Regex;
 use tracing::{debug, info, warn};
 
 const MSG_LOG_TARGET: &str = "bcs_message";
@@ -187,18 +186,12 @@ impl TryFrom<&RouteSelectorWire> for RouteSelector {
 
 /// In-memory implementation of RoutingCoreService.
 #[derive(Debug)]
-pub struct MessageRouter {
-    /// Regex for @mentions.
-    mention_regex: Regex,
-}
+pub struct MessageRouter;
 
 impl MessageRouter {
     /// Create a new message router.
     pub fn new() -> Self {
-        Self {
-            mention_regex: Regex::new(r"@([-\w\p{Unified_Ideograph}:]+)")
-                .expect("Invalid mention regex"),
-        }
+        Self
     }
 }
 
@@ -216,24 +209,17 @@ impl RoutingCoreService for MessageRouter {
         message: &str,
         sender_bot_id: Option<&str>,
     ) -> RoutingDecision {
-        // Check for @ALL
-        let has_all = self.has_all_mention(message);
-
-        // Extract all @mentions from anywhere in the message.
-        let mentions: Vec<&str> = self
-            .mention_regex
-            .captures_iter(message)
-            .filter_map(|cap| cap.get(1).map(|m| m.as_str()))
-            .collect();
-
-        // Generate cleaned message with @ symbols removed (e.g. "@张三" → "张三")
-        let cleaned_message = self.mention_regex.replace_all(message, "$1").to_string();
+        // Parse @ALL and participant @mentions; only their `@` is removed
+        // from the cleaned message (e.g. "@张三" → "张三"), email addresses
+        // and other `@` text stay verbatim.
+        let ParsedMentions { has_all, resolved: valid_mentions, cleaned_message } =
+            parse_mentions(session, message);
 
         let preview = truncate_preview(message, 50);
         debug!(
             target: MSG_LOG_TARGET,
             group_id = %session.id,
-            raw_mentions = ?mentions,
+            mentions = ?valid_mentions,
             has_all = has_all,
             msg_preview = %preview,
             "routing mention parse"
@@ -251,10 +237,6 @@ impl RoutingCoreService for MessageRouter {
             participants = ?participant_names,
             "routing mention candidates"
         );
-
-        // Validate mentions against session participants (match by bot_uuid OR bot_name)
-        // Resolve to bot_uuid so downstream logic is consistent
-        let valid_mentions = self.resolve_mentions(session, message);
 
         // Build routing targets with delivery type
         // Rule: Exclude sender from targets, only route to Bot participants
@@ -595,28 +577,20 @@ impl RoutingCoreService for MessageRouter {
         let overlay_map: HashMap<&str, &RouteParticipantOverlay> =
             overlay.iter().map(|o| (o.bot_uuid.as_str(), o)).collect();
 
-        // Step 0: parse mentions and @ALL marker (mirrors `route()`).
-        let has_all = self.has_all_mention(message);
-        let raw_mentions: Vec<&str> = self
-            .mention_regex
-            .captures_iter(message)
-            .filter_map(|cap| cap.get(1).map(|m| m.as_str()))
-            .collect();
-        let cleaned_message = self.mention_regex.replace_all(message, "$1").to_string();
+        // Step 0/1: parse the @ALL marker and resolve participant mentions
+        // to bot_uuids (matches by bot_uuid OR bot_name, as in `route()`).
+        let ParsedMentions { has_all, resolved: resolved_mentions, cleaned_message } =
+            parse_mentions(session, message);
 
         let preview = truncate_preview(message, 50);
         debug!(
             target: MSG_LOG_TARGET,
             group_id = %session.id,
-            raw_mentions = ?raw_mentions,
+            mentions = ?resolved_mentions,
             has_all = has_all,
             msg_preview = %preview,
             "routing mention parse [overlay]"
         );
-
-        // Step 1: resolve mentions to bot_uuids using session participants
-        // (matches by bot_uuid OR bot_name, identical to legacy `route()`).
-        let resolved_mentions = self.resolve_mentions(session, message);
 
         // Step 2: classify mentions into Bot vs Human, dropping absent Humans.
         // We need both:
@@ -776,15 +750,9 @@ impl RoutingCoreService for MessageRouter {
 
         let overlay_map: HashMap<&str, &RouteParticipantOverlay> =
             overlay.iter().map(|o| (o.bot_uuid.as_str(), o)).collect();
-        let raw_mentions: Vec<&str> = self
-            .mention_regex
-            .captures_iter(message)
-            .filter_map(|cap| cap.get(1).map(|m| m.as_str()))
-            .collect();
-        let cleaned_message = self.mention_regex.replace_all(message, "$1").to_string();
-        let mentions: Vec<String> = raw_mentions
+        let ParsedMentions { resolved, cleaned_message, .. } = parse_mentions(session, message);
+        let mentions: Vec<String> = resolved
             .into_iter()
-            .filter_map(|m| session.get_participant(m).map(|p| p.bot_uuid.clone()))
             .filter(|uuid| {
                 overlay_map.get(uuid.as_str()).map_or(true, |row| {
                     row.actor_kind != ActorKind::Human
@@ -924,6 +892,7 @@ pub fn build_sender_route_decision(
 }
 
 mod mentions;
+use mentions::{ParsedMentions, parse_mentions};
 
 #[cfg(test)]
 mod tests;

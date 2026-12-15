@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
+use bcs_domain::mention::{self, MentionCandidate};
 use bcs_domain::{Attachment, MessageAudience, MessageVisibilityDomain, NewMessage, SenderType};
 use bcs_protocol::{
     Attachment as WireAttachment, BcsFrame, ChannelInfo, ChannelSource, RequestFrame,
@@ -40,7 +41,6 @@ use bcs_service_api::{
 };
 use chrono::{SecondsFormat, TimeZone, Utc};
 use futures::{StreamExt, stream};
-use regex::Regex;
 use serde_json::Value;
 use tracing::{info, warn, Instrument};
 

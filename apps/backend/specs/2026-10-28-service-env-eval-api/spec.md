@@ -45,7 +45,8 @@ succeeds, the endpoint creates one linked Quality task
 QualityTaskService service API. The task UUID uses an internally generated
 `biz_id`, so the same value can later drive publication-stage binding lookup. Its
 `ext` records the Backend `publish_id`, the returned BaaS `bot_uuid`,
-`baas_publish_id`, and the caller `operator`. The response adds
+`baas_publish_id`, and the caller `operator`. The task status is then updated to
+`rsi_env` before the response is returned. The response adds
 `quality_task_id` and `quality_task_uuid`.
 
 Missing/hidden Bot or publication, including cross-Bot/environment references,

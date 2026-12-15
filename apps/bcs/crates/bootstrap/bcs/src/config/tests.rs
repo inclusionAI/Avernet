@@ -1,4 +1,5 @@
 use super::*;
+use super::http::ProviderHttpConfig;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use super::validation::{validate_eventing_environment_policy, validate_loaded_config};

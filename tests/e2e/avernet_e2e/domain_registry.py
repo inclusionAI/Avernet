@@ -28,7 +28,11 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/openapi_v1/identity/",
         ),
         ("/api/identity", "/openapi/v1/bots/identity", "/openapi/v1/bots/{}/identity"),
-        ("backend-workspace-identity", "backend-legacy-identity"),
+        (
+            "backend-workspace-identity",
+            "backend-legacy-identity",
+            "backend-auth-golden",
+        ),
     ),
     "publication": (
         (
@@ -147,6 +151,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-external-skill-market",
             "backend-skill-center-reference-admission",
             "backend-capability-golden",
+            "backend-skill-center-golden",
+            "backend-c2-readback-golden",
         ),
     ),
     "skillsets": (
@@ -168,6 +174,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-local-skill-distribution",
             "backend-skill-center-reference-admission",
             "backend-capability-golden",
+            "backend-skill-center-golden",
+            "backend-c2-readback-golden",
         ),
     ),
     "skill-permissions": (
@@ -203,6 +211,8 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-legacy-skills",
             "backend-legacy-skillsets",
             "backend-skill-center-reference-admission",
+            "backend-skill-center-golden",
+            "backend-c2-readback-golden",
         ),
     ),
     "bots": (
@@ -244,7 +254,12 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/services/resources.py",
         ),
         ("/api/resources",),
-        ("backend-files", "backend-workspace-files", "backend-legacy-resources"),
+        (
+            "backend-files",
+            "backend-workspace-files",
+            "backend-legacy-resources",
+            "backend-c2-readback-golden",
+        ),
     ),
     "spaces": (
         (
@@ -256,7 +271,12 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/space_knowledge/",
         ),
         ("/api/spaces",),
-        ("backend-spaces", "backend-space-requests", "backend-legacy-spaces"),
+        (
+            "backend-spaces",
+            "backend-space-requests",
+            "backend-legacy-spaces",
+            "backend-auth-golden",
+        ),
     ),
     "mcp": (
         ("core/mcp/", "adapters/http/mcp/", "adapters/http/openapi_v1/mcp/"),
@@ -333,6 +353,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
         (
             "backend-manifest",
             "backend-manifest-golden",
+            "backend-auth-golden",
         ),
     ),
     "cli_tools": (

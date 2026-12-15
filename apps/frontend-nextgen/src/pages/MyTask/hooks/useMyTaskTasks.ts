@@ -4,6 +4,7 @@ import {
   listMyTasks,
   normalizeMyTaskPage,
   runtimeStatusesFromProductFilter,
+  type MyTaskSortBy,
 } from '@/services/myTask';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { UserTaskStatusFilter } from '../userTaskUtils';
@@ -12,7 +13,7 @@ import type { UserTaskStatusFilter } from '../userTaskUtils';
  * 我的任务列表查询 Hook：服务端分页 + 服务端状态过滤。
  * statusFilter 是产品态 Tab(all/DRAFTING/DEFINED/EXECUTING/REVIEWING/DONE/FAILED/CANCELLED),
  * 这里反查为后端运行时态集合(逗号分隔多值,SQL IN 过滤)。空集合(DRAFTING 等运行时不产生的状态)
- * 直接短路返回空,不查后端。状态/分页变化均触发重新查询。
+ * 直接短路返回空,不查后端。状态/分页/排序/搜索变化均触发重新查询。
  */
 export function useMyTaskTasks(
   ownerUserId: string,
@@ -21,6 +22,7 @@ export function useMyTaskTasks(
   statusFilter: UserTaskStatusFilter,
   enabled = true,
   keyword = '',
+  sortBy: MyTaskSortBy = 'create_time',
 ) {
   const [taskRecords, setTaskRecords] = useState<TaskListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -57,12 +59,13 @@ export function useMyTaskTasks(
         page,
         page_size: pageSize,
         status: statusParam,
+        sort_by: sortBy,
       });
       if (requestId !== requestIdRef.current) return;
       if (isEnvelopeFailure(result) || !result.data) {
         throw new Error(result.message || '用户任务列表加载失败');
       }
-      const normalized = normalizeMyTaskPage(result.data, page, pageSize);
+      const normalized = normalizeMyTaskPage(result.data, page, pageSize, sortBy);
       setTaskRecords(normalized.items);
       setTotal(normalized.total);
     } catch (err) {
@@ -74,7 +77,7 @@ export function useMyTaskTasks(
     } finally {
       if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [enabled, keyword, ownerUserId, page, pageSize, statusFilter]);
+  }, [enabled, keyword, ownerUserId, page, pageSize, sortBy, statusFilter]);
 
   useEffect(() => {
     void refresh();
