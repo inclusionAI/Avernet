@@ -248,6 +248,12 @@ empty target, declare its key with `[]`; this applies independently to
 `capabilities.skills: []` preserves MCP, SkillSets/Default and market CLIs.
 `capabilities: {}` has no participating children and is also a no-op.
 
+Teclaw artifact ownership and file collection follow the same participation:
+omitted file categories remain engine-owned, including on provision; an apply
+with no participating categories emits no closing artifact. Explicit empty file
+targets remain platform-owned. The closing delivery uses compiled participation,
+so a later stored-document edit cannot broaden its scope.
+
 - `identity: []` clears configurable files by empty writes, preserving
   `MEMORY.md` and `IDENTITY.md` under the existing protection rules.
 - `resources: []` clears the unprotected workspace. Bot-source resources compile

@@ -1,9 +1,8 @@
 """What the teclaw composer reads from the managed-files store (W8).
 
-Two questions, one object. *Does the platform own this compose?* — yes for
-the closing redeliver of a manifest apply and for the first artifact of a
-bot that carries a manifest; no for a runtime edit and for another engine
-family. *What files does the platform hold for the bot?* — store-relative
+Two questions, one object. *Which file categories does the platform own?* —
+only those participating in the apply or the first provision declaration;
+none for a runtime edit or another engine family. *What files does the platform hold for the bot?* — store-relative
 refs from the store's listing, in the shapes the collector already yields, so
 the composer embeds them the way it embeds everything else.
 
@@ -18,6 +17,7 @@ the answer cannot change while the process runs. The collector's contract
 already anticipated this: it takes a reader and asks, and "a caller that wants
 every compose engine-owned passes a reader that says so".
 """
+
 from __future__ import annotations
 
 from typing import Callable, Collection
@@ -45,10 +45,10 @@ from agentclaw.community.core.config_compose.protocols import (
     ManagedFilesReader,
     PlatformOwnershipReader,
 )
+
 #: The engine family this store serves. The reader answers for it alone, so
 #: the collector never has to know which engine a compose is for.
 SERVED_ENGINE = "teclaw"
-
 
 
 class ManagedFilesComposeReader(PlatformOwnershipReader, ManagedFilesReader):
@@ -71,28 +71,26 @@ class ManagedFilesComposeReader(PlatformOwnershipReader, ManagedFilesReader):
 
     # ── PlatformOwnershipReader ──────────────────────────────────────────
 
-    def platform_owns(self, req: ComposeRequest) -> bool:
-        """Ownership follows the operation (engine contract §9.2).
+    def platform_owns(self, req: ComposeRequest, category: str | None = None) -> bool:
+        """Only participating file categories belong to the platform.
 
-        A manifest apply's closing redeliver is the platform's: it has just
-        written every category into its own state. The first artifact of a
-        new container is the platform's when the bot carries a manifest —
-        the creation job applied it before provisioning — and the engine's
-        for a bot created without one, so a template's own files are not
-        told to go. A runtime edit is always the engine's.
-
-        The occasion and the engine family are the whole of the answer. This
-        class *is* the platform-managed reading; a deployment that does not run
-        it is bound :class:`EngineOwnedComposeReader` instead, so there is no
-        mode left to consult here.
+        Closing delivery carries the compiled apply's participation, so a later
+        stored-document edit cannot change this artifact's scope. Provisioning
+        reads the stored declaration through the producer's narrow port. Runtime
+        edits and other engine families retain engine ownership. ``category=None``
+        asks whether any file category participates.
         """
-        if req.engine_type != SERVED_ENGINE:
+        if req.engine_type != SERVED_ENGINE or req.occasion is ComposeOccasion.RUNTIME:
             return False
-        if req.occasion is ComposeOccasion.MANIFEST_APPLY:
-            return True
-        if req.occasion is ComposeOccasion.PROVISION:
-            return self._declared().get(entity_id=req.entity_id, bot_id=req.bot_id) is not None
-        return False
+        categories = req.artifact_categories
+        if categories is None:
+            categories = req.memoized(
+                "declared_file_categories",
+                lambda: self._declared().declared_categories(
+                    entity_id=req.entity_id, bot_id=req.bot_id
+                ),
+            )
+        return bool(categories) if category is None else category in categories
 
     # ── ManagedFilesReader ───────────────────────────────────────────────
 
@@ -117,7 +115,9 @@ class ManagedFilesComposeReader(PlatformOwnershipReader, ManagedFilesReader):
             # ``teclaw`` and ``workspace`` are legal skill names, and a search
             # for ``/<name>/`` would match the layout's fixed segments first.
             root = f.ref_path[: len(f.ref_path) - len(f.rel_path)]
-            by_name.setdefault(f.name, f"{root}{WORKSPACE_NS}/{SKILLS_LOCAL_DIR}/{f.name}")
+            by_name.setdefault(
+                f.name, f"{root}{WORKSPACE_NS}/{SKILLS_LOCAL_DIR}/{f.name}"
+            )
         # ``scope="user"`` is the artifact's existing word for a per-bot,
         # user-supplied skill (``skillRef.scope`` admits ``shared`` | ``user``);
         # what is new is that the package now has a store address.
@@ -126,7 +126,9 @@ class ManagedFilesComposeReader(PlatformOwnershipReader, ManagedFilesReader):
             for name, prefix in sorted(by_name.items())
         ]
 
-    def skill_files(self, req: ComposeRequest, names: Collection[str]) -> list[CollectedFile]:
+    def skill_files(
+        self, req: ComposeRequest, names: Collection[str]
+    ) -> list[CollectedFile]:
         """The named packages' files, as resources refs.
 
         A local skill's files ride as resources refs under
@@ -135,7 +137,9 @@ class ManagedFilesComposeReader(PlatformOwnershipReader, ManagedFilesReader):
         """
         wanted = set(names)
         return [
-            self._as_file(f) for f in self._files(req, CATEGORY_SKILLS) if f.name in wanted
+            self._as_file(f)
+            for f in self._files(req, CATEGORY_SKILLS)
+            if f.name in wanted
         ]
 
     def _files(self, req: ComposeRequest, category: str) -> list[ManagedFile]:
@@ -167,7 +171,7 @@ class EngineOwnedComposeReader(PlatformOwnershipReader, ManagedFilesReader):
     re-examine.
     """
 
-    def platform_owns(self, req: ComposeRequest) -> bool:
+    def platform_owns(self, req: ComposeRequest, category: str | None = None) -> bool:
         return False
 
     def identity_files(self, req: ComposeRequest) -> list[CollectedFile]:

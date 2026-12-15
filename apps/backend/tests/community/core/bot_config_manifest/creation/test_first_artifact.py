@@ -126,13 +126,14 @@ manifest:
   resources:
     - path: data/kb/faq.md
       content: 'Q: ?'
-  skills:
-    - name: quality-check
-      source:
-        protocol: oss
-        bucket: "{OSS_BUCKET}"
-        key: "{_QC_KEY}"
-        auth: "{OSS_AUTH}"
+  capabilities:
+    skills:
+      - name: quality-check
+        source:
+          protocol: oss
+          bucket: "{OSS_BUCKET}"
+          key: "{_QC_KEY}"
+          auth: "{OSS_AUTH}"
 """
 _BASE = "teclaw/dev/bolt_data"
 _REF_ROOT = f"staff_{_OWNER}/{_BOT}_manifest/teclaw"
@@ -179,6 +180,15 @@ class _Manifests:
 
     def get(self, *, entity_id, bot_id):
         return type("R", (), {"document": self.document})()
+
+    def declared_categories(self, *, entity_id, bot_id):
+        from agentclaw.community.core.bot_config_manifest.services.config_manifest_service import (
+            BotConfigManifestService,
+        )
+
+        return BotConfigManifestService.declared_categories(
+            self, entity_id=entity_id, bot_id=bot_id
+        )
 
     def validate(self, *, document, active_engine, bot_type):
         import yaml
@@ -456,10 +466,9 @@ def test_resources_omitted_or_empty_before_the_first_artifact(world, declared):
 
     provisioner.provision(bot=dict(_RECORD), owner_id=_OWNER)
     artifact = baas.create_teclaw_bot.call_args.kwargs["config_artifact"]
-    assert artifact["ownership"]["resources"] == "platform"
+    assert artifact["ownership"]["resources"] == ("platform" if declared else "engine")
     if declared:
         assert artifact["resources"] == []
     else:
-        assert [ref["path"] for ref in artifact["resources"]] == [
-            f"{_REF_ROOT}/workspace/data/old.txt"
-        ]
+        assert artifact["resources"] == []
+        assert store.read(store.list(scope, category=CATEGORY_RESOURCES)[0]) == b"old"

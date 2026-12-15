@@ -15,6 +15,7 @@ So these tests name a class where they used to pass an argument, and the
 selection is tested where selection happens:
 ``tests/community/di/test_apply_engine_module_wiring.py``.
 """
+
 from __future__ import annotations
 
 import pytest
@@ -90,9 +91,7 @@ def test_arca_phases_are_the_strategys_own_table() -> None:
     ]
     for step in APPLY_ORDER:
         assert arca.phase_of(step) is _ARCA_PHASES[step.construct]
-    assert arca.steps_for(None) == tuple(
-        sorted(APPLY_ORDER, key=lambda s: s.position)
-    )
+    assert arca.steps_for(None) == tuple(sorted(APPLY_ORDER, key=lambda s: s.position))
     assert [s.construct for s in arca.steps_for(ApplyPhase.PRE_CONTAINER)] == [
         Section.SCRIPT
     ]
@@ -314,10 +313,11 @@ async def test_only_the_platform_shape_closes_an_apply() -> None:
         calls.append(ctx)
         return "note"
 
-    platform = TeclawPlatformDelivery(
-        ports=lambda: _ports("s"), redeliver=redeliver
-    )
-    assert await platform.finish(object(), object()) == "note"
+    platform = TeclawPlatformDelivery(ports=lambda: _ports("s"), redeliver=redeliver)
+    from tests.community.core.apply_engine._fakes import make_context
+    from tests.community.core.apply_engine.test_teclaw_delivery import _report
+
+    assert await platform.finish(make_context(), _report()) == "note"
     # Neither other strategy takes a redeliver at all, so neither can run one.
     assert await _device().finish(object(), object()) is None
     assert await _arca().finish(object(), object()) is None

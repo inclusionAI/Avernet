@@ -4,6 +4,7 @@ Verifies the concrete collector adapts each source service into the composer's
 container-view inputs: skill scope/name derivation, the MCP collect+merge loop,
 resource/identity mapping, and the engine_overrides default.
 """
+
 import tempfile
 import threading
 from pathlib import Path
@@ -67,7 +68,7 @@ class EngineOwnedFiles:
     that owns nothing is never asked for anyway.
     """
 
-    def platform_owns(self, req) -> bool:
+    def platform_owns(self, req, category=None) -> bool:
         return False
 
     def identity_files(self, req):
@@ -83,11 +84,17 @@ class EngineOwnedFiles:
         return []
 
 
-def _collector(*, skill_set_service=None, mcp_config_service=None,
-               resource_repository=None,
-               identity_service=None, channel_repo=None,
-               local_mcp_registry=None, managed_files_reader=None,
-               cli_tool_repository=None):
+def _collector(
+    *,
+    skill_set_service=None,
+    mcp_config_service=None,
+    resource_repository=None,
+    identity_service=None,
+    channel_repo=None,
+    local_mcp_registry=None,
+    managed_files_reader=None,
+    cli_tool_repository=None,
+):
     center_store = _ready_center_store()
     bot_repo = MagicMock()
     bot_repo.get_by_id_and_entity.return_value = {"bot_type": "service"}
@@ -131,8 +138,10 @@ def test_skills_emit_only_shared_local_skipped():
     svc = MagicMock()
     svc.get_active_skills.return_value = [
         {"git_path": "git://team/weather", "name": "weather"},
-        {"git_path": "local:///aidesktop/aidesktop_prod/bolt_data/staff_u1/bot7/openclaw/workspace/skills/skills-local/my-skill",
-         "name": "my-skill"},
+        {
+            "git_path": "local:///aidesktop/aidesktop_prod/bolt_data/staff_u1/bot7/openclaw/workspace/skills/skills-local/my-skill",
+            "name": "my-skill",
+        },
         {"git_path": "local://skills-local/teclaw-skill", "name": "teclaw-skill"},
     ]
     skills = _collector(skill_set_service=svc).skills(_req())
@@ -243,8 +252,10 @@ def test_local_skill_not_emitted_engine_owned():
     svc = MagicMock()
     svc.get_active_skills.return_value = [
         {"git_path": "git://team/weather", "name": "weather"},
-        {"git_path": "local:///aidesktop/aidesktop_prod/bolt_data/staff_u1/bot7/openclaw/workspace/skills/skills-local/my-skill",
-         "name": "my-skill"},
+        {
+            "git_path": "local:///aidesktop/aidesktop_prod/bolt_data/staff_u1/bot7/openclaw/workspace/skills/skills-local/my-skill",
+            "name": "my-skill",
+        },
     ]
     collector = ConfigComposerInputCollector(
         skill_set_service_factory=_factory_returning(svc),
@@ -259,7 +270,9 @@ def test_local_skill_not_emitted_engine_owned():
         managed_files_reader=EngineOwnedFiles(),
     )
     skills = collector.skills(
-        ComposeRequest(entity_id="staff_u1", bot_id="bot7", user_id="u1", engine_type="openclaw")
+        ComposeRequest(
+            entity_id="staff_u1", bot_id="bot7", user_id="u1", engine_type="openclaw"
+        )
     )
     assert len(skills) == 1
     assert skills[0].scope == "shared"
@@ -271,7 +284,8 @@ def test_local_skill_not_emitted_engine_owned():
 def test_mcps_run_collect_then_per_server_merge():
     svc = MagicMock()
     svc.collect_bot_active_mcps.return_value = [
-        {"server_code": "a"}, {"server_code": "b"}
+        {"server_code": "a"},
+        {"server_code": "b"},
     ]
     # Center carries both codes. A resolvable record is now a precondition for a
     # remote server: an empty lookup fails the compose (see the raise cases below).
@@ -301,12 +315,11 @@ def test_mcps_run_collect_then_per_server_merge():
     ] == {"url": "https://global.example.test/mcp"}
     assert mcp_cfg.get_user_unified_config.call_count == 2
     assert mcp_cfg.build_mcp_sync_payload.call_count == 2
-    assert mcp_cfg.build_mcp_sync_payload.call_args_list[0].kwargs[
-        "bot_override"
-    ] == {"url": "https://bot-a.example.test/mcp"}
+    assert mcp_cfg.build_mcp_sync_payload.call_args_list[0].kwargs["bot_override"] == {
+        "url": "https://bot-a.example.test/mcp"
+    }
     assert (
-        mcp_cfg.build_mcp_sync_payload.call_args_list[1].kwargs["bot_override"]
-        is None
+        mcp_cfg.build_mcp_sync_payload.call_args_list[1].kwargs["bot_override"] is None
     )
 
 
@@ -315,7 +328,8 @@ def test_whole_artifact_mcps_inherit_user_header_not_overridden_by_bot():
     svc = MagicMock()
     svc.collect_bot_active_mcps.return_value = [{"server_code": "mcp.weather"}]
     detail = {
-        "serverCode": "mcp.weather", "runMode": "REMOTE",
+        "serverCode": "mcp.weather",
+        "runMode": "REMOTE",
         "endpoints": [
             {"env": "PROD", "networkType": "OFFICE", "transportProtocol": "SSE"}
         ],
@@ -326,9 +340,7 @@ def test_whole_artifact_mcps_inherit_user_header_not_overridden_by_bot():
         "extra_config": {"headers": {"X-Trace": "on", "X-Region": "global"}}
     }
     bot_repo = MagicMock()
-    bot_repo.get_by_bot_and_server_code.return_value = {
-        "headers": {"x-region": "bot"}
-    }
+    bot_repo.get_by_bot_and_server_code.return_value = {"headers": {"x-region": "bot"}}
     center = MagicMock()
     center.get_mcp_detail.return_value = detail
     config = MCPConfigService(
@@ -344,7 +356,11 @@ def test_whole_artifact_mcps_inherit_user_header_not_overridden_by_bot():
     inputs = _collector(skill_set_service=svc, mcp_config_service=config).mcps(_req())
 
     assert len(inputs) == 1
-    assert inputs[0].headers == {"X-Trace": "on", "x-region": "bot", "X-TC-Bot-Id": "bot1"}
+    assert inputs[0].headers == {
+        "X-Trace": "on",
+        "x-region": "bot",
+        "X-TC-Bot-Id": "bot1",
+    }
 
 
 @pytest.mark.unit
@@ -480,9 +496,10 @@ def test_a_memoized_service_never_crosses_from_one_bot_to_another():
     collector.mcps(bot_b)
 
     assert factory.create.call_count == 2
-    assert [
-        call.kwargs["bot_id"] for call in factory.create.call_args_list
-    ] == ["botA", "botB"]
+    assert [call.kwargs["bot_id"] for call in factory.create.call_args_list] == [
+        "botA",
+        "botB",
+    ]
     # Bot B's second call reused bot B's service, not bot A's.
     services[0].collect_bot_active_mcps.assert_not_called()
     services[1].collect_bot_active_mcps.assert_called_once()
@@ -500,15 +517,15 @@ def test_mcps_reuse_the_set_the_request_already_carries():
     runs over them.
     """
     svc = MagicMock()
-    svc.mcp_center.get_mcp_detail.return_value = {
-        "runMode": "REMOTE", "endpoints": []
-    }
+    svc.mcp_center.get_mcp_detail.return_value = {"runMode": "REMOTE", "endpoints": []}
     mcp_cfg = MagicMock()
     mcp_cfg.build_mcp_sync_payload.return_value = ("kee", {}, "PROD", "http")
 
     inputs = _collector(skill_set_service=svc, mcp_config_service=mcp_cfg).mcps(
         ComposeRequest(
-            entity_id="staff_u1", bot_id="bot1", user_id="u1",
+            entity_id="staff_u1",
+            bot_id="bot1",
+            user_id="u1",
             engine_type="teclaw",
             effective_mcps=({"server_code": "a"}, {"server_code": "b"}),
         )
@@ -532,8 +549,11 @@ def test_an_empty_carried_set_is_not_a_missing_one():
 
     inputs = _collector(skill_set_service=svc).mcps(
         ComposeRequest(
-            entity_id="staff_u1", bot_id="bot1", user_id="u1",
-            engine_type="teclaw", effective_mcps=(),
+            entity_id="staff_u1",
+            bot_id="bot1",
+            user_id="u1",
+            engine_type="teclaw",
+            effective_mcps=(),
         )
     )
 
@@ -610,10 +630,15 @@ def test_mcps_resolve_stdio_launch_when_center_lookup_fails():
 _PER_ENGINE_HITL_CATALOG = {
     "hitl": {
         "stdioConfigs": [
-            {"engineType": "teclaw", "command": "python3",
-             "arguments": ["/usr/local/bin/teclaw_hitl_mcp_server.py"]},
-            {"command": "python3",
-             "arguments": ["/home/admin/hitl/hitl_mcp_server.py"]},
+            {
+                "engineType": "teclaw",
+                "command": "python3",
+                "arguments": ["/usr/local/bin/teclaw_hitl_mcp_server.py"],
+            },
+            {
+                "command": "python3",
+                "arguments": ["/home/admin/hitl/hitl_mcp_server.py"],
+            },
         ]
     }
 }
@@ -645,7 +670,9 @@ def test_mcps_pick_the_launch_instruction_for_this_engine(engine_type, expected_
         local_mcp_registry=_registry_over(_PER_ENGINE_HITL_CATALOG),
     ).mcps(_req(engine_type=engine_type))
 
-    assert inputs[0].stdio == StdioLaunch(command="python3", args=[expected_arg], env={})
+    assert inputs[0].stdio == StdioLaunch(
+        command="python3", args=[expected_arg], env={}
+    )
 
 
 @pytest.mark.unit
@@ -656,8 +683,11 @@ def test_mcps_never_borrow_another_engines_launch_instruction():
     catalog = {
         "hitl": {
             "stdioConfigs": [
-                {"engineType": "teclaw", "command": "python3",
-                 "arguments": ["/usr/local/bin/teclaw_hitl_mcp_server.py"]},
+                {
+                    "engineType": "teclaw",
+                    "command": "python3",
+                    "arguments": ["/usr/local/bin/teclaw_hitl_mcp_server.py"],
+                },
             ]
         }
     }
@@ -716,10 +746,18 @@ def test_mcps_center_remote_wins_over_colliding_registry_name():
     """
     inputs = _mcps_with(
         [{"server_code": "hitl"}],
-        center_detail={"serverCode": "hitl", "runMode": "REMOTE",
-                       "endpoints": [{"env": "PROD", "networkType": "INTERNET",
-                                      "transportProtocol": "STREAMABLE_HTTP",
-                                      "url": "https://byo.example/hitl"}]},
+        center_detail={
+            "serverCode": "hitl",
+            "runMode": "REMOTE",
+            "endpoints": [
+                {
+                    "env": "PROD",
+                    "networkType": "INTERNET",
+                    "transportProtocol": "STREAMABLE_HTTP",
+                    "url": "https://byo.example/hitl",
+                }
+            ],
+        },
         registry_catalog=_HITL_CATALOG,
     )
 
@@ -773,8 +811,11 @@ def test_mcps_fall_back_to_collected_stdio_configs_when_registry_empty():
     still resolves — the registry is the preferred source, not the only one."""
     inputs = _mcps_with(
         [{"server_code": "fs"}],
-        center_detail={"serverCode": "fs", "runMode": "LOCAL",
-                       "stdioConfigs": [{"command": "node", "arguments": ["/srv.js"]}]},
+        center_detail={
+            "serverCode": "fs",
+            "runMode": "LOCAL",
+            "stdioConfigs": [{"command": "node", "arguments": ["/srv.js"]}],
+        },
         registry_catalog={},
     )
 
@@ -794,9 +835,12 @@ def test_mcps_enrich_bare_association_with_center_endpoints():
         "serverCode": "dima",
         "runMode": "REMOTE",
         "endpoints": [
-            {"env": "PROD", "networkType": "INTRANET",
-             "transportProtocol": "STREAMABLE_HTTP",
-             "url": "https://dima.example/mcp"},
+            {
+                "env": "PROD",
+                "networkType": "INTRANET",
+                "transportProtocol": "STREAMABLE_HTTP",
+                "url": "https://dima.example/mcp",
+            },
         ],
     }
     mcp_cfg = MagicMock()
@@ -804,9 +848,12 @@ def test_mcps_enrich_bare_association_with_center_endpoints():
     inputs = _collector(skill_set_service=svc, mcp_config_service=mcp_cfg).mcps(_req())
     svc.mcp_center.get_mcp_detail.assert_called_once_with("dima")
     assert inputs[0].mcp_data["endpoints"] == [
-        {"env": "PROD", "networkType": "INTRANET",
-         "transportProtocol": "STREAMABLE_HTTP",
-         "url": "https://dima.example/mcp"},
+        {
+            "env": "PROD",
+            "networkType": "INTRANET",
+            "transportProtocol": "STREAMABLE_HTTP",
+            "url": "https://dima.example/mcp",
+        },
     ]
 
 
@@ -885,7 +932,9 @@ def test_mcps_preserve_local_fields_when_center_lacks_them():
         {"server_code": "d", "headers": {"x-ling-auth": "tok"}}
     ]
     svc.mcp_center.get_mcp_detail.return_value = {
-        "serverCode": "d", "runMode": "REMOTE", "endpoints": []
+        "serverCode": "d",
+        "runMode": "REMOTE",
+        "endpoints": [],
     }
     mcp_cfg = MagicMock()
     mcp_cfg.build_mcp_sync_payload.return_value = (None, {}, "PROD", None)
@@ -1123,12 +1172,11 @@ def test_mcps_carry_each_entrys_own_failure_through_the_fan_out():
 def test_mcps_local_server_still_survives_an_empty_lookup_beside_remote_peers():
     """The converse under concurrency: a local server with no Center record
     composes, while its remote siblings resolve normally in the same fan-out."""
+
     def lookup(server_code):
         return None if server_code == "hitl" else _remote(server_code)
 
-    inputs = _mcps_over(
-        ["a", "hitl", "b"], lookup, registry_catalog=_HITL_CATALOG
-    )
+    inputs = _mcps_over(["a", "hitl", "b"], lookup, registry_catalog=_HITL_CATALOG)
 
     assert [i.mcp_data["server_code"] for i in inputs] == ["a", "hitl", "b"]
     assert inputs[1].stdio is not None
@@ -1244,9 +1292,18 @@ def _channel_record(**kw):
             "card_template_key": "key-1",
         }
     base = dict(
-        id=1, type="dingding", description=None, identity_id="u1",
-        bind_bot_id="bot1", config=config, status="1", deleted=0,
-        gmt_create=None, gmt_modified=None, env="prod", stage=None,
+        id=1,
+        type="dingding",
+        description=None,
+        identity_id="u1",
+        bind_bot_id="bot1",
+        config=config,
+        status="1",
+        deleted=0,
+        gmt_create=None,
+        gmt_modified=None,
+        env="prod",
+        stage=None,
     )
     base.update(kw)
     return ChannelRecord(**base)
@@ -1274,10 +1331,10 @@ def test_engine_overrides_active_channel_maps_neutral_account():
     assert acct == {
         "client_id": "cid-1",
         "client_secret": "sec-1",
-        "robot_code": "cid-1",          # always == client_id (openclaw parity)
+        "robot_code": "cid-1",  # always == client_id (openclaw parity)
         "dm_policy": "open",
         "group_policy": "open",
-        "message_type": "markdown",     # enable_streaming_cards defaults False
+        "message_type": "markdown",  # enable_streaming_cards defaults False
         "enable_streaming_cards": False,
         "card_template_id": "tpl-1",
         "card_template_key": "key-1",
@@ -1289,27 +1346,33 @@ def test_engine_overrides_streaming_cards_robot_code_and_omitted_nulls():
     """message_type defaults to 'card' when streaming cards on; robot_code is
     always client_id (a stored robot_code is ignored, matching openclaw); and
     missing client_secret / empty card-template fields are omitted, never null."""
-    rec = _channel_record(config={
-        "client_id": "cid-1",  # no client_secret stored
-        "robot_code": "robot-9", "enable_streaming_cards": True,
-    })
+    rec = _channel_record(
+        config={
+            "client_id": "cid-1",  # no client_secret stored
+            "robot_code": "robot-9",
+            "enable_streaming_cards": True,
+        }
+    )
     out = _collector(channel_repo=_repo_returning([rec])).engine_overrides(_req())
     acct = out["channels"]["dingding"]["accounts"][0]
     assert acct["message_type"] == "card"
-    assert acct["robot_code"] == "cid-1"   # stored robot_code ignored (openclaw parity)
-    assert "client_secret" not in acct     # missing secret omitted, not null
+    assert acct["robot_code"] == "cid-1"  # stored robot_code ignored (openclaw parity)
+    assert "client_secret" not in acct  # missing secret omitted, not null
     assert "card_template_id" not in acct and "card_template_key" not in acct
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("status,stage,included", [
-    ("1", None, True),
-    ("1", "", True),
-    ("1", "draft", True),
-    ("0", None, False),       # inactive
-    ("1", "verify", False),   # external-deployment stage
-    ("1", "online", False),   # external-deployment stage
-])
+@pytest.mark.parametrize(
+    "status,stage,included",
+    [
+        ("1", None, True),
+        ("1", "", True),
+        ("1", "draft", True),
+        ("0", None, False),  # inactive
+        ("1", "verify", False),  # external-deployment stage
+        ("1", "online", False),  # external-deployment stage
+    ],
+)
 def test_engine_overrides_status_stage_filter(status, stage, included):
     rec = _channel_record(status=status, stage=stage)
     out = _collector(channel_repo=_repo_returning([rec])).engine_overrides(_req())
@@ -1350,6 +1413,7 @@ def test_engine_overrides_no_active_channels_returns_empty():
 
 
 # ── teclaw: files owned by the running container (no backend mirror / no probe) ──
+
 
 def _teclaw_req() -> ComposeRequest:
     return ComposeRequest(
