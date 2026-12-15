@@ -203,21 +203,21 @@ impl HttpDeliveryPeer for DownstreamPeer {
         let context = &message["contextId"];
         let text = message["parts"][0]["text"].as_str().unwrap();
         let task_id = if text == "first" { "remote1" } else { "remote2" };
-        let delta = |s: &str, append: bool| {
+        let delta = |s: &str, append: bool, last: bool| {
             json!({"artifactUpdate":{"taskId":task_id,"contextId":context,
-            "artifact":{"artifactId":"out", "parts":[{"text":s}]},"append":append}})
+            "artifact":{"artifactId":"out", "parts":[{"text":s}]},"append":append,"lastChunk":last}})
         };
         let mut events = vec![
             json!({"task":{"id":task_id,"contextId":context,"status":{"state":"TASK_STATE_WORKING"}}}),
         ];
         match text {
-            "first" => events.extend([delta("stale", false), delta("hello", false), delta("!", true)]),
+            "first" => events.extend([delta("stale", false, false), delta("hello", false, false), delta("!", true, true)]),
             "second" => {
                 events.push(json!({"statusUpdate":{"taskId":task_id,"contextId":context,"status":{
                 "state":"TASK_STATE_INPUT_REQUIRED",
                 "message":{"role":"ROLE_AGENT","messageId":"prompt","parts":[{"text":"Continue?"}]}}}}))
             }
-            "yes" => events.push(delta("done", false)),
+            "yes" => events.push(delta("done", false, true)),
             _ => panic!("unexpected downstream send {text}"),
         }
         if text != "second" {

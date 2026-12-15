@@ -5,6 +5,13 @@ use serde_json::Value;
 
 pub const DISPLAY_FORMAT_VERSION: u32 = 1;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactCompletion {
+    InProgress,
+    Completed,
+}
+
 /// Ref payloads encode exactly the same logical value as Inline. Projection
 /// consumers resolve and verify them before calling the pure projection service.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -43,6 +50,7 @@ pub struct ArtifactChange {
     pub source: CorrelationKey,
     pub artifact_id: ArtifactId,
     pub class: OutputClass,
+    pub completion: ArtifactCompletion,
     pub update: ArtifactUpdate,
 }
 
@@ -53,6 +61,7 @@ pub struct DisplayUnit {
     pub source: CorrelationKey,
     pub artifact_id: ArtifactId,
     pub class: OutputClass,
+    pub completion: ArtifactCompletion,
     pub content_format: DisplayContentFormat,
     pub content: Value,
 }

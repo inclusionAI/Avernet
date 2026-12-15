@@ -511,6 +511,11 @@ impl DistRunnerCoreService for AppendingRunner {
         *update = ArtifactUpdate::AppendText {
             delta: content.clone(),
         };
+        let mut baseline = decision.actions[0].clone();
+        let ActionIntent::Show { update, completion, .. } = &mut baseline else { panic!() };
+        *completion = ArtifactCompletion::InProgress;
+        *update = ArtifactUpdate::Upsert { content: Payload::Inline(serde_json::json!("")) };
+        decision.actions.insert(0, baseline);
         Ok(decision)
     }
 }

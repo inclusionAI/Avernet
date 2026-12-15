@@ -36,6 +36,7 @@ async fn thinking_advances_sequence_without_changing_durable_output_or_blocking_
         panic!("working task must have a live cursor");
     };
     let mut follow = f.feed.follow(scope.clone(), cursor);
+    let mut identities = std::collections::BTreeSet::new();
 
     // The same dispatch receives a small update and one above the inline threshold.
     // Duplicate each input; wait for its consumption and effect replay, not a fixed tick count.
@@ -79,8 +80,9 @@ async fn thinking_advances_sequence_without_changing_durable_output_or_blocking_
         };
         assert_eq!(items.len(), 1);
         assert!(matches!(&items[0].body, OutputBody::Artifact {
-            class: OutputClass::Thinking, update: ArtifactUpdate::Upsert { content: Payload::Inline(value) }, ..
-        } if value.as_str() == Some(text.as_str())));
+            artifact_id, class: OutputClass::Thinking, completion: ArtifactCompletion::Completed,
+            update: ArtifactUpdate::Upsert { content: Payload::Inline(value) }, ..
+        } if value.as_str() == Some(text.as_str()) && identities.insert(artifact_id.clone())));
     }
     let Some(RestoredTask::Live { view, .. }) = f.feed.restore(&scope, &tid).await.unwrap() else {
         panic!("Thinking must leave the task live");

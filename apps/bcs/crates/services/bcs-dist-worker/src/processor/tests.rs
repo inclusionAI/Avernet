@@ -66,6 +66,7 @@ fn show(text: String) -> ActionIntent {
         source: CorrelationKey("source".into()),
         artifact_id: ArtifactId("answer".into()),
         class: OutputClass::Output,
+        completion: ArtifactCompletion::Completed,
         update: ArtifactUpdate::Upsert {
             content: Payload::Inline(serde_json::json!(text)),
         },
