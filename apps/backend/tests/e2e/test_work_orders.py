@@ -157,7 +157,7 @@ def test_duplicate_space_membership(api, sim_api, track, e2e_recorder):
     ],
     summary="Resolve a Todo notification through the Agent mirror without changing read state, then record the first inbox open",
 )
-def test_agent_todo_notification_open(signed_api, e2e_recorder):
+def test_agent_todo_notification_open(signed_api, resource_registry, e2e_recorder):
     call, owner = signed_api
     todo_id = "todo-open-" + owner
     created = call(
@@ -176,6 +176,9 @@ def test_agent_todo_notification_open(signed_api, e2e_recorder):
     )
     notification_id = created["notification_ids"][0]
     e2e_recorder.expect("notification created", isinstance(notification_id, int), True)
+    # The service-api app uses a per-case in-memory database; the registry entry
+    # makes the temporary notification and its open facts observable in cleanup.
+    resource_registry.register("service-api Todo notification", todo_id, lambda: None)
 
     agent_route = "/api/v1/work-orders/notifications/" + str(notification_id) + "/todo"
     resolved = call("GET", agent_route)
