@@ -3,8 +3,9 @@
  * PublishProgressSection 插槽门控（service-bot-retry-failed-devices 回归锁）：
  * rollbackSlot 承载 重试失败设备/失败回滚（FAILED 终态）与 成功回滚/重新发布（SUCCESS 终态），
  * 中间态一律不渲染。此前 slot 被 status==='SUCCESS' 单态门控，FAILED 下按钮根本不出现。
- * 2026-12-15 增补：失败实例列表数据源为 lifecycle deployment.failure.devices（逐台
- * code+message），progress.failed_devices 仅作兜底。
+ * 2026-12-15 增补：失败错误信息单一数据源——只渲染 lifecycle
+ * deployment.failure.devices（逐台 code+message），progress.failed_devices 的
+ * result_message（原始 stdout/stderr JSON）不再展示。
  */
 import { PublishProgressSection } from '@/components/BotWorkshop/PublishProgressSection';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -48,7 +49,7 @@ const SLOT = <button type="button">SLOT-ACTION</button>;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  // 默认无 lifecycle 明细（无 failure 卡），失败列表兜底走 progress；具体用例按需覆写。
+  // 默认无 lifecycle 明细（无 failure 卡）——单一数据源口径下不渲染失败实例块。
   svc.listLifecycle.mockResolvedValue([]);
 });
 
@@ -95,8 +96,8 @@ test('中间态不渲染 rollbackSlot', async () => {
   expect(screen.queryByRole('button', { name: 'SLOT-ACTION' })).not.toBeInTheDocument();
 });
 
-// —— 失败实例列表数据源（2026-12-15）：lifecycle failure.devices 优先，progress 兜底 ——
-test('FAILED 时失败实例列表优先渲染 lifecycle failure.devices 的 code+message', async () => {
+// —— 失败错误信息单一数据源（2026-12-15）：lifecycle failure.devices，progress 不兜底 ——
+test('FAILED 时失败实例列表渲染 lifecycle failure.devices 的 code+message', async () => {
   svc.getPublishProgress.mockResolvedValue(progressOf('FAILED'));
   svc.listLifecycle.mockResolvedValue([
     {
@@ -122,11 +123,11 @@ test('FAILED 时失败实例列表优先渲染 lifecycle failure.devices 的 cod
   expect(
     await screen.findByText('DEVICE-a · HOOK_FAILED：The instance startup hook failed.'),
   ).toBeInTheDocument();
-  // lifecycle 明细命中后不重复渲染 progress 兜底文本。
+  // progress 的 result_message 不作为错误信息展示（失败实例块与批次行红字皆为 lifecycle 单源）。
   expect(screen.queryByText(/deploy error/)).not.toBeInTheDocument();
 });
 
-test('lifecycle 无设备级明细时兜底渲染 progress.failed_devices', async () => {
+test('lifecycle 无设备级明细时不渲染失败实例块（progress 不兜底）', async () => {
   svc.getPublishProgress.mockResolvedValue(progressOf('FAILED'));
   // 老失败单：failure.devices 为空数组（failed_count 归零的笼统失败），或整卡无 failure。
   svc.listLifecycle.mockResolvedValue([
@@ -140,10 +141,12 @@ test('lifecycle 无设备级明细时兜底渲染 progress.failed_devices', asyn
       publicationId={17}
     />,
   );
-  expect(await screen.findByText(/DEVICE-a · deploy error/)).toBeInTheDocument();
+  expect(await screen.findByText(/批次 /)).toBeInTheDocument();
+  expect(screen.queryByText(/失败实例（/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/deploy error/)).not.toBeInTheDocument();
 });
 
-test('lifecycle 拉取失败静默降级，不阻塞失败实例兜底展示', async () => {
+test('lifecycle 拉取失败时静默不渲染失败实例块', async () => {
   svc.getPublishProgress.mockResolvedValue(progressOf('FAILED'));
   svc.listLifecycle.mockRejectedValue(new Error('network'));
   render(
@@ -154,7 +157,9 @@ test('lifecycle 拉取失败静默降级，不阻塞失败实例兜底展示', a
       publicationId={17}
     />,
   );
-  expect(await screen.findByText(/DEVICE-a · deploy error/)).toBeInTheDocument();
+  expect(await screen.findByText(/批次 /)).toBeInTheDocument();
+  expect(screen.queryByText(/失败实例（/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/deploy error/)).not.toBeInTheDocument();
 });
 
 test('progress 409（陈年失败单无工作流）时仍展示 lifecycle 逐台 code+message', async () => {
