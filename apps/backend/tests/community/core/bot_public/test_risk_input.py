@@ -214,7 +214,11 @@ def test_real_collector_exclusions_are_scoped_to_resource_owner(monkeypatch):
     data, _ = RiskInputBuilder(SnapshotReader(), collector, Identities(), None, None).build(
         bot=BOT, target={"visibility": "public"}
     )
-    assert data["agent_info"]["resourceManifest"] == []
+    # The user-excluded default is gone, but the platform-owned HITL capability
+    # is not a user-managed default and always rides along for native engines.
+    assert [
+        entry["resourceCode"] for entry in data["agent_info"]["resourceManifest"]
+    ] == ["hitl"]
     collector.skill_set_repo.get_all_excluded_mcps.assert_called_once_with("entity", "default")
 
 
