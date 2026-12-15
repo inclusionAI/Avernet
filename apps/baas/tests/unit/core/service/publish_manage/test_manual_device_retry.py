@@ -408,3 +408,197 @@ class TestCallbackPathTriggersReconcile:
 
         svc._check_batch_completion.assert_awaited()
         svc._reconcile_failed_stage.assert_awaited_once()
+
+
+class TestUpdateRetryAdvancement:
+    async def test_final_callback_restores_before_automatic_completion(self):
+        svc = _make_service()
+        pub = _publish(extra_config={"auto_complete": True, "target_bot_id": 7})
+        svc._publish_repo.get_by_id.return_value = pub
+        batch = MagicMock(id=5, status="FAILED", stage="PROD_OTHER_BATCH")
+        svc._publish_batch_repo.get_by_id.return_value = batch
+        svc._publish_batch_repo.list_by_publish_id.return_value = [batch]
+        svc._publish_batch_repo.update_status.side_effect = lambda **kw: setattr(
+            batch, "status", kw["status"]
+        )
+        rec = _make_record(result_status="PROCESSING")
+        records = svc._publish_record_repo
+        records.get_processing_record_by_device_and_publish.return_value = rec
+        records.list_by_publish_id.return_value = [rec]
+        records.count_records_by_batch_id.return_value = {"SUCCESS": 1}
+
+        def settle(**kw):
+            rec.result_status = kw["result_status"]
+            return True
+
+        def resume(**kw):
+            assert pub.status == kw["expected_status"] == "FAILED"
+            pub.status = kw["status"]
+            return True
+
+        seen = []
+
+        async def complete(**kw):
+            seen.append((pub.status, batch.status, rec.result_status))
+
+        records.update_result_if_processing.side_effect = settle
+        svc._publish_repo.update_status.side_effect = resume
+        svc.complete_publish = complete
+        callback = MagicMock(
+            event_type="start",
+            publish_id=9,
+            result_status="SUCCESS",
+            device_uuid="dev-1",
+            tenant="t",
+            exit_code=0,
+            stdout="",
+            stderr=None,
+        )
+        with _patch_env():
+            await svc.handle_device_callback(callback)
+        assert seen == [("ACTIVE", "COMPLETED", "SUCCESS")]
+
+    async def test_previous_batch_failure_resumes_at_approval_gate(self):
+        svc = _make_service()
+        pub = _publish(
+            extra_config={
+                "auto_approve": False,
+                "stages": {
+                    "PROD_OTHER_BATCH": {"pause_for_approval": True},
+                },
+            }
+        )
+        svc._publish_repo.get_by_id.return_value = pub
+        svc._publish_batch_repo.list_by_publish_id.return_value = [
+            MagicMock(id=5, status="COMPLETED", stage="PROD_FIRST_BATCH"),
+            MagicMock(id=6, status="PENDING", stage="PROD_OTHER_BATCH"),
+        ]
+        rec = _make_record(id=2, batch_id=6, result_message=STAGE_CLEANUP_MESSAGE)
+        rec.extra_config = {"cleanup_reason": "stage_failed", "other": 1}
+        records = svc._publish_record_repo
+        records.list_by_publish_id.return_value = [
+            _make_record(result_status="SUCCESS"),
+            rec,
+        ]
+        svc.execute_stage = AsyncMock()
+        with _patch_env():
+            await svc._reconcile_failed_stage(tenant="t", publish_id=9, operator="op")
+        svc._publish_repo.resume_failed_update.assert_called_once()
+        assert svc._publish_repo.resume_failed_update.call_args.kwargs[
+            "record_ids"
+        ] == [2]
+        assert svc._publish_repo.update_status.call_args.kwargs["status"] == "APPROVING"
+        svc.execute_stage.assert_not_awaited()
+
+    async def test_lost_resume_or_inflight_retry_cannot_start_next_stage(self):
+        svc = _make_service()
+        svc._publish_repo.get_by_id.return_value = _publish()
+        svc._publish_batch_repo.list_by_publish_id.return_value = [
+            MagicMock(id=5, status="COMPLETED"),
+            MagicMock(id=6, status="PENDING"),
+        ]
+        rec = _make_record(batch_id=6, result_message=STAGE_CLEANUP_MESSAGE)
+        running = _make_record(id=2, result_status="PROCESSING")
+        svc._publish_record_repo.list_by_publish_id.return_value = [rec, running]
+        svc._publish_repo.resume_failed_update.return_value = False
+        svc._advance_after_stage = AsyncMock()
+        with _patch_env():
+            await svc._reconcile_failed_stage(tenant="t", publish_id=9, operator="op")
+            svc._publish_repo.resume_failed_update.assert_not_called()
+            running.result_status = "SUCCESS"
+            await svc._reconcile_failed_stage(tenant="t", publish_id=9, operator="op")
+        svc._publish_repo.resume_failed_update.assert_called_once()
+        svc._advance_after_stage.assert_not_awaited()
+
+    async def test_reads_only_matching_cleaned_clone_for_later_batches(self):
+        import pytest
+
+        svc = _make_service()
+        pub = _publish(status="ACTIVE", extra_config={"target_bot_id": 7})
+        source = MagicMock(id=1, bot_uuid="bot")
+        svc._bot_repo.get_by_id.return_value = None
+        clone = MagicMock(
+            is_deleted=7, status="PENDING", bot_uuid="bot", extra_config={}
+        )
+        svc._bot_repo.get_by_id_including_deleted.return_value = clone
+        svc._publish_record_repo.list_by_publish_id_and_batch_id.return_value = []
+        batch = MagicMock(id=6, batch_index=1, batch_capacity=1)
+        with _patch_env():
+            await svc._execute_update_batch("t", 9, batch, 0, "op", pub, source)
+            svc._bot_repo.get_by_id_including_deleted.assert_called_once()
+            clone.bot_uuid = "different"
+            with pytest.raises(ValueError, match="Invalid UPDATE clone"):
+                await svc._execute_update_batch("t", 9, batch, 0, "op", pub, source)
+
+
+class TestFailedUpdateClaim:
+    def service(self) -> DefaultPublishService:
+        svc = _make_service()
+        svc._publish_repo.get_by_id.return_value = _publish()
+        svc._publish_repo.claim_failed_update.return_value = True
+        repo = svc._publish_record_repo
+        row = _make_record()
+        repo.list_by_publish_id.return_value = [row]
+        repo.get_by_device_id_and_publish_id.return_value = row
+        repo.get_retry_state.return_value = _state()
+        svc._reset_device_for_retry = AsyncMock(return_value=True)
+        svc._provision_record_attempt = AsyncMock(
+            return_value=DeviceOperationOutcome.COMPLETED
+        )
+        svc._check_batch_completion = AsyncMock()
+        svc._reconcile_failed_stage = AsyncMock()
+        return svc
+
+    async def test_inline_success_settles_claimed_batch(self) -> None:
+        svc = self.service()
+        result = await svc.retry_failed_devices(
+            tenant="t", publish_id=9, operator="op", max_manual_retries=0
+        )
+        assert result["max_manual_retries"] == 3
+        assert result["accepted_count"] == 1
+        assert (
+            svc._publish_record_repo.update_result_if_processing.call_args.kwargs[
+                "result_status"
+            ]
+            == "SUCCESS"
+        )
+        svc._check_batch_completion.assert_awaited_once()
+
+    async def test_reset_exception_settles_without_hook(self) -> None:
+        svc = self.service()
+        svc._reset_device_for_retry.side_effect = RuntimeError("reset failed")
+        await svc.retry_device(
+            tenant="t", publish_id=9, device_uuid="dev-1", operator="op"
+        )
+        svc._provision_record_attempt.assert_not_called()
+        assert (
+            svc._publish_record_repo.update_result_if_processing.call_args.kwargs[
+                "result_status"
+            ]
+            == "FAILED"
+        )
+        svc._check_batch_completion.assert_awaited_once()
+
+    async def test_conflict_skips_without_dispatch(self) -> None:
+        svc = self.service()
+        svc._publish_repo.claim_failed_update.return_value = False
+        result = await svc.retry_failed_devices(tenant="t", publish_id=9, operator="op")
+        assert result["accepted_count"] == 0
+        assert result["skipped"][0]["record_id"] == 1
+        svc._reset_device_for_retry.assert_not_called()
+
+    async def test_partial_retry_must_not_advance_past_failed_sibling(self) -> None:
+        svc = self.service()
+        svc._publish_repo.get_by_id.return_value = _publish("ACTIVE")
+        sibling = MagicMock(status="RUNNING", stage="GRAY")
+        svc._publish_batch_repo.list_by_publish_id.return_value = [
+            MagicMock(status="FAILED", stage="GRAY"),
+            sibling,
+        ]
+        svc._advance_after_stage = AsyncMock()
+        await svc._check_stage_advancement("t", 9, "GRAY", True)
+        svc._publish_repo.update_status.assert_not_called()
+        sibling.status = "COMPLETED"
+        await svc._check_stage_advancement("t", 9, "GRAY", False)
+        assert svc._publish_repo.update_status.call_args.kwargs["status"] == "FAILED"
+        svc._advance_after_stage.assert_not_called()

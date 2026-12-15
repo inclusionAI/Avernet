@@ -56,6 +56,33 @@ class PublishRepository(Protocol):
         """
         ...
 
+    def claim_failed_update(
+        self,
+        *,
+        publish_id: int,
+        tenant: str,
+        env: str,
+        modifier: str,
+        attempt_started_at: str,
+        expected_counts: dict[int, int],
+        cleanup_message: str,
+    ) -> bool:
+        """Claim the selected failed devices and reopen their UPDATE atomically."""
+        ...
+
+    def resume_failed_update(
+        self,
+        *,
+        publish_id: int,
+        tenant: str,
+        env: str,
+        modifier: str,
+        status: str,
+        record_ids: list[int],
+    ) -> bool:
+        """Atomically resume an UPDATE and requeue records skipped by failure cleanup."""
+        ...
+
     def update_publish(
         self,
         *,
