@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 export interface UseBotSkillsResult {
   skills: BotSkillView[];
   isLoading: boolean;
-  loadSkills: () => Promise<BotSkillView[]>;
+  loadSkills: (options?: { forceRefresh?: boolean }) => Promise<BotSkillView[]>;
 }
 
 export function useBotSkills(bot: ChatBotView | null, userId: string | null, autoLoad = true): UseBotSkillsResult {
@@ -26,10 +26,10 @@ export function useBotSkills(bot: ChatBotView | null, userId: string | null, aut
     return () => { currentKey.current = ''; };
   }, [key]);
 
-  const loadSkills = useCallback(() => {
+  const loadSkills = useCallback((options?: { forceRefresh?: boolean }) => {
     if (!bot || bot.isFriendBot || !bot.chatable || !userId) return Promise.resolve([]);
     if (pending.current?.key === key) return pending.current.promise;
-    if (!autoLoad && cached.current?.key === key && cached.current.expiresAt > Date.now()) {
+    if (!options?.forceRefresh && !autoLoad && cached.current?.key === key && cached.current.expiresAt > Date.now()) {
       return Promise.resolve(cached.current.skills);
     }
     setIsLoading(true);

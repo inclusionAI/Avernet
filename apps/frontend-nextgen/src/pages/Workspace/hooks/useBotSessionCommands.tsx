@@ -54,13 +54,15 @@ export function useBotSessionCommands({
 
   const loadSkills = useCallback(async (): Promise<CommandItem[]> => {
     if (!canUseSkills) return [];
-    const skills = await skillsState.loadSkills();
+    // 用户可能刚在编辑区停用 Skill；主动展开菜单时绕过短缓存，确保状态及时同步。
+    const skills = await skillsState.loadSkills({ forceRefresh: true });
     return skills.map((s) => ({
       id: `__skill__${s.skillId}`,
       name: s.name,
       description: s.description || (s.active ? '已激活' : '未激活'),
       icon: <Zap className="h-3.5 w-3.5 text-muted-foreground" />,
       data: { skill_id: s.skillId },
+      disabled: !s.active,
     }));
   }, [canUseSkills, skillsState.loadSkills]);
 
