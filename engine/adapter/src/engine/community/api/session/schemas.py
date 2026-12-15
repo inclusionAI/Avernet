@@ -10,6 +10,8 @@ from typing import Any, Optional
 
 from pydantic import BaseModel
 
+from engine.community.core.session.models import SessionMatchMode
+
 
 class CreateSessionBody(BaseModel):
     """创建会话请求体"""
@@ -41,4 +43,19 @@ class UpdateSessionBody(BaseModel):
     engine: Optional[str] = None
 
 
-__all__ = ["CreateSessionBody", "UpdateSessionBody"]
+class BatchDeleteSessionsBody(BaseModel):
+    """按名称模式预览 / 执行批量清理的请求体。
+
+    ``dry_run`` 默认 True：调用方必须显式传 False 才会真正删除。
+    ``query`` 与 ``keys`` 至少提供一个；同时提供时取交集。
+    """
+
+    query: Optional[str] = None
+    match_mode: SessionMatchMode = "substring"
+    keys: Optional[list[str]] = None
+    dry_run: bool = True
+    max_deletes: int = 100
+    engine: Optional[str] = None
+
+
+__all__ = ["CreateSessionBody", "UpdateSessionBody", "BatchDeleteSessionsBody"]

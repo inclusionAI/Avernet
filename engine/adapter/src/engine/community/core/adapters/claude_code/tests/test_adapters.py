@@ -84,12 +84,13 @@ class _FakeSessionPort:
 
     async def sessions_list(
         self, token=None, offset=0, limit=50, agent_id=None, session_key=None,
-        source=None, user_id=None,
+        source=None, user_id=None, q=None, match_mode="substring",
     ) -> list[dict]:
         self.calls.append({
             "method": "sessions_list", "token": token, "offset": offset,
             "limit": limit, "agent_id": agent_id, "session_key": session_key,
-            "source": source, "user_id": user_id,
+            "source": source, "user_id": user_id, "q": q,
+            "match_mode": match_mode,
         })
         return self._sessions
 

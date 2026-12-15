@@ -40,6 +40,8 @@ class ClaudeCodeSessionPort(Protocol):
         session_key: str | None = None,
         source: str | None = None,
         user_id: str | None = None,
+        q: str | None = None,
+        match_mode: str = "substring",
     ) -> list[dict]:
         """Call ``sessions.list`` and return raw session dicts.
 
@@ -55,9 +57,27 @@ class ClaudeCodeSessionPort(Protocol):
             session_key: Optional exact session-key filter; blank values are ignored.
             source: Optional gateway source filter.
             user_id: User id forwarded with a source filter.
+            q: Optional fuzzy name pattern matched against title and session key.
+            match_mode: One of ``substring`` / ``prefix`` / ``suffix``.
 
         Returns:
             List of raw session dicts after local filtering and pagination.
+        """
+        ...
+
+    async def sessions_batch_delete(
+        self,
+        token: str | None = None,
+        query: str | None = None,
+        match_mode: str = "substring",
+        keys: list[str] | None = None,
+        dry_run: bool = True,
+        max_deletes: int = 100,
+    ) -> dict:
+        """Preview or execute fuzzy-name bulk cleanup via ``sessions.batchDelete``.
+
+        Returns the gateway summary dict. ``dry_run`` defaults to True; a
+        caller must pass ``dry_run=False`` to actually delete sessions.
         """
         ...
 

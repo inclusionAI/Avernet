@@ -38,6 +38,8 @@ class Session(BaseModel):
     # 扩展信息字典，各引擎按需填充。
     # 各引擎按需填充工作项关联字段。
     ext_info: dict[str, Any] | None = None
+    # 是否仍有活跃 run（由引擎在 list 时实时透传，供批量清理等前端交互禁用）。
+    has_active_run: bool = False
 
 
 class Message(BaseModel):
@@ -50,6 +52,9 @@ class Message(BaseModel):
     history_meta: dict[str, Any] | None = None
 
 
+SessionMatchMode = Literal["substring", "prefix", "suffix"]
+
+
 class SessionListRequest(BaseModel):
     user_id: str | None = None
     agent_id: str | None = None
@@ -58,6 +63,9 @@ class SessionListRequest(BaseModel):
     status: Literal["active", "archived", "all"] = "active"
     limit: int = 20
     offset: int = 0
+    # 模糊名称搜索：匹配会话标题与 session key。空字符串等价于不搜索。
+    q: str | None = None
+    match_mode: SessionMatchMode = "substring"
 
 
 class SessionCreateRequest(BaseModel):
@@ -75,6 +83,21 @@ class SessionCreateRequest(BaseModel):
 class SessionDeleteRequest(BaseModel):
     session_id: str
     force: bool = False
+
+
+class SessionBatchDeleteRequest(BaseModel):
+    """Fuzzy-name bulk cleanup request.
+
+    ``dry_run`` defaults to True so a caller must explicitly opt in to
+    deletion; exactly one of ``query`` / ``keys`` is normally supplied, and
+    providing both intersects them.
+    """
+
+    query: str | None = None
+    match_mode: SessionMatchMode = "substring"
+    keys: list[str] | None = None
+    dry_run: bool = True
+    max_deletes: int = 100
 
 
 class SessionClearRequest(BaseModel):
@@ -134,9 +157,11 @@ class SessionResetResult(BaseModel):
 __all__ = [
     "Session",
     "Message",
+    "SessionMatchMode",
     "SessionListRequest",
     "SessionCreateRequest",
     "SessionDeleteRequest",
+    "SessionBatchDeleteRequest",
     "SessionClearRequest",
     "SessionUpdateRequest",
     "SessionHistoryRequest",

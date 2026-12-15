@@ -33,6 +33,7 @@ from engine.community.core.engine.context import AuthContext
 from engine.community.core.session.models import (
     Message,
     Session,
+    SessionBatchDeleteRequest,
     SessionClearRequest,
     SessionCreateRequest,
     SessionDeleteRequest,
@@ -169,6 +170,7 @@ def _relay_session_to_session(data: dict[str, Any], user_id: str = "default") ->
         total_input_tokens=data.get("inputTokens", 0) or 0,
         total_output_tokens=data.get("outputTokens", 0) or 0,
         last_message=last_message,
+        has_active_run=bool(data.get("hasActiveRun") or data.get("has_active_run")),
     )
 
 
@@ -303,6 +305,8 @@ class ClaudeCodeSessionAdapter(SessionService):
             limit=request.limit,
             agent_id=request.agent_id,
             session_key=request.session_key,
+            q=request.q,
+            match_mode=request.match_mode,
             **source_params,
         )
 
@@ -323,6 +327,29 @@ class ClaudeCodeSessionAdapter(SessionService):
                 log.warning("[list] conversion failed: %s raw=%s", e, raw)
 
         return sessions
+
+    async def batch_delete(
+        self,
+        request: SessionBatchDeleteRequest,
+        auth: AuthContext | None = None,
+    ) -> dict:
+        """Preview or execute a fuzzy-name bulk cleanup via the gateway port."""
+        token = auth.token if auth is not None else None
+        log.info(
+            "[batch_delete] has_query=%s keys=%s dry_run=%s max_deletes=%s",
+            bool(request.query and request.query.strip()),
+            len(request.keys or []),
+            request.dry_run,
+            request.max_deletes,
+        )
+        return await self._port.sessions_batch_delete(
+            token=token,
+            query=request.query,
+            match_mode=request.match_mode,
+            keys=request.keys,
+            dry_run=request.dry_run,
+            max_deletes=request.max_deletes,
+        )
 
     async def create(
         self,

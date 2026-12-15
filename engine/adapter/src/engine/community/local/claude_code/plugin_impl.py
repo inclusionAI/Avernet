@@ -179,6 +179,8 @@ class LocalClaudeCodePluginImpl(ClaudeCodePlugin):
         session_key: str | None = None,
         source: str | None = None,
         user_id: str | None = None,
+        q: str | None = None,
+        match_mode: str = "substring",
     ) -> list[dict]:
         if source not in (None, "all_but_others"):
             return []
@@ -214,7 +216,86 @@ class LocalClaudeCodePluginImpl(ClaudeCodePlugin):
                 or not (match := re.search(r":user:([^:]+)$", item["key"]))
                 or match.group(1) == actor_user_id
             ]
+        if q and q.strip():
+            needle = q.strip().lower()
+
+            def _match(value: object) -> bool:
+                if not isinstance(value, str):
+                    return False
+                haystack = value.lower()
+                if match_mode == "prefix":
+                    return haystack.startswith(needle)
+                if match_mode == "suffix":
+                    return haystack.endswith(needle)
+                return needle in haystack
+
+            items = [
+                item for item in items
+                if _match(item.get("label")) or _match(item.get("key"))
+            ]
         return items[offset: offset + limit]
+
+    async def sessions_batch_delete(
+        self,
+        token: str | None = None,
+        query: str | None = None,
+        match_mode: str = "substring",
+        keys: list[str] | None = None,
+        dry_run: bool = True,
+        max_deletes: int = 100,
+    ) -> dict:
+        """Local-mode equivalent of the gateway's ``sessions.batchDelete``."""
+        system_keys = {"main", "global", "unknown"}
+
+        def _is_system(key: str) -> bool:
+            return key in system_keys or bool(re.match(r"^agent:[^:]+:main$", key))
+
+        needle = (query or "").strip().lower()
+        key_filter = set(keys or [])
+        scanned = len(self._sessions)
+        matched: list[tuple[str, dict]] = []
+        for key, item in self._sessions.items():
+            if needle:
+                label = item.get("label")
+                haystack = label.lower() if isinstance(label, str) else ""
+                key_lower = key.lower()
+                if match_mode == "prefix":
+                    hit = haystack.startswith(needle) or key_lower.startswith(needle)
+                elif match_mode == "suffix":
+                    hit = haystack.endswith(needle) or key_lower.endswith(needle)
+                else:
+                    hit = needle in haystack or needle in key_lower
+                if not hit:
+                    continue
+            if key_filter and key not in key_filter:
+                continue
+            matched.append((key, item))
+
+        ordered = sorted(matched, key=lambda pair: str(pair[1].get("updatedAt", "")))
+        skipped_system = sum(1 for key, _ in ordered if _is_system(key))
+        deletable = [key for key, _ in ordered if not _is_system(key)]
+        planned = deletable[: max(1, max_deletes)]
+        deleted = 0
+        if not dry_run:
+            for key in planned:
+                self._history.pop(key, None)
+                if self._sessions.pop(key, None) is not None:
+                    deleted += 1
+        return {
+            "ok": True,
+            "dryRun": dry_run,
+            "scanned": scanned,
+            "matched": len(matched),
+            "candidates": len(planned),
+            "deleted": deleted,
+            "failed": 0,
+            "skippedActive": 0,
+            "skippedSystem": skipped_system,
+            "skippedNonMatch": max(0, scanned - len(matched)),
+            "limitReached": len(deletable) > len(planned),
+            "maxDeletes": max_deletes,
+            "failures": [],
+        }
 
     async def session_create(
         self,

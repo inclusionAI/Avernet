@@ -17,6 +17,7 @@ from typing import Protocol, runtime_checkable
 
 from engine.community.core.session.models import (
     Session,
+    SessionBatchDeleteRequest,
     SessionClearRequest,
     SessionCreateRequest,
     SessionDeleteRequest,
@@ -56,6 +57,18 @@ class SessionService(Protocol):
         self, request: SessionDeleteRequest, auth: AuthContext | None = None,
     ) -> bool:
         """Delete a session. Returns True if the session existed and was removed."""
+        ...
+
+    async def batch_delete(
+        self, request: SessionBatchDeleteRequest, auth: AuthContext | None = None,
+    ) -> dict:
+        """Preview or execute a fuzzy-name bulk cleanup.
+
+        Returns the engine's summary dict (``scanned`` / ``matched`` /
+        ``candidates`` / ``deleted`` / ``failed`` / ``skippedActive`` /
+        ``skippedSystem`` / ``skippedNonMatch`` / ``failures``). Engines that
+        do not implement bulk cleanup may raise ``NotImplementedError``.
+        """
         ...
 
     async def clear(

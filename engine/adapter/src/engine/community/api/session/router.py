@@ -9,16 +9,17 @@ import json
 import asyncio
 import logging
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 
 from engine.community.api.caps import check_capability
 from engine.community.api.response import ApiResponse
-from engine.community.api.session.schemas import CreateSessionBody
+from engine.community.api.session.schemas import BatchDeleteSessionsBody, CreateSessionBody
 from engine.community.core.engine.capability import Capability
 from engine.community.core.session.models import (
     SessionClearRequest,
+    SessionBatchDeleteRequest,
     SessionCreateRequest,
     SessionDeleteRequest,
     SessionHistoryRequest,
@@ -127,6 +128,7 @@ def _session_to_dict(session) -> Dict:
         result["last_message"] = _build_message_dict(session.last_message)
     if session.ext_info:
         result["ext_info"] = session.ext_info
+    result["has_active_run"] = session.has_active_run
     return _sanitize_surrogates(result)
 
 
@@ -142,11 +144,17 @@ async def list_sessions(
     agent_id: Optional[str] = None,
     session_key: str | None = None,
     source: str | None = None,
+    q: str | None = None,
+    match_mode: Literal["substring", "prefix", "suffix"] = "substring",
     limit: int = 20,
     offset: int = 0,
     engine: Optional[str] = None,
 ) -> ApiResponse:
-    log.info(f"[list_sessions] 收到请求: user_id={user_id}, agent_id={agent_id}, limit={limit}, offset={offset}, engine={engine}")
+    log.info(
+        f"[list_sessions] 收到请求: user_id={user_id}, agent_id={agent_id}, "
+        f"has_query={bool(q and q.strip())}, match_mode={match_mode}, "
+        f"limit={limit}, offset={offset}, engine={engine}"
+    )
     warning = check_capability(Capability.SESSION_LIST)
     try:
         api = _get_session_api(engine)
@@ -157,6 +165,8 @@ async def list_sessions(
             source=source,
             limit=limit,
             offset=offset,
+            q=q,
+            match_mode=match_mode,
         ))
         log.info(f"[list_sessions] 查询完成, 返回 {len(sessions)} 条会话")
         return ApiResponse(
@@ -197,6 +207,56 @@ async def create_session(body: CreateSessionBody) -> ApiResponse:
         return ApiResponse(success=True, data=_session_to_dict(session), warning=warning)
     except Exception as e:
         log.error(f"[create_session] 执行异常: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/batch-delete")
+async def batch_delete_sessions(body: BatchDeleteSessionsBody) -> ApiResponse:
+    """按标题 / session key 的模糊名称模式预览或执行批量清理。"""
+    warning = check_capability(Capability.SESSION_DELETE)
+    has_query = bool(body.query and body.query.strip())
+    has_keys = bool(body.keys)
+    if not has_query and not has_keys:
+        raise HTTPException(
+            status_code=400, detail="query or keys is required for batch delete"
+        )
+    if body.max_deletes <= 0 or body.max_deletes > 1000:
+        raise HTTPException(
+            status_code=400, detail="max_deletes must be between 1 and 1000"
+        )
+    try:
+        api = _get_session_api(body.engine)
+        batch_delete = getattr(api, "batch_delete", None)
+        if batch_delete is None:
+            raise NotImplementedError("session engine has no batch_delete")
+        result = await batch_delete(SessionBatchDeleteRequest(
+            query=body.query,
+            match_mode=body.match_mode,
+            keys=body.keys,
+            dry_run=body.dry_run,
+            max_deletes=body.max_deletes,
+        ))
+        if not isinstance(result, dict):
+            raise NotImplementedError("session engine has no batch_delete")
+        log.info(
+            "[batch_delete_sessions] dry_run=%s scanned=%s matched=%s deleted=%s",
+            result.get("dryRun"),
+            result.get("scanned"),
+            result.get("matched"),
+            result.get("deleted"),
+        )
+        return ApiResponse(success=True, data=result, warning=warning)
+    except NotImplementedError as e:
+        raise HTTPException(
+            status_code=501, detail="Session engine does not support bulk cleanup"
+        ) from e
+    except HTTPException:
+        raise
+    except (ConnectionError, TimeoutError) as e:
+        log.error(f"[batch_delete_sessions] gateway unavailable: {e}", exc_info=True)
+        raise HTTPException(status_code=503, detail="Session gateway unavailable") from e
+    except Exception as e:
+        log.error(f"[batch_delete_sessions] 执行异常: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
 
 

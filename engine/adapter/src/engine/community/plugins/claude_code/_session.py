@@ -45,9 +45,16 @@ class _SessionPortMixin:
         session_key: str | None = None,
         source: str | None = None,
         user_id: str | None = None,
+        q: str | None = None,
+        match_mode: str = "substring",
     ) -> list[dict]:
         client = await self._relay()
-        params = {"source": source, "userId": user_id} if source is not None else {}
+        params: dict[str, Any] = {}
+        if source is not None:
+            params.update({"source": source, "userId": user_id})
+        if q and q.strip():
+            params["q"] = q.strip()
+            params["matchMode"] = match_mode or "substring"
         try:
             resp = await client.send_request("sessions.list", params)
         except Exception as e:  # noqa: BLE001
@@ -101,6 +108,37 @@ class _SessionPortMixin:
                 len(sessions),
             )
         return sessions[offset: offset + limit]
+
+    async def sessions_batch_delete(
+        self,
+        token: str | None = None,
+        query: str | None = None,
+        match_mode: str = "substring",
+        keys: list[str] | None = None,
+        dry_run: bool = True,
+        max_deletes: int = 100,
+    ) -> dict:
+        client = await self._relay()
+        params: dict[str, Any] = {
+            "matchMode": match_mode or "substring",
+            "dryRun": dry_run,
+            "maxDeletes": max_deletes,
+        }
+        if query and query.strip():
+            params["query"] = query.strip()
+        if keys:
+            params["keys"] = list(keys)
+        resp = await client.send_request("sessions.batchDelete", params)
+        if not resp.ok:
+            error_msg = resp.error.message if resp.error else "unknown"
+            log.error("[sessions_batch_delete] failed: %s", error_msg)
+            raise RuntimeError(f"sessions.batchDelete failed: {error_msg}")
+        if not isinstance(resp.payload, dict):
+            raise RuntimeError(
+                "sessions.batchDelete returned unexpected payload type: "
+                f"{type(resp.payload).__name__}"
+            )
+        return resp.payload
 
     async def session_create(
         self,

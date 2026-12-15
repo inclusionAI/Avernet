@@ -364,6 +364,122 @@ describe('Gateway server (E2E)', () => {
     }
   });
 
+  it('sessions.list fuzzy name search matches title/key and hides system sessions', async () => {
+    const { server, store, storePath } = await bootServer([{ kind: 'done' }]);
+
+    try {
+      const client = await connectedClient(server.port);
+      for (const [ sessionKey, label ] of [
+        [ 'session:temp-alpha', 'temp-alpha' ],
+        [ 'session:keep', 'keep' ],
+        [ 'session:prod-sandbox', 'prod-sandbox' ],
+        [ 'global', 'global' ],
+      ] as const) {
+        await client.request('session.new', { sessionKey, label });
+      }
+
+      const substring = await client.request('sessions.list', { q: 'TEMP', matchMode: 'substring' });
+      const substringSessions = (substring.payload as {
+        sessions: Array<{ key: string; hasActiveRun: boolean; isSystem: boolean }>;
+      }).sessions;
+      assert.deepEqual(substringSessions.map(s => s.key), [ 'session:temp-alpha' ]);
+      assert.equal(substringSessions[0].hasActiveRun, false);
+      assert.equal(substringSessions[0].isSystem, false);
+
+      const suffix = await client.request('sessions.list', { q: 'sandbox', matchMode: 'suffix' });
+      assert.deepEqual(
+        (suffix.payload as { sessions: Array<{ key: string }> }).sessions.map(s => s.key),
+        [ 'session:prod-sandbox' ],
+      );
+
+      const prefix = await client.request('sessions.list', { q: 'prod', matchMode: 'prefix' });
+      assert.deepEqual(
+        (prefix.payload as { sessions: Array<{ key: string }> }).sessions.map(s => s.key),
+        [ 'session:prod-sandbox' ],
+      );
+
+      // System sessions are always excluded from name search.
+      const system = await client.request('sessions.list', { q: 'global', matchMode: 'substring' });
+      assert.deepEqual((system.payload as { sessions: unknown[] }).sessions, []);
+
+      const invalid = await client.request('sessions.list', { q: 'x', matchMode: 'regex' });
+      assert.equal(invalid.ok, false);
+      assert.equal(invalid.error?.code, 'INVALID_REQUEST');
+
+      await client.close();
+    } finally {
+      await teardown(server, store, storePath);
+    }
+  });
+
+  it('sessions.batchDelete defaults to preview and protects system sessions', async () => {
+    const { server, store, storePath } = await bootServer([{ kind: 'done' }]);
+
+    try {
+      const client = await connectedClient(server.port);
+      for (const [ sessionKey, label ] of [
+        [ 'session:temp-a', 'temp-a' ],
+        [ 'session:temp-b', 'temp-b' ],
+        [ 'session:keep', 'keep' ],
+        [ 'main', 'temp-main' ],
+      ] as const) {
+        await client.request('session.new', { sessionKey, label });
+      }
+
+      const preview = await client.request('sessions.batchDelete', {
+        query: 'temp',
+        matchMode: 'prefix',
+      });
+      const previewPayload = preview.payload as {
+        dryRun: boolean;
+        scanned: number;
+        matched: number;
+        candidates: number;
+        deleted: number;
+        skippedSystem: number;
+        sessions: Array<{ key: string; isSystem: boolean; deletable: boolean }>;
+      };
+      assert.equal(previewPayload.dryRun, true);
+      assert.equal(previewPayload.scanned, 4);
+      assert.equal(previewPayload.matched, 3);
+      assert.equal(previewPayload.candidates, 2);
+      assert.equal(previewPayload.deleted, 0);
+      assert.equal(previewPayload.skippedSystem, 1);
+      assert.equal(
+        previewPayload.sessions.find(s => s.key === 'main')?.deletable,
+        false,
+      );
+      assert(store.getByGatewaySessionKey('session:temp-a'));
+
+      const execute = await client.request('sessions.batchDelete', {
+        query: 'temp',
+        matchMode: 'prefix',
+        dryRun: false,
+        maxDeletes: 1,
+      });
+      const executePayload = execute.payload as {
+        candidates: number;
+        deleted: number;
+        limitReached: boolean;
+        skippedSystem: number;
+      };
+      assert.equal(executePayload.candidates, 1);
+      assert.equal(executePayload.deleted, 1);
+      assert.equal(executePayload.limitReached, true);
+      assert.equal(executePayload.skippedSystem, 1);
+      assert(store.getByGatewaySessionKey('main'), 'system session must survive');
+      assert(store.getByGatewaySessionKey('session:keep'));
+
+      const noCriteria = await client.request('sessions.batchDelete', {});
+      assert.equal(noCriteria.ok, false);
+      assert.equal(noCriteria.error?.code, 'INVALID_REQUEST');
+
+      await client.close();
+    } finally {
+      await teardown(server, store, storePath);
+    }
+  });
+
   // ---------------------------------------------------------------------
   // cwd 契约回归（v3）：
   //   - Bug 1：首次真正建立上游 SDK session 前，允许修正一次 cwd

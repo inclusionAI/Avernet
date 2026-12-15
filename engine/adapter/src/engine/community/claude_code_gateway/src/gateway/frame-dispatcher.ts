@@ -29,7 +29,7 @@ const PROTOCOL = 3;
 const SUPPORTED_METHODS = [
   'chat.send', 'chat.abort', 'chat.history', 'chat.inject',
   'interaction.resolve', 'interaction.pending.list', 'mode_transition.resolve',
-  'sessions.list', 'sessions.patch', 'sessions.delete', 'sessions.reset',
+  'sessions.list', 'sessions.patch', 'sessions.delete', 'sessions.batchDelete', 'sessions.reset',
   'session.new', 'session.attach', 'session.detach', 'session.status',
   'health.claude', 'providers.available', 'providers.list', 'models.list',
   'cron.list', 'cron.get', 'cron.status',

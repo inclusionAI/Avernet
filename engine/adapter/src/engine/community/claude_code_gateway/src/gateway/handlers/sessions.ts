@@ -212,6 +212,50 @@ export function mapSessionSummary(binding: SessionBinding) {
   };
 }
 
+export type SessionMatchMode = 'substring' | 'prefix' | 'suffix';
+
+export const DEFAULT_BATCH_DELETE_LIMIT = 100;
+const MAX_BATCH_DELETE_LIMIT = 1000;
+
+const SYSTEM_SESSION_KEYS = new Set([ 'main', 'global', 'unknown' ]);
+
+/**
+ * System / infrastructure sessions must never be removed by name-pattern
+ * cleanup. Keep this predicate aligned with the BCS cleanup guard
+ * (`session-cleanup.ts#isMainLikeSessionKey`).
+ */
+export function isSystemSessionKey(key: string): boolean {
+  return SYSTEM_SESSION_KEYS.has(key) || /^agent:[^:]+:main$/.test(key);
+}
+
+export function normalizeSessionMatchMode(raw: unknown): SessionMatchMode | null {
+  if (raw === undefined || raw === null || raw === '') return 'substring';
+  if (raw === 'substring' || raw === 'prefix' || raw === 'suffix') return raw;
+  return null;
+}
+
+function matchesText(value: string | undefined, query: string, mode: SessionMatchMode): boolean {
+  if (!value) return false;
+  const haystack = value.toLowerCase();
+  const needle = query.toLowerCase();
+  if (mode === 'prefix') return haystack.startsWith(needle);
+  if (mode === 'suffix') return haystack.endsWith(needle);
+  return haystack.includes(needle);
+}
+
+/** Match a session's display title or session key against a name pattern. */
+export function sessionMatchesName(binding: SessionBinding, query: string, mode: SessionMatchMode): boolean {
+  return matchesText(binding.title, query, mode) || matchesText(binding.gatewaySessionKey, query, mode);
+}
+
+function readStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value
+    .filter((item): item is string => typeof item === 'string')
+    .map(item => item.trim())
+    .filter(item => item.length > 0);
+}
+
 export type SessionsHandlerDeps = {
   store: SessionStore;
   runtimeRegistry: SessionRuntimeRegistry;
@@ -315,8 +359,19 @@ export const handleSessionNew: SessionsHandler = async (ctx, frame, deps) => {
 export const handleSessionsList: SessionsHandler = async (ctx, frame, deps) => {
   const params = (frame.params ?? {}) as Record<string, unknown>;
   const source = params.source;
+  const query = typeof params.q === 'string' ? params.q.trim() : '';
+  const matchMode = normalizeSessionMatchMode(params.matchMode ?? params.match_mode);
   const allSessions = deps.store.list();
   let sessions = allSessions;
+
+  if (matchMode === null) {
+    log.warn('sessions.list: invalid request', { reason: 'unsupported-match-mode' });
+    ctx.response(frame.id, false, undefined, {
+      message: 'matchMode must be one of substring, prefix, suffix',
+      code: 'INVALID_REQUEST',
+    });
+    return;
+  }
 
   if (source !== undefined) {
     if (source !== 'all_but_others') {
@@ -344,12 +399,29 @@ export const handleSessionsList: SessionsHandler = async (ctx, frame, deps) => {
     });
   }
 
+  // Fuzzy name search is an explicit user action: hide system/infrastructure
+  // sessions so they can never be selected for bulk cleanup.
+  if (query) {
+    sessions = sessions.filter(binding =>
+      !isSystemSessionKey(binding.gatewaySessionKey) &&
+      sessionMatchesName(binding, query, matchMode),
+    );
+  }
+
   log.debug('sessions.list: complete', {
     source: source ?? 'all',
+    hasQuery: Boolean(query),
+    matchMode,
     total: allSessions.length,
     returned: sessions.length,
   });
-  ctx.response(frame.id, true, { sessions: sessions.map(mapSessionSummary) });
+  ctx.response(frame.id, true, {
+    sessions: sessions.map(binding => ({
+      ...mapSessionSummary(binding),
+      hasActiveRun: deps.runtimeRegistry.getStatus(binding.gatewaySessionKey).processing,
+      isSystem: isSystemSessionKey(binding.gatewaySessionKey),
+    })),
+  });
 };
 
 export const handleSessionsPatch: SessionsHandler = async (ctx, frame, deps) => {
@@ -400,6 +472,135 @@ export const handleSessionsDelete: SessionsHandler = async (ctx, frame, deps) =>
   }
   deps.store.deleteByGatewaySessionKey(key);
   ctx.response(frame.id, true, { ok: true, deleted: true, key });
+};
+
+/**
+ * Preview and execute a fuzzy-name bulk cleanup.
+ *
+ * Safety contract:
+ *  - a non-empty `query` or an explicit `keys` list is mandatory;
+ *  - `dryRun` defaults to **true**, so callers must opt in to deletion;
+ *  - main/global/unknown sessions are never deletable;
+ *  - sessions with an active run are skipped;
+ *  - at most `maxDeletes` sessions are removed per call (default 100, hard cap 1000).
+ */
+export const handleSessionsBatchDelete: SessionsHandler = async (ctx, frame, deps) => {
+  const params = (frame.params ?? {}) as Record<string, unknown>;
+  const query = typeof params.query === 'string' ? params.query.trim() : '';
+  const matchMode = normalizeSessionMatchMode(params.matchMode ?? params.match_mode);
+  const keys = readStringArray(params.keys);
+  const dryRunRaw = params.dryRun ?? params.dry_run;
+  const dryRun = dryRunRaw === undefined ? true : dryRunRaw === true;
+  const maxDeletesRaw = params.maxDeletes ?? params.max_deletes;
+  const maxDeletes = maxDeletesRaw === undefined ? DEFAULT_BATCH_DELETE_LIMIT : Number(maxDeletesRaw);
+
+  if (matchMode === null) {
+    ctx.response(frame.id, false, undefined, {
+      message: 'matchMode must be one of substring, prefix, suffix',
+      code: 'INVALID_REQUEST',
+    });
+    return;
+  }
+  if (!query && (!keys || keys.length === 0)) {
+    ctx.response(frame.id, false, undefined, {
+      message: 'query or keys is required for batch delete',
+      code: 'INVALID_REQUEST',
+    });
+    return;
+  }
+  if (!Number.isInteger(maxDeletes) || maxDeletes <= 0 || maxDeletes > MAX_BATCH_DELETE_LIMIT) {
+    ctx.response(frame.id, false, undefined, {
+      message: `maxDeletes must be an integer between 1 and ${MAX_BATCH_DELETE_LIMIT}`,
+      code: 'INVALID_REQUEST',
+    });
+    return;
+  }
+
+  const keyFilter = keys && keys.length > 0 ? new Set(keys) : undefined;
+  const allSessions = deps.store.list();
+  const matched = allSessions.filter(binding => {
+    if (query && !sessionMatchesName(binding, query, matchMode)) return false;
+    if (keyFilter && !keyFilter.has(binding.gatewaySessionKey)) return false;
+    return true;
+  });
+
+  // Oldest first makes a capped run deterministic and keeps the most recently
+  // used conversations out of a first cleanup pass.
+  const ordered = [ ...matched ].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  let skippedSystem = 0;
+  let skippedActive = 0;
+  const deletable: SessionBinding[] = [];
+  for (const binding of ordered) {
+    if (isSystemSessionKey(binding.gatewaySessionKey)) {
+      skippedSystem += 1;
+      continue;
+    }
+    if (deps.runtimeRegistry.getStatus(binding.gatewaySessionKey).processing) {
+      skippedActive += 1;
+      continue;
+    }
+    deletable.push(binding);
+  }
+
+  const planned = deletable.slice(0, maxDeletes);
+  const limitReached = deletable.length > planned.length;
+  const failures: Array<{ key: string; reason: string }> = [];
+
+  if (!dryRun) {
+    for (const binding of planned) {
+      try {
+        deps.store.deleteByGatewaySessionKey(binding.gatewaySessionKey);
+      } catch (err) {
+        failures.push({
+          key: binding.gatewaySessionKey,
+          reason: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+
+  const preview = dryRun
+    ? ordered.map(binding => {
+        const hasActiveRun = deps.runtimeRegistry.getStatus(binding.gatewaySessionKey).processing;
+        const isSystem = isSystemSessionKey(binding.gatewaySessionKey);
+        return {
+          ...mapSessionSummary(binding),
+          hasActiveRun,
+          isSystem,
+          deletable: !isSystem && !hasActiveRun,
+        };
+      })
+    : undefined;
+
+  const deleted = dryRun ? 0 : planned.length - failures.length;
+  const result = {
+    ok: true,
+    dryRun,
+    scanned: allSessions.length,
+    matched: matched.length,
+    candidates: planned.length,
+    deleted,
+    failed: failures.length,
+    skippedActive,
+    skippedSystem,
+    skippedNonMatch: allSessions.length - matched.length,
+    limitReached,
+    maxDeletes,
+    failures,
+    ...(preview ? { sessions: preview } : {}),
+  };
+
+  log.debug('sessions.batchDelete: complete', {
+    dryRun,
+    scanned: result.scanned,
+    matched: result.matched,
+    candidates: result.candidates,
+    deleted: result.deleted,
+    failed: result.failed,
+    skippedActive,
+    skippedSystem,
+  });
+  ctx.response(frame.id, true, result);
 };
 
 export const handleSessionsReset: SessionsHandler = async (ctx, frame, deps) => {
@@ -482,6 +683,7 @@ export const SESSIONS_METHODS: Record<string, SessionsHandler> = {
   'sessions.list': handleSessionsList,
   'sessions.patch': handleSessionsPatch,
   'sessions.delete': handleSessionsDelete,
+  'sessions.batchDelete': handleSessionsBatchDelete,
   'sessions.reset': handleSessionsReset,
   'session.attach': handleSessionAttach,
   'session.detach': handleSessionDetach,

@@ -1092,6 +1092,58 @@ class TestSessionMixin:
         impl, _ = _impl(c)
         assert await impl.session_get_history(key="k") == []
 
+    async def test_list_forwards_fuzzy_name_query(self):
+        c = _FakeRelayClient()
+        c.set_response("sessions.list", _ok({"sessions": [{"key": "temp-1"}]}))
+        impl, _ = _impl(c)
+
+        out = await impl.sessions_list(q=" temp ", match_mode="prefix")
+
+        assert out == [{"key": "temp-1"}]
+        _, args, kw = _last_call(c)
+        assert args[0] == "sessions.list"
+        assert kw["params"] == {"q": "temp", "matchMode": "prefix"}
+
+    async def test_batch_delete_forwards_safety_params(self):
+        c = _FakeRelayClient()
+        c.set_response("sessions.batchDelete", _ok({
+            "ok": True, "dryRun": False, "scanned": 3, "matched": 2,
+            "candidates": 2, "deleted": 2, "failed": 0,
+            "skippedActive": 0, "skippedSystem": 0, "skippedNonMatch": 1,
+            "failures": [],
+        }))
+        impl, _ = _impl(c)
+
+        out = await impl.sessions_batch_delete(
+            query="temp", match_mode="suffix", keys=["temp-1"],
+            dry_run=False, max_deletes=5,
+        )
+
+        assert out["deleted"] == 2
+        _, args, kw = _last_call(c)
+        assert args[0] == "sessions.batchDelete"
+        assert kw["params"] == {
+            "matchMode": "suffix",
+            "dryRun": False,
+            "maxDeletes": 5,
+            "query": "temp",
+            "keys": ["temp-1"],
+        }
+
+    async def test_batch_delete_error_raises(self):
+        c = _FakeRelayClient()
+        c.set_response("sessions.batchDelete", _err("X", "y"))
+        impl, _ = _impl(c)
+        with pytest.raises(RuntimeError, match="sessions.batchDelete failed: y"):
+            await impl.sessions_batch_delete(query="temp", dry_run=False)
+
+    async def test_batch_delete_non_dict_payload_raises(self):
+        c = _FakeRelayClient()
+        c.set_response("sessions.batchDelete", _ok(["oops"]))
+        impl, _ = _impl(c)
+        with pytest.raises(RuntimeError, match="unexpected payload type"):
+            await impl.sessions_batch_delete(query="temp")
+
 
 # ── _chat.py ─────────────────────────────────────────────────────────────────
 
