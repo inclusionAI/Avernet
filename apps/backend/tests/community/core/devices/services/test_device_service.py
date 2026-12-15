@@ -103,6 +103,7 @@ def _make_service(
     oss_record_repo=None,
     layout_confirmation=None,
     data_init_service_provider=None,
+    mcp_sync=None,
 ) -> DeviceService:
     repo = repo or MagicMock()
     if bot_query is None:
@@ -115,7 +116,7 @@ def _make_service(
         bot_query=bot_query,
         bot_sync=bot_sync,
         oss_record_repo=oss_record_repo or MagicMock(),
-        mcp_sync=MagicMock(),
+        mcp_sync=mcp_sync or MagicMock(),
         sandbox_client=sandbox_client or _make_sandbox_client(),
         task_queue_service=task_queue_service,
         layout_confirmation=layout_confirmation or MagicMock(),
@@ -2846,3 +2847,39 @@ def test_handoff_binding_entity_is_not_owner_authority(actor, allowed, monkeypat
     else:
         with pytest.raises(InvalidDeviceStatusError):
             service.get_device_connection(binding_id=1, operator=_make_operator(actor))
+
+
+def test_device_activation_refreshes_mcp_scope_before_syncing_details():
+    """Avernet's activation order: scope first, detail push second.
+
+    The engine-side counterpart (OCB HermesMCPService) relies on this order:
+    the detail push is what creates the hitl server and triggers reload.mcp.
+    """
+    import threading
+
+    order: list[str] = []
+    done = threading.Event()
+    mcp_sync = MagicMock()
+
+    async def _refresh(**_kwargs):
+        order.append("refresh_mcp_scope")
+        return {"success": True}
+
+    async def _details(**_kwargs):
+        order.append("sync_mcp_details")
+        done.set()
+        return {"success": True}
+
+    mcp_sync.refresh_mcp_scope = _refresh
+    mcp_sync.sync_mcp_details = _details
+    bot_query = MagicMock()
+    bot_query.get_by_binding_id.return_value = {
+        "bot_id": "hermes-bot",
+        "active_engine": "hermes",
+    }
+    service = _make_service(repo=MagicMock(), bot_query=bot_query, mcp_sync=mcp_sync)
+
+    service._sync_mcps_when_device_active(_make_record())
+
+    assert done.wait(timeout=3)
+    assert order == ["refresh_mcp_scope", "sync_mcp_details"]
