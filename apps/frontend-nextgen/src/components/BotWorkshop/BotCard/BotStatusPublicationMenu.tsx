@@ -51,18 +51,13 @@ export function BotStatusPublicationMenu({
   const disabledReason =
     bot.lock?.status === 'other' ? '该 Bot 正被他人编辑，暂时无法执行发布操作。' : publication.disabledReason;
   const actionable = menu.items.filter(
-    (item) =>
-      item.availableActions.some(isPublicationMenuAction) ||
-      item.approval?.approvalUrl ||
-      // 失败版本即使后端未下发任何动作（守卫拦截的旧失败行只有失败原因展示价值），
-      // 也要露出失败原因；「退回草稿」一律按 availableActions 渲染。
-      (item.internalStatus === 'failed' && item.version >= 1),
+    (item) => item.availableActions.some(isPublicationMenuAction) || item.approval?.approvalUrl,
   );
   // 发布流部署中(草稿→试运行 VALIDATE_PUB / 试运行→正式运行 ONLINE_PUB)、试运行(prestable)
   // 已正式运行的 service bot 展示「查看发布单」。失败生命周期同样展示(须菜单加载到
-  // internalStatus=failed 的目标发布单)——失败设备明细、设备级重试与失败回滚都宿主在该
-  // 弹窗里(service-bot-retry-failed-devices)。升级草稿的部署(BUILDING/BUILT)不展示——
-  // 那是草稿实例构建,没有发布单,按原行为 disable。
+  // internalStatus=failed 的目标发布单)——失败明细(逐台 code+message)与失败回滚都宿主在该
+  // 弹窗里(service-bot-retry-failed-devices;设备级重试入口联调期暂停,见 deviceRetryFeature)。
+  // 升级草稿的部署(BUILDING/BUILT)不展示——那是草稿实例构建,没有发布单,按原行为 disable。
   const showViewPublishProgress =
     bot.serviceMode === 'service' &&
     (isPublishDeploying(bot) ||
@@ -114,12 +109,9 @@ export function BotStatusPublicationMenu({
           }}
           onClick={(event) => event.stopPropagation()}
         >
-          {/* 失败原因置顶（service-bot-retry-failed-devices 验收反馈 2026-12-14）：失败行的
-              deployment.errorMessage 先于「查看发布单」与动作列表露出，用户打开菜单第一眼
-              即见失败原因，不随动作列表下沉。 */}
-          {menu.items[0]?.deployment?.status === 'failed' && menu.items[0].deployment?.errorMessage ? (
-            <p className="m-0 px-2 py-2 text-xs text-destructive">{menu.items[0].deployment?.errorMessage}</p>
-          ) : null}
+          {/* 失败原因置顶展示已下线（2026-12-15 拍板）：失败明细统一宿主在「查看发布单」
+              弹窗（逐台 code+message，来源 lifecycle failure.devices），状态菜单不再渲染
+              deployment.errorMessage，避免同一信息三处出现。 */}
           {showViewPublishProgress && targetPublicationId ? (
             <Button
               variant="ghost"
@@ -157,8 +149,7 @@ export function BotStatusPublicationMenu({
           ) : (
             actionable.map((item) => (
               <div key={item.cardId} className="py-1">
-                {/* deployment.errorMessage 已置顶统一渲染（见 PopoverContent 首块），
-                    此处不再重复，避免同一原因在菜单里出现两遍。 */}
+                {/* 失败原因不在本菜单渲染（2026-12-15 下线）：明细见「查看发布单」弹窗。 */}
                 {item.approval?.required ? (
                   <p className="m-0 px-2 py-1 text-xs text-muted-foreground">
                     审批状态：{item.approval.status || '等待提交'}

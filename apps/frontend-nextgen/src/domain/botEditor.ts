@@ -98,6 +98,17 @@ export interface ServicePublication {
     startedAt?: string;
     /** 部署失败完成时间（失败详情展示用；后端可为空） */
     finishedAt?: string;
+    /** 部署级失败结构化信息（2026-12-15）：失败实例明细逐台 code+message 由此渲染 */
+    failure?: {
+      code?: string;
+      message?: string;
+      devices?: {
+        /** 与 BaaS device uuid 同源（progress 的 device_uuid 一致），容器实例名可解析 */
+        instanceId?: string;
+        code?: string;
+        message?: string;
+      }[];
+    };
   };
   approval?: { required: boolean; status?: string; approvalId?: string; approvalUrl?: string };
   createdAt: string;
