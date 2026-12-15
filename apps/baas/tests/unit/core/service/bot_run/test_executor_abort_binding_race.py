@@ -95,8 +95,8 @@ def test_execution_transition_reports_if_run_is_still_live(repo, status):
         message_long="message",
         metadata=None,
     )
-    assert repo.update_status("transition", status) is True
+    repo.update_status("transition", status)
     live = status in {"PENDING", "RUNNING"}
-    assert repo.update_status("transition", "RUNNING") is live
+    assert repo.mark_running("transition") is live
     assert repo.get_by_run_id("transition").status == ("RUNNING" if live else status)
-    assert repo.update_status("missing", "RUNNING") is False
+    assert repo.mark_running("missing") is False

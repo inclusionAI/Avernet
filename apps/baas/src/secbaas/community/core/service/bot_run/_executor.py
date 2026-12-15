@@ -339,7 +339,7 @@ class BotRunRequestExecutor:
             return
 
         # 客户端可见性：进入执行即置 baas_bot_run RUNNING（低频，仅一次）。
-        if not self._repo.update_status(run.run_id, "RUNNING"):
+        if not self._repo.mark_running(run.run_id):
             # An abort/terminal result may have won during binding resolution.
             return
 

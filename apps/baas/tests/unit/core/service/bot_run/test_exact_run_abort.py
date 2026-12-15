@@ -55,9 +55,10 @@ async def test_exact_queue_abort_preserves_sibling_and_terminal(repo, queue, sta
     assert queue.get_by_run_id(sibling).status == "PENDING"
     # Pending work must not send a session-scoped engine abort.
     assert notifier.await_count == (1 if status == "RUNNING" else 0)
-    repo.update_status(target, "RUNNING")
-    repo.update_status(target, "COMPLETED")
+    assert repo.mark_running(target) is False
     repo.update_result(target, "late completion", None)
+    repo.update_error(target, "late error")
+    repo.update_timeout(target, "late timeout")
     assert repo.get_by_run_id(target).status == "ABORTED"
 
 

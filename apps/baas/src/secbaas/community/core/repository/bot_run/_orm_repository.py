@@ -73,8 +73,19 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
         return record
 
     @with_orm_session
-    def update_status(self, run_id: str, status: str) -> bool:
+    def update_status(self, run_id: str, status: str) -> None:
         log.info("update_status: run_id=%s, status=%s", run_id, status)
+        from sqlalchemy import func
+
+        self._session.query(BotRunModel).filter(BotRunModel.run_id == run_id).update(
+            {"status": status, "error_code": None, "gmt_modified": func.now()},
+            synchronize_session=False,
+        )
+        log.info("[bot-run:update_status] result: done")
+
+    @with_orm_session
+    def mark_running(self, run_id: str) -> bool:
+        log.info("mark_running: run_id=%s", run_id)
         from sqlalchemy import func
 
         updated = (
@@ -84,11 +95,11 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
                 BotRunModel.status.in_(("PENDING", "RUNNING")),
             )
             .update(
-                {"status": status, "error_code": None, "gmt_modified": func.now()},
+                {"status": "RUNNING", "error_code": None, "gmt_modified": func.now()},
                 synchronize_session=False,
             )
         )
-        log.info("[bot-run:update_status] result: updated=%s", updated)
+        log.info("[bot-run:mark_running] result: updated=%s", updated)
         return updated > 0
 
     @with_orm_session

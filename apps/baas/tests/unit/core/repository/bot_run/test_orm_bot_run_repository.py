@@ -152,8 +152,7 @@ class TestGetByRunId:
 
 class TestUpdateStatus:
     def test_update_to_completed(self, repository, mock_session):
-        mock_session.query.return_value.filter.return_value.update.return_value = 1
-        assert repository.update_status("run-001", "COMPLETED") is True
+        repository.update_status("run-001", "COMPLETED")
 
         mock_session.query.return_value.filter.return_value.update.assert_called_once()
         call_kwargs = (
@@ -164,8 +163,7 @@ class TestUpdateStatus:
         assert "gmt_modified" in update_dict
 
     def test_update_to_failed(self, repository, mock_session):
-        mock_session.query.return_value.filter.return_value.update.return_value = 1
-        assert repository.update_status("run-002", "FAILED") is True
+        repository.update_status("run-002", "FAILED")
 
         call_kwargs = (
             mock_session.query.return_value.filter.return_value.update.call_args
@@ -174,14 +172,29 @@ class TestUpdateStatus:
         assert update_dict["status"] == "FAILED"
 
     def test_update_to_running(self, repository, mock_session):
-        mock_session.query.return_value.filter.return_value.update.return_value = 1
-        assert repository.update_status("run-003", "RUNNING") is True
+        repository.update_status("run-003", "RUNNING")
 
         call_kwargs = (
             mock_session.query.return_value.filter.return_value.update.call_args
         )
         update_dict = call_kwargs[0][0]
         assert update_dict["status"] == "RUNNING"
+
+
+class TestMarkRunning:
+    def test_marks_running_and_returns_match_status(self, repository, mock_session):
+        mock_session.query.return_value.filter.return_value.update.return_value = 1
+        assert repository.mark_running("run-003") is True
+
+        call_kwargs = (
+            mock_session.query.return_value.filter.return_value.update.call_args
+        )
+        update_dict = call_kwargs[0][0]
+        assert update_dict["status"] == "RUNNING"
+        assert "gmt_modified" in update_dict
+
+        mock_session.query.return_value.filter.return_value.update.return_value = 0
+        assert repository.mark_running("run-003") is False
 
 
 # ---------------------------------------------------------------------------

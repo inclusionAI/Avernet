@@ -165,7 +165,7 @@ class TaskMessageDispatcher:
         """
 
         async def _stream_with_status() -> AsyncIterator[StreamChunk]:
-            if not self._run_repository.update_status(run_id, "RUNNING"):
+            if not self._run_repository.mark_running(run_id):
                 return
             tracker = StreamRunOutcomeTracker()
             try:
@@ -262,7 +262,7 @@ class TaskMessageDispatcher:
 
             async def _do_send() -> None:
                 # 1. 原子更新状态为 RUNNING（若已中止或终态则跳过执行）
-                if not self._run_repository.update_status(run_id, "RUNNING"):
+                if not self._run_repository.mark_running(run_id):
                     return
 
                 # 2. 发送消息
@@ -331,7 +331,7 @@ class TaskMessageDispatcher:
 
             async def _do_inject() -> None:
                 # 1. 原子更新状态为 RUNNING（若已中止或终态则跳过执行）
-                if not self._run_repository.update_status(run_id, "RUNNING"):
+                if not self._run_repository.mark_running(run_id):
                     return
 
                 # 2. 注入消息（不触发推理，无返回值）
