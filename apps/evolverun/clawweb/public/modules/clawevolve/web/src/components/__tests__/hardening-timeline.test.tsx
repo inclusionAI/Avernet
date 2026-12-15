@@ -69,6 +69,19 @@ it('collapses completed steps, retains manual expansion during polling and opens
   expect(visible('新版 Skill 验收')).toBe(true)
 })
 
+it('ignores stale execution progress after answering until the new attempt reports', () => {
+  const answered = { ...form, status: 'answered', attempt: 1 }
+  const attemptView = (attempt: number) => timeline(task({
+    interactions: [answered],
+    steps: [{ ...core, hardeningProgress: { attempt, phase: 'executing' } }],
+  }))
+  const page = render(attemptView(0))
+  expect(screen.getByText('正在处理已提交的回答。').closest('[hidden]')).toBeNull()
+  expect(screen.queryByText('正在加固 Skill。')).toBeNull()
+  page.rerender(attemptView(1))
+  expect(screen.getByText('正在加固 Skill。').closest('[hidden]')).toBeNull()
+})
+
 it('stays in execution when feedback starts a new round without a fresh progress signal', () => {
   const next = { ...core, stepId: 'next', stageLoop: { round: 2, rootStepId: 'core', previousStepId: 'core' } }
   render(timeline(task({ steps: [{ ...core, status: 'succeeded' }, next] })))
