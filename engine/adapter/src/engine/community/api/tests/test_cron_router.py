@@ -5,43 +5,54 @@ Exercises every endpoint via FastAPI TestClient with a fully-mocked CronService
 injected through the module-level set_cron_api() helper that the router already
 exposes for testing.  No real engine runtime is required.
 """
+
 from __future__ import annotations
+
+from typing import ClassVar
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from unittest.mock import AsyncMock, MagicMock, patch
 
 from engine.community.api.cron.router import router, set_cron_api
 from engine.community.plugin_api.cron.models import (
     CronJob,
-    CronNotifyConfig,
     CronRunRecord,
     CronStatus,
 )
 
-
 # ── helpers ──────────────────────────────────────────────────────────────────
 
+
 def _make_job(job_id: str = "job-1", **kwargs) -> CronJob:
-    defaults = dict(
-        id=job_id,
-        name="Test Job",
-        enabled=True,
-        schedule={"kind": "cron", "expr": "0 8 * * *", "tz": "Asia/Shanghai"},
-        payload={"kind": "agentTurn", "message": "do something", "timeout_secs": 3600},
-        session_target="isolated",
-        state={},
-        notify=None,
-        created_at_ms=1_700_000_000_000,
-        updated_at_ms=1_700_000_001_000,
-    )
+    defaults = {
+        "id": job_id,
+        "name": "Test Job",
+        "enabled": True,
+        "schedule": {"kind": "cron", "expr": "0 8 * * *", "tz": "Asia/Shanghai"},
+        "payload": {
+            "kind": "agentTurn",
+            "message": "do something",
+            "timeout_secs": 3600,
+        },
+        "session_target": "isolated",
+        "state": {},
+        "notify": None,
+        "created_at_ms": 1_700_000_000_000,
+        "updated_at_ms": 1_700_000_001_000,
+    }
     defaults.update(kwargs)
     return CronJob(**defaults)
 
 
 def _make_status(**kwargs) -> CronStatus:
-    defaults = dict(running=True, job_count=2, enabled_count=1, next_run_at_ms=None)
+    defaults = {
+        "running": True,
+        "job_count": 2,
+        "enabled_count": 1,
+        "next_run_at_ms": None,
+    }
     defaults.update(kwargs)
     return CronStatus(**defaults)
 
@@ -86,6 +97,7 @@ def client(mock_cron_api) -> TestClient:
 
 # ── GET /api/cron ─────────────────────────────────────────────────────────────
 
+
 class TestListTasks:
     def test_success(self, client, mock_cron_api):
         resp = client.get("/api/cron")
@@ -104,6 +116,7 @@ class TestListTasks:
 
 # ── GET /api/cron/status ──────────────────────────────────────────────────────
 
+
 class TestGetCronStatus:
     def test_success(self, client, mock_cron_api):
         resp = client.get("/api/cron/status")
@@ -121,6 +134,7 @@ class TestGetCronStatus:
 
 # ── GET /api/cron/running ─────────────────────────────────────────────────────
 
+
 class TestGetRunningTasks:
     def test_success(self, client, mock_cron_api):
         resp = client.get("/api/cron/running")
@@ -136,6 +150,7 @@ class TestGetRunningTasks:
 
 
 # ── GET /api/cron/{task_id} ───────────────────────────────────────────────────
+
 
 class TestGetTask:
     def test_found(self, client, mock_cron_api):
@@ -157,8 +172,9 @@ class TestGetTask:
 
 # ── POST /api/cron ────────────────────────────────────────────────────────────
 
+
 class TestCreateTask:
-    _PAYLOAD = {
+    _PAYLOAD: ClassVar[dict[str, str]] = {
         "name": "Daily Report",
         "schedule": "0 9 * * *",
         "command": "run report",
@@ -258,6 +274,7 @@ class TestCreateTask:
 
 # ── PUT /api/cron/{task_id} ───────────────────────────────────────────────────
 
+
 class TestUpdateTask:
     def test_update_name_only(self, client, mock_cron_api):
         resp = client.put("/api/cron/job-1", json={"name": "New Name"})
@@ -272,7 +289,9 @@ class TestUpdateTask:
         assert mock_cron_api.update_job.call_args[0][1].enabled is False
 
     def test_update_schedule_and_timezone(self, client, mock_cron_api):
-        resp = client.put("/api/cron/job-1", json={"schedule": "0 10 * * *", "timezone": "UTC"})
+        resp = client.put(
+            "/api/cron/job-1", json={"schedule": "0 10 * * *", "timezone": "UTC"}
+        )
         assert resp.status_code == 200
         schedule = mock_cron_api.update_job.call_args[0][1].schedule
         assert schedule["expr"] == "0 10 * * *"
@@ -310,7 +329,9 @@ class TestUpdateTask:
         assert payload["model"] == "claude-3"
 
     def test_update_notify_full(self, client, mock_cron_api):
-        resp = client.put("/api/cron/job-1", json={"notify": {"enabled": True, "user_ids": ["u1"]}})
+        resp = client.put(
+            "/api/cron/job-1", json={"notify": {"enabled": True, "user_ids": ["u1"]}}
+        )
         assert resp.status_code == 200
         notify = mock_cron_api.update_job.call_args[0][1].notify
         assert notify.enabled is True
@@ -335,14 +356,20 @@ class TestUpdateTask:
 
     def test_engine_properties_forwarded_to_update_request(self, client, mock_cron_api):
         """仅更新 engine_properties 也能落到 UpdateJobRequest，且不触发 400"""
-        resp = client.put("/api/cron/job-1", json={"engine_properties": {"reuse_session": True}})
+        resp = client.put(
+            "/api/cron/job-1", json={"engine_properties": {"reuse_session": True}}
+        )
         assert resp.status_code == 200
         upd = mock_cron_api.update_job.call_args[0][1]
         assert upd.engine_properties == {"reuse_session": True}
 
-    def test_unrelated_update_preserves_existing_engine_properties(self, client, mock_cron_api):
+    def test_unrelated_update_preserves_existing_engine_properties(
+        self, client, mock_cron_api
+    ):
         """改 message 等字段时不应丢掉已有 engine_properties（relay 对 payload 整体替换）"""
-        mock_cron_api.get_job.return_value = _make_job(engine_properties={"reuse_session": False})
+        mock_cron_api.get_job.return_value = _make_job(
+            engine_properties={"reuse_session": False}
+        )
         resp = client.put("/api/cron/job-1", json={"command": "new command"})
         assert resp.status_code == 200
         upd = mock_cron_api.update_job.call_args[0][1]
@@ -353,14 +380,20 @@ class TestUpdateTask:
 
     def test_explicit_engine_properties_wins_over_preserve(self, client, mock_cron_api):
         """显式提供 engine_properties 时不回带旧值，用新值覆盖"""
-        mock_cron_api.get_job.return_value = _make_job(engine_properties={"reuse_session": False})
-        resp = client.put("/api/cron/job-1", json={"command": "x", "engine_properties": {"reuse_session": True}})
+        mock_cron_api.get_job.return_value = _make_job(
+            engine_properties={"reuse_session": False}
+        )
+        resp = client.put(
+            "/api/cron/job-1",
+            json={"command": "x", "engine_properties": {"reuse_session": True}},
+        )
         assert resp.status_code == 200
         upd = mock_cron_api.update_job.call_args[0][1]
         assert upd.engine_properties == {"reuse_session": True}
 
 
 # ── DELETE /api/cron/{task_id} ────────────────────────────────────────────────
+
 
 class TestDeleteTask:
     def test_success(self, client, mock_cron_api):
@@ -382,6 +415,7 @@ class TestDeleteTask:
 
 # ── POST /api/cron/{task_id}/run ─────────────────────────────────────────────
 
+
 class TestRunTask:
     def test_run_default(self, client, mock_cron_api):
         resp = client.post("/api/cron/job-1/run")
@@ -402,8 +436,10 @@ class TestRunTask:
 
 # ── GET /api/cron/{task_id}/runs ──────────────────────────────────────────────
 
+
 class TestGetTaskRuns:
     def test_success(self, client, mock_cron_api):
+        assert client.get("/api/cron").status_code == 200
         resp = client.get("/api/cron/job-1/runs")
         assert resp.status_code == 200
         body = resp.json()
@@ -417,14 +453,128 @@ class TestGetTaskRuns:
         assert resp.status_code == 200
         mock_cron_api.get_runs.assert_called_once_with("job-1", 5)
 
-    def test_job_not_in_list_input_is_empty(self, client, mock_cron_api):
-        # list_jobs returns jobs whose id doesn't match
-        mock_cron_api.list_jobs.return_value = [_make_job("other-id")]
+    def test_cold_cache_returns_null(self, client, mock_cron_api):
         resp = client.get("/api/cron/job-1/runs")
         assert resp.status_code == 200
-        assert resp.json()["data"]["input"] == ""
+        assert resp.json()["data"]["input"] is None
+        mock_cron_api.list_jobs.assert_not_awaited()
 
     def test_service_error_returns_500(self, client, mock_cron_api):
-        mock_cron_api.list_jobs.side_effect = RuntimeError("fail")
+        mock_cron_api.get_runs.side_effect = RuntimeError("fail")
         resp = client.get("/api/cron/job-1/runs")
         assert resp.status_code == 500
+
+    def test_input_lifecycle(self, client, mock_cron_api):
+        def history_input():
+            response = client.get("/api/cron/job-1/runs")
+            assert response.status_code == 200
+            return response.json()["data"]["input"]
+
+        assert client.post("/api/cron", json=TestCreateTask._PAYLOAD).status_code == 200
+        assert history_input() == "do something"
+        mock_cron_api.get_job.return_value = _make_job(payload={"message": "read"})
+        assert client.get("/api/cron/job-1").status_code == 200
+        assert history_input() == "read"
+        mock_cron_api.update_job.return_value = _make_job(
+            payload={"message": "updated"}
+        )
+        assert (
+            client.put("/api/cron/job-1", json={"command": "updated"}).status_code
+            == 200
+        )
+        assert history_input() == "updated"
+        assert client.delete("/api/cron/job-1").status_code == 200
+        assert history_input() is None
+        mock_cron_api.list_jobs.assert_not_awaited()
+
+    def test_bounded_per_service(self, client, mock_cron_api, monkeypatch):
+        import importlib
+
+        module = importlib.import_module("engine.community.api.cron.router")
+        monkeypatch.setattr(module, "_INPUT_CAPACITY", 1)
+        mock_cron_api.list_jobs.return_value = [_make_job("old"), _make_job()]
+        assert client.get("/api/cron").status_code == 200
+        assert client.get("/api/cron/old/runs").json()["data"]["input"] is None
+        assert (
+            client.get("/api/cron/job-1/runs").json()["data"]["input"] == "do something"
+        )
+        other = MagicMock(get_runs=AsyncMock(return_value=[]))
+        set_cron_api(other)
+        assert client.get("/api/cron/job-1/runs").json()["data"]["input"] is None
+
+    @pytest.mark.asyncio
+    async def test_stale_concurrent_list_does_not_overwrite_mutation_cache(
+        self, mock_cron_api
+    ):
+        import asyncio
+
+        from engine.community.api.cron.router import (
+            delete_task,
+            get_task_runs,
+            list_tasks,
+            update_task,
+        )
+        from engine.community.api.cron.schemas import UpdateTaskRequest
+
+        list_entered = asyncio.Event()
+        release_list = asyncio.Event()
+
+        async def slow_stale_list():
+            list_entered.set()
+            await release_list.wait()
+            return [_make_job("job-1", payload={"message": "stale-from-list"})]
+
+        mock_cron_api.list_jobs = AsyncMock(side_effect=slow_stale_list)
+        mock_cron_api.get_job = AsyncMock(
+            return_value=_make_job("job-1", payload={"message": "before"})
+        )
+        mock_cron_api.update_job = AsyncMock(
+            return_value=_make_job("job-1", payload={"message": "fresh-update"})
+        )
+
+        list_fut = asyncio.create_task(list_tasks())
+        await list_entered.wait()
+
+        await update_task("job-1", UpdateTaskRequest(command="fresh-update"))
+        release_list.set()
+        await list_fut
+
+        res = await get_task_runs("job-1")
+        assert res["data"]["input"] == "fresh-update"
+
+        # Same check for delete racing with an in-flight list_tasks
+        list_entered.clear()
+        release_list.clear()
+        list_fut2 = asyncio.create_task(list_tasks())
+        await list_entered.wait()
+        await delete_task("job-1")
+        release_list.set()
+        await list_fut2
+
+        res_after_del = await get_task_runs("job-1")
+        assert res_after_del["data"]["input"] is None
+
+
+@pytest.mark.asyncio
+async def test_claude_code_send_request_cleans_pending_when_cancelled_during_send():
+    import asyncio
+
+    from engine.community.plugins.claude_code._base import ClaudeCodeRelayClient
+
+    relay = ClaudeCodeRelayClient("ws://127.0.0.1:9")
+    relay._connected = True
+    send_started = asyncio.Event()
+
+    class _BlockingWs:
+        async def send(self, _data: str) -> None:
+            send_started.set()
+            await asyncio.Event().wait()
+
+    relay._ws = _BlockingWs()  # type: ignore[assignment]
+    task = asyncio.create_task(relay.send_request("cron.runs", {"id": "job-1"}))
+    await send_started.wait()
+    assert len(relay._pending) == 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert relay._pending == {}
