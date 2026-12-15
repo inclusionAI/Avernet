@@ -1,0 +1,57 @@
+apps/bcs/crates/contracts/bcs-domain/src/a2a.rs
+  s_9fec4d71b1738c::t_64afd5e3445eb0 32,34,39,42-47
+  s_9fec4d71b1738c::t_843de27f38ca13 12-31,33,35-38,40-41,48-50
+apps/bcs/crates/service-api/bcs-service-api/Cargo.toml
+  s_9fec4d71b1738c::t_843de27f38ca13 4
+apps/bcs/README.md
+  s_9fec4d71b1738c::t_2d4881cf4d6472 18
+apps/bcs/crates/services/bcs-message-flow/CONTEXT.md
+  s_9fec4d71b1738c::t_2d4881cf4d6472 61-64,71
+apps/bcs/crates/services/bcs-bot/src/core/bot_core.rs
+  s_9fec4d71b1738c::t_aa48d80e14cfbe 447-453,464,468
+apps/bcs/crates/services/bcs-bot/tests/provider_webhook_parts/a2a_abort.rs
+  s_9fec4d71b1738c::t_bac4343fc8a8d8 9-61
+  s_9fec4d71b1738c::t_25acb9bec61c11 8
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_9fec4d71b1738c::t_2d4881cf4d6472 3-11
+apps/bcs/crates/service-api/bcs-service-api/src/core/registry.rs
+  s_9fec4d71b1738c::t_843de27f38ca13 356-361
+apps/bcs/crates/services/bcs-bot/src/core/bot_delivery.rs
+  s_9fec4d71b1738c::t_9fd6360d7065b8 74-77,81,123-124
+  s_9fec4d71b1738c::t_93ee48eb1d756c 3,34-46,82-84,89-90,126-130
+  s_9fec4d71b1738c::t_aa48d80e14cfbe 4-14,48,50-54,65,73,78-80,85-88,91-92,97,100,102,132,148-151,168,178,180-186,188-191,193,196,201,209,216,449,456,466
+apps/bcs/crates/contracts/bcs-domain/tests/a2a_http_address.rs
+  s_9fec4d71b1738c::t_b37d8159c68398 5-26
+  s_9fec4d71b1738c::t_145a80f9983e4e 4
+apps/bcs/crates/services/bcs-bot/CONTEXT.md
+  s_9fec4d71b1738c::t_2d4881cf4d6472 6,13-23
+  s_9fec4d71b1738c::t_829ffb7dd8e354 24
+apps/bcs/Cargo.lock
+  s_9fec4d71b1738c::t_f0945992ec7907 2638
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d405a2c6eb02163cdd70731e357898a09d7055df",
+  "prompts": {},
+  "sessions": {
+    "s_9fec4d71b1738c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278a5-6949-72d0-8ddf-a650841ba58c",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2d4881cf4d6472": 15,
+    "t_64afd5e3445eb0": 15,
+    "t_843de27f38ca13": 15,
+    "t_93ee48eb1d756c": 15,
+    "t_9fd6360d7065b8": 15,
+    "t_aa48d80e14cfbe": 15,
+    "t_b37d8159c68398": 15,
+    "t_bac4343fc8a8d8": 15
+  }
+}
