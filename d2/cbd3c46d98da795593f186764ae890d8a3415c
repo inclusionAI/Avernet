@@ -1,0 +1,39 @@
+tests/e2e/avernet_e2e/domain_registry.py
+  s_6d5b9688883020::t_9dd873218f40f4 353
+apps/backend/tests/e2e/test_manifest_golden.py
+  s_6d5b9688883020::t_9dd873218f40f4 12
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_6d5b9688883020::t_9dd873218f40f4 189
+tests/e2e/test_selector_domains.py
+  s_6d5b9688883020::t_9dd873218f40f4 250-261
+  s_6d5b9688883020::t_3c8d1e49549131 262
+apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md
+  s_6d5b9688883020::t_7ca3299822345e 326
+apps/backend/src/agentclaw/community/core/bot_config_manifest/compiler/compile.py
+  s_6d5b9688883020::t_ec52474a930379 165
+apps/backend/tests/community/core/apply_engine/test_apply_service_uses_strategy.py
+  s_6d5b9688883020::t_ac8b3f426dec86 78
+apps/backend/tests/community/core/bot_config_manifest/compiler/test_compile.py
+  s_6d5b9688883020::t_cc281fb11a3489 174,178
+apps/backend/tests/community/core/bot_config_manifest/creation/test_first_artifact.py
+  s_6d5b9688883020::t_62ebb7671ef5ad 24,26,39,62-63,95-96,127-129,163,166,168,190-191,199,209,219,238,247-249,286,311-312,317,322,327-328,331,339-340,349-351,354-355,359-360,365-367,372
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d2cbd3c46d98da795593f186764ae890d8a3415c",
+  "prompts": {},
+  "sessions": {
+    "s_6d5b9688883020": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2784c-5d13-7141-bde2-2c645320fe3f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9dd873218f40f4": 1
+  }
+}
