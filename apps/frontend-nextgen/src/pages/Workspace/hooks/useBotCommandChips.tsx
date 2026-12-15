@@ -1,6 +1,6 @@
 import type { ConversationComposerValue } from '@/capabilities/conversationComposer';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { Button } from '@/components/ui/Button';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import { X } from 'lucide-react';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
