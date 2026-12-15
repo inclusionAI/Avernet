@@ -67,6 +67,7 @@ def _seed_bot(world) -> None:
             "status": "ACTIVE",
             "active_engine": "openclaw",
             "bot_type": "personal",
+            "call_type": "caller",
         }
     )
 
@@ -178,6 +179,7 @@ def search_bot_metadata_retained_reference():
                         "owner_id": _OWNER_ID,
                         "owner_name": _OWNER_ID,
                         "bot_name": "Metadata Bot",
+                        "call_type": "caller",
                     }
                 ],
             },
