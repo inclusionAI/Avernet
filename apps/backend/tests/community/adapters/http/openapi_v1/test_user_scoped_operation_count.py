@@ -188,4 +188,6 @@ def test_the_pinned_number_of_operations_take_it():
     # Failed-device retry adds one Bot-addressed user-scoped operation: 381 -> 382.
     # Build-ignore adds one user-scoped Bot write: 382 -> 383. Friend-request
     # withdrawal adds one user-scoped account-level operation: 383 -> 384.
-    assert len(taking) == 384
+    # Manual-mode batch approval is one more Bot-addressed user-scoped write:
+    # 384 -> 385.
+    assert len(taking) == 385
