@@ -49,12 +49,15 @@ def _auth(world):
 
 
 async def _publish(self, *, publish_id, operator, biz_id, default_tag, device_count, resource_spec=None, ttl_seconds=None):
-    global _last_publish_biz_id
+    global _last_publish_biz_id, _last_publish_ttl_seconds
     assert default_tag == "eval"
-    assert ttl_seconds is None
+    # Omitted TTL stays None (server default applies); an explicit 0 disables
+    # the safety net and must still reach the flow service untouched.
+    assert ttl_seconds is None or ttl_seconds == 0
     assert resource_spec is None
     assert (publish_id, operator, device_count) == (1, "operator-1", 1)
     _last_publish_biz_id = biz_id
+    _last_publish_ttl_seconds = ttl_seconds
     return {"success": True, "publish_id": 1, "stage": "eval", "bot_uuid": "eval-1", "baas_publish_id": 42}
 
 
@@ -80,6 +83,7 @@ def _teardown(self, bot_uuid, *, operator, publish_id):
 
 _quality_tasks: FakeQualityTaskService | None = None
 _last_publish_biz_id: str | None = None
+_last_publish_ttl_seconds: int | None = None
 
 
 def _bind_fake_quality_tasks(world):
@@ -124,6 +128,25 @@ def _assert_publish_linked_quality_task(response, _world):
     assert task.ext == {
         "publish_id": 1, "bot_uuid": "eval-1", "baas_publish_id": 42,
         "operator": "operator-1",
+    }
+
+
+def _assert_publish_zero_ttl_linked_quality_task(response, _world):
+    """ttl_seconds=0 is forwarded and recorded verbatim on the quality task.
+
+    No safety-net teardown is enqueued for 0: the flow service treats it as
+    "disabled" and skips the enqueue entirely (proven end-to-end by
+    ``test_eval_publish_with_zero_ttl_disables_safety_net``).
+    """
+    assert _quality_tasks is not None
+    assert _last_publish_ttl_seconds == 0
+    task = _quality_tasks.get_task_by_uuid(response.json()["data"]["quality_task_uuid"])
+    assert task is not None
+    assert task.uuid == _last_publish_biz_id
+    assert task.status == "rsi_env"
+    assert task.ext == {
+        "publish_id": 1, "bot_uuid": "eval-1", "baas_publish_id": 42,
+        "operator": "operator-1", "ttl_seconds": 0,
     }
 
 
@@ -295,8 +318,18 @@ def publish_ttl_override():
     pass
 
 
+@endpoint_test(method="POST", path=_PUBLISH, scenario="env_publish_ttl_zero", seed=_seed,
+    input=CaseInput(path_params={"bot_id": _BOT, "publication_id": 1},
+        query_params={"owner_id": _OWNER, "operator": "operator-1", "ttl_seconds": 0},
+        headers=_headers()),
+    expect=ExpectSuccess(status=202, json_contains={"data": {"success": True}}),
+    extra_assertions=(_assert_publish_zero_ttl_linked_quality_task,))
+def publish_ttl_zero():
+    pass
+
+
 for _case, _ttl in [
-    ("zero", 0), ("negative", -1), ("fractional", "1.5"),
+    ("negative", -1), ("fractional", "1.5"),
     ("non_numeric", "forever"), ("empty", ""),
 ]:
     endpoint_test(method="POST", path=_PUBLISH, scenario=f"env_publish_ttl_{_case}", seed=_seed,
