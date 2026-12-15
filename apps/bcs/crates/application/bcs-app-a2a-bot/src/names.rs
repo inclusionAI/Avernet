@@ -31,7 +31,7 @@ impl A2aBotManagement {
         let (url,card)=self.load_card(&provider.provider_id,command.source).await?;
         self.authorize(&provider.provider_id,&command.provider_admin_token).await?;
         self.providers.pin_a2a_provider_name(&provider.provider_id,&command.provider_name).await?;
-        let outcome=self.register_loaded_with_visibility(bcs_service_api::RegisterProviderBotCommand {
+        let outcome=self.register_loaded_with_visibility(bcs_service_api::RegisterProviderBotCommand { is_support_a2a: false,
                     avatar: bcs_service_api::types::bot_profile::AvatarChange::Keep,
             provider_id:provider.provider_id,provider_admin_token:command.provider_admin_token,
             name:String::new(),provider_bot_ref:command.provider_bot_ref,owners:command.owners,

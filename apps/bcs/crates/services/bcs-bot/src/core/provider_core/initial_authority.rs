@@ -13,7 +13,7 @@ impl ProviderCore {
 
     pub(super) async fn create_with_initial_authority(
         &self, record: BotProviderRecord, capabilities: BotCapabilities,
-        auth_mode: ProviderAuthMode, initialization: OwnershipInitialization,
+        auth_mode: ProviderAuthMode, initialization: OwnershipInitialization, is_support_a2a: bool,
     ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
         let repo = self.bot_providers.as_ref().ok_or_else(|| ServiceError::InternalError(
             "atomic Provider authority registration is not configured".into()))?;
@@ -28,8 +28,17 @@ impl ProviderCore {
         };
         let now = now_ms();
         let owner = initialization.owner_user_id.clone();
-        repo.create_provider_admin_bot_with_ownership(record.clone(), capabilities,
-            &owner, &token, initialization).await?;
+        if is_support_a2a {
+            let card = self.generated_card(&record.bot_uuid,
+                capabilities.name.as_deref().unwrap_or(&record.bot_uuid), capabilities.summary.as_deref())?;
+            repo.create_provider_admin_bot_with_generated_card(record.clone(), capabilities,
+                &owner, &token, initialization, card).await?;
+        } else {
+            repo.create_provider_admin_bot_with_ownership(record.clone(), capabilities,
+                &owner, &token, initialization).await?;
+        }
+        // The transaction is committed. Publish either the full Card or a basic Bot directory entry once.
+        if let Some(port) = &self.catalog_changes { port.agent_changed(&record.bot_uuid); }
         Ok((ProviderBotBinding { bot_uuid: record.bot_uuid, provider_id: record.provider_id,
             provider_bot_ref: record.provider_bot_ref, webhook_url: record.webhook_url,
             disabled: false, created_at: now, updated_at: now }, returned_token))
@@ -37,7 +46,7 @@ impl ProviderCore {
 
     pub(super) async fn restore_with_initial_authority(
         &self, record: BotProviderRecord, capabilities: BotCapabilities,
-        auth_mode: ProviderAuthMode, initialization: OwnershipInitialization,
+        auth_mode: ProviderAuthMode, initialization: OwnershipInitialization, is_support_a2a: bool,
     ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
         let repo = self.bot_providers.as_ref().ok_or_else(|| ServiceError::InternalError(
             "Provider Bot reactivation is not configured".into()))?;
@@ -51,8 +60,17 @@ impl ProviderCore {
         };
         let now = now_ms();
         let owner = initialization.owner_user_id.clone();
-        repo.restore_provider_bot_with_ownership(record.clone(), capabilities,
-            &owner, &token, initialization).await?;
+        if is_support_a2a {
+            let card = self.generated_card(&record.bot_uuid,
+                capabilities.name.as_deref().unwrap_or(&record.bot_uuid), capabilities.summary.as_deref())?;
+            repo.restore_provider_bot_with_generated_card(record.clone(), capabilities,
+                &owner, &token, initialization, card).await?;
+        } else {
+            repo.restore_provider_bot_with_ownership(record.clone(), capabilities,
+                &owner, &token, initialization).await?;
+        }
+        // The transaction is committed. Publish either the full Card or a basic Bot directory entry once.
+        if let Some(port) = &self.catalog_changes { port.agent_changed(&record.bot_uuid); }
         Ok((ProviderBotBinding { bot_uuid: record.bot_uuid, provider_id: record.provider_id,
             provider_bot_ref: record.provider_bot_ref, webhook_url: record.webhook_url,
             disabled: false, created_at: now, updated_at: now }, returned_token))

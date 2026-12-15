@@ -3,8 +3,48 @@ use async_trait::async_trait;
 pub use crate::types::a2a_bot::*;
 use crate::ServiceResult;
 
+/// Bounded snapshot for generating a Card from an existing Provider Bot.
+/// The raw bot_info is deliberately opaque; this repository never normalizes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GeneratedCardSource {
+    pub bot_uuid: String,
+    pub provider_id: String,
+    pub provider_bot_ref: String,
+    /// Snapshot of the canonical Bot Provider delivery mode; fenced on write.
+    pub connection_mode: crate::bot_provider::BotConnectionMode,
+    pub name: String,
+    pub bot_info: Option<String>,
+    pub revision: u64,
+}
+
+/// Current live Bot catalog data, independent of whether an AgentCard exists.
+/// The Card is optional; an absent Bot is represented by the outer Option.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CatalogCardSnapshot {
+    pub agent_card: Option<serde_json::Value>,
+    pub catalog_labels: crate::types::catalog_labels::CatalogLabels,
+}
+
+#[async_trait]
+pub trait A2aCatalogRepoPort: Send + Sync {
+    /// Read Card and labels from the same live row, including Bots without a Card.
+    /// Invalid non-null Card/labels are errors; SQL NULL labels are an empty map.
+    async fn catalog_snapshot(&self, bot_uuid: &str) -> ServiceResult<Option<CatalogCardSnapshot>>;
+}
+
 #[async_trait]
 pub trait A2aBotRepoPort: Send + Sync {
+    /// Exact live Provider Bot in this environment. Gateway additionally
+    /// requires an active matching binding; Plugin uses Bot metadata alone.
+    /// Does not read or decode any existing Card, URL or credentials.
+    async fn generated_card_source(&self, _provider_id: &str, _bot_uuid: &str) -> ServiceResult<Option<GeneratedCardSource>> {
+        Err(crate::ServiceError::InternalError("generated Card source unavailable".into()))
+    }
+    /// Replace only agent_card and increment revision, with a CAS fence on
+    /// binding (for Gateway), mode, revision and raw profile. False on conflict.
+    async fn write_generated_card(&self, _source: &GeneratedCardSource, _card: &serde_json::Value) -> ServiceResult<bool> {
+        Err(crate::ServiceError::InternalError("generated Card write unavailable".into()))
+    }
     /// At most 256 identities, undeleted rows in this environment only. Does
     /// not expose credentials, selected routes or management metadata.
     async fn cards_for_bots(&self, bot_uuids: &[String]) -> ServiceResult<std::collections::BTreeMap<String, serde_json::Value>>;

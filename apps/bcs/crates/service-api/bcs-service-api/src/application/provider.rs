@@ -97,6 +97,7 @@ pub struct UpdateProviderCommand {
 #[derive(Debug, Clone)]
 pub struct RegisterProviderBotCommand {
     pub webhook_url: Option<String>,
+    pub is_support_a2a: bool,
     pub provider_id: String,
     pub provider_admin_token: String,
     pub name: String,

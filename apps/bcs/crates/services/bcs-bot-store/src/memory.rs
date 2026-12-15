@@ -60,6 +60,9 @@ mod identity_ops;
 /// the persisted record, outside `BotCapabilities`.
 #[path = "memory_profile.rs"]
 mod profile;
+#[path = "memory_a2a_catalog.rs"]
+mod a2a_catalog;
+pub use a2a_catalog::MemoryA2aCatalogRepo;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -20,6 +20,7 @@
 mod bot_authority;
 mod a2a_input;
 mod a2a_card_bcs_interfaces;
+mod agent_card_template;
 mod collaboration;
 mod http;
 mod invite;
@@ -80,3 +81,5 @@ pub use security::{SecurityGatewayConfig, SecurityGatewayProviderConfig};
 #[allow(unused_imports)]
 pub use session_files::{SessionFilesConfig, SessionFilesShareConfig};
 pub use telemetry::TelemetryConfig;
+
+pub use agent_card_template::AgentCardTemplateConfig;

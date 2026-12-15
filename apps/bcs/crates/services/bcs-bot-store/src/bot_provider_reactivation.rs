@@ -13,6 +13,7 @@ impl DbProviderStore {
         owner: &str,
         token: &str,
         initialization: &bcs_service_api::types::bot_authority::OwnershipInitialization,
+        generated: Option<&serde_json::Value>,
     ) -> ServiceResult<()> {
         bot_storage::validate_record(&record)?;
         if owner.trim().is_empty() || token.is_empty() || owner.trim() != initialization.owner_user_id {
@@ -112,6 +113,17 @@ impl DbProviderStore {
             ),
             expected_affected_rows: 1,
         });
+        if let Some(generated) = generated {
+            steps.push(DbTransactionStep::ExecuteChecked {
+                statement: DbStatement::with_params(
+                    "UPDATE bcs_bots SET agent_card = ?, agent_card_revision = agent_card_revision + 1, gmt_modified = CURRENT_TIMESTAMP \
+                     WHERE bot_uuid = ? AND env = ? AND provider_id = ? AND provider_bot_ref = ? AND is_deleted = 0 \
+                     AND agent_card_revision < 9223372036854775807",
+                    vec![serde_json::to_string(generated).map_err(|_| ServiceError::InternalError("Card serialization failed".into()))?.into(),
+                        record.bot_uuid.as_str().into(), env.as_str().into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into()],
+                ), expected_affected_rows: 1,
+            });
+        }
         // Retired edges cannot be revived with INSERT IGNORE. Start the new
         // owner/manager snapshot from a clean slate, retaining runtime edges.
         steps.push(DbTransactionStep::Execute(DbStatement::with_params(

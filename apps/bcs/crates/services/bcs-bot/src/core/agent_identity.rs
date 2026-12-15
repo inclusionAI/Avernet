@@ -5,8 +5,26 @@ use super::bot_core::BotCore;
 use super::provider_core::parse_downlink_config;
 
 impl BotCore {
-    pub(super) async fn protect_provider_identity(&self, id: &str, mut caps: bcs_service_api::BotCapabilities) -> ServiceResult<bcs_service_api::BotCapabilities> {
-        if let Some(cards)=&self.a2a_cards {
+    pub(super) async fn protect_provider_identity(&self, id: &str, caps: bcs_service_api::BotCapabilities) -> ServiceResult<bcs_service_api::BotCapabilities> {
+        self.protect_provider_identity_with_card(id, caps, None).await
+    }
+
+    /// An atomic profile/Card replacement takes its name from the new validated
+    /// document, never from the old (possibly malformed) Card. Parent identity
+    /// remains immutable through the same checks as ordinary profile writes.
+    pub(super) async fn protect_provider_identity_with_card(
+        &self, id: &str, mut caps: bcs_service_api::BotCapabilities,
+        replacement: Option<&serde_json::Value>,
+    ) -> ServiceResult<bcs_service_api::BotCapabilities> {
+        if let Some(card) = replacement {
+            bcs_service_api::types::a2a_bot::a2a_management::validate_management_card(card)?;
+            let name = bcs_service_api::types::a2a_names::card_bot_name(card)
+                .map_err(|_|failure("Replacement AgentCard has an invalid name"))?;
+            if caps.name.as_deref().is_some_and(|requested| requested != name) {
+                return Err(denied("Profile name must match its replacement AgentCard"));
+            }
+            caps.name = Some(name.into());
+        } else if let Some(cards)=&self.a2a_cards {
             if let Some(record)=cards.get(id).await? {
                 let name=bcs_service_api::types::a2a_names::card_bot_name(&record.agent_card)
                     .map_err(|_|failure("Stored AgentCard has an invalid name"))?;

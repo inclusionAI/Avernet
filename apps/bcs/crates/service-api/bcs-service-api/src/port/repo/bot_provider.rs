@@ -61,6 +61,16 @@ pub trait BotProviderRepoPort: Send + Sync {
         ))
     }
 
+    /// Reactivation with template Card in the same short transaction.
+    async fn restore_provider_bot_with_generated_card(
+        &self, _record: BotProviderRecord, _capabilities: BotCapabilities,
+        _owner: &str, _token: &str,
+        _initialization: crate::types::bot_authority::OwnershipInitialization,
+        _card: serde_json::Value,
+    ) -> ServiceResult<()> {
+        Err(crate::ServiceError::InternalError("atomic generated Card restoration is not configured".into()))
+    }
+
     /// Trusted atomic Provider registration with ownership
     /// initialization (bot authority spec §10.2).
     ///
@@ -102,6 +112,17 @@ pub trait BotProviderRepoPort: Send + Sync {
         _card: crate::port::repo::a2a_bot::A2aBotRecord,
     ) -> ServiceResult<()> {
         Err(crate::ServiceError::InternalError("atomic A2A registration is not configured".into()))
+    }
+
+    /// Ordinary Provider-admin admission with a generated Card in the same Bot/authority transaction.
+    /// Unlike native A2A registration this works for Plugin and Gateway and never writes labels.
+    async fn create_provider_admin_bot_with_generated_card(
+        &self, _record: BotProviderRecord, _capabilities: BotCapabilities,
+        _owner: &str, _token: &str,
+        _initialization: crate::types::bot_authority::OwnershipInitialization,
+        _card: serde_json::Value,
+    ) -> ServiceResult<()> {
+        Err(crate::ServiceError::InternalError("atomic generated Card registration is not configured".into()))
     }
 
     /// Provider-admin delegation is a separate trusted operation. The Core has

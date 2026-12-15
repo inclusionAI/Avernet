@@ -149,7 +149,7 @@ impl A2aBotManagement {
         self.providers.pin_a2a_provider_name(&provider_id, &provider_name).await?;
         let outcome = self
             .register_loaded_with_visibility(
-                bcs_service_api::RegisterProviderBotCommand {
+                bcs_service_api::RegisterProviderBotCommand { is_support_a2a: false,
                     avatar: bcs_service_api::types::bot_profile::AvatarChange::Keep,
                     provider_id,
                     provider_admin_token: command.provider_admin_token,

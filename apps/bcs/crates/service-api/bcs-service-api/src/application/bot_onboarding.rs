@@ -31,6 +31,7 @@ pub struct BotOnboardCommand {
 #[derive(Debug, Clone)]
 pub struct AdminBotOnboardCommand {
     pub bot_uuid: String,
+    pub is_support_a2a: bool,
     pub name: Option<String>,
     pub summary: Option<String>,
     pub domains: Vec<String>,

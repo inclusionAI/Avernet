@@ -12,7 +12,7 @@ use bcs_service_api::types::bot_profile::AvatarChange;
 use super::*;
 
 fn admin_command(bot_uuid: &str, avatar: AvatarChange) -> AdminBotOnboardCommand {
-    AdminBotOnboardCommand {
+    AdminBotOnboardCommand { is_support_a2a: false,
         bot_uuid: bot_uuid.to_string(),
         name: Some("Admin Bot".to_string()),
         summary: None,
@@ -161,4 +161,64 @@ async fn admin_onboard_maps_a_missing_profile_write_to_onboarded_false_without_n
         "the avatar write never publishes behind a missing row"
     );
     assert!(result.capabilities.is_none());
+}
+
+#[tokio::test]
+async fn admin_opt_in_generates_card_in_profile_write_and_preserves_existing_only_rule() {
+    let registry = Arc::new(StaticRegistry::new(vec![bot("target:owner", BotCapabilities {
+        name: Some("Old Name".into()), summary: Some("old summary".into()), ..Default::default()
+    })]));
+    let service = avatar_service(registry.clone()).with_agent_card_template(
+        bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap(),
+        Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
+    );
+    let mut req = admin_command("target:owner", AvatarChange::Keep);
+    req.is_support_a2a = true;
+    req.name = Some("New Name".into());
+    req.summary = None;
+    assert!(service.admin_onboard_bot(req).await.unwrap().onboarded);
+    let writes = registry.profile_writes().await;
+    assert_eq!(writes.len(), 1);
+    let card = writes[0].1.agent_card.as_ref().unwrap();
+    assert_eq!(card["name"], "New Name");
+    assert_eq!(card["description"], "old summary");
+    assert_eq!(card["supportedInterfaces"][0]["tenant"], "target:owner");
+    assert_eq!(writes[0].1.capabilities.summary.as_deref(), Some("old summary"));
+    assert!(!service.admin_onboard_bot(AdminBotOnboardCommand {
+        bot_uuid: "missing:owner".into(), is_support_a2a: true, name: Some("Absent".into()),
+        summary: None, domains: vec![], skills: vec![], scopes: vec![],
+        binding_channels: None, actor_identity: None, avatar: AvatarChange::Keep,
+    }).await.unwrap().onboarded);
+    assert_eq!(registry.profile_writes().await.len(), 1);
+}
+
+#[tokio::test]
+async fn admin_opt_in_without_template_fails_before_profile_mutation() {
+    let registry = Arc::new(StaticRegistry::new(vec![bot("target", BotCapabilities::default())]));
+    let service = avatar_service(registry.clone());
+    let mut req = admin_command("target", AvatarChange::Keep);
+    req.is_support_a2a = true;
+    assert!(service.admin_onboard_bot(req).await.is_err());
+    assert!(registry.profile_writes().await.is_empty());
+}
+
+#[tokio::test]
+async fn admin_opt_in_preserves_explicit_summary_bytes_and_can_clear_description() {
+    for summary in ["", "   ", "  description\n with whitespace  "] {
+        let registry = Arc::new(StaticRegistry::new(vec![bot("target:owner", BotCapabilities {
+            name: Some("Current Name".into()), summary: Some("previous summary".into()), ..Default::default()
+        })]));
+        let service = avatar_service(registry.clone()).with_agent_card_template(
+            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap(),
+            Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
+        );
+        let mut req = admin_command("target:owner", AvatarChange::Keep);
+        req.is_support_a2a = true;
+        req.summary = Some(summary.into());
+        assert!(service.admin_onboard_bot(req).await.unwrap().onboarded);
+        let writes = registry.profile_writes().await;
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].1.agent_card.as_ref().unwrap()["description"], summary);
+        assert_eq!(writes[0].1.capabilities.summary.as_deref(), Some(summary));
+    }
 }

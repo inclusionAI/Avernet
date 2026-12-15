@@ -192,7 +192,7 @@ async fn register_provider_bot(
 ) -> String {
     let outcome = ctx
         .management
-        .register_provider_bot(RegisterProviderBotCommand {
+        .register_provider_bot(RegisterProviderBotCommand { is_support_a2a: false,
             webhook_url: None,
             provider_id: provider_id.to_string(),
             provider_admin_token: admin_token.to_string(),

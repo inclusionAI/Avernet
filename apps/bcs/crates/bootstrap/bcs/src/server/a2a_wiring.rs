@@ -19,6 +19,7 @@ pub(super) fn build_card_management(
     guard: OutboundUrlGuard,
     catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
     bcs_interfaces: &crate::config::A2aCardBcsInterfacesConfig,
+    template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>,
 ) -> crate::Result<(
     Arc<dyn A2aBotManagementService>,
     Arc<dyn bcs_service_api::core::a2a_bot::A2aBotCoreService>,
@@ -36,7 +37,7 @@ pub(super) fn build_card_management(
         bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into(),bcs_a2a_binding_api::structured_exec::EXTENSION.into()])
         .with_bcs_interfaces(bcs_interfaces.clone());
     Ok((
-        Arc::new(A2aBotManagement::new(providers, core.clone(), Arc::new(fetcher)).with_catalog_label_policy(policy).with_registration(registration, registry)),
+        Arc::new(A2aBotManagement::new(providers, core.clone(), Arc::new(fetcher)).with_catalog_label_policy(policy).with_registration(registration, registry).with_agent_card_template(template)),
         core,
         cards,
     ))

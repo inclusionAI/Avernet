@@ -144,3 +144,16 @@ and per-Card failures are counted, not retried. Rewrites notify the catalog queu
 
 The V1 register service's `ProviderRegistrationCore` takes the same policy, and
 both Card fetchers skip BCS addresses when they select the delivery interface.
+
+## Profile-generated Card backfill
+
+`backfill_agent_cards` is a Provider-admin use case over existing live Bots.
+It does not reuse registration-only slug/default-owner/static-bearer checks or
+require a previously valid Card. The injected deployment template and the core's
+protected profile snapshot generate a replacement document; a narrow store CAS
+preserves raw bot_info, labels, URL, connection mode and all other business
+fields. Every committed replacement increments revision and notifies the shared
+catalog queue. Errors are per-item safe codes; processing remains sequential
+with a pause after each ten items, outside transactions. The result describes
+DB commits only. Explicit Card registration remains a separate source path and
+has priority over the optional profile-generation flag.

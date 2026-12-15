@@ -100,35 +100,16 @@ pub(super) struct DeferredChannelBindingCleanupPort {
     service: OnceLock<Arc<dyn ChannelBindingCleanupPort>>,
 }
 
-struct FuseBotCatalogCleanupPort {
-    client: Arc<FuseClient>,
-}
-
-#[async_trait]
-impl BotCatalogCleanupPort for FuseBotCatalogCleanupPort {
-    async fn delete_bot(&self, bot_id: &str) -> ServiceResult<()> {
-        self.client.delete_worker(bot_id).await.map_err(|error| {
-            ServiceError::InternalError(format!(
-                "failed to delete bot {bot_id} from bcsfuse: {error}"
-            ))
-        })
-    }
-}
-
 pub(super) fn build_bot_catalog_cleanup(
     config: &BcsConfig, card_changes: Option<&Arc<bcs_fusion::CardChangeQueue>>,
 ) -> Arc<dyn BotCatalogCleanupPort> {
-    if let Some(queue) = card_changes { return queue.clone(); }
+    config.bcsfuse.validate().expect("valid BCSFuse version configuration");
     if !config.bcsfuse.enabled {
         return Arc::new(NoopBotCatalogCleanupPort);
     }
-    match FuseClient::new(&config.bcsfuse) {
-        Ok(client) => Arc::new(FuseBotCatalogCleanupPort { client: Arc::new(client) }),
-        Err(error) => {
-            warn!(error = %error, "failed to initialize bcsfuse bot catalog cleanup");
-            Arc::new(NoopBotCatalogCleanupPort)
-        }
-    }
+    // Deletion is committed before the same consumed v2 queue reloads state.
+    // Never substitute a synchronous legacy worker delete or an orphan queue.
+    card_changes.expect("enabled Fuse v2 requires the shared Card change queue").clone()
 }
 
 impl DeferredChannelBindingCleanupPort {

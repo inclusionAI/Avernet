@@ -22,15 +22,21 @@ struct Fixture {
     _dir: tempfile::TempDir,
 }
 impl Fixture {
-    async fn new() -> Self {
+    async fn new() -> Self { Self::with_template(false).await }
+    async fn with_template(enabled: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let repo = Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
         let providers = Arc::new(MemoryProviderStore::new());
         let metadata = Arc::new(MemoryBotProviderStore::new(repo.clone(), providers.clone()));
         let registry: Arc<dyn BotRegistryCoreService> = Arc::new(BotCore::with_provider_repos(
             repo.clone(), providers.clone(), providers.clone(), providers.clone()));
-        let core = Arc::new(ProviderCore::new(providers.clone(), providers.clone(), providers,
-            registry.clone()).with_bot_provider_repo(metadata));
+        let core = ProviderCore::new(providers.clone(), providers.clone(), providers,
+            registry.clone()).with_bot_provider_repo(metadata);
+        let core = if enabled { core.with_agent_card_template(
+            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap(),
+            Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
+        ) } else { core };
+        let core = Arc::new(core);
         let relation = Arc::new(RelationCore::new());
         let management = ProviderManagement::new(core.clone(), core.clone(), registry.clone(), relation.clone());
         let provider = management.register_provider(RegisterProviderCommand { a2a: None,
@@ -43,7 +49,7 @@ impl Fixture {
             token: provider.provider_admin_token, _dir: dir }
     }
     fn command(&self, owners: &[&str]) -> RegisterProviderBotCommand {
-        RegisterProviderBotCommand {
+        RegisterProviderBotCommand { is_support_a2a: false,
             provider_id: self.provider_id.clone(), provider_admin_token: self.token.clone(),
             name: "Managed Bot".into(), owners: owners.iter().map(|id| (*id).into()).collect(),
             provider_bot_ref: "managed-ref".into(), webhook_url: None, summary: None,
@@ -328,4 +334,60 @@ async fn plugin_reactivation_does_not_restore_old_gateway_binding() {
     assert!(f.repo.find_bot_by_token(&old_token).await.is_none());
     assert!(f.registry.try_get("stable-plugin-bot").await.unwrap().is_some());
     assert!(f.registry.try_get("ignored-new-id").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn generated_card_create_and_replay_are_atomic_in_memory_file() {
+    for mode in [ProviderBotConnectionMode::Gateway, ProviderBotConnectionMode::Plugin] {
+        let f = Fixture::with_template(true).await;
+        let mut command = f.command(&["alice", "bob"]);
+        command.is_support_a2a = true;
+        command.connection_mode = mode;
+        command.bot_uuid = Some("example-bot:alice".into());
+        command.summary = Some("original".into());
+        let first = f.management.register_provider_bot(command.clone()).await.unwrap();
+        let path = f._dir.path().join(&first.bot_uuid).join("bot.json");
+        let content: serde_json::Value = serde_json::from_slice(&tokio::fs::read(&path).await.unwrap()).unwrap();
+        assert_eq!(content["agent_card"]["supportedInterfaces"][0]["tenant"], first.bot_uuid);
+        assert_eq!(content["agent_card"]["description"], "original");
+        assert_eq!(content["agent_card_revision"], 1);
+        assert_eq!(content["agent_card"]["supportedInterfaces"][0]["url"], "https://example.test/a2a/rpc");
+        let mut replay = command;
+        replay.name = "Updated Bot".into();
+        replay.summary = Some("updated".into());
+        let second = f.management.register_provider_bot(replay).await.unwrap();
+        assert_eq!(second.bot_uuid, first.bot_uuid);
+        let content: serde_json::Value = serde_json::from_slice(&tokio::fs::read(path).await.unwrap()).unwrap();
+        assert_eq!(content["agent_card"]["description"], "updated");
+        assert_eq!(content["agent_card"]["name"], "Updated Bot");
+        assert_eq!(content["agent_card_revision"], 2);
+    }
+}
+
+#[tokio::test]
+async fn plain_provider_create_and_restore_publish_once_without_a_card_template() {
+    use bcs_service_api::DeleteProviderBotCommand;
+    #[derive(Default)]
+    struct Changes(std::sync::Mutex<Vec<String>>);
+    impl bcs_service_api::port::CatalogChangePort for Changes {
+        fn agent_changed(&self, id: &str) { self.0.lock().unwrap().push(id.into()); }
+        fn group_changed(&self, _: &str) { panic!("provider registration cannot publish groups"); }
+    }
+    let mut f = Fixture::new().await;
+    let changes = Arc::new(Changes::default());
+    f.core = Arc::new((*f.core).clone().with_catalog_changes(changes.clone()));
+    f.management = ProviderManagement::new(f.core.clone(), f.core.clone(), f.registry.clone(), f.relation.clone());
+    let mut command = f.command(&["alice", "bob"]);
+    command.bot_uuid = Some("plain-provider-bot".into());
+    let first = f.management.register_provider_bot(command.clone()).await.unwrap();
+    assert_eq!(*changes.0.lock().unwrap(), vec![first.bot_uuid.clone()]);
+    f.management.register_provider_bot(command.clone()).await.unwrap();
+    assert_eq!(changes.0.lock().unwrap().len(), 1, "replay must not republish");
+    f.management.delete_provider_bot(DeleteProviderBotCommand {
+        provider_id: f.provider_id.clone(), provider_admin_token: f.token.clone(),
+        provider_bot_ref: "managed-ref".into(), allow_unbound_owner_suffixed_bot: false,
+    }).await.unwrap();
+    let restored = f.management.register_provider_bot(command).await.unwrap();
+    assert_eq!(restored.bot_uuid, first.bot_uuid);
+    assert_eq!(*changes.0.lock().unwrap(), vec![first.bot_uuid.clone(), first.bot_uuid]);
 }

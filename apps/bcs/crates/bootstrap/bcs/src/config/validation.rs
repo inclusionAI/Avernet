@@ -30,6 +30,14 @@ pub(super) fn validate_loaded_config(config: &BcsConfig) -> Result<(), Box<dyn s
             "provider_chat_run_timeout_ms must be greater than zero",
         )));
     }
+    config.bcsfuse.validate().map_err(|e| {
+        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
+            as Box<dyn std::error::Error>
+    })?;
+    config.agent_card_template_for(crate::config_loader::Environment::resolve()).map_err(|e| {
+        Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
+            as Box<dyn std::error::Error>
+    })?;
     config.a2a_card_bcs_interfaces.policy().map_err(|e| {
         Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, e))
             as Box<dyn std::error::Error>

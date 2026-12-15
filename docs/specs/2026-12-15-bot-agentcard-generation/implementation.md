@@ -1,0 +1,123 @@
+# Implementation and verification record
+
+Status: in progress. No PR or remote-check result is claimed by this record.
+
+## Sources and scope
+
+- Spec research baseline: `98cc1a44684a5047c1a2879a0f02f4d2d6f30a5e`.
+- Implementation baseline: fetched GitHub `origin/dev`, fast-forwarded the task
+  branch to `7fe66c3a9ab774df8484f0b7052b6dbb940c3d97` before implementation.
+- Branch: `codex/bot-agentcard-generation-spec`.
+- Backend implementation and `switch-bot` changes remain out of scope.
+- No real historical backfill or production database/Fuse writes are authorized
+  or performed by this implementation activity.
+
+## Parallel work
+
+The parent dispatched the requested model names explicitly through the agent
+API: `gpt-6-sol` for Card validation, narrow storage and normal profile updates;
+`GLM-5.3` for Fuse v2 and E2E coverage. The tool accepted those model selections.
+This records the dispatch configuration, not an independently exposed provider
+runtime identity.
+
+- Empty-description validation/projection patch integrated from the isolated
+  validator worktree. Agent-reported focused tests passed; parent integration
+  suite still pending.
+- Card-only storage patch integrated: exact source snapshot, guarded update,
+  SQLite conformance and MySQL test additions. Real MySQL verification pending.
+- Fuse defaults/config validation and projection tests integrated. Parent is
+  removing legacy bootstrap v1 runtime choices rather than relying only on a
+  client-constructor rejection.
+- Normal create/profile generation and its atomic storage integration ongoing.
+- Parent added template parsing/building, generation core, sequential backfill
+  application, V1 HTTP action and environment-selected configuration.
+- Real HTTP/app/store/Fuse backfill tests and live E2E stories ongoing.
+
+## Evidence so far
+
+- Parent: `cargo check -p bcs-service-api --lib` passed with Rust 1.94.0.
+- Agent: management validation 12/12, projection contract 3/3, prior projection
+  unit tests 7/7 and focused Fusion tests 4/4 passed before combined integration.
+- Agent: Fuse config tests 5/5 and Fuse client all-target tests 17/17 passed.
+- Agent: generated storage SQLite tests 6/6 and prior A2A storage tests 24/24
+  passed; MySQL test added/compiled, not yet claimed executed.
+- A parent combined check initially stopped on a concurrent-WIP duplicate
+  `agent_card` initializer in normal onboarding; assigned implementation agent
+  notified. A later successful full check is required before delivery.
+
+## Outstanding delivery gates
+
+- Finish implementation and requirement-by-requirement review.
+- Run affected Rust contracts, architecture gates, real database conformance
+  and Singlebox/coverage gates; retain exact commands/results.
+- Update private host dependency/configuration and validate host assembly.
+- Commit/push public and private changes separately; keep credentials and
+  corporate endpoints out of the public commit.
+- Verify configured internal mirror can fetch the exact public commit before
+  pushing an internal gitlink update.
+- Obtain reviewer for the internal AntCode PR before creating it.
+- Create PR(s), inspect final-head remote checks and repair failures; local
+  tests or prior-head checks do not prove final PR completion.
+
+## Integration findings (2026-12-16)
+
+- Real Plugin creation has no Gateway compatibility binding. Backfill now
+  follows canonical Bot Provider metadata for Plugin; Gateway still requires
+  the live matching binding. Both reads and writes fence connection mode.
+- The legacy profile identity guard used the old Card name, rejecting valid
+  opt-in renames before the atomic write. A profile carrying a newly validated
+  replacement Card now validates that document's name without reading the old
+  Card; parent AgentPass identity remains immutable. Ordinary profile updates
+  retain the old guard.
+- Explicit opt-in admin summaries preserve empty and whitespace strings;
+  omitted flags keep legacy summary merging unchanged.
+- Confirmed-live generated profile writes must change revision. The SQL guard
+  rejects exhausted revisions without modifying profile fields or reporting
+  an unchanged-value success.
+- Full architecture runner executed: 7 passed, 2 skipped, 6 failed. The failing
+  categories were DEP-1~8, LINT-1, LINT-4, TEST-1, WAIVER-1 and R25. These include
+  broad pre-existing architecture findings; classification and final rerun
+  remain pending. No gate has been relaxed.
+- Singlebox coverage was attempted. Instrumented BCS prebuild succeeded, but
+  stack startup stopped on the BaaS health-check timeout before acceptance or
+  coverage aggregation. This is not a passing coverage result.
+- Backfill HTTP/app contracts passed 2 + 6 tests, including actual SQLite
+  1000-success (1000 reads + 1000 writes) and 1000-missing (1000 reads, zero
+  writes) Card-store counts. Both execute sequentially and account for 50s of
+  virtual-clock throttling. Authentication DB work is outside those counts.
+- The generated-store SQLite tests passed 8/8. MySQL compilation succeeded;
+  no live MySQL test has run because no local instance is available.
+
+- Standalone production BCS process story now passes **41 live HTTP assertions**
+  (`/tmp/agentcard-live-story3.log` locally): optional flag, generated empty
+  description and rename, explicit inline/URL precedence, Provider-token
+  backfill, real allow-listed Plugin without a Gateway binding, and async v2
+  publication/status labels. Plugin single-Card management intentionally remains
+  Gateway-only; its backfill is checked against committed DB Card and the full
+  mock-Fuse payload, with a separate assertion that the old GET stays denied.
+- Python story helper tests passed 6/6 and endpoint inventory tests 8/8.
+- The integrated Rust run exposed an old test expecting remote v1 fusion when
+  Fuse is enabled. V2 has always selected local FusionEngine for that operation;
+  the updated test asserts that v2 catalog unavailability does not break local
+  fusion. No fallback or production behavior was added to satisfy the test.
+
+- A broad 11-crate all-target run completed: **2,857 passed, 9 failed, 28
+  ignored across 284 targets**. Seven failed process-start assertions reported
+  SIGKILL before readiness (also intermittent on serial retry); the other two
+  were the old v1 fusion expectation and an incompletely wired new regression
+  fixture, both corrected for the next run. These counts are not a green
+  final-head result.
+- Read-only catalog publication now consumes a dedicated `A2aCatalogRepoPort`.
+  SQL implements management and catalog contracts; Memory implements only the
+  catalog contract, so it no longer pretends to offer unsupported management
+  operations. Both use a shared snapshot conformance harness.
+- The pre-commit added-line credential scan has zero findings; public changes
+  contain neither private A2A endpoint, and `deployment.local.md` stays ignored.
+- Architecture source comparison: all 86 reported LINT-1 source matches are
+  already present in implementation HEAD `7fe66c3a9a`. Newly introduced
+  conformance coverage is handled separately; the full architecture gate is
+  still not claimed green.
+- A static-only R25 diagnostic (harness presence/entry checks, without Cargo
+  discovery) no longer reports the new catalog port, Memory catalog adapter or
+  generated/backfill conformance entries. Existing unrelated R25 findings
+  remain; this partial diagnostic does not replace the full architecture gate.

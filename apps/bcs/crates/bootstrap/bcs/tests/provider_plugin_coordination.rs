@@ -201,7 +201,7 @@ async fn provider_bot(http: &reqwest::Client, addr: SocketAddr, state: &bcs::ser
     assert!(status.is_success(), "{status}: {provider}");
     // Plugin registration is independent of the legacy admin HTTP route's
     // switch-provider allowlist. Exercise the same application service here.
-    let bot = state.services.provider_management.register_provider_bot(bcs_service_api::RegisterProviderBotCommand {
+    let bot = state.services.provider_management.register_provider_bot(bcs_service_api::RegisterProviderBotCommand { is_support_a2a: false,
         provider_id:provider["provider_id"].as_str().unwrap().into(),
         provider_admin_token:provider["provider_admin_token"].as_str().unwrap().into(),
         name:"QwenWork".into(), summary:None, owners:vec!["11111111".into()],

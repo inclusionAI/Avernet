@@ -515,3 +515,26 @@ external Rust consumers rebuild together. Labels are not raw Card or authorizati
 state. Bootstrap loads the independent policy file once; no environment overlay
 or request can extend it. See the change validation record for actual test and
 release evidence; local code is not a published or deployed revision.
+
+## Fuse v2 read-only Bot catalog snapshot
+
+`A2aCatalogRepoPort::catalog_snapshot` is a catalog consumer read, not the A2A
+management `get` contract: a live Bot without an AgentCard still has a snapshot
+with `agent_card=None`. SQL reads the Card and `catalog_labels` from the same
+nondeleted environment-scoped Bot row; SQL NULL labels mean `{}`, while malformed
+non-null labels or Cards fail instead of publishing an incomplete projection.
+
+Standalone `MemoryA2aCatalogRepo` implements only the narrow catalog port for the Fuse v2
+worker. A missing or retired Bot returns no snapshot. A live Bot without a
+committed disk profile (including an ephemeral registration) yields an empty
+Card/label snapshot so its generic directory entry remains publishable. A
+malformed disk profile, mismatched environment or non-object Card is an error,
+not an absent Bot; memory catalog labels are empty because this adapter does
+not persist them. It does not implement `A2aBotRepoPort` at all: never inject it into
+registration, refresh or management chains.
+
+The shared `a2a_catalog_repo_port_contract_tests` runs against SQL and memory fixtures,
+with absent/plain/full identities and expected Card/labels prepared by each
+caller. Backend-specific corruption and management-rejection cases remain in
+store-local tests; the read-only memory adapter does not implement the full
+A2A management repository contract.

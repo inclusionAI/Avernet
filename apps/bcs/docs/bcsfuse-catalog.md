@@ -9,22 +9,25 @@ api_version = "v2"
 url = "https://bcsfuse.example.com"
 ```
 
-`api_version` accepts `v1` and `v2`; omission defaults to `v1`. Restart BCS
-after changing it. `enabled = false` disables remote integration. The existing
-credential reference and request timeout settings apply to both versions.
+BCS uses deployment-wide v2 for publication and discovery. Omission of
+`api_version` defaults to `v2`; an enabled integration explicitly configured as
+`v1` fails configuration validation. `enabled = false` disables remote
+integration (including a dormant legacy `v1` value). Restart after changing
+configuration. Credential references and request timeouts remain unchanged.
 
-| Operation | v1 (existing deployments) | v2 (Card deployments) |
-| --- | --- | --- |
-| Register/update Agent | `POST /v1/workers/{id}/sync`, availability update | `PUT /api/v2/agent-cards/{id}` |
-| Remove Agent | `DELETE /v1/workers/{id}` | `DELETE /api/v2/agent-cards/{id}` |
-| Register/update/remove Group | No catalog publication | Same Card endpoints, `resource_type=group` |
-| Bot search | Existing `POST /api/v1/recommend` | `POST /api/v2/search`, `resource_type=["agent"]` |
-| Worker tags | Existing batch Worker query | Empty tags; no Worker API request |
+| Operation | v2 endpoint / behavior |
+| --- | --- |
+| Register/update Agent | `PUT /api/v2/agent-cards/{id}` |
+| Remove Agent | `DELETE /api/v2/agent-cards/{id}` |
+| Register/update/remove Group | Same Card endpoints, `resource_type=group` |
+| Bot search | `POST /api/v2/search`, `resource_type=["agent"]` |
+| Worker tags | Empty tags; no legacy Worker API request |
 
-The selector switches registration, deletion and discovery together. BCS never
-falls back from a v2 HTTP error to a v1 endpoint. Existing local name-search
-degradation remains available. The two remote catalogs are independent; this
-setting does not migrate or dual-write their records.
+BCS never falls back to v1 on a v2 error and does not mix versions by Bot.
+Existing local name-search degradation remains available. The two remote
+catalogs are independent; this change does not migrate or dual-write their
+records. The opt-in AgentCard generation and Provider backfill contract is in
+`docs/specs/2026-12-15-bot-agentcard-generation/spec.md` at the repository root.
 
 The v2 adapter uses the Fuse search-core response
 `items[].{id,name,summary,score,score_source}`. It maps IDs, scores and summaries
@@ -50,10 +53,10 @@ local context fusion service, since their API has no legacy Group-fusion route.
   field — `supportedInterfaces`, `capabilities`, input/output modes, security
   metadata and provider-supplied extensions — travels without a Fuse-specific
   allowlist. Only `name` keeps control-plane precedence: the Bot display name is
-  published, falling back to the BCS bot ID when empty. The same capability
-  projection still rebuilds `summary`, `domains`, `skills` and `scopes` in
-  `bcs_bots.bot_info` on every Card write, so BCS-side reads and authorization
-  are unchanged. Bots without a committed AgentCard keep the generic projection
+  published, falling back to the BCS bot ID when empty. Native Card management writes retain their capability projection into
+  `bcs_bots.bot_info`. Opt-in profile generation instead uses the normal
+  profile as source, while historical backfill changes only the Card and its
+  revision: it never rewrites `bot_info`, labels, source URL or bindings. Bots without a committed AgentCard keep the generic projection
   (name/summary/skills/domains/scopes). All three bot visibility values and all
   three user visibility values are synchronized.
   Human actors and deleted Agents are removed. BCS still enforces collaboration
