@@ -50,6 +50,9 @@ deletes the resource. An unbound default Bot returns 500 and retains the metadat
 
 Legacy download, preview and physical deletion use the workspace device filesystem
 for BaaS and for Arca with a sandbox ID. BaaS uses a binding without a sandbox ID.
+Provider discovery uses the current Bot owner. After a handoff, paths and
+binding resolution still use the workspace entity. If the device ID lookup
+misses, an existing BaaS binding can still supply the provider.
 A missing remote file returns 404 without falling back to local disk. Deletion
 schedules the remote operation and does not wait for physical removal.
 

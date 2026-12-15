@@ -8,6 +8,12 @@ import pytest
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import (
     CollaboratorLockService,
 )
+from agentclaw.community.core.devices.services.conn_info_builders.arca_builder import (
+    ArcaConnInfoBuilder,
+)
+from agentclaw.community.core.devices.services.conn_info_builders.baas_builder import (
+    BaasConnInfoBuilder,
+)
 from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.devices import (
@@ -25,7 +31,6 @@ from tests.community.factories.bot_collaborator import make_bot, make_collaborat
 from tests.community.factories.devices import make_active_local_device
 from tests.community.framework.device_seams import (
     install_fake_filesystem_dispatcher,
-    install_fake_resolver,
 )
 
 
@@ -282,55 +287,69 @@ class _RemoteFiles:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("actor", ["u_owner", "u_collab"])
-async def test_legacy_baas_file_roundtrip(world, async_client, actor):
-    for user in ("u_owner", "u_collab"):
+@pytest.mark.parametrize(
+    "entity, owner, actor, provider, device_id",
+    [
+        ("u_owner", "u_owner", "u_owner", "baas", "remote"),
+        ("u_owner", "u_owner", "u_collab", "baas", "remote"),
+        ("orig-owner", "new-owner", "new-owner", "arca", "remote"),
+        ("orig-owner", "new-owner", "new-owner", "baas", "remote"),
+        ("orig-owner", "new-owner", "new-owner", "baas", None),
+    ],
+)
+async def test_legacy_remote_file_roundtrip(
+    world, async_client, monkeypatch, entity, owner, actor, provider, device_id
+):
+    for user in {entity, owner, "u_collab"}:
         make_staff_user(world, user_id=user)
     binding = world.get(DeviceBindingRepository).insert_binding(
-        entity_id="u_owner",
+        entity_id=entity,
         entity_type="staff",
         device_id="remote",
-        device_provider="baas",
+        device_provider=provider,
         env="dev",
-        device_props={},
+        device_props={"sandbox_id": "sandbox"} if provider == "arca" else {},
         status="ACTIVE",
         apply_reason="test",
-        applied_by="u_owner",
+        applied_by=owner,
     )
     world.get(BotRepository).insert(
         {
             "bot_id": "bot_test",
             "bot_name": "remote",
-            "owner_id": "u_owner",
+            "owner_id": owner,
             "owner_name": "owner",
             "bot_type": "service",
             "status": "ACTIVE",
-            "entity_id": "u_owner",
+            "entity_id": entity,
             "entity_type": "user",
-            "creator_id": "u_owner",
+            "creator_id": owner,
             "active_engine": "openclaw",
-            "device_id": "remote",
+            "device_id": device_id,
             "binding_id": binding,
         }
     )
-    make_collaborator(world)
+    if actor != owner:
+        make_collaborator(world)
     loop_thread = threading.get_ident()
 
-    class Resolutions(list):
-        def append(self, call):
-            assert threading.get_ident() != loop_thread
-            super().append(call)
+    calls = []
 
-    calls = Resolutions()
+    def build(self, record, user_id, *, device_uuid=None):
+        assert threading.get_ident() != loop_thread
+        calls.append((record.id, user_id))
+        return {"url": "http://test"}
+
+    builder = ArcaConnInfoBuilder if provider == "arca" else BaasConnInfoBuilder
+    monkeypatch.setattr(builder, "build", build)
     fs = _RemoteFiles()
-    install_fake_resolver(world, binding_id=binding, record_calls_to=calls)
     install_fake_filesystem_dispatcher(
         world, fs=fs, dispatcher_cls=DeviceFilesystemDispatcher
     )
-    params = {"bot_id": "bot_test", "entity_id": "u_owner", "engine_type": "openclaw"}
+    params = {"bot_id": "bot_test", "entity_id": entity, "engine_type": "openclaw"}
     upload = await async_client.post(
         "/api/resources/file",
-        headers={"x-user-id": "u_owner"},
+        headers={"x-user-id": owner},
         params=params,
         files={"files": ("marker.txt", b"remote bytes")},
     )
@@ -348,17 +367,22 @@ async def test_legacy_baas_file_roundtrip(world, async_client, actor):
     )
 
     remote_path, content = fs.files.popitem()
+    data_dir = world.get(WorkspacePathFactory).get_bot_data_dir(entity, "bot_test")
+    assert remote_path == str(data_dir / "marker.txt")
     for suffix in ("/download", "/preview"):
         missing = await async_client.get(path + suffix, headers=headers, params=params)
         assert missing.status_code == 404
-        assert missing.json()["detail"] == "File not found on BaaS"
+        location = "Arca" if provider == "arca" else "BaaS"
+        assert missing.json()["detail"] == f"File not found on {location}"
     fs.files[remote_path] = content
-    world.get(CollaboratorLockService).acquire_lock("bot_test", "u_owner", actor)
+    world.get(CollaboratorLockService).acquire_lock("bot_test", owner, actor)
     deleted = await async_client.delete(path, headers=headers, params=params)
     assert deleted.status_code == 200, deleted.text
     await asyncio.wait_for(fs.deleted.wait(), timeout=2)
     assert not fs.files
-    assert calls == [("bot_test", "u_owner")] * 6
+    row = world.get(ResourceRepositoryProtocol).get_by_id(path.rsplit("/", 1)[1])
+    assert row["status"] == "deleted"
+    assert calls == [(binding, owner)] + [(binding, entity)] * 5
 
 
 @pytest.mark.asyncio

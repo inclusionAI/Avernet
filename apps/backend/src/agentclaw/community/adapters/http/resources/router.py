@@ -59,7 +59,10 @@ from agentclaw.community.di.modules.skill_center_module import DeviceFilesystemD
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.api.resource_service import ResourceServiceFactoryProtocol
 from agentclaw.community.core.devices.services import device_filesystem
-from agentclaw.community.core.resources.storage import uses_remote_filesystem
+from agentclaw.community.adapters.http.resources.legacy_storage import (
+    read_device_file,
+    resolve_legacy_storage,
+)
 from agentclaw.community.core.resources.models import ResourceType
 from agentclaw.community.core.repository.protocols.platform import ResourceRepositoryProtocol
 from agentclaw.community.core.resources.yuque_resolve import YuqueResolveError, resolve_yuque_url
@@ -654,10 +657,9 @@ async def delete_resource(
         and hasattr(resource, "link_type") and resource.link_type == "yuque"
     )
 
-    device_provider, sandbox_id = device_info_lookup.get_device_info(
-        ebid, eid, bot_repo
+    device_provider, sandbox_id, device_fs = await resolve_legacy_storage(
+        ebid, eid, bot_repo, resolver, device_fs_dispatcher, require_binding=True
     )
-    device_fs = await _legacy_device_fs(resolver, device_fs_dispatcher, ebid, eid)
     success = legacy_svc.delete_resource(
         resource_id,
         device_provider=device_provider,
@@ -828,16 +830,6 @@ async def create_folder(
         raise HTTPException(status_code=409 if "already exists" in err else 400, detail=err)
 
 
-async def _read_device_file(
-    device_fs: device_filesystem.DeviceFileSystem, path: str, provider: str | None
-) -> bytes:
-    content = await device_fs.read_file(path)
-    if content is None:
-        location = "Arca" if provider == "arca" else "BaaS"
-        raise HTTPException(status_code=404, detail=f"File not found on {location}")
-    return content
-
-
 @router.get("/{resource_id}/download")
 @with_interceptors(
     CollaboratorPermissionInterceptor(
@@ -874,16 +866,17 @@ async def download_resource(
     filename = resource.name
     ext = filename.split('.')[-1].lower() if '.' in filename else ''
     file_path_str = resource.path
-    device_provider, sandbox_id = device_info_lookup.get_device_info(ebid, eid, bot_repo)
+    device_provider, _, device_fs = await resolve_legacy_storage(
+        ebid, eid, bot_repo, resolver, device_fs_dispatcher
+    )
     data_dir = get_bot_data_dir(path_factory, eid, ebid, eeng, eetype)
 
     media_type = _MIME_TYPES.get(ext, 'application/octet-stream')
     disposition = 'inline' if ext in _INLINE_TYPES else 'attachment'
     content_disp = f"{disposition}; filename*=UTF-8''{quote(filename)}"
 
-    if uses_remote_filesystem(device_provider, sandbox_id):
-        device_fs = await _legacy_device_fs(resolver, device_fs_dispatcher, ebid, eid)
-        content_bytes = await _read_device_file(
+    if device_fs is not None:
+        content_bytes = await read_device_file(
             device_fs,
             f"{data_dir}/{(file_path_str or '').lstrip('/')}",
             device_provider,
@@ -948,13 +941,12 @@ async def preview_content(
 
     file_path_str = resource.path
     data_dir = get_bot_data_dir(path_factory, eid, ebid, eeng, eetype)
-    device_provider, sandbox_id = device_info_lookup.get_device_info(
-        ebid, eid, bot_repo
+    device_provider, _, device_fs = await resolve_legacy_storage(
+        ebid, eid, bot_repo, resolver, device_fs_dispatcher
     )
 
-    if uses_remote_filesystem(device_provider, sandbox_id):
-        device_fs = await _legacy_device_fs(resolver, device_fs_dispatcher, ebid, eid)
-        content_bytes = await _read_device_file(
+    if device_fs is not None:
+        content_bytes = await read_device_file(
             device_fs,
             f"{data_dir}/{(file_path_str or '').lstrip('/')}",
             device_provider,
