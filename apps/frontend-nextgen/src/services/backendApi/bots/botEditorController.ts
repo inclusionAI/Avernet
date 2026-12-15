@@ -139,6 +139,25 @@ export interface RenderScreenDto extends BackendUnknownRecord {
   created_at?: string;
   updated_at?: string;
 }
+/** 部署失败的单设备明细（backend `/lifecycle` deployment.failure.devices；2026-12-15
+ *  「查看发布单」弹窗的失败实例列表逐台渲染 code+message 取自这里）。 */
+export interface ServiceDeploymentFailureDeviceDto extends BackendUnknownRecord {
+  instance_id?: string | null;
+  code?: string | null;
+  message?: string | null;
+  execution?: string | null;
+  exit_code?: number | null;
+}
+export interface ServiceDeploymentFailureDto extends BackendUnknownRecord {
+  code?: string | null;
+  message?: string | null;
+  step?: string | null;
+  action?: string | null;
+  stage?: string | null;
+  occurred_at?: string | null;
+  failed_count?: number | null;
+  devices?: ServiceDeploymentFailureDeviceDto[] | null;
+}
 export interface ServiceDeploymentDto extends BackendUnknownRecord {
   action: string;
   target: string;
@@ -146,6 +165,7 @@ export interface ServiceDeploymentDto extends BackendUnknownRecord {
   error_message?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
+  failure?: ServiceDeploymentFailureDto | null;
 }
 export interface ServicePublicationDto extends BackendUnknownRecord {
   publication_id: number;
@@ -511,8 +531,14 @@ export const botEditorController = {
     request<RenderScreenDto>(path(botId, `render-screens/${id}`), 'PATCH', { owner_id: ownerId }, body),
   deleteRenderScreen: (botId: string, id: number, ownerId?: string) =>
     request(path(botId, `render-screens/${id}`), 'DELETE', { owner_id: ownerId }),
-  getLifecycle: (botId: string, ownerId?: string) =>
-    request<{ bot_id: string; items: ServicePublicationDto[] }>(path(botId, 'lifecycle'), 'GET', { owner_id: ownerId }),
+  getLifecycle: (botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) =>
+    request<{ bot_id: string; items: ServicePublicationDto[] }>(
+      path(botId, 'lifecycle'),
+      'GET',
+      { owner_id: ownerId },
+      undefined,
+      options,
+    ),
   upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string, userId?: string) =>
     request<ServicePublicationDto>(path(botId, `lifecycle/${publicationId}/upgrade`), 'POST', {
       owner_id: ownerId,
