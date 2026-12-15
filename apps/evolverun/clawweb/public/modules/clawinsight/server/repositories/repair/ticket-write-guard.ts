@@ -1,13 +1,14 @@
+import { DistributedLockRepository } from "@avernet/clawweb-shared/server/repositories/distributed-lock-repository";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { SessionRecoveryError } from "../../services/repair/session-recovery/errors.js";
 import type { RecoveryStoredTask } from "../../services/repair/session-recovery/task-contracts.js";
 import { exactRecoveryIdentity } from "./session-recovery-schedule-migration.js";
 
-/**
- * Inside the existing task/ledger transaction. Consult earlier rows for this
- * owner and Bot only (idx_ce_tasks_object). A later dispatch cannot displace
- * a running one. Unrelated conversations and independent instances stay free.
- */
+function busy(): never {
+  throw new SessionRecoveryError(409, "runtime_write_busy", "同一实例已有环境操作正在执行或结果未核实，请核实回执后重试。");
+}
+
+/** The caller owns the entire transaction, including the pending ledger insert. */
 export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, tool: string) {
   const { request, runtimeTarget } = task;
   if (!runtimeTarget || task.simulation) return;
@@ -31,22 +32,50 @@ export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, 
     bindings.push(request.trace_id, request.fault_at_ms);
   }
   if (!same.length && tool !== "apply_action") return;
-  // Exclude self-healing/self-healing pairs, even when the host enables ticket intake.
-  const paired = ticket ? "" : " AND JSON_EXTRACT(config_json, '$.request.ticket') IS NOT NULL";
-  const incident = same.length ? same.join(" OR ") : "0 = 1";
-  const overlap = tool === "apply_action"
-    ? " OR (status IN ('pending','running','waiting_owner') AND " + extract("phase") + " = 'apply')" : "";
-  const [row] = await db.query<{ task_id: string }>(
-    "SELECT task_id FROM ce_tasks WHERE user_id = ? AND bot_id = ? AND task_type = 'session_recovery'" +
-    " AND id < (SELECT id FROM ce_tasks WHERE task_id = ?)" + paired +
+  // The two admission checks share an exact runtime identity. Self-healing
+  // pairs retain their existing rules even when the host registers tickets.
+  const scope = " FROM ce_tasks WHERE user_id = ? AND bot_id = ? AND task_type = 'session_recovery'" +
+    (ticket ? "" : " AND JSON_EXTRACT(config_json, '$.request.ticket') IS NOT NULL") +
     " AND " + extract("runtimeTarget.fingerprint") + " = ?" +
-    " AND " + extract("controlPlaneEnvironment") + " = ?" +
-    " AND (((" + incident + ") AND (status IN ('pending','running','waiting_owner','waiting_effect')" +
-    " OR EXISTS (SELECT 1 FROM ce_repair_tool_calls c WHERE c.task_id = ce_tasks.task_id" +
-    " AND c.is_write = 1 AND c.tool_name = ? AND c.status IN ('pending','executing','succeeded','unknown'))))" +
-    overlap + ") LIMIT 1",
-    [request.target.entity_id, request.target.bot_id, task.taskId, runtimeTarget.fingerprint,
-      task.controlPlaneEnvironment!, ...bindings, tool]);
-  if (row) throw new SessionRecoveryError(409, "related_repair",
-    "同一现场已有处理任务。核实已有进展，不重复发送消息或执行变更。");
+    " AND " + extract("controlPlaneEnvironment") + " = ?";
+  const params = [request.target.entity_id, request.target.bot_id, runtimeTarget.fingerprint,
+    task.controlPlaneEnvironment!, task.taskId];
+
+  if (same.length) {
+    const [prior] = await db.query("SELECT task_id" + scope +
+      " AND id < (SELECT id FROM ce_tasks WHERE task_id = ?) AND (" + same.join(" OR ") + ")" +
+      " AND (status IN ('pending','running','waiting_owner','waiting_effect')" +
+      " OR EXISTS (SELECT 1 FROM ce_repair_tool_calls c WHERE c.task_id = ce_tasks.task_id" +
+      " AND c.is_write = 1 AND c.tool_name = ? AND c.status IN ('pending','executing','succeeded','unknown'))) LIMIT 1",
+      [...params, ...bindings, tool]);
+    if (prior) throw new SessionRecoveryError(409, "related_repair",
+      "同一现场已有处理任务。核实已有进展，不重复发送消息或执行变更。");
+  }
+  if (tool !== "apply_action") return;
+
+  // Use the transaction connection. The version CAS rejects stale snapshots
+  // and holds the same row until commit. The ledger owns the slot after commit,
+  // independently of workload lease expiry, approval order or task status.
+  const locks = new DistributedLockRepository(db);
+  const lease = await locks.claim({ environment: task.controlPlaneEnvironment!, scene: "recovery_environment_write",
+    tenantId: request.target.entity_id, resourceKey: runtimeTarget.fingerprint, leaseMs: 30000 });
+  if (!lease) busy();
+  try {
+    const receipt = (field: string) => {
+      const value = "JSON_EXTRACT(rc.result_json, '$.result." + field + "')";
+      return exactRecoveryIdentity(db, db.dbType === "sqlite" ? value : "JSON_UNQUOTE(" + value + ")");
+    };
+    const [active] = await db.query("SELECT task_id" + scope +
+      " AND task_id <> ? AND EXISTS (SELECT 1 FROM ce_repair_tool_calls c WHERE c.task_id = ce_tasks.task_id" +
+      " AND c.is_write = 1 AND c.tool_name = 'apply_action' AND (c.status IN ('pending','executing')" +
+      " OR (c.status = 'unknown' AND NOT EXISTS (SELECT 1 FROM ce_repair_tool_calls rc" +
+      " WHERE rc.task_id = c.task_id AND rc.tool_name = 'reconcile_write' AND rc.status = 'succeeded'" +
+      " AND rc.is_write = 0 AND " + receipt("outcome") + " IN ('applied','not_applied')" +
+      " AND " + receipt("sourceToolCallId") + " = c.call_id)))) LIMIT 1", params);
+    if (active) busy();
+  } finally {
+    // Releasing the logical lease advances the version. The row lock is
+    // retained by the outer ledger transaction through insert or rollback.
+    if (!await locks.release(lease)) busy();
+  }
 }
