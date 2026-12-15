@@ -110,7 +110,9 @@ impl DbPermissionRequestStore {
     /// Validate the exact edge AND its active target profile before commit.
     /// The scalar lookup returns a NULL id on a near-key collision; the
     /// driver's in-transaction integer validation then rolls back the upsert.
-    pub(super) fn push_approval_edge(&self, steps: &mut Vec<Step>, edge: &EdgeGrant) -> usize {
+    pub(super) fn push_approval_edge(&self, steps: &mut Vec<Step>, edge: &EdgeGrant) -> (usize, usize) {
+        let before = steps.len();
+        steps.push(Step::Query(relationship_write::edge_lookup(self.flavor(), edge)));
         let upsert = self.flavor().on_conflict_update(
             &["from_id", "to_id", "env", "grant_kind", "grant_ref_id"],
             &[
@@ -156,6 +158,6 @@ impl DbPermissionRequestStore {
              WHERE g.from_id = ? AND g.to_id = ? AND g.env = ? AND g.grant_ref_id = ? \
              AND g.grant_kind = 'permission_profile' AND g.status = 'approved'{exact} LIMIT 1{lock}) AS id"
         ), params).with_transaction_u64_columns(["id"])));
-        steps.len() - 1
+        (before, steps.len() - 1)
     }
 }

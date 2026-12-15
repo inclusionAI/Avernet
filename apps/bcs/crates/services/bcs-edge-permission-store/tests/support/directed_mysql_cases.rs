@@ -5,8 +5,9 @@ use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use async_trait::async_trait;
 use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement, DbValue, DbResult, DbRow, DbExecuteResult,
     DbTransactionStep, DbTransactionStepResult, DbHealth};
-use bcs_edge_permission_store::DbDirectedEdgeStore;
-use bcs_service_api::{ServiceError, port::repo::directed_edge::DirectedEdgeRepoPort, types::directed_edge::*};
+use bcs_edge_permission_store::{DbDirectedEdgeStore, DbEdgeGrantStore};
+use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind, OriginatorPolicyType};
+use bcs_service_api::{ServiceError, port::repo::{EdgeGrantRepoPort, directed_edge::DirectedEdgeRepoPort}, types::directed_edge::*};
 
 #[path = "directed_management_cases.rs"]
 mod management;
@@ -121,6 +122,46 @@ pub async fn verify(db: Arc<dyn DbPlugin>) {
     for c in [&ab, &ba, &de] {
         assert_eq!(store.execute(c, DirectedEdgeAction::Get).await.unwrap().state, DirectedEdgeState::Revoked);
     }
+
+    // The shared runtime writer has no HTTP admission, so it must keep the
+    // Bot-lock-before-edge-lock order while handling unregistered IDs and two
+    // exact duplicate writers.
+    let shared_store = Arc::new(DbEdgeGrantStore::new(db.clone(), DbSqlFlavor::Mysql));
+    let shared_edge = EdgeGrant {
+        edge_id: 0,
+        env: "directed-life".into(),
+        from_id: "directed-mysql-shared-A".into(),
+        to_id: "directed-mysql-shared-B".into(),
+        grant_kind: GrantKind::Rules,
+        grant_ref_id: 917,
+        rules: None,
+        status: EdgeStatus::Approved,
+        originator_policy_type: OriginatorPolicyType::Any,
+        originator_policy_data: None,
+    };
+    let (first, second) = {
+        let one = shared_store.clone();
+        let two = shared_store.clone();
+        let edge_one = shared_edge.clone();
+        let edge_two = shared_edge.clone();
+        tokio::join!(
+            one.insert_grant(edge_one) ,
+            two.insert_grant(edge_two)
+        )
+    };
+    let first = first.unwrap(); let second = second.unwrap();
+    assert_eq!(first, second, "duplicate runtime writers must resolve to one stored edge");
+    shared_store.revoke_grant(first, "directed-life").await.unwrap();
+    let row = db.query(DbStatement::new(
+        format!("SELECT status FROM edge_grants WHERE id = {first}"),
+    )).await.unwrap().remove(0);
+    assert_eq!(row.get_string("status").unwrap().as_deref(), Some("revoked"));
+    assert_eq!(shared_store.insert_grant(shared_edge).await.unwrap(), first);
+    let row = db.query(DbStatement::new(
+        format!("SELECT status FROM edge_grants WHERE id = {first}"),
+    )).await.unwrap().remove(0);
+    assert_eq!(row.get_string("status").unwrap().as_deref(), Some("approved"));
+
     management::verify(db, DbSqlFlavor::Mysql).await;
     println!("directed-mysql-gate=lifecycle completed");
 }

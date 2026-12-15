@@ -33,22 +33,41 @@ impl DirectedEdgeService for DirectedEdgeManagement {
                 provider_id: provider.provider_id,
             }, action)).await.map_err(map_error)
         }.await;
-        // No token, request Debug or raw dependency error is ever logged.
-        let (status, change, error_kind) = match &result {
-            Ok(value) => ("success", value.outcome.map(|o| o.as_str()).unwrap_or("none"), "none"),
-            Err(ApplicationError::Unauthenticated) => ("failed", "none", "unauthenticated"),
-            Err(ApplicationError::Forbidden(_)) => ("failed", "none", "forbidden"),
-            Err(ApplicationError::InvalidInput {..}) => ("failed", "none", "invalid_request"),
-            Err(_) => ("failed", "unknown", "internal"),
+        // Only confirmed relationship transitions belong in the audit output.
+        if let Err(error) = &result {
+            tracing::warn!(target: "bcs_business_warning", operation = action.as_str(),
+                from_id = ?request.from_bot_id, to_id = ?request.to_bot_id, env = %self.env,
+                providerId = context.provider_id(), actor_id = %context.actor_id(),
+                caller_type = context.caller_type(), request_id = context.request_id(),
+                traceId = context.trace_id.as_deref().unwrap_or("missing"), result = "failed",
+                error_kind = application_error_kind(error), elapsed_ms = start.elapsed().as_millis() as u64,
+                "directed relationship request failed");
+            return result;
+        }
+        let change = match &result {
+            Ok(value) => match value.outcome {
+                Some(DirectedEdgeOutcome::Created | DirectedEdgeOutcome::Reactivated | DirectedEdgeOutcome::Revoked) => value.outcome.map(|o| o.as_str()),
+                _ => None,
+            },
+            Err(_) => None,
         };
+        let Some(change) = change else { return result; };
         tracing::info!(target: "bcs_directed_edges", operation = action.as_str(),
             from_id = ?request.from_bot_id, to_id = ?request.to_bot_id, env = %self.env,
             providerId = context.provider_id(),
             actor_id = %context.actor_id(),
             caller_type = context.caller_type(), request_id = context.request_id(),
-            traceId = context.trace_id.as_deref().unwrap_or("missing"), result = status, change, error_kind,
+            traceId = context.trace_id.as_deref().unwrap_or("missing"), result = "success", change,
             elapsed_ms = start.elapsed().as_millis() as u64, "directed relationship request completed");
         result
+    }
+}
+fn application_error_kind(error: &ApplicationError) -> &'static str {
+    match error {
+        ApplicationError::Unauthenticated => "unauthenticated",
+        ApplicationError::Forbidden(_) => "forbidden",
+        ApplicationError::InvalidInput { .. } => "invalid_request",
+        _ => "internal",
     }
 }
 fn map_error(error: ServiceError) -> ApplicationError {
