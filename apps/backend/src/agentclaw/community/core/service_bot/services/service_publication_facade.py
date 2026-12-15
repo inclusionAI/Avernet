@@ -914,11 +914,8 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             raise ServicePublicationStaleVersionError(reason)
         expected_ext = copy.deepcopy(record.ext)
         ext = copy.deepcopy(record.ext or {})
-        # 复位坑位:只清 ext["publish"]/ext["restart"] 中对应 stage(失败前
-        # source_status=online_pub → online,其余 → verify)的引用。否则下次推进
-        # 到预发,BUILDING/BUILT 窗口期 get_publish_progress 按
-        # progress_stage_order 探测到上一轮 BaaS 发布 id,查到脏的发布进度。
-        # 另一 stage 的数据与 binding 保留(verify 运行时设备复用线索)。
+        # 复位坑位:只清 publish/restart 中对应 stage(source_status=online_pub
+        # → online,否则 verify)的引用,防再推进时进度查询读老发布id;binding 保留。
         stage = retreat_stage_for_status((record.ext or {}).get("source_status") or "")
         ext.get("publish", {}).pop(stage, None)
         ext.get("restart", {}).pop(stage, None)
