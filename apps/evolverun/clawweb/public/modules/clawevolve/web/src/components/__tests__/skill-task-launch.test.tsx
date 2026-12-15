@@ -62,12 +62,15 @@ describe('Skill task launch confirmation', () => {
     const dialog = screen.getByRole('dialog')
     expect(api.evolve.createTask).not.toHaveBeenCalled()
     expect((within(dialog).getByRole('button', { name: /确认诊断|确认加固|确认优化/ }) as HTMLButtonElement).disabled).toBe(true)
-    await within(dialog).findByText(action === 'hardening' ? /预计耗时/ : defaults[action].goal)
+    await within(dialog).findByText(action === 'hardening' ? /整体预估耗时/ : defaults[action].goal)
     expect(within(dialog).getByText('original-owner')).toBeTruthy()
     expect(within(dialog).queryByText('viewer-not-owner')).toBeNull()
     expect(within(dialog).getByText(/GLM-5.2/)).toBeTruthy()
     if (action !== 'hardening') expect(within(dialog).queryByRole('combobox')).toBeNull()
     else {
+      expect(within(dialog).getByText(asset.currentVersion)).toBeTruthy()
+      expect(within(dialog).getByText('GLM-5.2 · 平台默认')).toBeTruthy()
+      expect(within(dialog).getByRole('list', { name: '加固操作指引' }).children).toHaveLength(5)
       expect(within(dialog).queryByText(defaults.hardening.goal)).toBeNull()
       expect(within(dialog).queryByText('添加参考材料')).toBeNull()
       fireEvent.change(within(dialog).getByLabelText('执行模型'), { target: { value: 'alternate' } })
@@ -162,7 +165,7 @@ describe('Skill task launch confirmation', () => {
 
   it.each(['diagnose', 'hardening', 'optimize'] as const)('opens the full advanced form for %s with only the agreed target query', async (action) => {
     open(action)
-    await screen.findByText(action === 'hardening' ? /预计耗时/ : defaults[action].goal)
+    await screen.findByText(action === 'hardening' ? /整体预估耗时/ : defaults[action].goal)
     fireEvent.click(screen.getByRole('button', { name: '自定义 / 高级' }))
     const url = new URL(screen.getByTestId('location').textContent!, 'https://example.test')
     expect(url.pathname).toBe('/evolve/new')
