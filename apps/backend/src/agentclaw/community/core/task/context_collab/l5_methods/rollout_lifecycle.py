@@ -148,12 +148,18 @@ def apply_progress(
         None,
     )
     if stage is None or snapshot.stopped or stage.status in TERMINAL:
-        raise Conflict("stage is stopped, historical or already terminal")
+        raise Conflict(
+            "stage is stopped, historical or already terminal",
+            reason="terminal_stage",
+        )
     if event.type is E.RUN_FINISHED:
         status = S.RUN_FINISHED
     elif event.type is E.RUN_FAILED:
         if stage.status not in {S.RUNNING, S.RUN_FINISHED}:
-            raise Conflict("run failure requires an actual allocation")
+            raise Conflict(
+                "run failure requires an actual allocation",
+                reason="allocation_missing",
+            )
         status = S.RUN_FAILED
     else:
         # A verified acceptance report can settle an allocated stage before the

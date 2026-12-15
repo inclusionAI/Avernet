@@ -699,8 +699,11 @@ async def test_revision_free_report_cannot_revive_stopped_execution(created):
     await h.service.interactive(snapshot(h).current_rollout_id, "shutdown", "stop")
     revision = snapshot(h).revision
 
-    with pytest.raises(Conflict, match="stopped execution"):
+    with pytest.raises(Conflict, match="stopped execution") as stopped:
         await h.engine.report(event, context)
+    # The executor handoff branches on data.reason; a stopped execution must
+    # publish the terminal class, never the retryable revision class.
+    assert stopped.value.reason == "terminal_stage"
 
     assert snapshot(h).revision == revision
     assert snapshot(h).current().stages[0].status is S.RUN_FINISHED

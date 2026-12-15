@@ -878,3 +878,60 @@ async def test_work_order_errors_have_stable_codes_and_fixed_messages(
     assert body["message"] == message
     assert body["data"] is None
     assert private_detail not in body["message"]
+
+
+@pytest.mark.asyncio
+async def test_context_collab_version_conflict_409_exposes_reason_discriminant():
+    """The context collab 409 carries the closed-set ``data.reason`` discriminant.
+
+    The stage handoff instructions tell executors to branch on this field when a
+    report comes back 409 — retry / stop / notify scheduling — so the field must
+    ride in the public body for every classified raise site, and the message must
+    stay the fixed mapping phrase with no raise-site text leaked.
+    """
+    import json
+
+    from agentclaw.community.adapters.http.openapi_v1.errors_payloads import error_data
+    from agentclaw.community.core.task.context_collab.errors import (
+        VERSION_CONFLICT_REASONS,
+        ContextCollabVersionConflict,
+    )
+
+    assert error_data(ContextCollabVersionConflict("runtime revision conflict")) == {
+        "reason": "revision_conflict"
+    }
+
+    for reason in sorted(VERSION_CONFLICT_REASONS):
+        message = {
+            "revision_conflict": "runtime revision conflict",
+            "terminal_stage": "stage is stopped, historical or already terminal",
+            "terminal_controller": "controller is terminal",
+            "historical_candidate": "candidate is historical, revoked or outside this generation",
+            "allocation_missing": "run failure requires an actual allocation",
+        }[reason]
+
+        @envelope_errors
+        async def handler(request: Request):
+            raise ContextCollabVersionConflict(message, reason=reason)
+
+        response = await handler(request=_request())
+        body = json.loads(bytes(response.body))
+
+        assert response.status_code == 409
+        assert body["code"] == 409000
+        assert body["message"] == "Context version conflict"
+        assert body["data"] == {"reason": reason}
+        assert message not in body["message"]
+
+
+def test_context_collab_version_conflict_reason_is_a_closed_set():
+    """Only the documented reasons exist; anything else is a server bug."""
+    from agentclaw.community.core.task.context_collab.errors import (
+        ContextCollabVersionConflict,
+    )
+
+    assert ContextCollabVersionConflict("runtime revision conflict").reason == (
+        "revision_conflict"
+    )
+    with pytest.raises(ValueError, match="unknown version conflict reason"):
+        ContextCollabVersionConflict("mislabeled conflict", reason="not-a-known-reason")

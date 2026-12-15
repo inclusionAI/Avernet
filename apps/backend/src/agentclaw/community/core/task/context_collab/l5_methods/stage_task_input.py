@@ -99,15 +99,16 @@ def render_stage_task_input(
             "实际执行失败时仍上报 event.type=RUN_FAILED，并说明具体错误。",
             "上报纪律：重试未成功的上报时，原样复用同一 request_id 与同一 payload；"
             "request_id 是定位标识不是计数器，不要为同一 Stage 的同一事实自增序号或换新 ID 重发。",
-            "上报返回 HTTP 409（'runtime revision conflict' 等 CAS 冲突）表示本次 CAS 提交因并发"
-            "未成功，但本 Stage 仍为活跃有效分配：原样复用同一 request_id 与同一 payload 重试，"
+            "上报返回 HTTP 409 时，读取响应体 JSON 的 data.reason 字段并按下列取值处理，"
+            "不要按报错文案或 message 猜测：",
+            "data.reason=revision_conflict 表示本次 CAS 提交因并发未成功，"
+            "但本 Stage 仍为活跃有效分配：原样复用同一 request_id 与同一 payload 重试，"
             "不要放弃上报。",
-            "上报返回 HTTP 409（'stage is stopped, historical or already terminal'、"
-            "'candidate is historical, revoked or outside this generation'、'controller is terminal'"
-            "等）表示本 Stage 已确实停止、已历史、已终态或被撤销，本次上报未被接受："
+            "data.reason=terminal_stage、terminal_controller 或 historical_candidate 表示本 "
+            "Stage 或其控制器已确实停止、已历史、已终态或被撤销，本次上报未被接受："
             "不要重试，也不要再为本 Stage 上报新事件，如实记录后结束。",
-            "上报返回 HTTP 409（'run failure requires an actual allocation'）表示上报失败但"
-            "Stage 尚未分配：通知调度侧，不自动重试。"
+            "data.reason=allocation_missing 表示本次 RUN_FAILED 没有落在有效运行分配上"
+            "（Stage 未处于 RUNNING/RUN_FINISHED）：通知调度侧，不自动重试。",
             "注意：任务完成之后一定要使用 context-collab-report skill 上报产物信息（包含上传文件产物）。",
         ]
     )

@@ -167,7 +167,10 @@ def candidate_for(snapshot, rollout_id, *, active=False):
             or candidate.incomplete
         )
     ):
-        raise Conflict("candidate is historical, revoked or outside this generation")
+        raise Conflict(
+            "candidate is historical, revoked or outside this generation",
+            reason="historical_candidate",
+        )
     return candidate
 
 
