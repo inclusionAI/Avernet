@@ -75,7 +75,7 @@ from ._fakes import (
 _ENTITY = "u_owner"
 _BOT = "b_teclaw"
 #: Names one MCP server. Every other supported category has an empty target.
-_DOCUMENT = "schema_version: 1\nmanifest:\n  resources: []\n  mcp:\n    - server_code: github\n"
+_DOCUMENT = "schema_version: 1\nmanifest:\n  mcp:\n    - server_code: github\n"
 _TECLAW_BOT = {
     "bot_id": _BOT,
     "owner_id": _ENTITY,

@@ -323,10 +323,7 @@ stale, not last. A `dry_run` may therefore fetch (it still writes nothing to the
 bot); the receipt it files is the platform's record of what the bot was served,
 true whether the apply proceeds.
 
-**The two fetching categories and their areas** (§3.2). An omitted `resources`
-category leaves the workspace untouched; only an explicit list (including
-`resources: []`) authorizes replacement of its unprotected root.
- `identity` overwrites
+**The two fetching categories and their areas** (§3.2). `identity` overwrites
 the file set with protected runtime memory and profile omission: `MEMORY.md`
 is refused in `resolve` and excluded from removals. `IDENTITY.md` may be explicitly
 written on engines that accept it, including an empty write, but is excluded from

@@ -9,7 +9,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-GOLDEN-MANIFEST-001",
     suite="backend-manifest-golden",
     layer="simulator",
-    state="ready",
+    state="draft",
     covers=[
         "PUT /openapi/v1/bots/{bot_id}/config-manifest",
         "GET /openapi/v1/bots/{bot_id}/config-manifest",

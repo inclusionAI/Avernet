@@ -17,7 +17,6 @@ from ._registered_capability_world import registered_world
 
 _DOCUMENT = """schema_version: 1
 manifest:
-  resources: []
   capabilities:
     skill_sets:
       - name: default

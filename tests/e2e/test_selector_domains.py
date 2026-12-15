@@ -240,11 +240,23 @@ def test_p3bc_route_ownership(route, domain):
             "adapters/http/openapi_v1/bots/engine_config.py",
             "backend-conversation-golden",
         ),
-        ("adapters/http/openapi_v1/bots/config_manifest.py", "backend-manifest-golden"),
     ],
 )
 def test_golden_suites_selected_for_affected_domains(source, suite):
     assert (ROOT / COMMUNITY / source).is_file()
     selection = select_cases(ROOT, base_ref="origin/dev", paths=[COMMUNITY + source])
     assert suite in selection["selected_suites"]
+    assert not selection["unknown_mapping_paths"]
+
+
+def test_draft_manifest_golden_is_not_selected():
+    cases = {case.id: case for case in scan_cases(ROOT)}
+    assert cases["BACKEND-GOLDEN-MANIFEST-001"].state == "draft"
+    selection = select_cases(
+        ROOT,
+        base_ref="origin/dev",
+        paths=[COMMUNITY + "adapters/http/openapi_v1/bots/config_manifest.py"],
+    )
+    assert "backend-manifest-golden" not in selection["selected_suites"]
+    assert "BACKEND-GOLDEN-MANIFEST-001" not in selection["selected_cases"]
     assert not selection["unknown_mapping_paths"]

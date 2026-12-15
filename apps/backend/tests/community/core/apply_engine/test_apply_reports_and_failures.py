@@ -595,7 +595,6 @@ async def test_a_fetching_document_applies_all_four_categories_in_order():
         engine,
         f"""schema_version: 1
 manifest:
-  resources: []
   identity:
     - type: SOUL.md
       source:

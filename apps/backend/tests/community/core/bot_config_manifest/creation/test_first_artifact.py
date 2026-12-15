@@ -8,7 +8,6 @@ the real apply service over the store-backed ports; then the real
 whose DB categories are stood in for and whose managed-files reader is the
 real one over the index — and handing it to ``create_teclaw_bot``.
 """
-
 from __future__ import annotations
 
 from tests.community.core.apply_engine._capability_facts import materialiser_ports
@@ -22,13 +21,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from agentclaw.community.core.bot_config_manifest.bot_config_manifest_service_protocol import (
-    MANIFEST_STATE,
-)
+from agentclaw.community.core.bot_config_manifest.bot_config_manifest_service_protocol import MANIFEST_STATE
 from agentclaw.community.core.apply_engine.delivery import MaterialiserPorts
-from agentclaw.community.core.bot_config_manifest.sources.source_resolver import (
-    DeclaredSourceResolver,
-)
+from agentclaw.community.core.bot_config_manifest.sources.source_resolver import DeclaredSourceResolver
 from agentclaw.community.core.apply_engine.order import ApplyPhase
 from agentclaw.community.core.apply_engine.outcomes import ApplyStatus
 from agentclaw.community.core.apply_engine.activation_delegates import (
@@ -41,10 +36,7 @@ from agentclaw.community.core.apply_engine.managed_files import (
     ManagedFilesComposeReader,
     ManagedFilesStore,
 )
-from agentclaw.community.core.apply_engine.managed_files.store import (
-    CATEGORY_RESOURCES,
-    ManagedFileScope,
-)
+from agentclaw.community.core.apply_engine.managed_files.store import CATEGORY_RESOURCES, ManagedFileScope
 from agentclaw.community.core.apply_engine.managed_files.ports import (
     PlatformIdentity,
     PlatformResource,
@@ -67,12 +59,8 @@ from tests.community.core.apply_engine.cli_tools._fakes import (
 from agentclaw.community.core.config_compose.services.collector import (
     ConfigComposerInputCollector,
 )
-from agentclaw.community.core.config_compose.services.config_composer import (
-    ConfigComposer,
-)
-from agentclaw.community.core.config_compose.services.mcporter_composer import (
-    McporterComposer,
-)
+from agentclaw.community.core.config_compose.services.config_composer import ConfigComposer
+from agentclaw.community.core.config_compose.services.mcporter_composer import McporterComposer
 from agentclaw.community.core.repository.implementations.bot.config_manifest_apply import (
     BotConfigManifestApplyLockRepository,
     BotConfigManifestApplyRepository,
@@ -104,14 +92,8 @@ from tests.community.core.apply_engine._fakes import (
     no_redeliver,
 )
 from tests.community.core.apply_engine.managed_files._fakes import FakeObjectStorage
-from tests.community.core.apply_engine.managed_files.test_skill_port import (
-    FakeSkillRepository,
-    LiveCapabilityReader,
-)
-from tests.community.core.config_compose.test_collector import (
-    _reader_over,
-    _registry_over,
-)
+from tests.community.core.apply_engine.managed_files.test_skill_port import FakeSkillRepository, LiveCapabilityReader
+from tests.community.core.config_compose.test_collector import _reader_over, _registry_over
 
 _OWNER = "u_owner"
 _BOT = "b_first"
@@ -142,17 +124,9 @@ _STORES = {
     "skill-center": StoreRef(type="oss", bucket="b", base="bolt_shared/skills-center"),
 }
 _RECORD = {
-    "bot_id": _BOT,
-    "entity_id": _ENTITY,
-    "entity_type": "staff",
-    "owner_id": _OWNER,
-    "bot_name": "First",
-    "bot_desc": "d",
-    "status": "PENDING",
-    "binding_id": None,
-    "active_engine": "teclaw",
-    "bot_type": "personal",
-    "env": "dev",
+    "bot_id": _BOT, "entity_id": _ENTITY, "entity_type": "staff", "owner_id": _OWNER,
+    "bot_name": "First", "bot_desc": "d", "status": "PENDING", "binding_id": None,
+    "active_engine": "teclaw", "bot_type": "personal", "env": "dev",
 }
 
 
@@ -186,20 +160,12 @@ class _Manifests:
         return type("V", (), {"parsed": yaml.safe_load(document)})()
 
     def capabilities_for_bot(self, bot):
-        return self.resolve_capabilities(
-            active_engine=bot.get("active_engine"), bot_type=bot.get("bot_type")
-        )
+        return self.resolve_capabilities(active_engine=bot.get("active_engine"), bot_type=bot.get("bot_type"))
 
     def resolve_capabilities(self, *, active_engine, bot_type):
-        from agentclaw.community.core.apply_engine.capabilities import (
-            resolve_capabilities,
-        )
+        from agentclaw.community.core.apply_engine.capabilities import resolve_capabilities
 
-        return resolve_capabilities(
-            active_engine=active_engine,
-            bot_type=bot_type,
-            is_teclaw=lambda e: e == "teclaw",
-        )
+        return resolve_capabilities(active_engine=active_engine, bot_type=bot_type, is_teclaw=lambda e: e == "teclaw")
 
 
 class _InlineQueue:
@@ -221,14 +187,8 @@ class _Bots:
 
 @pytest.fixture
 def world(monkeypatch):
-    monkeypatch.setattr(
-        "agentclaw.community.utils.env_utils.get_current_env", lambda: "dev"
-    )
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
+    monkeypatch.setattr("agentclaw.community.utils.env_utils.get_current_env", lambda: "dev")
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     from agentclaw.community.core.base import Base
 
     Base.metadata.create_all(engine)
@@ -236,9 +196,7 @@ def world(monkeypatch):
 
 
 def _build(db, document: str = _DOCUMENT):
-    store = ManagedFilesStore(
-        object_storage=FakeObjectStorage(), store_base=lambda: _BASE
-    )
+    store = ManagedFilesStore(object_storage=FakeObjectStorage(), store_base=lambda: _BASE)
     skills = FakeSkillRepository()
     activation = FakeActivationService()
     reader_of_active = LiveCapabilityReader(skills, activation)
@@ -248,9 +206,7 @@ def _build(db, document: str = _DOCUMENT):
     content = FakeManifestContent()
 
     def fetcher():
-        return DeclaredSourceResolver(
-            content, FakeObjectCredentials(), seeded_object_store({_QC_KEY: _QZ})
-        )
+        return DeclaredSourceResolver(content, FakeObjectCredentials(), seeded_object_store({_QC_KEY: _QZ}))
 
     def platform_ports() -> MaterialiserPorts:
         return materialiser_ports(
@@ -260,9 +216,7 @@ def _build(db, document: str = _DOCUMENT):
             mcp_config_service=object(),
             identity_service=PlatformIdentity(store),
             upload_service=PlatformSkillPackageUpload(
-                store,
-                validator=validator,
-                skill_repository=skills,
+                store, validator=validator, skill_repository=skills,
                 security_hook=MagicMock(),
             ),
             capability_reader=reader_of_active,
@@ -281,9 +235,7 @@ def _build(db, document: str = _DOCUMENT):
         capabilities=manifests,
         apply_repository=BotConfigManifestApplyRepository(db),
         lock_repository=BotConfigManifestApplyLockRepository(db),
-        compilers=manifest_compilers(
-            manifests=manifests, content=content, resolver=fetcher()
-        ),
+        compilers=manifest_compilers(manifests=manifests, content=content, resolver=fetcher()),
         completion_handlers={},
         task_queue_provider=lambda: queue,
         bot_repository=_Bots(),
@@ -292,7 +244,9 @@ def _build(db, document: str = _DOCUMENT):
         # bundle above, and no device-backed row at all — an ARCA bot in this
         # rig would be a bug, not a fallback.
         delivery_strategies=delivery_strategies(
-            teclaw=TeclawPlatformDelivery(ports=platform_ports, redeliver=no_redeliver),
+            teclaw=TeclawPlatformDelivery(
+                ports=platform_ports, redeliver=no_redeliver
+            ),
             is_teclaw=teclaw_engine_test,
         ),
     )
@@ -329,9 +283,7 @@ def _build(db, document: str = _DOCUMENT):
         local_mcp_registry=_registry_over({}),
         managed_files_reader=reader,
     )
-    composer = ConfigComposer(
-        mcporter_composer=McporterComposer(), collector=collector, stores=_STORES
-    )
+    composer = ConfigComposer(mcporter_composer=McporterComposer(), collector=collector, stores=_STORES)
     engine_ext = MagicMock()
     engine_ext.fetch.return_value = {}
     router = MagicMock()
@@ -356,47 +308,27 @@ def test_the_first_artifact_carries_the_manifest(world):
 
     # The deferred creation's single phase, against the record.
     accepted = applies.start_apply(
-        entity_id=_ENTITY,
-        bot_id=_BOT,
-        bot=dict(_RECORD),
-        owner_id=_OWNER,
-        actor_id=_OWNER,
-        state=MANIFEST_STATE,
-        trigger=CREATE_PRE_CONTAINER_TRIGGER,
-        phase=ApplyPhase.PRE_CONTAINER,
+        entity_id=_ENTITY, bot_id=_BOT, bot=dict(_RECORD), owner_id=_OWNER, actor_id=_OWNER, state=MANIFEST_STATE,
+        trigger=CREATE_PRE_CONTAINER_TRIGGER, phase=ApplyPhase.PRE_CONTAINER,
     )
     report = applies.last_apply(entity_id=_ENTITY, bot_id=_BOT)
     assert report is not None and report.apply_id == accepted.apply_id
     assert report.status is ApplyStatus.SUCCEEDED, report
-    assert sorted(c.construct.value for c in report.categories) == [
-        "capabilities",
-        "cli_tools",
-        "identity",
-        "resources",
-    ]
+    assert sorted(c.construct.value for c in report.categories) == ["capabilities", "cli_tools", "identity", "resources"]
 
     # Then provisioning: the artifact the container is created with.
     result = provisioner.provision(bot=dict(_RECORD), owner_id=_OWNER)
     assert result.binding_id == 77
-    artifact: dict[str, Any] = baas.create_teclaw_bot.call_args.kwargs[
-        "config_artifact"
-    ]
+    artifact: dict[str, Any] = baas.create_teclaw_bot.call_args.kwargs["config_artifact"]
 
     # The first artifact of a bot that carries a manifest is the platform's
     # for every category (ownership follows the operation, contract §9.2).
     assert artifact["ownership"] == {
-        "mcp": "platform",
-        "skills": "platform",
-        "resources": "platform",
-        "identity_files": "platform",
-        "cli_tools": "platform",
+        "mcp": "platform", "skills": "platform", "resources": "platform",
+        "identity_files": "platform", "cli_tools": "platform",
     }
     assert artifact["identity_files"] == [
-        {
-            "name": "RULES.md",
-            "store": "bot-data",
-            "path": f"{_REF_ROOT}/identity/RULES.md",
-        }
+        {"name": "RULES.md", "store": "bot-data", "path": f"{_REF_ROOT}/identity/RULES.md"}
     ]
     assert [r["path"] for r in artifact["resources"]] == [
         f"{_REF_ROOT}/workspace/data/kb/faq.md",
@@ -404,12 +336,8 @@ def test_the_first_artifact_carries_the_manifest(world):
         f"{_REF_ROOT}/workspace/skills-local/quality-check/scripts/run.sh",
     ]
     assert artifact["skills"] == [
-        {
-            "name": "quality-check",
-            "scope": "user",
-            "store": "bot-data",
-            "path": f"{_REF_ROOT}/workspace/skills-local/quality-check",
-        }
+        {"name": "quality-check", "scope": "user", "store": "bot-data",
+         "path": f"{_REF_ROOT}/workspace/skills-local/quality-check"}
     ]
     # Every ref resolves against the bot-data store the artifact embeds.
     assert artifact["stores"]["bot-data"]["base"] == _BASE
@@ -418,60 +346,27 @@ def test_the_first_artifact_carries_the_manifest(world):
     assert artifact["engine_type"] == "teclaw"
 
 
-@pytest.mark.parametrize(
-    "declared", [False, True], ids=["omitted-preserves", "empty-clears"]
-)
-def test_resources_declaration_controls_cleanup_before_the_first_artifact(
-    world, declared
-):
-    document = "schema_version: 1\n" + (
-        "manifest:\n  resources: []\n" if declared else ""
-    )
-    applies, provisioner, baas, store = _build(world, document)
+
+def test_omitted_resources_clear_the_managed_store_before_the_first_artifact(world):
+    applies, provisioner, baas, store = _build(world, "schema_version: 1\n")
     scope = ManagedFileScope(entity_type="staff", entity_id=_ENTITY, bot_id=_BOT)
     store.put(
-        scope,
-        category=CATEGORY_RESOURCES,
-        name="data/old.txt",
-        rel_path="workspace/data/old.txt",
-        content=b"old",
+        scope, category=CATEGORY_RESOURCES, name="data/old.txt",
+        rel_path="workspace/data/old.txt", content=b"old",
     )
 
     applies.start_apply(
-        entity_id=_ENTITY,
-        bot_id=_BOT,
-        bot=dict(_RECORD),
-        owner_id=_OWNER,
-        actor_id=_OWNER,
-        state=MANIFEST_STATE,
-        trigger=CREATE_PRE_CONTAINER_TRIGGER,
+        entity_id=_ENTITY, bot_id=_BOT, bot=dict(_RECORD), owner_id=_OWNER,
+        actor_id=_OWNER, state=MANIFEST_STATE, trigger=CREATE_PRE_CONTAINER_TRIGGER,
         phase=ApplyPhase.PRE_CONTAINER,
     )
     report = applies.last_apply(entity_id=_ENTITY, bot_id=_BOT)
     assert report.status is ApplyStatus.SUCCEEDED
-    resources = [
-        item for item in report.categories if item.construct.value == "resources"
-    ]
-    if declared:
-        assert resources[0].removals == ("data/old.txt",)
-        assert store.list(scope, category=CATEGORY_RESOURCES) == []
-    else:
-        assert resources == []
-        assert [
-            entry.name for entry in store.list(scope, category=CATEGORY_RESOURCES)
-        ] == ["data/old.txt"]
+    resources = next(item for item in report.categories if item.construct.value == "resources")
+    assert resources.removals == ("data/old.txt",)
+    assert store.list(scope, category=CATEGORY_RESOURCES) == []
 
     provisioner.provision(bot=dict(_RECORD), owner_id=_OWNER)
     artifact = baas.create_teclaw_bot.call_args.kwargs["config_artifact"]
     assert artifact["ownership"]["resources"] == "platform"
-    assert artifact["resources"] == (
-        []
-        if declared
-        else [
-            {
-                "name": "old.txt",
-                "store": "bot-data",
-                "path": f"{_REF_ROOT}/workspace/data/old.txt",
-            }
-        ]
-    )
+    assert artifact["resources"] == []

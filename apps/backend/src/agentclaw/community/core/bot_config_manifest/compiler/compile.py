@@ -162,9 +162,7 @@ class ManifestCompiler(DesiredStateCompiler):
             if only is not None and construct not in only:
                 return None
             entries = declared_entries(parsed, construct)
-            # Resources own the whole unprotected workspace. Only an explicit
-            # resources declaration authorizes clearing that root.
-            if entries is None and construct is not Category.RESOURCES and capabilities.supports(construct):
+            if entries is None and capabilities.supports(construct):
                 return []
             return entries
 
