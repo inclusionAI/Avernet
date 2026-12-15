@@ -467,7 +467,7 @@ def live_cron(call, sim, bid, registry):
     id="BACKEND-LEGACY-ROUTINES-001",
     suite="backend-legacy-routines",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /api/cron",
         "POST /api/cron",
