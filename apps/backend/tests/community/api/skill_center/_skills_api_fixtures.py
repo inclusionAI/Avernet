@@ -1,5 +1,3 @@
-from tests.community.bot_address_fakes import support_legacy_locator
-
 """Regression tests: skills API endpoints must properly await their async service methods.
 
 These tests FAIL before the fix (proving the bug exists) and PASS after the fix.
@@ -17,62 +15,47 @@ The fix for all three is to `await` the service method directly instead of wrapp
 it in run_in_threadpool.
 """
 
-
-
 from contextlib import contextmanager
-
+from functools import partial
 from pathlib import Path
-
 from types import SimpleNamespace
-
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
-from fastapi import FastAPI
-
-from fastapi.testclient import TestClient
-
-from fastapi_injector import attach_injector
-
-from injector import Injector, Module
-
 from agentclaw.community.adapters.http.dependencies import (
     RequestContext,
     get_request_context,
 )
-
 from agentclaw.community.adapters.http.skill_center.skills import (
     router as skills_router,
 )
-
-
-
-from agentclaw.community.api.runtime_layout_probe_service import (
-    RuntimeLayoutProbeServiceProtocol,
-)
-
-from agentclaw.community.api.skill_query_service import SkillQueryServiceProtocol
-
 from agentclaw.community.api.direct_activation_service import (
     DirectActivationServiceProtocol,
 )
-
+from agentclaw.community.api.runtime_layout_probe_service import (
+    RuntimeLayoutProbeServiceProtocol,
+)
+from agentclaw.community.api.skill_query_service import SkillQueryServiceProtocol
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillRuntimeSyncError,
 )
-
 from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
     LAYOUT_CONTRACT_VERSION,
     RuntimeLayoutProbeResult,
     RuntimeLayoutProbeStatus,
 )
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from fastapi_injector import attach_injector
+from injector import Injector, Module
 
+from tests.community.bot_address_fakes import support_legacy_locator
 
 
 @pytest.fixture
 def mock_ctx():
     return RequestContext(user_id="user_001", bot_id="default")
+
 
 @contextmanager
 def _skill_service_di_app(
@@ -81,7 +64,9 @@ def _skill_service_di_app(
     device_sync_result=None,
     runtime_uses_pool_paths=False,
     bot_type="personal",
+    bot_id="default",
     engine_type="openclaw",
+    device_provider="local",
     runtime_probe_result=None,
     management_active_root=Path("/backend/legacy/skills"),
 ):
@@ -91,6 +76,10 @@ def _skill_service_di_app(
     object that the router's SkillServiceFactory.create() returns, so assertions
     on it reflect what the endpoint actually called.
     """
+    from agentclaw.community.core.skill_center.services.skill_service import (
+        SkillService,
+    )
+
     # Service with async methods
     mock_skill_service = MagicMock()
     mock_skill_service.activate_skill = AsyncMock(return_value=True)
@@ -102,6 +91,9 @@ def _skill_service_di_app(
         }
     )
     mock_skill_service.get_link_name = MagicMock(return_value="link_name")
+    mock_skill_service.list_active_skills_for_workspace = partial(
+        SkillService.list_active_skills_for_workspace, mock_skill_service
+    )
     mock_skill_service.get_active_skills_from_device = AsyncMock(return_value=[])
     mock_skill_service.runtime_uses_pool_paths = runtime_uses_pool_paths
     mock_skill_service.active_dir = None
@@ -172,7 +164,7 @@ def _skill_service_di_app(
         "device_provider": "local"
     }
     mock_bot_repo.get_by_id_and_owner.return_value = {
-        "bot_id": "default",
+        "bot_id": bot_id,
         "owner_id": "user_001",
         "active_engine": engine_type,
         "bot_type": bot_type,
@@ -184,9 +176,16 @@ def _skill_service_di_app(
     app.dependency_overrides[get_request_context] = lambda: mock_ctx
 
     # The skills endpoints resolve DeviceContext before dispatching DeviceSync.
-    mock_ctx_obj = MagicMock()
+    mock_ctx_obj = MagicMock(provider=device_provider)
     mock_resolver = MagicMock()
+    mock_skill_service.resolver = mock_resolver
     mock_resolver.resolve_for_bot.return_value = mock_ctx_obj
+    if device_provider is None:
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceNotBoundError,
+        )
+
+        mock_resolver.resolve_for_bot.side_effect = DeviceNotBoundError("unbound")
     mock_device_sync_dispatcher = MagicMock()
     mock_device_sync_dispatcher.dispatch.return_value = mock_device_sync
 

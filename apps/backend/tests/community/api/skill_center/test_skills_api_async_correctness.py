@@ -1,42 +1,48 @@
-
-
-
-
 from pathlib import Path
-
-
 from unittest.mock import call
 
+import httpx
 import pytest
-
-
-
-
-
-
-
-
-
-
-
-
+from agentclaw.community.adapters.http.skill_center.skills_common import (
+    BOT_RUNTIME_UNAVAILABLE_MESSAGE,
+)
+from agentclaw.community.core.devices.services.device_context import (
+    BotNotFoundError,
+    ConnInfoBuildError,
+    DeviceConnectionUnavailableError,
+    DeviceOfflineError,
+)
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasNoActiveDevicesError,
+    BaasTransientServiceError,
+)
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillNotFoundError,
     SkillRuntimeNameConflictError,
     SkillSetControlPlaneConflictError,
 )
-
 from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
     LAYOUT_CONTRACT_VERSION,
     RuntimeLayoutProbeResult,
     RuntimeLayoutProbeStatus,
 )
-
 from agentclaw.community.core.skill_center.services.skill_parser import SkillInfo
+from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterTimeoutError,
+)
+from agentclaw.community.plugin_api.sandbox_runtime import (
+    SandboxFileReadError,
+    SandboxRuntimeUnavailableError,
+)
+
+from tests.community.api.skill_center._skills_api_fixtures import (
+    _skill_service_di_app,
+)
+from tests.community.api.skill_center._skills_api_fixtures import (
+    mock_ctx as mock_ctx,
+)
 
 
-
-from tests.community.api.skill_center._skills_api_fixtures import mock_ctx as mock_ctx, _skill_service_di_app
 class TestActiveSkillsRuntimeRead:
     @pytest.mark.parametrize(
         ("engine_type", "runtime_active_root"),
@@ -93,8 +99,105 @@ class TestActiveSkillsRuntimeRead:
             )
             mock_svc.get_active_skills.assert_not_called()
 
-    def test_non_desktop_active_list_keeps_management_filesystem_scan(self, mock_ctx):
-        with _skill_service_di_app(mock_ctx) as (client, mock_svc, _):
+    @pytest.mark.parametrize("params", [{"bot_id": "target-bot"}, {}])
+    def test_active_list_denies_non_collaborator(self, mock_ctx, params):
+        mock_ctx.user_id = "other-user"
+        with _skill_service_di_app(
+            mock_ctx, bot_id=params.get("bot_id", "default"), device_provider="baas"
+        ) as (
+            client,
+            svc,
+            _,
+        ):
+            response = client.get(
+                "/api/skills/active/list", params={"entity_id": "user_001", **params}
+            )
+            assert response.status_code == 403, response.text
+            svc.resolver.resolve_for_bot.assert_not_called()
+            svc.get_active_skills_from_device.assert_not_awaited()
+            svc.get_active_skills.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("error", "during_read"),
+        [
+            (BaasNoActiveDevicesError(status_code=503), True),
+            (BaasTransientServiceError("private diagnostic"), True),
+            (httpx.ReadTimeout("private diagnostic"), True),
+            (DeviceOfflineError, False),
+            (DeviceConnectionUnavailableError, False),
+            (ConnInfoBuildError, False),
+            (SandboxRuntimeUnavailableError, True),
+            (SandboxFileReadError, True),
+            (DeviceAdapterTimeoutError, True),
+            (ConnectionError, True),
+            (TimeoutError, True),
+        ],
+    )
+    def test_cloud_runtime_unavailable(self, mock_ctx, error, during_read):
+        with _skill_service_di_app(mock_ctx, device_provider="baas") as (
+            client,
+            svc,
+            _,
+        ):
+            operation = (
+                svc.get_active_skills_from_device
+                if during_read
+                else svc.resolver.resolve_for_bot
+            )
+            operation.side_effect = error
+            response = client.get("/api/skills/active/list")
+            assert response.status_code == 503, response.text
+            assert response.json()["detail"] == BOT_RUNTIME_UNAVAILABLE_MESSAGE
+            svc.get_active_skills.assert_not_called()
+
+    def test_active_list_missing_bot(self, mock_ctx):
+        with _skill_service_di_app(mock_ctx) as (client, svc, _):
+            svc.resolver.resolve_for_bot.side_effect = BotNotFoundError(
+                "private diagnostic"
+            )
+            response = client.get("/api/skills/active/list")
+            assert response.status_code == 404, response.text
+            assert response.json()["detail"] == "Bot not found"
+            svc.get_active_skills.assert_not_called()
+
+    def test_cloud_active_list_reads_projected_skill_from_baas(self, mock_ctx):
+        with _skill_service_di_app(mock_ctx, device_provider="baas") as (
+            client,
+            svc,
+            _,
+        ):
+            root = Path("/home/admin/.openclaw/workspace/skills")
+            svc.get_active_skills_from_device.return_value = [
+                SkillInfo(
+                    id="local-demo",
+                    name="demo",
+                    path=str(root / "local-demo"),
+                    is_active=True,
+                    is_installed=True,
+                )
+            ]
+            response = client.get(
+                "/api/skills/active/list",
+                params={
+                    "entity_id": mock_ctx.user_id,
+                    "bot_id": mock_ctx.bot_id,
+                    "engine_type": "openclaw",
+                },
+            )
+            assert response.status_code == 200, response.text
+            assert [row["name"] for row in response.json()["data"]] == ["demo"]
+            svc.get_active_skills_from_device.assert_awaited_once_with(
+                bot_id=mock_ctx.bot_id, owner_id=mock_ctx.user_id, active_dir=root
+            )
+            svc.get_active_skills.assert_not_called()
+
+    @pytest.mark.parametrize("provider", ["local", None])
+    def test_local_or_detached_active_list_scans_management(self, mock_ctx, provider):
+        with _skill_service_di_app(mock_ctx, device_provider=provider) as (
+            client,
+            mock_svc,
+            _,
+        ):
             mock_svc.get_active_skills.return_value = []
 
             response = client.get("/api/skills/active/list")

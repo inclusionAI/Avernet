@@ -23,6 +23,9 @@ from pathlib import Path
 from typing import Any, Callable, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from agentclaw.community.core.devices.services.device_context_resolver import (
+        DeviceContextResolver,
+    )
     from agentclaw.community.core.skill_center.services.git_sync import GitSyncService
 
 from agentclaw.community.core.access.admin_scopes import skill_admin
@@ -38,6 +41,11 @@ from agentclaw.community.core.skill_center.services.skill_parser import (
     SkillManifestError,
     SkillParser,
     SkillTreeNode,
+)
+from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
+from agentclaw.community.core.workspace.skill_layout import (
+    FILESYSTEM_POOL_ENGINES,
+    pool_paths_for_engine,
 )
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.skill_repo_sync import SkillRepoSyncPlugin
@@ -479,6 +487,31 @@ class SkillService:
 
         skills.sort(key=lambda s: s.name)
         return skills
+
+    async def list_active_skills_for_workspace(
+        self,
+        *,
+        bot_id: str,
+        owner_id: str,
+        runtime_engine: str,
+        desktop_active_root: Path | None,
+        resolver: DeviceContextResolver,
+    ) -> list[SkillInfo]:
+        """Read projected entries on desktop and BaaS, otherwise scan management."""
+        active_root = desktop_active_root
+        if active_root is None and runtime_engine in FILESYSTEM_POOL_ENGINES:
+            try:
+                device = resolver.resolve_for_bot(bot_id, owner_id)
+            except DeviceNotBoundError:
+                return self.get_active_skills()
+            if device.provider == "baas":
+                # Legacy and Pool project entries into the same runtime root.
+                active_root = Path(pool_paths_for_engine(runtime_engine).active)
+        if active_root is None:
+            return self.get_active_skills()
+        return await self.get_active_skills_from_device(
+            bot_id=bot_id, owner_id=owner_id, active_dir=active_root
+        )
 
     async def get_active_skills_from_device(
         self,
