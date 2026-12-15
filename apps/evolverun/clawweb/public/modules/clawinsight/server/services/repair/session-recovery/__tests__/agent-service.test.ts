@@ -20,6 +20,7 @@ const request = { event_id: "dispatch-fixture", tc_fault_label: null, delivery_k
   target: { entity_id: "owner", bot_id: "default", env: "prod", engine: "OC" }, session_key: "agent:main:session:original" };
 let db: SqliteDatabase, tasks: SessionRecoveryTaskRepository, service: SessionRecoveryTaskService, agent: SessionRecoveryAgentService;
 let artifacts: RecoveryArtifactStore;
+const lookup = vi.fn(async () => ({ type: "direct_a2a" as const, fromBot: "peer", toBot: "self", friends: true }));
 let ais: AisExecutor, runtime: BotRuntime, target: ResolvedBotTarget;
 
 beforeEach(async () => {
@@ -35,7 +36,8 @@ beforeEach(async () => {
   runtime = { sendMessage: vi.fn(), request: vi.fn(), executeShell: vi.fn() };
   ais = { execute: vi.fn<AisExecutor["execute"]>().mockResolvedValueOnce("job-1").mockResolvedValueOnce("job-2"),
     getJobStatus: vi.fn(), getJobStatusDetail: vi.fn(), stopExecution: vi.fn() };
-  agent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "pre", tasks, repo,
+  lookup.mockClear();
+  agent = new SessionRecoveryAgentService({ bcsSessionLookup: lookup, controlPlaneEnvironment: "pre", tasks, repo,
     audit: new AgentToolCallRepository(db, "session_recovery"), ais, runtime, targets: { resolve: async () => target },
     business: () => service, publicBaseUrl: "https://service.invalid", snapshotId: 1,
     leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000 });
@@ -715,4 +717,31 @@ it.each(["local", "import"])("binds Schema inspection to the original %s source 
     stdout: JSON.stringify({ ok: true, serverName: "demo", toolName: "read", tool: { name: "read", inputSchema: {} } }) });
   expect(await agent.inspect(task, query)).toMatchObject({ status: "succeeded", result: { readCoverage: { complete: true } } });
   expect(runtime.executeShell).toHaveBeenCalledTimes(3);
+});
+
+it("resolves only a BCS target observed in an original send and fails closed on lookup errors", async () => {
+  const ack = await service.create({ ...request, session_id: "original" }, actor);
+  await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
+  const key = "agent:main:bcs:group:bcs-cli:peer:12345678";
+  const query = { operation: "bcs_session", clientRequestId: "lookup", purpose: "核实投递目标", sessionKey: key };
+  const task = (await tasks.find(ack.task_id))!;
+  expect((await agent.bootstrap(task)).tools.bcs_session).toBe(true);
+  expect(await agent.inspect(task, { ...query, clientRequestId: "before" })).toMatchObject({ status: "failed" });
+  vi.mocked(runtime.executeShell).mockResolvedValueOnce({ status: "success", exitCode: 0, stderr: "", durationMs: 1,
+    stdout: JSON.stringify({ session_id: "original", next_line: null, messages: [
+      { line_no: 1, record: { message: { role: "assistant", content: [
+        { type: "toolCall", name: "sessions_send", id: "send", arguments: { sessionKey: key } }] } } },
+    ] }) });
+  await agent.sessionRead(task, { clientRequestId: "read", purpose: "核实原始发送", from_line: 1 });
+  const fresh = (await tasks.find(ack.task_id))!;
+  expect(await agent.inspect(fresh, { ...query, sessionKey: key + "a", clientRequestId: "other" })).toMatchObject({ status: "failed" });
+  expect(await agent.inspect(fresh, { ...query, ownerId: "other", clientRequestId: "override" })).toMatchObject({ status: "failed" });
+  expect(lookup).not.toHaveBeenCalled();
+  expect(await agent.inspect(fresh, query)).toMatchObject({ status: "succeeded", result: { session: { type: "direct_a2a" } } });
+  lookup.mockRejectedValueOnce(new Error("private storage failure"));
+  expect(await agent.inspect(fresh, { ...query, clientRequestId: "unavailable" })).toMatchObject({
+    status: "failed", result: { error: "bcs_lookup_unavailable" },
+  });
+  expect(lookup).toHaveBeenCalledWith({ environment: "prod", ownerId: "owner", botId: "default" }, "bcs-cli:peer:12345678");
+  expect(runtime.sendMessage).not.toHaveBeenCalled();
 });
