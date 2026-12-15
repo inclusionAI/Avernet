@@ -25,6 +25,15 @@ class RunPage:
     page_size: int
 
 
+@dataclass(frozen=True)
+class RunRef:
+    """A run's identity plus its row id, the keyset cursor of fleet sweeps."""
+
+    id: int
+    run_id: RunId
+    tenant: TenantId
+
+
 @dataclass
 class Run:
     run_id: RunId

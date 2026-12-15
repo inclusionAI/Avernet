@@ -40,7 +40,7 @@ from agentclaw.community.core.agentswarm.domain.models.specs import (
 )
 from agentclaw.community.core.agentswarm.domain.models.entities import (
     Agent, AgentDefinition, AgentDefinitionPage, GuardEvent, Message,
-    NameAliasMap, AgentResult, Round, Run, RunPage, RunAgentRef, RunAgentBotRef,
+    NameAliasMap, AgentResult, Round, Run, RunPage, RunRef, RunAgentRef, RunAgentBotRef,
 )
 
 __all__ = [
@@ -54,7 +54,7 @@ __all__ = [
     "StreamEventKind",
     "TokenUsage", "AcceptanceGap", "TaskEnvelope", "SubagentResult",
     "CompletionRequest", "CompletionResponse", "CompletionChunk",
-    "DecisionParse", "RunPage",
+    "DecisionParse", "RunPage", "RunRef",
     "SpawnDecision", "WaitDecision", "HandoffDecision", "FinishDecision",
     "Decision",
     "RequestMetadata", "AgentSpec", "BotCreateSpec", "Run", "Agent", "Message",

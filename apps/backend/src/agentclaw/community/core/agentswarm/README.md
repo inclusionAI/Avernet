@@ -271,7 +271,13 @@ multi-pod deployments).
   for runs past their wall-clock deadline. Every sweep action emits
   `guard_event(kind=stuck, details="orphan")`. Multi-pod sweeps converge:
   re-enqueue is guarded by `uk_job_run`, terminal writes are
-  `claim_epoch`-fenced (D28). Disable with `maintenance.enabled=false`.
+  `claim_epoch`-fenced (D28). The same sweep then destroys personas of
+  terminal runs whose attempt ledger still holds a non-DESTROYED row, found
+  by one ledger query (`list_runs_with_undestroyed_bindings`, keyset-paged)
+  rather than a probe per terminal run. Each worker hosts the loop, so a
+  sweep takes the `agentswarm:reaper:{env}` cache lock first: a busy lock
+  skips the tick, and a cache outage sweeps unlocked, as every step is
+  idempotent. Disable with `maintenance.enabled=false`.
 - **Deadline enforcement** — `deadline_at` joins the `claim_batch`/
   `reclaim_batch` predicates: past-deadline jobs stay claimable precisely so
   the rehydrated slice's wall-clock termination fires TIMED_OUT through the

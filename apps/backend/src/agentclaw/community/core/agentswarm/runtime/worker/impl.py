@@ -19,6 +19,11 @@ from agentclaw.community.core.agentswarm.config.settings import AgentSwarmConfig
 from agentclaw.community.core.agentswarm.runtime.handler import SwarmRunHandler
 from agentclaw.community.core.agentswarm.runtime.offload import run_blocking
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.cache import (
+    CacheLockInfrastructureError,
+    CachePlugin,
+)
+from agentclaw.community.utils.env_utils import get_current_env
 
 logger = get_logger("agentswarm")
 
@@ -38,7 +43,7 @@ _DEAD_DISPATCH_STATUSES = frozenset((
 ))
 
 # Terminal run statuses: a run here can never be claimed again, so its
-# personas must be destroyed. The reconciliation pass pages them to catch
+# personas must be destroyed. The reconciliation pass asks the ledger for
 # the ones the slice paths did not reach (crash between terminal write
 # and inline destroy).
 _TERMINAL_RUN_STATUSES = (
@@ -50,7 +55,11 @@ _TERMINAL_RUN_STATUSES = (
     dm.RunStatus.STUCK,
 )
 
-_BINDING_STATE_DESTROYED = "DESTROYED"
+# One maintenance sweep per env at a time across every worker of every pod:
+# each worker process hosts the reaper, and the sweep's work is the same
+# fleet-wide set wherever it runs. The env suffix keeps co-deployed envs
+# sharing one cache from locking each other out.
+_SWEEP_LOCK_PREFIX = "agentswarm:reaper"
 
 # Poll-path exception types that are infra flakes, not swarm defects: a
 # single tick lost to the connection pool recovers on the next poll
@@ -94,19 +103,22 @@ class AgentSwarmWorker(LifecycleBase):
         run_repo: Any = None,
         guard_repo: Any = None,
         attempt_repo: Any = None,
+        cache: CachePlugin | None = None,
     ) -> None:
         # run_repo/guard_repo host the maintenance reaper (async-run-and-
         # -resume 4.1). None keeps the pre-reaper constructor surface working
         # for embedded uses that opt out of the sweep — the DI composition
         # root always passes both, so production always sweeps.
         # attempt_repo backs the terminal-cleanup reconciliation leg; None
-        # skips only that leg.
+        # skips only that leg. cache, when given, serializes sweeps fleet-wide
+        # through a distributed lock; None sweeps unlocked.
         self._config = config
         self._handler = handler
         self._dispatch_repo = dispatch_repo
         self._run_repo = run_repo
         self._guard_repo = guard_repo
         self._attempt_repo = attempt_repo
+        self._cache = cache
         self._worker_id = uuid.uuid4().hex[:16]
         self._running = False
         self._task: asyncio.Task | None = None
@@ -466,6 +478,39 @@ class AgentSwarmWorker(LifecycleBase):
             await asyncio.sleep(max(0.0, delay))
 
     async def _sweep_once(self) -> int:
+        """One maintenance sweep, run by at most one worker per env at a time.
+
+        Every sweep step is idempotent, so the lock only removes duplicate
+        work: a busy lock skips this tick, and a cache outage sweeps unlocked
+        — the behaviour before the lock existed — rather than leaving
+        terminal runs uncleaned until the cache recovers.
+        """
+        if self._cache is None:
+            return await self._sweep_unlocked()
+        key = f"{_SWEEP_LOCK_PREFIX}:{get_current_env()}"
+        ttl = max(30, int(self._config.maintenance.reaper_interval_seconds))
+        try:
+            token = await run_blocking(self._cache.acquire_lock_strict, key, ttl)
+        except CacheLockInfrastructureError:
+            logger.warning(
+                "[agentswarm][worker] reaper lock unavailable, sweeping "
+                "unlocked worker_id=%s", self._worker_id,
+            )
+            return await self._sweep_unlocked()
+        if token is None:
+            return 0
+        try:
+            return await self._sweep_unlocked()
+        finally:
+            try:
+                await run_blocking(self._cache.release_lock, key, token)
+            except Exception:
+                logger.warning(
+                    "[agentswarm][worker] reaper lock release failed "
+                    "worker_id=%s", self._worker_id, exc_info=True,
+                )
+
+    async def _sweep_unlocked(self) -> int:
         page = 1
         acted = 0
         while True:
@@ -493,36 +538,26 @@ class AgentSwarmWorker(LifecycleBase):
         idempotent ``ensure_run_cleanup``. It converges — once every row
         is DESTROYED the run stops appearing actionable — so the sweep is
         safe to repeat forever across pods.
+
+        The ledger query returns only the actionable runs, so a sweep costs
+        one query per page of them — typically one empty query — rather
+        than a probe per terminal run, a count that only ever grows.
         """
         acted = 0
-        for status in _TERMINAL_RUN_STATUSES:
-            page = 1
-            while True:
-                runs = await run_blocking(
-                    self._run_repo.list_status_page,
-                    status, page, _SWEEP_PAGE_SIZE,
+        after_id = 0
+        while True:
+            runs = await run_blocking(
+                self._attempt_repo.list_runs_with_undestroyed_bindings,
+                _TERMINAL_RUN_STATUSES, after_id, _SWEEP_PAGE_SIZE,
+            )
+            for run in runs:
+                await run_blocking(
+                    self._handler.ensure_run_cleanup, run.run_id, run.tenant,
                 )
-                for run in runs.items:
-                    if await self._has_undestroyed_ledger(run.run_id, run.tenant):
-                        await run_blocking(
-                            self._handler.ensure_run_cleanup,
-                            run.run_id, run.tenant,
-                        )
-                        acted += 1
-                if page * runs.page_size >= runs.total:
-                    break
-                page += 1
-        return acted
-
-    async def _has_undestroyed_ledger(self, run_id: dm.RunId,
-                                      tenant: dm.TenantId) -> bool:
-        bindings = await run_blocking(
-            self._attempt_repo.list_agent_bindings, run_id, tenant,
-        )
-        return any(
-            row.get("binding_state") != _BINDING_STATE_DESTROYED
-            for row in bindings
-        )
+                acted += 1
+            if len(runs) < _SWEEP_PAGE_SIZE:
+                return acted
+            after_id = runs[-1].id
 
     def _fresh_run(self, run: dm.Run) -> bool:
         """One lease window of submit grace: run.create commits before the

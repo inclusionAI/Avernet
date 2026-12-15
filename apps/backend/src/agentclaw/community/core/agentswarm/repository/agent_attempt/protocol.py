@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Protocol, runtime_checkable
 
 from agentclaw.community.core.agentswarm.domain.models import (
-    AgentId, RunId, TenantId,
+    AgentId, RunId, RunRef, RunStatus, TenantId,
 )
 
 
@@ -21,6 +21,10 @@ class AgentAttemptRepositoryProtocol(Protocol):
                                executor_kind: str, executor_id: str,
                                executor_name: str) -> bool: ...
     def list_agent_bindings(self, run_id: RunId, tenant: TenantId) -> list[dict]: ...
+    def list_runs_with_undestroyed_bindings(
+        self, statuses: tuple[RunStatus, ...], after_id: int = 0,
+        limit: int = 100,
+    ) -> list[RunRef]: ...
     def count_agent_provisionings(self, run_id: RunId, tenant: TenantId,
                                    agent_id: AgentId) -> int: ...
     def max_agent_attempt_ordinal(self, run_id: RunId, tenant: TenantId,
