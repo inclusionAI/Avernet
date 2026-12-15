@@ -136,6 +136,7 @@ const BotWorkshopDetailPage: React.FC = () => {
       >
         <DetailHeader
           bot={bot}
+          runtimeStage={runtimeStage}
           editable={editable}
           isOwner={isOwner}
           debugOpen={debugOpen}
