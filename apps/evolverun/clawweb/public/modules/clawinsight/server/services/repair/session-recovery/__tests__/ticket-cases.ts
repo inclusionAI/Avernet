@@ -210,7 +210,7 @@ export function registerTicketTests(fixture: () => {
     const record = await inspect(await current(id), "after");
     const session = { effect: "recovered", evidence_ids: [record.evidenceId] };
     const runtimeGoal = { effect: "not_recovered", evidence_ids: [record.evidenceId] };
-    for (const goals of [{ session }, { session, runtime: runtimeGoal }]) {
+    for (const goals of [{ session }, { session, runtime: runtimeGoal }, { session, runtime: session }]) {
       await expect(agent.report(await current(id), { kind: "observation", phase: "observe", judgment: {
         delivery: "confirmed", response: "acted", effect: "recovered", summary: "只完成查询", evidence_ids: [record.evidenceId], goals } }))
         .rejects.toMatchObject({ status: 422 });

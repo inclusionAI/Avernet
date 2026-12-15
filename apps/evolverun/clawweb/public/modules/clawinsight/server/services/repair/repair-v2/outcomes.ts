@@ -1,4 +1,5 @@
 import type { RecoveryStoredTask, RecoveryAssessment, RecoveryJudgment } from "../session-recovery/task-contracts.js";
+import { targetsSessionHistory } from "../session-recovery/session-identity.js";
 import { SessionRecoveryError } from "../session-recovery/errors.js";
 
 export type RepairGoals = Partial<Record<"session" | "runtime", {
@@ -7,6 +8,20 @@ export type RepairGoals = Partial<Record<"session" | "runtime", {
 
 function invalid(message: string): never {
   throw new SessionRecoveryError(422, "invalid_repair_goals", message);
+}
+
+function provesGoal(task: RecoveryStoredTask, goal: string, ids: string[]) {
+  // Resolve each reference against its successful ledger entry. A session can be read through runtime_inspect too.
+  return task.timeline.some(event => {
+    const payload = event.payload;
+    if (event.kind !== "operation" || payload.status !== "succeeded" || typeof payload.evidence_id !== "string"
+      || !ids.includes(payload.evidence_id)) return false;
+    if (goal === "session") return payload.tool_name === "session_read" || payload.tool_name === "trajectory_read";
+    if (payload.tool_name === "logs_search") return true;
+    const request = payload.request as Record<string, unknown> | undefined;
+    return payload.tool_name === "runtime_inspect" && typeof request?.operation === "string"
+      && request.operation !== "bcs_session" && request.operation !== "trajectory_read" && !targetsSessionHistory(request);
+  });
 }
 
 /** Only new Repair executions negotiate per-goal evidence. Preserve all previously declared objectives. */
@@ -25,10 +40,9 @@ export function validateRepairGoals(task: RecoveryStoredTask, report: RecoveryAs
       || !Array.isArray(result.evidence_ids) || result.evidence_ids.some(id => !report.evidence_ids.includes(id))
       || (result.effect !== "unknown" && !result.evidence_ids.length)) invalid("各目标须引用本次回报内的真实证据");
     if (result.effect !== "recovered") continue;
-    const sources = name === "session" ? ["session_read", "trajectory_read"] : ["runtime_inspect", "logs_search", "session_read", "trajectory_read"];
-    if (!task.evidence.some(item => result.evidence_ids.includes(item.evidence_id) && sources.includes(item.source)
-      && task.timeline.some(event => event.kind === "operation" && event.payload.status === "succeeded"
-        && (event.payload.raw_tool_call_id ?? event.payload.tool_call_id) === item.tool_call_id))) invalid("确认恢复须引用成功的现场读取");
+    if (!provesGoal(task, name, result.evidence_ids)) invalid(name === "session"
+      ? "确认会话恢复须引用成功的原会话或轨迹读取"
+      : "确认运行故障恢复须引用独立的 runtime_inspect 或 logs_search 成功回执，会话记录只能作为辅助证据");
   }
   const effects = Object.values(goals).map(goal => goal.effect);
   const overall = effects.includes("unknown") ? "unknown" : effects.includes("not_recovered") ? "not_recovered" : "recovered";
