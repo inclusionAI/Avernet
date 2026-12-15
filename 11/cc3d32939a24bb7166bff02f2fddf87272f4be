@@ -1,0 +1,34 @@
+apps/baas/tests/e2e/contracts/test_openapi_runtime.py
+  s_08ee1c1ed4d289::t_0f0e1dd0f05dce 7-11
+  s_08ee1c1ed4d289::t_bcb849adade8df 26
+apps/backend/tests/e2e/conftest.py
+  s_08ee1c1ed4d289::t_bcb849adade8df 26,87
+  s_08ee1c1ed4d289::t_48e6a33aa1fede 14-16
+tests/e2e/avernet_e2e/sim_client.py
+  s_08ee1c1ed4d289::t_bcb849adade8df 12-14,16,37,90-96,99-100,113-117,128-130,156-160,198-200,236-238,258-260,263-265,267-269,286-310,312,315,318-350,352-353
+  s_08ee1c1ed4d289::t_1cc17a0b7b208c 311,313-314,316-317,351
+apps/backend/tests/e2e/legacy/collaboration_support.py
+  s_08ee1c1ed4d289::t_bcb849adade8df 4,61
+tests/e2e/test_baseline_bot_preflight.py
+  s_08ee1c1ed4d289::t_0f0e1dd0f05dce 1-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "11cc3d32939a24bb7166bff02f2fddf87272f4be",
+  "prompts": {},
+  "sessions": {
+    "s_08ee1c1ed4d289": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a87-02bf-7d81-9f3f-9154125433d6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0f0e1dd0f05dce": 1,
+    "t_bcb849adade8df": 1
+  }
+}
