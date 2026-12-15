@@ -52,7 +52,8 @@ class OpenClawSessionPort(Protocol):
         fewer than `limit` items when
         "Bot 初始化配置" sessions fall within it.
 
-        Returns `[]` on gateway error.
+        Raises `RuntimeError` on gateway errors or malformed payloads;
+        transport/RPC failures propagate.
         """
         ...
 

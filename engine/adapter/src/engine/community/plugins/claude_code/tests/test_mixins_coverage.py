@@ -826,34 +826,38 @@ class TestSessionMixin:
         impl, _ = _impl(c)
         assert await impl.sessions_list() == [{"key": "a"}]
 
-    async def test_list_nested_none_sessions_returns_empty(self, caplog):
+    async def test_list_nested_none_sessions_raises(self, caplog):
         c = _FakeRelayClient()
         c.set_response("sessions.list", _ok({"sessions": None}))
         impl, _ = _impl(c)
 
         with caplog.at_level("WARNING", logger="claude-code-community-port"):
-            assert await impl.sessions_list() == []
+            with pytest.raises(RuntimeError, match="sessions.list returned unexpected sessions type"):
+                await impl.sessions_list()
 
         assert "[sessions_list] malformed nested sessions shape type=NoneType" in caplog.messages
 
-    async def test_list_non_dict_non_list_returns_empty(self):
+    async def test_list_non_dict_non_list_raises(self):
         c = _FakeRelayClient()
         c.set_response("sessions.list", _ok("raw"))
         impl, _ = _impl(c)
-        assert await impl.sessions_list() == []
+        with pytest.raises(RuntimeError, match="sessions.list returned unexpected payload type"):
+            await impl.sessions_list()
 
-    async def test_list_error_returns_empty(self):
+    async def test_list_error_raises(self):
         c = _FakeRelayClient()
         c.set_response("sessions.list", _err("X", "y"))
         impl, _ = _impl(c)
-        assert await impl.sessions_list() == []
+        with pytest.raises(RuntimeError, match="sessions.list failed: y"):
+            await impl.sessions_list()
 
-    async def test_list_rpc_exception_returns_empty(self):
+    async def test_list_rpc_exception_raises(self):
         c = _FakeRelayClient()
         c.set_response("sessions.list", _ok({"sessions": []}))
         c.set_raise(ConnectionError("boom"))
         impl, _ = _impl(c)
-        assert await impl.sessions_list() == []
+        with pytest.raises(ConnectionError, match="boom"):
+            await impl.sessions_list()
 
     async def test_list_agent_id_filter(self):
         c = _FakeRelayClient()
