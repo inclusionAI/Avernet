@@ -1,0 +1,20 @@
+apps/backend/docs/arch/generated/dependents.md
+  h_d4c664c87f7cc5 46
+apps/backend/src/agentclaw/community/core/evolution_runs/baas_eval_env_runtime.py
+  h_d4c664c87f7cc5 1-308
+apps/backend/src/agentclaw/community/core/evolution_runs/eval_runtime_protocol.py
+  h_d4c664c87f7cc5 1-91
+apps/backend/tests/community/contracts/test_baas_eval_env_runtime.py
+  h_d4c664c87f7cc5 1-279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d738823f5d7452145b9152f050af603f8d04f7e6",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

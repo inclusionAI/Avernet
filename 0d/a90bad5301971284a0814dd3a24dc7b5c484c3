@@ -1,0 +1,22 @@
+apps/frontend-nextgen/test/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.test.tsx
+  s_37d9b17345492b::t_0298e5664c6d62 47-89
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationInteractiveStage.test.tsx
+  s_37d9b17345492b::t_0298e5664c6d62 5-8,18,22,61,151,156,277-279,291,293-322
+  s_37d9b17345492b::t_7f0ea1e3c690ca 288-290
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0da90bad5301971284a0814dd3a24dc7b5c484c3",
+  "prompts": {},
+  "sessions": {
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

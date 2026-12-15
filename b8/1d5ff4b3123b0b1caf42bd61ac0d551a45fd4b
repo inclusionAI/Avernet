@@ -1,0 +1,23 @@
+apps/backend/tests/community/endpoints/test_openapi_evolution_control.py
+  s_37d9b17345492b::t_a702c3064f074f 27-33,59-66,81
+  s_37d9b17345492b::t_2ec2c10a397c06 3-4,38,46-47,94
+apps/backend/tests/community/factories/evolution_control.py
+  s_37d9b17345492b::t_a702c3064f074f 117-119
+  s_37d9b17345492b::t_2ec2c10a397c06 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b81d5ff4b3123b0b1caf42bd61ac0d551a45fd4b",
+  "prompts": {},
+  "sessions": {
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
