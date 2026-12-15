@@ -3,7 +3,7 @@ apps/frontend-nextgen/package.json
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "58bff03ecea4be86ff37e2e5cb9429ac46bb1001",
   "prompts": {},
   "humans": {
