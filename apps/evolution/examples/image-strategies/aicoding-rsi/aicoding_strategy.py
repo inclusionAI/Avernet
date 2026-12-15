@@ -129,7 +129,12 @@ class Strategy:
                 f"Role: Independent blank-context Judge.\n"
                 f"Task: {task.task_key} ({task.title})\n"
                 f"Status: {task.status} | Fingerprint: {task.evidence_fingerprint}\n"
-                f"Rule: Only read session rollout.jsonl.gz in workdir if an outcome deviation needs explanation.\n"
+                f"Signals: Prioritize engineer feedback and final PR review/adoption outcome.\n"
+                f"Rules:\n"
+                f"- Do NOT hunt for friction in session traces; intermediate exploration/retries are not final errors.\n"
+                f"- Only read session rollout.jsonl.gz in workdir if a concrete outcome deviation needs mechanism explanation.\n"
+                f"- Record final delivery, engineer feedback, verified deviation, and evidence locations; "
+                f"if no deviation exists, state why and do NOT force a candidate.\n"
                 f"Dima JSON:\n{dima_snippet}\n"
             )
             result = await ctx.subagents.run(
@@ -192,19 +197,61 @@ class Strategy:
         analysis_only = (
             bool(ctx.params.get("analysis_only")) or ctx.params.get("benchmark_mode") == "analysis_only"
         )
+        available_repos = await ctx.repos.list_repos()
+        failed_count = sum(
+            1
+            for rec in index.values()
+            if isinstance(rec, dict)
+            and isinstance(rec.get("attempt"), dict)
+            and rec["attempt"].get("run_id") == ctx.run_id
+            and rec["attempt"].get("status") == "failed"
+        )
+
+        async def _write_report(
+            *,
+            outcome: str,
+            candidate_id: str | None = None,
+            theme_title: str | None = None,
+            review_notes: list[str] | None = None,
+        ) -> None:
+            lines = [
+                f"# RSI Run Report (`{ctx.run_id}`)",
+                "",
+                "## Coverage & Frozen Revisions",
+                f"- Tasks scanned: {len(tasks)} | judged: {len(judgments)} | skipped (cached): {skipped} | failed: {failed_count}",
+                f"- Frozen repos: `{json.dumps(available_repos, sort_keys=True)}`",
+                "",
+                "## Outcome",
+                f"- Status: {outcome}",
+            ]
+            if theme_title:
+                lines.append(f"- Selected theme: {theme_title}")
+            if candidate_id:
+                lines.append(f"- Candidate ID: `{candidate_id}`")
+            if review_notes:
+                lines.extend(["", "## Independent Reviewer Notes", *review_notes])
+            body = ("\n".join(lines) + "\n").encode("utf-8")
+            await ctx.artifacts.put("report.md", body)
+            await ctx.artifacts.put("daily_report.md", body)
+
         if not judgments or analysis_only:
+            await _write_report(
+                outcome="analysis_only (no candidate)" if analysis_only else "no new judgments"
+            )
             return RunSummary(
                 summary=f"Scanned {len(tasks)} task(s), judged {len(judgments)}, skipped {skipped}; no candidate.",
                 metrics=metrics,
             )
 
-        available_repos = await ctx.repos.list_repos()
         synth_reply = await ctx.models.complete(
             messages=[
                 {
                     "role": "system",
                     "content": (
-                        "Merge task judgments, filter reasonable product HITL, and return JSON: "
+                        "Merge task judgments, filter reasonable product HITL, preserve disagreements and "
+                        "counter-examples, and classify themes into implement/needs_evidence/no_change. "
+                        "Method/workflow improvements belong in skills; domain knowledge belongs in knowledge docs. "
+                        "Do NOT force a candidate when evidence is insufficient. Return JSON: "
                         '{"selected": null | {"title": str, "rationale": str, "repos": [str], '
                         '"task_keys": [str], "scope_mode": "repo_scoped"|"full", "instructions": str}}'
                     ),
@@ -225,6 +272,7 @@ class Strategy:
         )
         plan = _extract_json(synth_reply.text).get("selected")
         if not plan:
+            await _write_report(outcome="synthesis found no actionable candidate")
             return RunSummary(
                 summary=f"Judged {len(judgments)} task(s); synthesis found no actionable candidate.",
                 metrics=metrics,
@@ -298,6 +346,11 @@ class Strategy:
 
         await ctx.artifacts.put("review_report.md", ("\n".join(review_lines) + "\n").encode("utf-8"))
         if not approved:
+            await _write_report(
+                outcome="candidate rejected by independent reviewer",
+                theme_title=str(plan.get("title", "")),
+                review_notes=review_lines,
+            )
             return RunSummary(
                 summary=f"Candidate rejected by independent Reviewer after judging {len(judgments)} task(s).",
                 metrics=metrics,
@@ -315,14 +368,11 @@ class Strategy:
             )
         )
         metrics["candidates_submitted"] = 1.0
-        await ctx.artifacts.put(
-            "daily_report.md",
-            (
-                f"# RSI Run {ctx.run_id}\n"
-                f"- Scanned: {len(tasks)} | Judged: {len(judgments)} | Skipped: {skipped}\n"
-                f"- Candidate: {candidate_id} ({scope_mode})\n"
-                f"- Rationale: {rationale}\n"
-            ).encode(),
+        await _write_report(
+            outcome=f"candidate submitted ({scope_mode})",
+            candidate_id=candidate_id,
+            theme_title=str(plan.get("title", "")),
+            review_notes=review_lines,
         )
         return RunSummary(
             summary=f"Submitted candidate {candidate_id} ({scope_mode}) from {len(judgments)} judged task(s).",

@@ -581,3 +581,231 @@ def test_bot_experience_exporter_and_mount_driver_staging(tmp_path: Path) -> Non
         "rsi/runs/run_bot_exp_stage/input/parent_genome/files/skills/helper/SKILL.md"
     )
     assert skill_raw == b"# Helper Skill\n"
+
+
+def test_mount_run_loop_service_full_durable_lifecycle_and_zero_db_secrets(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from agentclaw.community.core.evolution_runs.mount_loop import (
+        MountRunLoopService,
+        MountRunSubmission,
+    )
+    from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel
+    from agentclaw.community.core.repository.implementations.evolution_runs import (
+        SqlRunJournal,
+    )
+    from avernet_evolution.core.evolution_verify.rsi_gate import ComparisonReport
+
+    engine = create_engine("sqlite:///:memory:")
+    EvolutionRunModel.metadata.create_all(engine)
+    SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
+
+    class _RunDb:
+        def orm_session(self):
+            return SessionLocal()
+
+        def transactional_orm_session(self):
+            from contextlib import contextmanager
+
+            @contextmanager
+            def _ctx():
+                with SessionLocal() as s:
+                    try:
+                        yield s
+                        s.commit()
+                    except Exception:
+                        s.rollback()
+                        raise
+
+            return _ctx()
+
+    journal = SqlRunJournal(db=_RunDb())  # type: ignore[arg-type]
+    loop = MountRunLoopService(journal)
+    store = _LocalDirObjectStore(tmp_path / "oss")
+    coord, baselines = _make_coordinator()
+    baselines.record_baseline(
+        BaselineRecord(
+            baseline_id="rsi-base-loop-1",
+            scope="aicoding-loop",
+            status="active",
+            source_run_id="init_run",
+            conditions_sha256=_COND,
+            target_revision="a" * 40,
+            target_meta=None,
+            bundle_sha256=None,
+            knowledge_overlay_sha256=None,
+            scheduled=2,
+            scored=2,
+            resolved=2,
+            unknown=0,
+            baseline_artifact_uri="rsi/runs/init_run/eval/baseline.json",
+        )
+    )
+    sandbox = _FakeAsyncSandbox()
+    driver = MountRunDriver(coordinator=coord, store=store, sandbox=sandbox)
+
+    sub = MountRunSubmission(
+        scope="aicoding-loop",
+        profile="aicoding-rsi@1",
+        strategy_ref="examples/aicoding-rsi@1.0.0",
+        strategy_image="registry.test/rsi/base@sha256:" + "a" * 64,
+        evaluator_ref="examples/aicoding-benchmark@1.0.0",
+        oss_mount_id="OSS_test_bucket",
+        repo_allowlist=("ocb:docs/**",),
+        params={"goal": "improve docs"},
+        requested_mode="after_only",
+        conditions_sha256=_COND,
+        ceiling="none",
+        allowed_outbound_domains=("llm-gw.example",),
+        operator="owner-1",
+    )
+    run_id = loop.submit(sub, request_key="req-loop-1")
+    # Idempotent replay returns same run_id.
+    assert loop.submit(sub, request_key="req-loop-1") == run_id
+
+    # Step 1: claim + start_strategy with dynamic outbound rule (secret must NOT land in DB).
+    secret_tok = "super-secret-team-token"
+    row1 = loop.step_scope(
+        "aicoding-loop",
+        driver=driver,
+        store=store,
+        outbound_rule_builder=lambda _spec: {
+            "header_operation_rules": [
+                {
+                    "domains": ["llm-gw.example"],
+                    "action": "replace",
+                    "header_name": "x-api-key",
+                    "value": secret_tok,
+                    "placeholder": "${API-KEY}",
+                }
+            ]
+        },
+        now=1000.0,
+    )
+    assert row1 is not None and row1["state"] == "running"
+    assert row1["payload"]["phase"] == "strategy_running"
+    assert secret_tok not in json.dumps(row1["payload"])
+    assert (
+        sandbox.started_claims[0]["outbound_operation_rule"]["header_operation_rules"][0][
+            "value"
+        ]
+        == secret_tok
+    )
+
+    # Simulate completed strategy output + report.md + repo patch in OSS.
+    out_prefix = f"rsi/runs/{run_id}/output"
+    store.write_bytes(f"{out_prefix}/artifacts/report.md", b"# RSI Daily Report\nAll good.\n")
+    summary_bytes = b'{"metrics":{"tasks_judged":1.0},"summary":"1 candidate"}\n'
+    store.write_bytes(f"{out_prefix}/summary.json", summary_bytes)
+    diff_bytes = b"diff --git a/docs/a.md b/docs/a.md\n--- a/docs/a.md\n+++ b/docs/a.md\n@@ -1 +1 @@\n-old\n+new\n"
+    store.write_bytes(f"{out_prefix}/candidate/patches/00_ocb.diff", diff_bytes)
+    base_sha = "b" * 40
+    # Inject frozen repo SHA into persisted mount_state so verification matches.
+    row1["payload"]["mount_state"]["frozen_repos"] = {
+        "ocb": {"sha": base_sha, "bundle": f"repos/ocb/{base_sha}.bundle"}
+    }
+    journal.move(row1, "running", row1["payload"])
+    patches_json = json.dumps(
+        {
+            "patches": [
+                {
+                    "repo": "ocb",
+                    "base_sha": base_sha,
+                    "unified_diff": diff_bytes.decode(),
+                    "changed_paths": ["docs/a.md"],
+                    "rationale": "Improve docs",
+                    "evidence": ["t1"],
+                    "diff_file": "candidate/patches/00_ocb.diff",
+                }
+            ]
+        }
+    ).encode()
+    store.write_bytes(f"{out_prefix}/candidate/repo_patches.json", patches_json)
+    result_doc = {
+        "io_mode": "mount_v1",
+        "run_id": run_id,
+        "stage": "strategy",
+        "attempt": 1,
+        "ref": "examples/aicoding-rsi@1.0.0",
+        "status": "completed",
+        "candidate": {"candidate_id": "cand-1", "kind": "repo_patch"},
+        "files": {
+            "summary.json": "sha256:" + hashlib.sha256(summary_bytes).hexdigest(),
+            "candidate/patches/00_ocb.diff": "sha256:" + hashlib.sha256(diff_bytes).hexdigest(),
+            "candidate/repo_patches.json": "sha256:" + hashlib.sha256(patches_json).hexdigest(),
+            "artifacts/report.md": "sha256:"
+            + hashlib.sha256(b"# RSI Daily Report\nAll good.\n").hexdigest(),
+        },
+    }
+    store.write_bytes(f"{out_prefix}/result.json", json.dumps(result_doc).encode())
+    store.write_bytes(
+        f"{out_prefix}/status.json",
+        json.dumps({"status": "completed", "run_id": run_id}).encode(),
+    )
+
+    # Step 2: poll_strategy -> settles strategy, captures report.md, enqueues eval.
+    row2 = loop.step_scope("aicoding-loop", driver=driver, store=store, now=1020.0)
+    assert row2 is not None and row2["state"] == "running"
+    assert row2["payload"]["phase"] == "eval_queued"
+    assert "# RSI Daily Report" in row2["payload"]["report_md"]
+
+    # Simulate completed Poolab comparison output.
+    eval_prefix = f"rsi/runs/{run_id}/eval/output"
+    cmp_bytes = (
+        ComparisonReport(
+            comparison_mode="after_only",
+            comparison_id="cmp-loop-1",
+            conditions_sha256=_COND,
+            baseline_id="rsi-base-loop-1",
+            comparable=True,
+            scope_mode="full",
+            scheduled=2,
+            scored=2,
+            unknown_count=0,
+            policy_violations=0,
+            in_scope_regression_count=0,
+            in_scope_resolved_delta=1,
+            asset_touched_regressions=0,
+            control_domain_drop=0,
+            control_domain_total=0,
+        ).model_dump_json()
+        + "\n"
+    ).encode()
+    store.write_bytes(f"{eval_prefix}/evaluation/comparison.json", cmp_bytes)
+    eval_result = {
+        "io_mode": "mount_v1",
+        "stage": "evaluate",
+        "run_id": run_id,
+        "ref": "examples/aicoding-benchmark@1.0.0",
+        "attempt": 1,
+        "status": "completed",
+        "evaluation_kind": "comparison",
+        "report_file": "evaluation/comparison.json",
+        "files": {
+            "evaluation/comparison.json": "sha256:" + hashlib.sha256(cmp_bytes).hexdigest()
+        },
+    }
+    store.write_bytes(f"{eval_prefix}/result.json", json.dumps(eval_result).encode())
+
+    # Step 3: poll_evaluation -> PASS + L0 manual approval required -> completed.
+    row3 = loop.step_scope("aicoding-loop", driver=driver, store=store, now=1050.0)
+    assert row3 is not None and row3["state"] == "completed"
+    assert row3["payload"]["phase"] == "await_human_pr_approval"
+    assert row3["payload"]["gate"]["verdict"] == "PASS"
+    assert row3["payload"]["promotion"]["action"] == "manual_approval_required"
+
+    # Step 4: record human L0 approval atomically.
+    review = loop.record_human_review(
+        "aicoding-loop",
+        run_id,
+        operator="owner-1",
+        decision="approve",
+        reason="LGTM after reviewing report.md and diff",
+    )
+    assert review["decision"] == "approve"
+    assert review["operator"] == "owner-1"

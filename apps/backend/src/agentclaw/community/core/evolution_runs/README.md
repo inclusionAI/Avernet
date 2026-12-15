@@ -28,6 +28,8 @@ provides:
   - MountRunDriver
   - MountRunSpec
   - MountRunState
+  - MountRunSubmission
+  - MountRunLoopService
   - BotExperienceSnapshotSpec
   - ExperienceExporterProtocol
   - DefaultBotExperienceExporter
