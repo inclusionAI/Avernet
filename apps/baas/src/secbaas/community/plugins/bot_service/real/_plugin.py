@@ -69,8 +69,23 @@ _SUPPORTED_RUNTIME_ENGINE_TYPES = frozenset(
     }
 )
 _CLAUDE_CODE_NORMAL_TEMPLATE = "normalCC"
-_BINDING_MAX_ATTEMPTS = 2
-_BINDING_RETRY_DELAY_SECONDS = 0.1
+_BINDING_MAX_ATTEMPTS = 3
+_BINDING_RETRY_DELAY_SECONDS = 0.5
+_BINDING_RETRY_BACKOFF_FACTOR = 2.0
+_BINDING_RETRY_MAX_DELAY_SECONDS = 2.0
+
+
+def _binding_retry_delay(attempt: int) -> float:
+    """Exponential backoff between binding request attempts.
+
+    attempt is 1-based: the delay before re-issuing after the Nth failed
+    attempt grows as ``base * factor**(attempt - 1)``, capped so a single
+    binding lookup cannot stall ``deliver_message`` for too long.
+    """
+    delay = _BINDING_RETRY_DELAY_SECONDS * (_BINDING_RETRY_BACKOFF_FACTOR ** (attempt - 1))
+    return min(delay, _BINDING_RETRY_MAX_DELAY_SECONDS)
+
+
 _CALLER_POLL_INITIAL_DELAY_SECONDS = 1.0
 _CALLER_POLL_BACKOFF_FACTOR = 1.5
 _CALLER_POLL_MAX_DELAY_SECONDS = 5.0
@@ -183,6 +198,7 @@ class AiohttpBotServicePlugin(BotServicePlugin):
         self._paas_service_facade = paas_service_facade
         self._caller_token_domains = tuple(caller_token_domains)
         self._session: aiohttp.ClientSession | None = None
+        self._session_lock = asyncio.Lock()
 
     # ───────────────────────── report (fire-and-forget) ─────────────────────────
 
@@ -305,24 +321,36 @@ class AiohttpBotServicePlugin(BotServicePlugin):
                 except ValidationError as e:
                     raise _validation_error_to_paas(e) from e
                 return self._check_binding_envelope(result)
-            except BaseException as exc:
-                if isinstance(exc, PaasError):
-                    raise
+            except PaasError:
+                raise
+            except asyncio.CancelledError:
+                # 任务取消必须立即上抛，不能当成瞬时错误重试，
+                # 否则会把取消吞掉并拖住上层 deliver_message。
+                raise
+            except (aiohttp.ClientError, TimeoutError) as exc:
                 if attempt < _BINDING_MAX_ATTEMPTS:
                     logger.warning(
                         "[bot-service] get_binding transient request error; "
-                        "retrying attempt=%d/%d bot_id=%s stage=%s error=%s",
+                        "retrying attempt=%d/%d delay=%.2fs bot_id=%s stage=%s "
+                        "error=%s: %s",
                         attempt,
                         _BINDING_MAX_ATTEMPTS,
+                        _binding_retry_delay(attempt),
                         bot_id,
                         stage,
                         type(exc).__name__,
+                        exc,
                     )
-                    await asyncio.sleep(_BINDING_RETRY_DELAY_SECONDS)
+                    await asyncio.sleep(_binding_retry_delay(attempt))
                     continue
+                # 最终失败信息必须带上异常类型与目标维度：
+                # 线上只看到 “Error in aiohttp request” 无法分辨
+                # 超时/连接重置/服务端断连，排障需要可归因的错误面。
                 raise PaasError(
                     ErrorCode.PLATFORM_UNAVAILABLE,
-                    f"binding request failed: {exc}",
+                    f"binding request failed: {type(exc).__name__}: {exc} "
+                    f"(bot_id={bot_id}, stage={stage}, "
+                    f"attempts={_BINDING_MAX_ATTEMPTS})",
                 ) from exc
 
         # 不可达兜底：最后一次 attempt 必然 raise；显式写出保证返回类型完备
@@ -845,14 +873,22 @@ class AiohttpBotServicePlugin(BotServicePlugin):
         return False
 
     async def _get_session(self) -> aiohttp.ClientSession:
-        """Get or create the aiohttp.ClientSession."""
+        """Get or create the aiohttp.ClientSession.
+
+        并发首调时两个协程可能同时判空并各自 new ClientSession，其中一个
+        会被 ``self._session`` 覆盖后泄漏（连接池/句柄不再被 close 精确
+        回收）。这里用锁 + 双检保证进程内只创建一个 session。
+        """
         if self._session is not None and not self._session.closed:
             return self._session
-        session = aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=self._timeout),
-        )
-        self._session = session
-        return session
+        async with self._session_lock:
+            if self._session is not None and not self._session.closed:
+                return self._session
+            session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=self._timeout),
+            )
+            self._session = session
+            return session
 
     @staticmethod
     def _check_caller_envelope(
