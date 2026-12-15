@@ -258,11 +258,12 @@ function normalizeProjectedFailure(failure: PublishFailure, sourceStatus?: strin
     return null;
   }
   if (!asText(failure.occurredAt)) return null;
-  if (failure.devices.some((device) => !isKnownCode(device.code))) return null;
+  const devices = failure.devices ?? [];
+  if (devices.some((device) => !isKnownCode(device.code))) return null;
   return {
     ...failure,
     message: safeMessageFor(failure.code, sourceStatus),
-    devices: failure.devices.map((device) => ({ ...device, message: safeMessageFor(device.code, sourceStatus) })),
+    devices: devices.map((device) => ({ ...device, message: safeMessageFor(device.code, sourceStatus) })),
   };
 }
 
@@ -349,7 +350,7 @@ export function describePublishFailure(failure: PublishFailure): PublishFailureV
     failedCount: failure.failedCount,
     workflowId: failure.workflowId ?? '-',
     operationId: failure.operationId ?? '-',
-    devices: failure.devices.map((device) => ({
+    devices: (failure.devices ?? []).map((device) => ({
       instanceId: device.instanceId,
       title: failureCodeTitle(device.code),
       code: device.code,
