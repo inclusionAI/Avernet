@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
 import Database from 'better-sqlite3';
@@ -48,10 +48,10 @@ function signed(body?: unknown, timestamp = String(Date.now()), privateKey: KeyO
   return { 'X-Timestamp': timestamp, 'X-Signature': sign(null,
     Buffer.from(`${timestamp}.${body === undefined ? '' : JSON.stringify(body)}`), privateKey).toString('base64') };
 }
-async function start(environment: 'dev' | 'pre' | 'prod', key = publicKeyB64) {
+async function start(environment: 'dev' | 'pre' | 'prod', key = publicKeyB64, options?: Parameters<typeof createClawWebBootstrap>[0]) {
   state.publicKeyB64 = key;
   vi.stubEnv('CLAWWEB_PUBLIC_BASE_URL', environment === 'dev' ? 'http://localhost:3001' : 'https://clawweb.alipay.com');
-  lifecycle = await createClawWebBootstrap().start({ environment, profile: 'public',
+  lifecycle = await createClawWebBootstrap(options).start({ environment, profile: 'public',
     config: { auth: { admins: ['fixture-admin'] } }, configSources: [] });
   if (!server.listening) await once(server, 'listening');
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -363,4 +363,55 @@ it('retains the existing unsigned dev socket-loopback policy only when no key is
   const response = await request('/2/processed', 'POST', consumedBody, {});
   expect(response.status).toBe(200);
   expect((await new ApprovalCardRepository(state.db!).findById(2))?.processed_at).toEqual(expect.any(Number));
+});
+
+// Make card 4 genuinely eligible for deletion in this test's isolated database.
+function orphanCard() {
+  raw.prepare('DELETE FROM flow_runs WHERE flow_id = ?').run('flow-pending');
+  return () => raw.prepare('SELECT id FROM approval_cards WHERE id = 4').get();
+}
+function todoPost(action: 'apply' | 'preview' | 'search', headers: Record<string, string> = {}, extraBody = {}) {
+  const selection = action === 'search' ? {} : { cardIds: [4] };
+  return fetch(`${base}/api/approval/todo-admin/${action}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', origin: 'http://localhost:3001', 'Sec-Fetch-Site': 'same-origin', ...headers },
+    body: JSON.stringify({ mode: 'orphan', ...selection, ...(action === 'apply' && { confirmation: '删除' }), ...extraBody }),
+  });
+}
+
+it('denies todo administration by default even when the dev display identity is an admin', async () => {
+  await start('dev');
+  const card = orphanCard();
+  const me = await fetch(base + '/api/auth/me');
+  expect(await me.json()).toMatchObject({ userId: 'dev_local', isAdmin: true });
+  for (const action of ['search', 'preview', 'apply'] as const) {
+    expect((await todoPost(action)).status).toBe(401);
+  }
+  for (const headers of [ { 'X-ClawWeb-Dev-Mode': '1' }, { cookie: 'staff_id=dev_local' },
+    { 'X-User-Id': 'fixture-admin', cookie: 'staff_id=fixture-admin' } ] as Record<string, string>[]) {
+    expect((await todoPost('apply', headers)).status).toBe(401);
+  }
+  expect((await todoPost('apply', {}, { userId: 'fixture-admin', isAdmin: true })).status).toBe(401);
+  expect(card()).toEqual({ id: 4 });
+});
+
+it('deletes an eligible card only for the admin verified by the injected session resolver', async () => {
+  const memberSession = randomUUID(), adminSession = randomUUID();
+  const sessions = new Map([
+    [memberSession, { userId: 'member', isAdmin: false }],
+    [adminSession, { userId: 'verified-admin', isAdmin: true }],
+  ]);
+  await start('dev', publicKeyB64, { resolveVerifiedTodoAdminPrincipal: async request =>
+    sessions.get(request.cookies.session) ?? null });
+  const card = orphanCard();
+  const apply = (session: string, headers = {}) => todoPost('apply', {
+    cookie: `session=${session}; staff_id=fixture-admin`, 'X-User-Id': 'fixture-admin', ...headers,
+  });
+  expect((await apply('no-such-session')).status).toBe(401);
+  expect((await apply(memberSession)).status).toBe(403);
+  expect((await apply(adminSession, { origin: 'https://other.example' })).status).toBe(403);
+  expect(card()).toEqual({ id: 4 });
+  const applied = await apply(adminSession);
+  expect(applied.status).toBe(200);
+  expect(await applied.json()).toMatchObject({ results: [{ cardId: 4, outcome: 'applied' }] });
+  expect(card()).toBeUndefined();
 });
