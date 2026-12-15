@@ -664,8 +664,16 @@ it("binds a public review through the real service and consumes its ref before c
   expect(receipt.status).toBe("succeeded");
   expect(JSON.stringify(receipt)).not.toContain("private fixture");
   const call = receipt.toolCallId;
+  expect((await agent.bootstrap(current)).assessmentReviewProgress).toBe(true);
+  const progress = { sourceToolCallId: call, evidenceToolCallIds: [call], conclusionZh: "已核实交付",
+    assessmentReview: { partial: true, object: { messageId: "answer" }, basis: "completion",
+      checks: [{ requirement: "交方案后等待确认", observation: "方案已交付", status: "supported", evidenceToolCallIds: [call] }] } };
+  const saved = await agent.conclusion(current, progress);
+  expect(await agent.conclusion(current, progress)).toEqual(saved);
+  expect((await agent.bootstrap((await tasks.find(ack.task_id))!)).assessmentReviews).toEqual([]);
   const registered = await agent.conclusion(current, { sourceToolCallId: call, evidenceToolCallIds: [call], conclusionZh: "当前约定要求等待确认",
     assessmentReview: { object: { messageId: "answer" }, basis: "non_intervention",
+      resolution: { decision: "no_recovery_needed", no_recovery_reason: "diagnosis_unfounded", final_summary: "原任务正常等待" },
       checks: [{ requirement: "交方案后等待确认", observation: "方案已交付且未收到确认", status: "supported", evidenceToolCallIds: [call] }],
       policy: { condition: "原用户要求先确认再执行", evidenceToolCallIds: [call] } } });
   const fresh = (await tasks.find(ack.task_id))!;

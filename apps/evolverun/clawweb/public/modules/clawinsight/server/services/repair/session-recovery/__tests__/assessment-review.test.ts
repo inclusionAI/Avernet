@@ -269,3 +269,39 @@ it("binds the latest read without requiring over twenty historical pages or unre
   Object.assign(f.body.assessmentReview, { policy: { condition: "当前仍按用户要求等待确认", evidenceToolCallIds: ["page-24"] } });
   await expect(bindAssessmentReview(f.task, f.body, async id => ({ ...f.call, callId: id }))).resolves.toHaveProperty("reviewWatermark");
 });
+
+describe("independent review progress", () => {
+  const resolution = { decision: "no_recovery_needed", no_recovery_reason: "diagnosis_unfounded", final_summary: "Verified result" };
+
+  it("keeps partial checks in the ledger without allowing a final assessment", async () => {
+    const f = fixture();
+    Object.assign(f.body.assessmentReview, { partial: true });
+    await recorded(f);
+    expect(currentAssessmentReviews(f.task)).toEqual([]);
+    expect(() => validateAssessmentReviewReference(f.task, { ...resolution, assessment_review_id: "review", evidence_ids: ["evidence-read"] })).toThrow();
+  });
+
+  it("pins the saved decision to its reason, timing and current read", async () => {
+    const f = fixture();
+    const result = { ...resolution, no_recovery_reason: "self_recovered", self_recovery_timing: "during_check" };
+    Object.assign(f.body.assessmentReview, { resolution: result });
+    await recorded(f);
+    const report = { ...result, assessment_review_id: "review", evidence_ids: ["evidence-read"] };
+    expect(() => validateAssessmentReviewReference(f.task, report)).not.toThrow();
+    expect(() => validateAssessmentReviewReference(f.task, { ...report, self_recovery_timing: "unknown" })).toThrow();
+    f.task.requiresFreshObservation = true;
+    expect(() => validateAssessmentReviewReference(f.task, report)).toThrow();
+  });
+
+  it.each(["partial", "missingTiming", "contradiction", "unknownField", "noPolicy"])("rejects invalid saved resolution %s", async issue => {
+    const f = fixture();
+    const result = { ...resolution };
+    if (issue === "partial") Object.assign(f.body.assessmentReview, { partial: true });
+    if (issue === "missingTiming") result.no_recovery_reason = "self_recovered";
+    if (issue === "contradiction") f.body.assessmentReview.checks[0].status = "contradicted";
+    if (issue === "unknownField") Object.assign(result, { hidden: "extra" });
+    if (issue === "noPolicy") result.no_recovery_reason = "policy_allowed_nonblocking";
+    Object.assign(f.body.assessmentReview, { resolution: result });
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow();
+  });
+});
