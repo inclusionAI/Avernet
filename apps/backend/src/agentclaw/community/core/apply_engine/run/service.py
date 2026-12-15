@@ -262,6 +262,7 @@ class ApplyRunService(ApplyRunServiceProtocol):
 
         ``actor_id`` and ``audit_actor`` are two different things and must not be
         collapsed. ``actor_id`` is the principal for ``can_manage_bot``.
+        ``owner_id`` retains the supplied storage coordinate across retries.
         MCP usage checks use the current Bot owner, resolved at execution.
         ``audit_actor`` is a *label* for the
         record's actor column, and for an application caller it is a synthetic

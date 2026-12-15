@@ -262,6 +262,8 @@ def test_transferred_bot_checks_owner_and_refuses_proxy_application(client, mock
     auth.apply_permission.assert_not_called()
     acl.can_manage_bot.return_value = False
     assert client.get(path, params=params).status_code == 403
+    assert client.post(path + "/apply", json=params).status_code == 403
+    auth.apply_permission.assert_not_called()
     auth.check_mcp_permission_detail.assert_called_once()
     acl.can_manage_bot.return_value = True
     client.app.dependency_overrides[get_request_context] = lambda: RequestContext(user_id="true-owner", bot_id="default")
@@ -283,3 +285,22 @@ async def test_owner_required_error_on_both_http_surfaces(prefix):
     response = await _domain_error_handler(request, McpOwnerRequiredError())
     assert response.status_code == 403
     assert "需由 Bot 所有者本人申请 MCP 权限" in response.body.decode()
+
+
+def test_missing_bot_preserves_legacy_detail_for_check_and_apply(client, mock_svc):
+    bots = MagicMock()
+    bots.list_matches_by_legacy_locator.return_value = []
+    bots.get_unique_by_id.return_value = None
+    auth, acl = MagicMock(), MagicMock()
+    svc = SkillAuthService(MagicMock(), MagicMock(), MagicMock(), MagicMock(), auth, bots, acl)
+    mock_svc.check_bot_permission.side_effect = svc.check_bot_permission
+    mock_svc.apply_bot_permission.side_effect = svc.apply_bot_permission
+    path = "/api/skill/bot/permission"
+    for response in (
+        client.get(path, params={"bot_id": "missing"}),
+        client.post(path + "/apply", json={"bot_id": "missing"}),
+    ):
+        assert response.status_code == 404
+        assert response.json()["detail"] == "No skill_set found for bot: missing"
+    acl.can_manage_bot.assert_not_called()
+    assert not auth.mock_calls

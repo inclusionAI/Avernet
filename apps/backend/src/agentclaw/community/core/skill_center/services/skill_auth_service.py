@@ -294,7 +294,9 @@ class SkillAuthService(SkillAuthServiceProtocol):
                     address = self._resolver.resolve(bot_id=bot_id, legacy_owner_id=user_id)
                 except BotAddressNotFoundError:
                     address = self._resolver.resolve(bot_id=bot_id, allow_unique_bot_id=True)
-        except (BotAddressNotFoundError, BotLookupAmbiguousError) as exc:
+        except BotAddressNotFoundError as exc:
+            raise ValueError(f"No skill_set found for bot: {bot_id}") from exc
+        except BotLookupAmbiguousError as exc:
             raise ValueError("Bot not found or ambiguous") from exc
         if not self._authorization.can_manage_bot(
             bot_id=address.bot_id, owner_id=address.current_owner_id, actor_id=user_id
@@ -304,9 +306,13 @@ class SkillAuthService(SkillAuthServiceProtocol):
             raise McpOwnerRequiredError()
         return address
 
-    def _set_owner(self, user_id: str, skill_set_id: str, *, apply: bool = False) -> str:
+    def _set_owner(self, user_id: str, skill_set_id: str, *, apply: bool = False) -> str | None:
         row = self.skill_set_repo.get_by_id(skill_set_id)
-        if not row or not row.get("user_id") or not row.get("bolt_id"):
+        if row is None:
+            # Legacy callers expect an empty projection without any membership lookup.
+            return None
+        # Shared defaults have no unique owner. Resolve them via the Bot endpoint.
+        if is_platform_default_view(row) or not row.get("user_id") or not row.get("bolt_id"):
             raise ValueError("SkillSet has no associated Bot")
         return self._authorized_bot(
             user_id, str(row["bolt_id"]), entity_id=str(row["user_id"]), apply=apply
@@ -574,6 +580,8 @@ class SkillAuthService(SkillAuthServiceProtocol):
             }
         """
         owner_id = self._set_owner(user_id, skill_set_id)
+        if owner_id is None:
+            return {"skill_set_id": skill_set_id, "authorized": True, "skills": {}, "mcp_summary": {}}
         skills, all_codes, skill_to_codes = self._collect_skill_set_mcp_codes(skill_set_id)
 
         # 1. 批量查询所有唯一 MCP server（每个只查一次）
@@ -655,6 +663,8 @@ class SkillAuthService(SkillAuthServiceProtocol):
         """
 
         owner_id = self._set_owner(user_id, skill_set_id, apply=True)
+        if owner_id is None:
+            return {"skill_set_id": skill_set_id, "all_authorized": True, "skills": {}, "apply_results": {}}
         skills, all_codes, skill_to_codes = self._collect_skill_set_mcp_codes(skill_set_id)
 
         if not all_codes:

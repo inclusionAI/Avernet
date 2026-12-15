@@ -468,3 +468,32 @@ class TestApplySkillSetPermission:
 
         assert result["all_authorized"] is False
         assert result["apply_results"]["err-svc"]["success"] is False
+
+
+def test_missing_set_returns_empty_projection_without_reading_or_applying_dependencies():
+    svc = _make_svc()
+    svc.skill_set_repo.get_by_id.return_value = None
+    assert svc.check_skill_set_permission("user1", "99999999") == {
+        "skill_set_id": "99999999", "authorized": True, "skills": {}, "mcp_summary": {},
+    }
+    assert svc.apply_skill_set_permission("user1", "99999999") == {
+        "skill_set_id": "99999999", "all_authorized": True, "skills": {}, "apply_results": {},
+    }
+    svc.skill_set_repo.get_skills_in_set.assert_not_called()
+    assert not svc.mcp_auth_service.mock_calls
+    assert not svc.mcp_center.mock_calls
+
+
+@pytest.mark.parametrize("row", [
+    {"is_default": True, "user_id": None, "bolt_id": "default"},
+    {"user_id": "original-creator", "bolt_id": None},
+    {},
+])
+def test_existing_set_without_bot_cannot_impersonate_caller(row):
+    svc = _make_svc()
+    svc.skill_set_repo.get_by_id.return_value = row
+    for operation in (svc.check_skill_set_permission, svc.apply_skill_set_permission):
+        with pytest.raises(ValueError, match="SkillSet has no associated Bot"):
+            operation("user1", "1")
+    svc.skill_set_repo.get_skills_in_set.assert_not_called()
+    assert not svc.mcp_auth_service.mock_calls

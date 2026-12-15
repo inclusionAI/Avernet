@@ -78,7 +78,7 @@ class CapabilitiesMaterialiser(Materialiser[DesiredCapabilities]):
 
     def _validate_mcp(self, ctx, code, config):
         if not is_manifest_mcp_install():
-            verdict = self._auth.check_mcp_permission_detail(ctx.owner_id, code)
+            verdict = self._auth.check_mcp_permission_detail(ctx.mcp_owner_id, code)
             if not (verdict.get("has_permission") and verdict.get("access_level")):
                 raise ValueError(
                     "this tenant does not have permission to enable this MCP server"
@@ -87,7 +87,7 @@ class CapabilitiesMaterialiser(Materialiser[DesiredCapabilities]):
 
     def _validate_mcp_config(self, ctx, code, config):
         validation = self._config.validate_bot_override(
-            user_id=ctx.owner_id,
+            user_id=ctx.mcp_owner_id,
             server_code=code,
             config=config,
             engine_type=ctx.engine_type,
@@ -98,7 +98,7 @@ class CapabilitiesMaterialiser(Materialiser[DesiredCapabilities]):
 
     def _validate_set_mcp(self, ctx, code, config, *, default=False):
         if default and not is_manifest_mcp_install():
-            verdict = self._auth.check_mcp_permission_detail(ctx.owner_id, code)
+            verdict = self._auth.check_mcp_permission_detail(ctx.mcp_owner_id, code)
             if not verdict.get("access_level"):
                 raise ValueError("MCP permission service or catalogue returned incomplete detail")
             validation = self._validate_mcp_config(ctx, code, config)
@@ -109,7 +109,7 @@ class CapabilitiesMaterialiser(Materialiser[DesiredCapabilities]):
         require_mcp_delivery_eligibility(
             mcp_config=self._config,
             engine_type=ctx.engine_type,
-            owner_id=ctx.owner_id,
+            owner_id=ctx.mcp_owner_id,
             bot_id=ctx.bot_id,
             entity_id=ctx.entity_id,
             server_code=code,
