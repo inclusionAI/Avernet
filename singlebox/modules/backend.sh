@@ -209,7 +209,12 @@ backend_wait_until_ready() {
     local attempt=0
     # A clean singlebox boot seeds the local Skill catalog before the health
     # endpoint becomes available, which can exceed ten seconds on macOS.
-    local max_attempts="${BACKEND_READY_ATTEMPTS:-120}"
+    # Coverage router imports can overlap the instrumented Rust prebuild.
+    local default_attempts=120
+    if [ "${SINGLEBOX_COVERAGE:-0}" = "1" ]; then
+        default_attempts=240
+    fi
+    local max_attempts="${BACKEND_READY_ATTEMPTS:-$default_attempts}"
     while [ "$attempt" -lt "$max_attempts" ]; do
         if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
             log_error "Backend process exited before becoming ready. Last backend log lines:"

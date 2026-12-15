@@ -378,7 +378,7 @@ run_real_singlebox() {
     BCS_BIN="$bcs_coverage_dir/llvm-cov-target/debug/bcs" \
     BCS_CLI_BIN="$bcs_coverage_dir/llvm-cov-target/debug/bcs-cli" \
     LLVM_PROFILE_FILE="$bcs_coverage_dir/llvm-cov-target/bcs-%m-%p.profraw" \
-    BACKEND_READY_ATTEMPTS="${BACKEND_READY_ATTEMPTS:-120}" \
+    BACKEND_READY_ATTEMPTS="${BACKEND_READY_ATTEMPTS:-240}" \
     STANDALONE_OPENCLAW_ROOT="$coverage_standalone_root" \
     STANDALONE_RUNTIME_DIR="$coverage_standalone_runtime" \
     SINGLEBOX_ACCEPTANCE_REPAIR_PROVIDER_FILE="$repair_provider_fixture" \
