@@ -223,3 +223,63 @@ class TestApplyBotPermission:
                 json={"bot_id": "bot1", "reason": "testing"}
             )
         assert resp.status_code == 500
+
+
+@pytest.mark.parametrize("scope, key", [("set", "skill_set_id"), ("bot", "bot_id")])
+def test_transferred_bot_checks_owner_and_refuses_proxy_application(client, mock_svc, scope, key):
+    bots, sets, auth, acl, center = (MagicMock() for _ in range(5))
+    bot = dict(id=1, bot_id="default", entity_id="original-creator", owner_id="true-owner")
+    bots.list_matches_by_legacy_locator.return_value = []
+    bots.get_unique_by_id.return_value = bot
+    bots.get_by_id_and_entity.return_value = bot
+    row = dict(id="1", user_id="original-creator", bolt_id="default")
+    sets.get_by_id.return_value = row
+    sets.list_all.return_value = [row, {**row, "id": "2", "user_id": "other", "is_builtin": True}]
+    sets.get_skills_in_set.return_value = [{"id": "3", "name": "skill", "mcp_dependencies": [{"code": "weather"}]}]
+    sets.get_mcp_servers_in_set.return_value = []
+    auth.check_mcp_permission_detail.return_value = {
+        "has_permission": True, "access_level": "PUBLIC", "tool_permissions": {},
+    }
+    acl.can_manage_bot.return_value = True
+    svc = SkillAuthService(MagicMock(), sets, MagicMock(), center, auth, bots, acl)
+    op = "skill_set" if scope == "set" else "bot"
+    for action in ("check", "apply"):
+        method = f"{action}_{op}_permission"
+        getattr(mock_svc, method).side_effect = getattr(svc, method)
+    path = f"/api/skill/{scope}/permission"
+    params = {key: "1" if scope == "set" else "default", "owner_id": "user_001", "user_id": "true-owner"}
+    assert client.get(path, params=params).status_code == 200
+    auth.check_mcp_permission_detail.assert_called_once_with("true-owner", "weather")
+    sets.get_skills_in_set.assert_called_once_with("1")
+    acl.can_manage_bot.assert_called_once_with(bot_id="default", owner_id="true-owner", actor_id="user_001")
+    if scope == "set":
+        bots.get_by_id_and_entity.assert_called_once_with("default", "original-creator")
+    else:
+        sets.list_all.assert_called_once_with(user_id="original-creator", bolt_id="default")
+    response = client.post(path + "/apply", json=params)
+    assert response.status_code == 403
+    assert response.json()["detail"] == "需由 Bot 所有者本人申请 MCP 权限"
+    auth.apply_permission.assert_not_called()
+    acl.can_manage_bot.return_value = False
+    assert client.get(path, params=params).status_code == 403
+    auth.check_mcp_permission_detail.assert_called_once()
+    acl.can_manage_bot.return_value = True
+    client.app.dependency_overrides[get_request_context] = lambda: RequestContext(user_id="true-owner", bot_id="default")
+    center.get_mcp_detail.return_value = {"accessLevel": "PUBLIC", "tools": []}
+    auth.apply_permission.return_value = {"success": True}
+    assert client.post(path + "/apply", json=params).status_code == 200
+    assert auth.apply_permission.call_args.kwargs["staff_no"] == "true-owner"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prefix", ["/api/skillsets", "/openapi/v1/bots/b/skill-sets"])
+async def test_owner_required_error_on_both_http_surfaces(prefix):
+    from fastapi import Request
+    from agentclaw.community.adapters.http.app import _domain_error_handler
+    from agentclaw.community.core.skill_center.errors import McpOwnerRequiredError
+
+    request = Request({"type": "http", "method": "POST", "path": prefix + "/1/mcp-permission-requests",
+                       "headers": [], "query_string": b""})
+    response = await _domain_error_handler(request, McpOwnerRequiredError())
+    assert response.status_code == 403
+    assert "需由 Bot 所有者本人申请 MCP 权限" in response.body.decode()

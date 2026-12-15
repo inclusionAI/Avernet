@@ -61,7 +61,8 @@ def build_apply_context(
         }
     return ApplyContext(
         bot_id=bot_id,
-        owner_id=owner_id,
+        # A queued task may predate an ownership transfer.
+        owner_id=str(bot["owner_id"]) if bot is not None else owner_id,
         actor_id=actor_id,
         entity_id=entity_id,
         env=env,

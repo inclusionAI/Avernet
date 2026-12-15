@@ -78,7 +78,7 @@ class CapabilitiesMaterialiser(Materialiser[DesiredCapabilities]):
 
     def _validate_mcp(self, ctx, code, config):
         if not is_manifest_mcp_install():
-            verdict = self._auth.check_mcp_permission_detail(ctx.actor_id, code)
+            verdict = self._auth.check_mcp_permission_detail(ctx.owner_id, code)
             if not (verdict.get("has_permission") and verdict.get("access_level")):
                 raise ValueError(
                     "this tenant does not have permission to enable this MCP server"
@@ -98,7 +98,7 @@ class CapabilitiesMaterialiser(Materialiser[DesiredCapabilities]):
 
     def _validate_set_mcp(self, ctx, code, config, *, default=False):
         if default and not is_manifest_mcp_install():
-            verdict = self._auth.check_mcp_permission_detail(ctx.actor_id, code)
+            verdict = self._auth.check_mcp_permission_detail(ctx.owner_id, code)
             if not verdict.get("access_level"):
                 raise ValueError("MCP permission service or catalogue returned incomplete detail")
             validation = self._validate_mcp_config(ctx, code, config)

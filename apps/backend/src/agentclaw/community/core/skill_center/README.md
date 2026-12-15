@@ -3,6 +3,13 @@
 Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs),
 market sync, repository sync, skill auth, propagation logging.
 
+## MCP installation preflight
+
+Market detail checks use the authenticated caller. Installation checks resolve
+the Bot by stable entity and Bot ID (unique Bot ID only if entity is omitted),
+require management access, and return the current owner. Membership writes
+repeat authorization and permission checks because ownership can change.
+
 ## Managed market CLI membership
 
 An ordinary SkillSet reserves its CLI member codes while inactive. Enabling
@@ -508,11 +515,16 @@ when the row is absent or disabled. PUT and PATCH return HTTP 409 for a
 disabled row. A revision-checked DELETE can still remove its stored rules.
 The generic Common Config API excludes the rules from its read and write surface.
 
-Bot-level MCP permission checks and applications filter restricted Default
-Skill dependencies by the persisted Bot owner's staff ID. They resolve the
-caller's entity or owner locator first and fall back to a unique Bot ID when
-the caller has no matching locator. A missing or ambiguous Bot leaves
-restricted dependencies out of the request.
+Bot and SkillSet MCP checks use the persisted current Bot owner. The
+authenticated caller must pass the Bot management ACL and remains the audit
+operator. Only the current owner can apply for permissions (403 otherwise).
+The standalone Skill catalogue still checks the caller.
+
+Bot queries resolve the caller's locator first, then a unique Bot ID. They
+include platform Defaults filtered by the owner's allowlist and private sets
+matching both the Bot ID and stable entity. A set ID resolves its Bot by the
+stored `bolt_id` and `user_id` (entity). Missing or ambiguous Bots and sets
+without a Bot binding return 404 before querying any permissions.
 
 Skill Set views use the scoped Bot entity when the requested Bot ID matches
 the view and accept either its entity or current owner as the caller locator.

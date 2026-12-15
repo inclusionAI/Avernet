@@ -116,6 +116,12 @@ records the resources-root rule (the workspace root minus
 apply that declares resources) and the typed state reference an apply run
 starts from.
 
+For an existing Bot, the context builder reads the current owner from the Bot
+record at execution time. MCP usage checks follow that owner across transfers.
+The actor remains the caller for Bot authorization and audit. The stable entity
+identifies stored resources. Personal Manifest report notes retain their
+separately verified subject.
+
 ## Context Boundary
 
 ```yaml

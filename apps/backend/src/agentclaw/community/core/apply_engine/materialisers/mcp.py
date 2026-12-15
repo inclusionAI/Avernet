@@ -137,7 +137,7 @@ class McpMaterialiser(Materialiser):
         """
         try:
             result = self._mcp_auth.check_mcp_permission_detail(
-                ctx.actor_id, server_code
+                ctx.owner_id, server_code
             )
         except Exception:  # noqa: BLE001 - an unreachable check is not a yes
             return False

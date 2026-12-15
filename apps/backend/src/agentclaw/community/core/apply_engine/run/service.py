@@ -261,9 +261,9 @@ class ApplyRunService(ApplyRunServiceProtocol):
         ``engine_type`` / ``bot_type`` from the creation request instead.
 
         ``actor_id`` and ``audit_actor`` are two different things and must not be
-        collapsed. ``actor_id`` is the **principal** every downstream
-        authorization check is made against — ``can_manage_bot``,
-        ``check_mcp_permission_detail``. ``audit_actor`` is a *label* for the
+        collapsed. ``actor_id`` is the principal for ``can_manage_bot``.
+        MCP usage checks use the current Bot owner, resolved at execution.
+        ``audit_actor`` is a *label* for the
         record's actor column, and for an application caller it is a synthetic
         string (``app:<id>:on-behalf-of:<user>``) that is deliberately not a
         principal. Passing the label as the principal denied every application

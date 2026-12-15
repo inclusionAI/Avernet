@@ -22,7 +22,14 @@ def _make_svc(
     skill_repo=None,
     skill_version_repo=None,
 ):
+    bots = MagicMock()
+    bot = dict(id=1, bot_id="bot1", entity_id="original-creator", owner_id="user1")
+    bots.list_matches_by_legacy_locator.return_value = [bot]
+    bots.get_by_id_and_entity.return_value = bot
+    skill_set_repo = skill_set_repo or MagicMock()
+    skill_set_repo.get_by_id.return_value = dict(user_id="original-creator", bolt_id="bot1")
     return SkillAuthService(
+        bot_repo=bots, authorization=MagicMock(),
         skill_repo=skill_repo if skill_repo is not None else MagicMock(),
         skill_set_repo=skill_set_repo if skill_set_repo is not None else MagicMock(),
         skill_version_repo=(
@@ -37,7 +44,9 @@ def _make_skill_set_repo(
     skill_sets=None, skills_per_set=None, mcp_servers_per_set=None
 ):
     repo = MagicMock()
-    repo.list_all.return_value = skill_sets or []
+    repo.list_all.return_value = [
+        dict(user_id="original-creator", bolt_id="bot1", **row) for row in skill_sets or []
+    ]
     if skills_per_set is not None:
         repo.get_skills_in_set.side_effect = lambda ss_id: skills_per_set.get(ss_id, [])
     else:
@@ -180,7 +189,7 @@ class TestCollectBotMcpCodes:
     def test_raises_when_no_skill_sets(self):
         svc = _make_svc(skill_set_repo=_make_skill_set_repo(skill_sets=[]))
         with pytest.raises(ValueError, match="No skill_set found"):
-            svc._collect_bot_mcp_codes("missing-bot", user_id="user1")
+            svc._collect_bot_mcp_codes(svc._authorized_bot("user1", "bot1"))
 
     def test_aggregates_direct_mcp_and_skill_deps(self):
         repo = _make_skill_set_repo(
@@ -200,7 +209,7 @@ class TestCollectBotMcpCodes:
             },
         )
         svc = _make_svc(skill_set_repo=repo)
-        skill_sets, codes = svc._collect_bot_mcp_codes("bot1", user_id="user1")
+        skill_sets, codes = svc._collect_bot_mcp_codes(svc._authorized_bot("user1", "bot1"))
         assert len(skill_sets) == 2
         # direct-mcp + svc-a (once) + svc-b = 3 unique codes
         assert set(codes) == {"direct-mcp", "svc-a", "svc-b"}
