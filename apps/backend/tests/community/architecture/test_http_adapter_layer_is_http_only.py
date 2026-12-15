@@ -342,6 +342,9 @@ _CORE_SERVICE_NAMES_OK: frozenset[str] = frozenset({
     # engine-scoped module constants. Read-only helpers, not service instances;
     # parallel to filter_passport_mcp_codes above.
     "get_default_cli_items",
+    # Pure registry lookup: returns a frozen capability verdict for an engine
+    # name. No state, no I/O, no service instance — the route only renders it.
+    "hitl_capability",
     "generate_report",
     # ContentScanner static helpers used directly by harness router:
     "ContentScanner",
