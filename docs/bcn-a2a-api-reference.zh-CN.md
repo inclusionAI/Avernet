@@ -204,7 +204,7 @@ AgentSkill：
 
 `signatures` 等非本期执行所需对象的完整结构见官方规范；保存这些字段不等于启用对应协议功能。
 
-Fuse 目录发布会在每次 AgentCard 同步时重新读取已提交的 Card，并将其中可发现的通用能力投影到目录 Card：`description` 覆盖 summary，`skills` 来自 Card skills；顶层 `domains` 存在时覆盖 domains，缺失时从 Card skill tags 派生；顶层 `scopes` 存在时覆盖 scopes，缺失时从 Card / skill `securityRequirements` 派生。空数组是已存在字段，会清空对应字段而不回退旧 BCN capability。同一投影也会同步刷新 `bcs_bots.bot_info` 的 `name/summary/domains/skills/scopes`。该投影只用于展示、检索和同步，不授予任何权限。
+Fuse 目录发布会在每次 AgentCard 同步时重新读取已提交的 Card，并将已提交 Card 的全部字段原样发布到目录 Card：`description`、`skills`、顶层 `domains` 与 `scopes` 逐字使用，不从 skill tags 或 `securityRequirements` 派生；`supportedInterfaces`、`capabilities`、输入输出模式等其余已提交字段一并透传。仅 `name` 保持控制面优先：发布 Bot 展示名，展示名为空时回退 bot ID。空数组/空值按已存在字段处理，会在 Fuse 合并时清空对应字段而不回退旧 BCN capability。同一能力投影仍会同步刷新 `bcs_bots.bot_info` 的 `name/summary/domains/skills/scopes`。目录投影只用于展示、检索和同步，不授予任何权限。
 
 ### 3.3 拉取与校验
 
