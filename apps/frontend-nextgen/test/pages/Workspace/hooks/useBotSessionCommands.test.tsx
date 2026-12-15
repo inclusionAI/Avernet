@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import { useBotSessionCommands } from '@/pages/Workspace/hooks/useBotSessionCommands';
 import type { UseBotSessionFilesResult } from '@/pages/Workspace/hooks/useBotSessionFiles';
-import type { UseBotSkillsResult } from '@/pages/Workspace/hooks/useBotSkills';
+import type { UseBotCapabilitiesResult } from '@/pages/Workspace/hooks/useBotCapabilities';
 import { useBotSessionFileStore } from '@/stores/botSessionFileStore';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
@@ -10,7 +10,12 @@ jest.mock('sonner');
 const reference = jest.fn();
 const focus = jest.fn();
 const clear = jest.fn();
-const skills: UseBotSkillsResult = { skills: [], isLoading: false, loadSkills: jest.fn(async () => []) };
+const skills: UseBotCapabilitiesResult = {
+  loadSkills: jest.fn(async () => []),
+  loadMcps: jest.fn(async () => []),
+  isLoadingSkills: false,
+  isLoadingMcps: false,
+};
 const files: UseBotSessionFilesResult = {
   readyFiles: [],
   isLoadingList: false,
@@ -26,7 +31,7 @@ function useCommands(overrides = {}) {
     canUseFiles: true,
     canUseSkills: true,
     files,
-    skillsState: skills,
+    capabilities: skills,
     handleReference: reference,
     handleSelectSkill: focus,
     onClear: clear,
@@ -104,7 +109,7 @@ it('加载失败可观察并且重新进入能够重试', async () => {
   expect(refresh).toHaveBeenCalledTimes(2);
 });
 
-it('未就绪身份不查询资源，好友 Bot 不提供 skill 命令', async () => {
+it('未就绪身份不查询资源，好友 Bot 不提供 skill / mcp 命令', async () => {
   const { result } = renderHook(() => useCommands({ enabled: false, canUseSkills: false }));
   expect(result.current.categories[0].items?.map((item) => item.name)).toEqual(['file', 'clear']);
   await act(async () => {
@@ -112,4 +117,41 @@ it('未就绪身份不查询资源，好友 Bot 不提供 skill 命令', async (
   });
   expect(files.refresh).not.toHaveBeenCalled();
   expect(skills.loadSkills).not.toHaveBeenCalled();
+  expect(skills.loadMcps).not.toHaveBeenCalled();
+});
+
+it('/skill 与 /mcp 各自懒加载并渲染扁平清单，不出现能力集分组', async () => {
+  const withItems: UseBotCapabilitiesResult = {
+    ...skills,
+    loadSkills: jest.fn(async () => [
+      { skillId: '11', name: 'data-audit', description: '审计数据' },
+      { skillId: '12', name: 'report', description: '' },
+    ]),
+    loadMcps: jest.fn(async () => [
+      { serverCode: 'mcp.ant.demo', name: 'Demo MCP', description: '演示服务' },
+    ]),
+  };
+  const { result } = renderHook(() => useCommands({ capabilities: withItems }));
+
+  // 命令字典常驻，但能力只在进入子面板时拉取。
+  expect(result.current.categories[0].items?.map((item) => item.name)).toEqual(['skill', 'mcp', 'file', 'clear']);
+  expect(withItems.loadSkills).not.toHaveBeenCalled();
+  expect(withItems.loadMcps).not.toHaveBeenCalled();
+
+  await act(async () => {
+    result.current.onSelect?.(entry(result.current, 'skill'));
+  });
+  const skillCategory = entry(result.current, 'skill').subConfig!.categories[0];
+  expect(skillCategory.label).toBe('技能');
+  expect(skillCategory.items?.map((item) => item.name)).toEqual(['data-audit', 'report']);
+  expect(skillCategory.items?.every((item) => !('setId' in (item.data ?? {})))).toBe(true);
+  expect(entry(result.current, 'skill').subConfig!.format?.(skillCategory.items![0])).toBe('/data-audit');
+
+  await act(async () => {
+    result.current.onSelect?.(entry(result.current, 'mcp'));
+  });
+  const mcpCategory = entry(result.current, 'mcp').subConfig!.categories[0];
+  expect(mcpCategory.label).toBe('MCP');
+  expect(mcpCategory.items?.map((item) => item.name)).toEqual(['Demo MCP']);
+  expect(entry(result.current, 'mcp').subConfig!.format?.(mcpCategory.items![0])).toBe('使用Demo MCP ');
 });

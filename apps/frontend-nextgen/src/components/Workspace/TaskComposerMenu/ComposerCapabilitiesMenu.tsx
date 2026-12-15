@@ -1,12 +1,10 @@
 // @asset-migrated: teamclaw 自研
-/** ComposerCapabilitiesMenu —— Sender 左侧「＋ | 通用协作能力」双区胶囊。
+/** ComposerCapabilitiesMenu —— Sender 左侧附件 / 任务入口胶囊。
  *
- * 胶囊拆区（add-composer-capability-set-viewer，2026-10-14）：DMore 179×28 胶囊保持原视觉，
- * 以竖分隔线为界拆为两个独立触发区——
- * - ＋ 圆钮（aria「添加附件」）：打开原混排菜单（上传文件/添加图片/文件管理 + 任务/工作流任务），行为不变；
- * - 「通用协作能力 ⌄」文案区：仅当调用方装配 capabilitySets（单聊 我的/团队空间 Bot）时渲染，
- *   打开只读能力集查看（CapabilitySetViewer：已激活集 + 【查看明细】Skills/MCP 子面板）。
- * 好友 Bot 会话与协作群不传 capabilitySets → 文案区不渲染，＋ 区独立保留。
+ * 2.0 重构（对话菜单 /skill、/mcp 快捷入口）：输入区不再透出「能力集」概念，
+ * 原「通用协作能力 ⌄」能力集下拉查看入口已移除；能力消费改由命令面板的
+ * /skill、/mcp 扁平清单承接。此处只保留 ＋ 圆钮（aria「添加附件」）：
+ * 上传文件/添加图片/文件管理 + 任务/工作流任务，行为不变。
  *
  * 多胶囊叠加（2026-10-12 语义修正）：选中项不再取代胶囊触发器——胶囊常驻，
  * 选中项以 chip 列表在胶囊右侧并列追加，可继续点击添加；每 chip 独立 x 清除。
@@ -28,7 +26,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui';
-import { CapabilitySetEntryPill } from '@/components/Workspace/TaskComposerMenu/CapabilitySetEntryPill';
 import { MenuRow, SelectionChip } from '@/components/Workspace/TaskComposerMenu/ComposerMenuPrimitives';
 import { WorkflowSubPanel, type WorkflowPanelItem } from '@/components/Workspace/TaskComposerMenu/WorkflowSubPanel';
 import { composerSelectionKey } from '@/services/tasks/taskMapper';
@@ -225,7 +222,6 @@ export function ComposerCapabilitiesMenu({
   onDynamicSelected,
   onEvolution,
   onRemoveSelection,
-  capabilitySets,
   showTaskEntries = true,
   extraMenuRows,
   className,
@@ -233,13 +229,6 @@ export function ComposerCapabilitiesMenu({
 }: ComposerCapabilitiesMenuProps) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
-  // 已激活能力集入口（2026-11-04 需求）：挂载预载一次，入口初见即显示真实激活集名
-  // 而非默认占位（load 自带 in-flight 去重；气泡打开时的重拉由 pill 的 onOpenChange 承载）。
-  const capabilitySetsRef = useRef(capabilitySets);
-  useEffect(() => {
-    capabilitySetsRef.current?.load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅挂载预载，引用变化不重复拉取。
-  }, []);
   const pickWorkflow = (w: WorkflowPanelItem) => {
     onWorkflowSelected?.(w);
     close();
@@ -305,10 +294,6 @@ export function ComposerCapabilitiesMenu({
             {disabled && disabledReason && <p className="mt-1 px-2 text-xs text-destructive">{disabledReason}</p>}
           </PopoverContent>
         </Popover>
-        {/* 「通用协作能力」文案区：仅单聊 我的/团队空间 Bot 装配（capabilitySets 非空）。
-         * 好友 Bot 会话与协作群不传 → 文案区与竖分隔线均不渲染，＋ 区独立保留。
-         * 入口 pill（真实集名/徽标/查看气泡/Tooltip）拆至 CapabilitySetEntryPill（TC-G005）。 */}
-        {capabilitySets ? <CapabilitySetEntryPill state={capabilitySets} /> : null}
       </div>
       {(selections ?? []).map((selection) => {
         const key = composerSelectionKey(selection);

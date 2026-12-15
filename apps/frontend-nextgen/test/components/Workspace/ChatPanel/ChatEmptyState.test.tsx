@@ -41,21 +41,23 @@ describe('ChatEmptyState', () => {
     expect(screen.queryByText('排障值日 Bot')).not.toBeInTheDocument();
   });
 
-  it('开场卡按命令装配物取舍：file/skill 命中渲染并带说明，未命中不渲染', () => {
+  it('开场卡按命令装配物取舍：file/skill/mcp 命中渲染并带说明，未命中不渲染', () => {
     const onInsertDraft = jest.fn();
     const { rerender } = render(
       <ChatEmptyState
         target={target}
-        command={buildCommand(['__file_entry__', '__skill_entry__'])}
+        command={buildCommand(['__file_entry__', '__skill_entry__', '__mcp_entry__'])}
         onInsertDraft={onInsertDraft}
       />,
     );
 
     const fileCard = screen.getByRole('button', { name: /引用文件/ });
     expect(screen.getByRole('button', { name: /调用技能/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /调用 MCP 服务/ })).toBeInTheDocument();
     // 说明行讲真实能力，不写空话。
     expect(screen.getByText('让 Bot 读取你在本会话上传的文件')).toBeInTheDocument();
     expect(screen.getByText('挑一个已激活的技能直接开工')).toBeInTheDocument();
+    expect(screen.getByText('挑一个已激活的 MCP 服务直接使用')).toBeInTheDocument();
     fireEvent.click(fileCard);
     expect(onInsertDraft).toHaveBeenCalledWith('/file');
 
@@ -64,6 +66,7 @@ describe('ChatEmptyState', () => {
     );
     expect(screen.getByRole('button', { name: /引用文件/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /调用技能/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /调用 MCP 服务/ })).not.toBeInTheDocument();
     // 无插入动作（非交互态）不渲染开场卡与说明行。
     rerender(<ChatEmptyState target={target} command={buildCommand(['__file_entry__'])} />);
     expect(screen.queryByRole('button', { name: /引用文件/ })).not.toBeInTheDocument();

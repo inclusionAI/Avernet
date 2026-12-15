@@ -650,51 +650,9 @@ button {
 }
 
 /* ==========================================================================
-   「通用协作能力」能力集气泡（CapabilitySetViewer）专属动效：
-   capability-pop-in —— 气泡开合淡入轻浮（ui/Popover 的 animate-in 工具类缺编译
-   插件为空操作，此处局部补齐，作用域仅限本气泡 className，不影响其余弹层）；
-   capability-page-in —— 列表 ⇄ 明细双页导航的明细页进入右滑淡入。
-   prefers-reduced-motion 下全部静止。
-   ========================================================================== */
-@keyframes capability-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.capability-popover[data-state='open'] {
-  animation: capability-pop-in 150ms ease-out;
-}
-
-@keyframes capability-page-in {
-  from {
-    opacity: 0;
-    transform: translateX(10px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.capability-page-in {
-  animation: capability-page-in 180ms ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .capability-popover[data-state='open'],
-  .capability-page-in {
-    animation: none;
-  }
-}
-
-/* ==========================================================================
    悬浮提示气泡（ui/Tooltip）进出场动效 —— unify-tooltip-antd：
    对齐 antd Tooltip zoom-big-fast 观感（~0.1s 缩放+淡入淡出，scale 0.8⇄1）。
-   与 capability-* 同一纪律：局部 className、prefers-reduced-motion 静止。
+   纪律：局部 className、prefers-reduced-motion 静止。
    keyframes 动画的是 **CSS 独立属性 scale/opacity**（非 transform）——Radix 把
    浮动定位写在该元素的 inline transform 上，动 transform 的 keyframes 会整体
    接管	transform、吞掉定位 translate，气泡必跳位；scale 属性与 inline
