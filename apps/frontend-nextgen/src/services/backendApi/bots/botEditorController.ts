@@ -550,8 +550,25 @@ export const botEditorController = {
       owner_id: ownerId,
       user_id: userId,
     }),
-  advanceLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
-    request(path(botId, 'lifecycle/advance'), 'POST', { owner_id: ownerId }, { stage }),
+  advanceLifecycle: (
+    botId: string,
+    stage: 'prestable' | 'online',
+    ownerId?: string,
+    publishMode?: 'auto' | 'manual',
+  ) =>
+    request(
+      path(botId, 'lifecycle/advance'),
+      'POST',
+      { owner_id: ownerId },
+      publishMode ? { stage, publish_mode: publishMode } : { stage },
+    ),
+  /** Manual-mode online publish: approve the current BaaS stage gate. */
+  approvePublication: (botId: string, publicationId: number, ownerId?: string) =>
+    request(
+      path(botId, `lifecycle/${publicationId}/approve`),
+      'POST',
+      { owner_id: ownerId },
+    ),
   restartLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
     request(path(botId, 'lifecycle/restart'), 'POST', { owner_id: ownerId }, { stage }),
   cancelStaging: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/cancel-staging'), 'POST', { owner_id: ownerId }),

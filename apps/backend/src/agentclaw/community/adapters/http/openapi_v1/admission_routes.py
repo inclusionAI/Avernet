@@ -646,6 +646,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "POST",
+        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve",
+    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    (
+        "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/restart",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
