@@ -20,11 +20,16 @@ describe('resolveConversationPresentation', () => {
     expect(presentation.fileFeatures).toBe(true); // 共用的命令宿主仍支持 /skill。
     expect(presentation.composerPlaceholder).not.toContain('/file');
     expect(presentation.composerPlaceholder).toContain('/skill');
+    expect(presentation.composerPlaceholder).toContain('/mcp');
     expect(presentation.modelSelector).toBe(true);
     expect(presentation.taskComposer).toBe(true);
   });
   it('普通 Bot 使用完整标准会话能力', () => {
-    expect(resolveConversationPresentation(botOf())).toEqual(
+    const presentation = resolveConversationPresentation(botOf());
+    // placeholder 提供 /skill、/mcp 引用提醒（2.0 重构：输入区不再有能力集下拉）。
+    expect(presentation.composerPlaceholder).toContain('/skill');
+    expect(presentation.composerPlaceholder).toContain('/mcp');
+    expect(presentation).toEqual(
       expect.objectContaining({
         variant: 'standard',
         composerExtensions: true,

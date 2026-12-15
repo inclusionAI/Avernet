@@ -31,9 +31,8 @@ jest.mock('@/pages/BotWorkshop/Detail/DetailHeader', () => ({ DetailHeader: () =
 jest.mock('@/pages/BotWorkshop/Detail/DetailNavigation', () => ({ DetailNavigation: () => null }));
 jest.mock('@/pages/Workspace/hooks/useBotChat');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFilesFeature', () => ({
-  useBotSessionFilesFeature: jest.fn(() => ({ capabilitySets: null, featureNode: null, cancelUploads: jest.fn() })),
+  useBotSessionFilesFeature: jest.fn(() => ({ featureNode: null, cancelUploads: jest.fn() })),
 }));
-jest.mock('@/pages/Workspace/hooks/useBotCapabilitySets', () => ({ useBotCapabilitySets: () => null }));
 jest.mock('@/pages/Workspace/hooks/useBotModels', () => ({ useBotModels: () => ({ models: [], loading: false }) }));
 jest.mock('@/services/workspace/botSessionService', () => ({
   ...jest.requireActual('@/services/workspace/botSessionService'),

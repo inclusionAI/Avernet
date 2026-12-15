@@ -1,6 +1,5 @@
 import { ConversationComposerHost } from '@/components/Workspace/ConversationComposerHost';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
-import type { ComposerCapabilitySetsState } from '@/components/Workspace/CapabilitySetViewer/types';
 import { ComposerCapabilitiesMenu } from '@/components/Workspace/TaskComposerMenu';
 import type { SendFileRefs } from '@/pages/Workspace/hooks/useBotChat';
 import { Sender } from '@tc-chat/ui/es/Sender';
@@ -15,7 +14,6 @@ interface DebugChatComposerProps {
   isRequesting: boolean;
   /** 会话模型选择器放在发送按钮左侧，保持调试输入区操作聚合。 */
   modelSelector?: ReactNode;
-  capabilitySets?: ComposerCapabilitySetsState | null;
   command?: CommandConfig;
   fileChip?: FileChipConfig;
   senderRef?: RefObject<SenderRef | null>;
@@ -53,7 +51,6 @@ export function DebugChatComposer({
   userId,
   isRequesting,
   modelSelector,
-  capabilitySets,
   command,
   fileChip,
   senderRef,
@@ -103,8 +100,8 @@ export function DebugChatComposer({
             placeholder={composerDisabled && composerDisabledPlaceholder
               ? composerDisabledPlaceholder
               : composer.placeholder ?? (fileChip
-                ? '可使用 /file 引用文件、/skill 调用能力、/clear 清空上下文'
-                : '可使用 /skill 调用能力、/clear 清空上下文')}
+                ? '可使用 /skill 查看技能、/mcp 查看 MCP、/file 引用文件、/clear 清空上下文'
+                : '可使用 /skill 查看技能、/mcp 查看 MCP、/clear 清空上下文')}
             command={composer.command}
             slots={{ header: composer.header }}
             fileChip={fileChip}
@@ -117,7 +114,6 @@ export function DebugChatComposer({
                   onUpload={onUpload}
                   disabled={disabled}
                   selections={[]}
-                  capabilitySets={capabilitySets}
                   showTaskEntries={false}
                   extraMenuRows={composer.extraMenuRows}
                 />

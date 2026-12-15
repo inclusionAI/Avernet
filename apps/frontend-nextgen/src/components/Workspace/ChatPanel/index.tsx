@@ -248,7 +248,7 @@ export function ChatPanel({
             loading={isRequesting}
             disabled={target.status !== 'available' || !isInteractive || isRequesting}
             submitType="enter"
-            placeholder={composerPlaceholder ?? '可使用 /file 引用文件、/skill 调用能力'}
+            placeholder={composerPlaceholder ?? '可使用 /skill 查看技能、/mcp 查看 MCP、/file 引用文件'}
             fileChip={fileChip}
             command={command}
             slots={{

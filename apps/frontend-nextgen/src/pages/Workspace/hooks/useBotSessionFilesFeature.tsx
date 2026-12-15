@@ -2,16 +2,14 @@
  *  返回 ChatPanel 所需的 fileChip / command / fileToolbar / senderRef / 副屏面板节点。 */
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
 import { supportsBotSessionFiles } from '@/domain/botSessionFileCapability';
-import type { ComposerCapabilitySetsState } from '@/components/Workspace/CapabilitySetViewer/types';
 import { BotSessionFileOverlays } from '@/pages/Workspace/components/BotSessionFiles/BotSessionFileOverlays';
 import { useBotResourceJump } from '@/pages/Workspace/hooks/useBotResourceJump';
 import { useBotSessionBotResources, type UseBotSessionBotResourcesResult } from '@/pages/Workspace/hooks/useBotSessionBotResources';
 import { useBotSessionCommands } from '@/pages/Workspace/hooks/useBotSessionCommands';
-import { useBotCapabilitySets } from '@/pages/Workspace/hooks/useBotCapabilitySets';
+import { useBotCapabilities } from '@/pages/Workspace/hooks/useBotCapabilities';
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
 import { useBotSessionRange } from '@/pages/Workspace/hooks/useBotSessionRange';
 import { useBotSessionFiles } from '@/pages/Workspace/hooks/useBotSessionFiles';
-import { useBotSkills } from '@/pages/Workspace/hooks/useBotSkills';
 import type { BotSessionFileView } from '@/services/workspace/botSessionFileService';
 import { resolveChatRuntimeStage, type BotChatSessionView, type ChatBotView } from '@/services/workspace/botSessionService';
 import type { CommandConfig, FileChipConfig, PendingFileChip, SenderRef } from '@tc-chat/ui/es/Sender';
@@ -36,9 +34,6 @@ export interface UseBotSessionFilesFeatureResult {
   openUpload: () => void;
   /** Cancel pending uploads when the owning debug input scope unmounts. */
   cancelUploads: () => void;
-  /** 「通用协作能力」能力集只读查看装配（我的/团队空间 Bot 非空；好友 Bot 为 null，
-   *  「通用协作能力」文案区随之不渲染，规格见 add-composer-capability-set-viewer）。 */
-  capabilitySets: ComposerCapabilitySetsState | null;
   /** 「Bot 资源目录」只读 Tab 的数据源（openspec add-chat-drawer-bot-resource-tab）。 */
   botResources: UseBotSessionBotResourcesResult;
   /** Tab 露出裁决：好友 Bot 不露出，首拉 404（masked）后收起。 */
@@ -98,9 +93,8 @@ export function useBotSessionFilesFeature(
     stage,
     deviceUuid,
   );
-  const skillsState = useBotSkills(bot, userId, false);
-  // 「通用协作能力」能力集装配：好友 Bot / 不可会话 Bot 为 null（文案区随之隐藏）。
-  const capabilitySets = useBotCapabilitySets(bot, userId);
+  // /skill、/mcp 扁平能力清单（同源 skill-sets/resources，is_active 过滤）。
+  const capabilities = useBotCapabilities(bot, userId);
   const senderRef = useRef<SenderRef | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -176,7 +170,7 @@ export function useBotSessionFilesFeature(
   );
 
   const command = useBotSessionCommands({
-    enabled, canUseFiles: filesSupported, canUseSkills, files, skillsState, handleReference, handleSelectSkill, onClear,
+    enabled, canUseFiles: filesSupported, canUseSkills, files, capabilities, handleReference, handleSelectSkill, onClear,
   });
 
   // 上传文件仍在 ComposerCapabilitiesMenu（onUpload）；文件管理入口已迁至单聊顶栏
@@ -240,7 +234,6 @@ export function useBotSessionFilesFeature(
     fileDrawerOpen: drawerOpen,
     openUpload,
     cancelUploads: upload.cancelAll,
-    capabilitySets,
     botResources,
     botResourceTabEnabled,
   };
