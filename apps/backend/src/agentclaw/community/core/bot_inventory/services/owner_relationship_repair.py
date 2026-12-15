@@ -2,8 +2,9 @@
 
 Local Bot creation is complete once the Passport is ISSUED and the Bot exists
 in BaaS, the local database and BCN. Writing the owner's USER_AUTH relationship
-is a follow-up side effect: a transient tcauthmng failure must not turn a
-successful creation into a 502 the user has to retry (and re-authorize).
+is a follow-up side effect: a transient authorization-relationship service
+failure must not turn a successful creation into a 502 the user has to retry
+(and re-authorize).
 
 This module owns the bounded, idempotent repair path:
 

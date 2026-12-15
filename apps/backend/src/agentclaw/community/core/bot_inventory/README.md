@@ -48,10 +48,10 @@ still run before restart; unrelated programming errors are not reclassified.
 
 `GET /openapi/v1/bots/{bot_id}/local/auth-status` completes creation when the
 Passport is `ISSUED` and the desktop service has created the Bot (BaaS device,
-local row and BCN registration). The owner's `tcauthmng` `USER_AUTH`
-relationship is a follow-up side effect, not part of the completion gate: a
-failed write returns the created Bot with `relationship_pending: true` instead
-of a 502.
+local row and BCN registration). The owner's authorization-relationship
+(`USER_AUTH`) record is a follow-up side effect, not part of the completion
+gate: a failed write returns the created Bot with `relationship_pending: true`
+instead of a 502.
 
 The workflow persists the repair marker (`status`, `attempts`, `agent_code`)
 under the Bot `ext.owner_relationship_repair` key and repairs idempotently:

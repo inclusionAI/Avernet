@@ -229,7 +229,7 @@ class LocalBotWorkflowService(LocalBotWorkflowServiceProtocol):
         # in BaaS, the local database and BCN. The owner USER_AUTH relationship
         # is a follow-up side effect repaired with bounded idempotent retries;
         # its transient failure must not turn the creation callback into a 502
-        # that forces the user through AgentPass authorization again.
+        # that forces the user through passport authorization again.
         outcome = self._owner_relationship_repairer.attempt(
             owner_id=owner_id,
             bot_id=bot_id,
