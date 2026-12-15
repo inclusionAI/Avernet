@@ -115,6 +115,18 @@ it('handles preparation, older runners, skipped questions, retry and terminal fa
   expect(hardeningView(task({ steps: [{ ...active, status: 'failed' }, { ...core, stepId: 'retry' }] }), true).index).toBe(1)
 })
 
+it.each(['failed', 'canceled'])('keeps the candidate diff readable without actions when %s', async status => {
+  const config = { targetSkill: { name: 'Test', candidate: { artifact: { ref: 'test' } } } }
+  render(timeline(task({ status, config, canApplySkill: true, steps: [core, { stepType: 'skill_finalize', status }] })))
+  const summary = screen.getByText('查看候选版本差异')
+  expect(summary.closest('[hidden]')).toBeNull()
+  fireEvent.click(summary)
+  expect(await screen.findByText('候选内容与任务开始时一致。')).toBeTruthy()
+  expect(screen.queryByText('接受并应用')).toBeNull()
+  expect(screen.queryByText('拒绝')).toBeNull()
+  expect(screen.queryByText(/待生成候选版本/)).toBeNull()
+})
+
 it('keeps acceptance distinct from generation and explains draft replacement', async () => {
   const config = { lifecycleStage: 'draft', targetSkill: { name: 'Test', candidate: { artifact: { ref: 'test' } } } }
   const page = render(timeline(task({ status: 'waiting_acceptance', config, canApplySkill: true })))

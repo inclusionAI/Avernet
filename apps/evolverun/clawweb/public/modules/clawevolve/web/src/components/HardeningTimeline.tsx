@@ -48,10 +48,11 @@ export function hardeningView(task: EvolveTask, canOperate: boolean) {
   return { states, index, progress, diagnosis, current, core, questions }
 }
 
-function StepSection({ position, state, outcome, children }: {
+function StepSection({ position, state, outcome, hasCandidate, children }: {
   position: number
   state: State
   outcome?: string
+  hasCandidate: boolean
   children: ReactNode
 }) {
   const { title, description } = hardeningSteps[position]
@@ -87,10 +88,10 @@ function StepSection({ position, state, outcome, children }: {
             className="flex w-full items-center gap-2 text-left hover:text-emerald-700">{heading}</button>
         : <span className="flex items-center gap-2">{heading}</span>}</h2>
       <p className="mt-1 text-xs leading-5 text-slate-500">{outcome || description}</p>
-      {pending && <p className="mt-4 rounded-lg bg-slate-100/70 px-3 py-2.5 text-xs text-slate-500">
+      {pending && !hasCandidate && <p className="mt-4 rounded-lg bg-slate-100/70 px-3 py-2.5 text-xs text-slate-500">
         {position === 4 ? '未开始 · 待生成候选版本后查看差异并验收。' : '未开始 · 等待前序步骤和任务调度。'}
       </p>}
-      <div id={id} hidden={!active && !expanded} className="mt-4 space-y-3 text-sm leading-6 text-slate-700 empty:hidden">
+      <div id={id} hidden={!active && !expanded && !(pending && hasCandidate)} className="mt-4 space-y-3 text-sm leading-6 text-slate-700 empty:hidden">
         {children}
       </div>
     </section>
@@ -162,7 +163,8 @@ export default function HardeningTimeline({ task, canOperate, onUpdated, renderR
     <p className="mb-1 mt-1 text-[11px] text-slate-500">状态以实际执行记录为准。无需交互的步骤计入完成进度，已完成的步骤可展开查看。</p>
     <ol aria-label="Skill 加固流程">
       {hardeningSteps.map(({ title }, i) => <StepSection
-        key={task.task_id + title} outcome={i === 4 ? outcome : undefined} position={i} state={states[i]}>
+        key={task.task_id + title} hasCandidate={i === 4 && Boolean(target.candidate?.artifact)}
+        outcome={i === 4 ? outcome : undefined} position={i} state={states[i]}>
         {bodies[i]}
         {index === i && <>
           {(current?.error?.message || task.error_message) && <p role="alert" className="break-words text-red-700">{current?.error?.message || task.error_message}</p>}
