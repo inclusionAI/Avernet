@@ -394,6 +394,12 @@ persisted **before** the BaaS call; the returned workflow id is persisted after.
 | `FAILED` | Terminal — a step failed unrecoverably (error in `last_error`). |
 | `ABANDONED` | Terminal — superseded (a rebuild changed the artifact, or an upgrade fell back to a create), so the row is retired and a fresh attempt opens a new op. |
 
+**Eval teardown identity.** A TTL expiry, explicit release or retry resumes an
+in-flight teardown only for the same `publish_id` **and** target `bot_uuid`.
+Two targets get separate destroy workflows even when both calls omit the
+publication ID (`0`). Attempt numbers still come from the existing shared
+`(publish_id, operation_kind, stage)` sequence.
+
 **Adopt-by-query.** For mutations on an *existing* bot, a crash after the BaaS
 call but before the id is recorded is resolved on resume by listing the bot's
 BaaS workflows and adopting the single one that is ours (matching publish type,

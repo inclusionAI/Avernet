@@ -26,6 +26,8 @@ import hashlib
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
+from sqlalchemy.exc import IntegrityError
+
 from agentclaw.community.core.service_bot.repository.models import (
     PublishOperationKind,
     PublishOperationRecord,
@@ -106,43 +108,53 @@ def open_publish_operation(
     The insert-race read-back gives both entry points the same concurrent-create
     behavior while keeping attempt and request-id generation in one place.
     """
+    per_bot = kind == PublishOperationKind.EVAL_TEARDOWN
+    if per_bot and not bot_uuid:
+        raise PublishOperationError("eval teardown requires a target bot_uuid")
+    terminal = PublishOperationState.terminal()
     latest = ledger.get_latest_by_kind(publish_id, kind, stage.value)
-    if latest is not None and latest.state not in {
-        state.value for state in PublishOperationState.terminal()
-    }:
-        if reject_if_in_flight:
-            raise OperationAlreadyInFlightError(
-                f"operation already in flight: publish_id={publish_id} "
-                f"kind={kind} stage={stage.value}"
-            )
-        return latest
-
-    attempt = (latest.attempt + 1) if latest is not None else 1
-    data: Dict[str, Any] = {
-        "publish_id": publish_id,
-        "operation_kind": str(kind),
-        "stage": stage.value,
-        "attempt": attempt,
-        "request_id": operation_request_id(publish_id, kind, stage.value, attempt),
-        "bot_uuid": bot_uuid,
-        "operator": operator,
-        "params": params,
-        "env": get_current_env(),
-    }
-    try:
-        return ledger.insert(data)
-    except Exception:
-        concurrent = ledger.get_latest_by_kind(publish_id, kind, stage.value)
-        if concurrent is not None and concurrent.state not in {
-            state.value for state in PublishOperationState.terminal()
-        }:
+    retried_collision = False
+    while True:
+        # The unique attempt number is publication-wide, but a teardown resumes
+        # only its target's latest row (which may be older than another bot's).
+        candidate = latest
+        if per_bot and latest is not None and latest.bot_uuid != bot_uuid:
+            candidate = ledger.get_latest_by_kind(publish_id, kind, stage.value, bot_uuid=bot_uuid)
+        if candidate is not None and candidate.state not in terminal:
             if reject_if_in_flight:
                 raise OperationAlreadyInFlightError(
                     f"operation already in flight: publish_id={publish_id} "
                     f"kind={kind} stage={stage.value}"
                 )
-            return concurrent
-        raise
+            return candidate
+
+        attempt = latest.attempt + 1 if latest is not None else 1
+        data = {
+            "publish_id": publish_id,
+            "operation_kind": str(kind),
+            "stage": stage.value,
+            "attempt": attempt,
+            "request_id": operation_request_id(publish_id, kind, stage.value, attempt),
+            "bot_uuid": bot_uuid,
+            "operator": operator,
+            "params": params,
+            "env": get_current_env(),
+        }
+        try:
+            return ledger.insert(data)
+        except Exception as exc:
+            latest = ledger.get_latest_by_kind(publish_id, kind, stage.value)
+            if latest is None:
+                raise
+            if per_bot and latest.bot_uuid != bot_uuid:
+                # Another bot can win the same attempt. Recheck our own intent
+                # and allocate once more; sustained contention goes to the queue.
+                if not isinstance(exc, IntegrityError) or latest.attempt < attempt or retried_collision:
+                    raise
+                retried_collision = True
+            elif latest.state in terminal:
+                raise
+            # Re-enter with the winning row; never return it unconditionally.
 
 
 # Error codes for which BaaS is telling us the operation's target bot no longer
@@ -285,7 +297,8 @@ class PublishOperationRunner:
         target bot does not exist yet — it is persisted as ``NULL`` and filled in
         once the create returns.
 
-        Two cases, keyed on the latest row for ``(publish_id, kind, stage)``:
+        Two cases, keyed on the latest row for ``(publish_id, kind, stage)``
+        (also scoped by target ``bot_uuid`` for eval teardown):
 
         * the latest is **non-terminal** → a crash-resume of the *same* in-flight
           operation; that row is returned as-is so ``acquire_workflow`` picks up
@@ -293,7 +306,8 @@ class PublishOperationRunner:
         * the latest is **terminal** (or absent) → the previous same-kind
           operation already finished, so this call is a *genuinely new* invocation
           of that operation (e.g. the user scales again, or a rebuild reissues
-          after ABANDONED). A fresh attempt (``latest.attempt + 1``) is opened.
+          after ABANDONED). A fresh attempt is allocated from the shared
+          publication/kind/stage sequence.
 
         Redelivery caveat: opening a new attempt on a terminal COMPLETED latest is
         what lets a genuinely new invocation re-run — but the durable task queue is

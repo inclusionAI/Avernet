@@ -317,8 +317,8 @@ class EvalPublishMixin:
         operation runner so a crash-resume adopts the in-doubt DESTROY workflow
         (existing bot) instead of issuing a second destroy.
 
-        Keyed on ``(publish_id, eval_teardown)`` with ``bot_uuid``, so the TTL and
-        the explicit teardown that share a publish_id resume the same op. Returns
+        Keyed on the publication and target ``bot_uuid``, so the TTL and
+        explicit teardown of the same environment resume its in-flight op. Returns
         ``{success, bot_uuid, baas_publish_id}``."""
         if not bot_uuid:
             raise PublishFlowServiceError("bot_uuid must not be empty")

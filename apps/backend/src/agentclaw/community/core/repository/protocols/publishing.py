@@ -561,9 +561,11 @@ class PublishOperationRepository(ABC):
         publish_id: int,
         operation_kind: str,
         stage: str,
+        *,
+        bot_uuid: str | None = None,
     ) -> Optional[PublishOperationRecord]:
-        """Return the highest-``attempt`` operation of this kind/stage, or
-        ``None`` — the row a re-entry (retry / restart / progress read) resumes.
+        """Return the highest attempt of this kind/stage, or ``None``. With
+        ``bot_uuid``, only consider operations for that target bot.
         """
 
     @abstractmethod

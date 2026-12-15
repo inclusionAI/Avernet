@@ -108,18 +108,18 @@ class OrmPublishOperationRepository(
         publish_id: int,
         operation_kind: str,
         stage: str,
+        *,
+        bot_uuid: str | None = None,
     ) -> Optional[PublishOperationRecord]:
         with self._db.orm_session() as db:
-            row = (
-                db.query(self.Model)
-                .filter(
-                    self.Model.publish_id == publish_id,
-                    self.Model.operation_kind == operation_kind,
-                    self.Model.stage == stage,
-                )
-                .order_by(self.Model.attempt.desc())
-                .first()
+            query = db.query(self.Model).filter(
+                self.Model.publish_id == publish_id,
+                self.Model.operation_kind == operation_kind,
+                self.Model.stage == stage,
             )
+            if bot_uuid is not None:
+                query = query.filter(self.Model.bot_uuid == bot_uuid)
+            row = query.order_by(self.Model.attempt.desc()).first()
             return row.to_record() if row else None
 
     def list_by_publish_id(self, publish_id: int) -> List[PublishOperationRecord]:

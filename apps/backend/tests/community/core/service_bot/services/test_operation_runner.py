@@ -169,6 +169,62 @@ def test_eval_teardown_does_not_complete_on_transport_failure(ledger, baas):
     assert op.state == PublishOperationState.PENDING.value
 
 
+@pytest.mark.parametrize("publish_id", [42, 0])
+def test_overlapping_eval_teardowns_destroy_each_target_once(ledger, baas, publish_id):
+    from agentclaw.community.core.service_bot.services.publish_flow.eval_publish_mixin import EvalPublishMixin
+
+    runner = _runner(ledger, baas)
+    flow = EvalPublishMixin()
+    flow._operation_runner = runner
+    flow._baas_service = baas
+
+    def destroy(*, bot_uuid, **_):
+        return {"publish_id": baas.issue(bot_uuid, "DESTROY")}
+
+    baas.destroy_bot = destroy
+    # Pause A after BaaS accepted its destroy and the ledger recorded its ID.
+    op_a = runner.open_operation(
+        publish_id=publish_id, kind=PublishOperationKind.EVAL_TEARDOWN,
+        stage=PublishStage.EVAL, bot_uuid="A",
+    )
+
+    async def destroy_a():
+        return destroy(bot_uuid="A")
+
+    run(runner.acquire_workflow(op_a, destroy_a))
+    result_b = run(flow.execute_eval_teardown(publish_id=publish_id, bot_uuid="B"))
+    assert [w["id"] for w in baas.list_bot_publishes("B")] == [1002]
+    assert result_b["baas_publish_id"] == 1002
+    assert ledger.get_by_id(op_a.id).state == PublishOperationState.ID_RECORDED
+
+    # A must still resume its older row, even though B is now the latest attempt.
+    result_a = run(flow.execute_eval_teardown(publish_id=publish_id, bot_uuid="A"))
+    assert [w["id"] for w in baas.list_bot_publishes("A")] == [1001]
+    assert result_a["baas_publish_id"] == 1001
+    assert ledger.get_by_id(op_a.id).state == PublishOperationState.COMPLETED
+    assert len(ledger.list_by_publish_id(publish_id)) == 2
+
+
+@pytest.mark.parametrize("winner_bot", ["A", "B"])
+def test_eval_teardown_insert_race_only_joins_own_target(ledger, baas, monkeypatch, winner_bot):
+    runner = _runner(ledger, baas)
+    args = dict(publish_id=42, kind=PublishOperationKind.EVAL_TEARDOWN, stage=PublishStage.EVAL)
+    insert = ledger.insert
+
+    def insert_after_competitor(data):
+        # Commit the other worker's row between our lookup and our SQL INSERT.
+        monkeypatch.setattr(ledger, "insert", insert)
+        runner.open_operation(**args, bot_uuid=winner_bot)
+        return insert(data)
+
+    monkeypatch.setattr(ledger, "insert", insert_after_competitor)
+    op = runner.open_operation(**args, bot_uuid="B")
+    assert op.bot_uuid == "B"
+    rows = ledger.list_by_publish_id(42)
+    assert [row.bot_uuid for row in rows] == (["A", "B"] if winner_bot == "A" else ["B"])
+    assert len({row.request_id for row in rows}) == len(rows)
+
+
 # ── open / resume ─────────────────────────────────────────────────────────────
 def test_open_creates_pending_then_resumes(ledger, baas):
     r = _runner(ledger, baas)
