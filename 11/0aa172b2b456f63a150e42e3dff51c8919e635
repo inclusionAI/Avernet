@@ -1,0 +1,18 @@
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_17d626b26a0ddc 1216-1333
+apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/agent.rs
+  h_17d626b26a0ddc 439-627
+apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/lib.rs
+  h_17d626b26a0ddc 36,38-40,48-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "110aa172b2b456f63a150e42e3dff51c8919e635",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

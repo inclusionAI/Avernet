@@ -1,0 +1,37 @@
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_d9ce6c5311fea6::t_3e970ff215d276 17
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_d9ce6c5311fea6::t_91b3cba6e440b2 53
+  s_d9ce6c5311fea6::t_24179c4403963e 18-26,35,40,42-50,52,54-64,79,81-86,88-96
+autocoding/skills/teamclaw-verifier/references/contract.md
+  s_d9ce6c5311fea6::t_3e970ff215d276 36-38
+autocoding/skills/teamclaw-verifier/scripts/verifier/red_green.py
+  s_d9ce6c5311fea6::t_29cc4dfd8cb86d 12-19,21,25,115-116,122
+autocoding/skills/teamclaw-verifier/scripts/verifier/blast_radius.py
+  s_d9ce6c5311fea6::t_a06ab1f47eb46d 192,211
+autocoding/skills/teamclaw-verifier/scripts/verifier/simulator_e2e.py
+  s_d9ce6c5311fea6::t_1ca67a2326fbd2 105
+autocoding/skills/teamclaw-verifier/tests/test_cli_and_report.py
+  s_d9ce6c5311fea6::t_cb13842124481b 37-40,46,73,90-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "67522c34f495877e4b7acd2131336dc8318c6866",
+  "prompts": {},
+  "sessions": {
+    "s_d9ce6c5311fea6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26489-9343-7fd3-9c92-e8b7abcc77bb",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_29cc4dfd8cb86d": 1,
+    "t_3e970ff215d276": 1,
+    "t_91b3cba6e440b2": 1
+  }
+}
