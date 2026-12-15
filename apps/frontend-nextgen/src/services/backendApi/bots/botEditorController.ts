@@ -134,11 +134,38 @@ export interface RenderScreenDto extends BackendUnknownRecord {
   created_at?: string;
   updated_at?: string;
 }
+export type PublishFailureStep = 'build' | 'deploy' | 'start' | 'unknown';
+export type PublishFailureStage = 'verify' | 'online' | 'unknown';
+export type PublishFailureAction = 'publish_staging' | 'publish_online' | 'restart_publish';
+
+export interface PublishDeviceFailureDto extends BackendUnknownRecord {
+  instance_id: string;
+  code: string;
+  message: string;
+  execution: 'executed' | 'not_executed' | 'unknown';
+  exit_code?: number | null;
+}
+
+/** 后端 ServiceDeployment.failure：已通过 project_failure 当前性校验的安全失败摘要。 */
+export interface PublishFailureDto extends BackendUnknownRecord {
+  code: string;
+  message: string;
+  step: PublishFailureStep;
+  action: PublishFailureAction;
+  stage: PublishFailureStage;
+  occurred_at: string;
+  workflow_id?: string | null;
+  operation_id?: string | null;
+  failed_count?: number;
+  devices?: PublishDeviceFailureDto[];
+}
+
 export interface ServiceDeploymentDto extends BackendUnknownRecord {
   action: string;
   target: string;
   status: string;
   error_message?: string | null;
+  failure?: PublishFailureDto | null;
   started_at?: string | null;
   finished_at?: string | null;
 }
@@ -152,6 +179,8 @@ export interface ServicePublicationDto extends BackendUnknownRecord {
   available_actions: string[];
   deployment?: ServiceDeploymentDto;
   approval?: BackendUnknownRecord;
+  /** Engine namespaced extensions（原始发布单 ext；仅用于前端防御性当前性复核）。 */
+  ext?: BackendUnknownRecord;
   created_at: string;
   updated_at: string;
 }

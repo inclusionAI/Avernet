@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
-import type { ServicePublication } from '@/domain/botEditor';
+import type { PublishFailure, ServicePublication } from '@/domain/botEditor';
 import {
   isPublicationMenuAction,
   publicationActionLabel,
@@ -13,6 +13,7 @@ import type { BotDomain } from '@/services/botWorkshop';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isPublishDeploying, publicationManagementAvailability, shouldSkipTrialPublishFileCheck } from './botManagementPolicy';
+import { PublishFailureDetailModal, PublishFailureNotice } from './PublishFailureDetail';
 import { TrialPublishFileCheckModal } from './TrialPublishFileCheckModal';
 
 interface Props {
@@ -35,6 +36,7 @@ export function BotStatusPublicationMenu({
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
   /** publish_staging 确认后进入的发布文件数预检目标（OpenSpec add-servicebot-trial-publish-file-check-nextgen） */
   const [trialCheck, setTrialCheck] = useState<ServicePublication | undefined>();
+  const [failureDetail, setFailureDetail] = useState<{ failure: PublishFailure; publication: ServicePublication }>();
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
   const openedByHover = useRef(false);
   const cancelClose = () => clearTimeout(closeTimer.current);
@@ -146,9 +148,13 @@ export function BotStatusPublicationMenu({
           ) : (
             actionable.map((item) => (
               <div key={item.cardId} className="py-1">
-                {item.deployment?.errorMessage ? (
-                  <p className="m-0 px-2 py-1 text-xs text-destructive">{item.deployment.errorMessage}</p>
-                ) : null}
+                <PublishFailureNotice
+                  publication={item}
+                  onOpenDetail={(failure, publication) => {
+                    setOpen(false);
+                    setFailureDetail({ failure, publication });
+                  }}
+                />
                 {item.approval?.required ? (
                   <p className="m-0 px-2 py-1 text-xs text-muted-foreground">
                     审批状态：{item.approval.status || '等待提交'}
@@ -259,6 +265,15 @@ export function BotStatusPublicationMenu({
           onClose={() => setTrialCheck(undefined)}
         />
       ) : null}
+      <PublishFailureDetailModal
+        open={Boolean(failureDetail)}
+        onOpenChange={(next) => {
+          if (!next) setFailureDetail(undefined);
+        }}
+        botName={bot.name}
+        publication={failureDetail?.publication}
+        failure={failureDetail?.failure ?? null}
+      />
     </div>
   );
 }

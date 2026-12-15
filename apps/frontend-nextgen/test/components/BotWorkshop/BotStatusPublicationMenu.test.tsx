@@ -490,3 +490,55 @@ test('守卫未下发 reset_to_draft 的失败行不渲染退回草稿', async (
 
 /**「查看发布详情」入口与发布详情 Drawer 已整体下线；失败行菜单保障见上条测试。 */
 
+test('失败发布展示固定安全文案，原始 error_message 不回显，可打开失败详情', async () => {
+  const bot = failedBot();
+  const rawMessage = 'Authorization: Bearer secret-token /tmp/private.log';
+  load.mockResolvedValue([
+    {
+      ...item,
+      version: 3,
+      status: 'deploying',
+      internalStatus: 'failed',
+      availableActions: ['retry'],
+      deployment: {
+        action: 'publish_online',
+        target: 'running',
+        status: 'failed',
+        errorMessage: rawMessage,
+        failure: {
+          code: 'DEPLOYMENT_FAILED',
+          message: rawMessage,
+          step: 'deploy',
+          action: 'publish_online',
+          stage: 'online',
+          occurredAt: '2026-12-14T10:00:00Z',
+          workflowId: '12',
+          operationId: 'op-1',
+          failedCount: 1,
+          devices: [
+            {
+              instanceId: 'DEVICE-1',
+              code: 'FILE_SYNC_FAILED',
+              message: rawMessage,
+              execution: 'executed',
+              exitCode: 1,
+            },
+          ],
+        },
+      },
+    },
+  ]);
+  setup(bot);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  expect(await screen.findByText('部署失败')).toBeInTheDocument();
+  expect(screen.queryByText(/Authorization/)).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '查看失败详情' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('Bot 发布失败原因')).toBeInTheDocument();
+  expect(within(dialog).getByText('部署失败，详细原因不可用。')).toBeInTheDocument();
+  expect(within(dialog).getByText('DEVICE-1')).toBeInTheDocument();
+  expect(within(dialog).getByText('发布文件同步失败')).toBeInTheDocument();
+  expect(within(dialog).queryByText(/Authorization/)).not.toBeInTheDocument();
+});
+
