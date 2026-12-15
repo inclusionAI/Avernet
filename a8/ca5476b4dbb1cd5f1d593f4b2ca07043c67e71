@@ -1,0 +1,57 @@
+apps/bcsfuse/docs/architecture/alipay-card-contract.md
+  s_c776def3c98393::t_93c4a21a6ecb06 3,5,53,56-87
+  s_c776def3c98393::t_c3580447b975e3 88
+apps/bcsfuse/tests/deployment/test_zbcsfuse_config.py
+  s_c776def3c98393::t_0f3d2c69756f2e 442-451
+apps/bcsfuse/tests/alipay/test_card_triple.py
+  s_c776def3c98393::t_75ffb00d52b961 16,104-106,113-116
+  s_c776def3c98393::t_608e952e292789 1-15,17-23,28-32,36-50,71-72,82-90,97-99,107-108,117,131-133,138-139,149-158
+  s_c776def3c98393::t_0f3d2c69756f2e 24-27,33-35,51-70,73-81,91-96,100-103,109-112,118-130,134-137,140-148
+  s_c776def3c98393::t_69403d02d5ed3d 159-179
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/card_triple.py
+  s_c776def3c98393::t_c69cff5c090974 1-43,53-61,67-68,72-73,77-85,89,97-98,101-103,107,115-118,122-124,129-135,138-143,147-149,152-156,160-161,174-176,179-197
+  s_c776def3c98393::t_0f3d2c69756f2e 44-52,62-66,69-71,74-76,86-88,90-96,99-100,104-106,108-110,112-114,119-121,126-128,144-146,150-151,157-159,162-173
+  s_c776def3c98393::t_13fd75a19224ae 111,125,136-137,177-178
+apps/bcsfuse/configs/zbcsfuse/application-prepub.yaml
+  s_c776def3c98393::t_0f3d2c69756f2e 33-35
+apps/bcsfuse/conf/docker/Dockerfile.zbcsfuse
+  s_c776def3c98393::t_0f3d2c69756f2e 9-10
+apps/bcsfuse/README.md
+  s_c776def3c98393::t_93c4a21a6ecb06 27
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  s_c776def3c98393::t_0f3d2c69756f2e 339-342
+apps/bcsfuse/internal/zbcsfuse_internal/generated/card_management.proto
+  s_c776def3c98393::t_c7982d65108a3b 1-30
+apps/bcsfuse/tests/deployment/test_zbcsfuse_runtime.py
+  s_c776def3c98393::t_0f3d2c69756f2e 159,226-239,264-268
+  s_c776def3c98393::t_51f68a96461f89 5
+apps/bcsfuse/internal/zbcsfuse_internal/generated/card_management_pb2.py
+  s_c776def3c98393::t_efe6c80a926c45 1-47
+apps/bcsfuse/internal/zbcsfuse_internal/generated/card_management_pb2_grpc.py
+  s_c776def3c98393::t_22e030919c68d8 1-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a8ca5476b4dbb1cd5f1d593f4b2ca07043c67e71",
+  "prompts": {},
+  "sessions": {
+    "s_c776def3c98393": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254e2-451d-70c0-85fd-3d1d2af627ae",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0f3d2c69756f2e": 10,
+    "t_608e952e292789": 10,
+    "t_69403d02d5ed3d": 10,
+    "t_75ffb00d52b961": 10,
+    "t_93c4a21a6ecb06": 10,
+    "t_c69cff5c090974": 10,
+    "t_c7982d65108a3b": 10
+  }
+}
