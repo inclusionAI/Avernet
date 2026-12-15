@@ -1,0 +1,29 @@
+apps/bcs/scripts/e2e-test/a2a_story.py
+  s_5201ddc287ae8a::t_0644a0143cc69e 301,601-606
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fc3198fa3465a33294fd526fba39136c941c87e5",
+  "prompts": {},
+  "sessions": {
+    "s_5201ddc287ae8a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2657a-c7ec-7212-a05a-ffef42d4b7fc",
+        "model": "codex/gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0644a0143cc69e": 10,
+    "t_2b704204418d7b": 22,
+    "t_5fd68d3d5f289d": 22,
+    "t_6c63f29ddfff09": 22,
+    "t_6e77942be38e69": 22,
+    "t_b2cec56d821673": 22,
+    "t_fa4d6a9118aa85": 22,
+    "t_ffc0f3a581cfbf": 22
+  }
+}

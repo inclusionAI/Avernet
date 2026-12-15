@@ -1,0 +1,24 @@
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/implementation.md
+  h_059e888e5e4e82 113-128
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/spec.md
+  h_059e888e5e4e82 675,736
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 27,37-50
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collaboration_models.py
+  h_059e888e5e4e82 55
+apps/backend/src/agentclaw/community/core/task/context_collab/sql/2026_12_08_collaboration_dsl.sql
+  h_059e888e5e4e82 57,82-85
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_migration.py
+  h_059e888e5e4e82 120-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b9143fe9fc52fdf9bb0ab62be48db24852ee484d",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

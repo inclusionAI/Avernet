@@ -1,0 +1,88 @@
+.aci/metadata/bcnruntime.aci-metadata.yml
+  h_45bbed694cc8b0 1-4
+apps/agentclawscs/docker/bcnruntime/Dockerfile
+  h_45bbed694cc8b0 1-21
+apps/agentclawscs/docker/bcnruntime/README.md
+  h_45bbed694cc8b0 1-29
+apps/agentclawscs/docker/bcnruntime/nginx.conf
+  h_45bbed694cc8b0 1-44
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/health.sh
+  h_45bbed694cc8b0 1-7
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/preStop.sh
+  h_45bbed694cc8b0 1-75
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start.sh
+  h_45bbed694cc8b0 1-105
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/stop.sh
+  h_45bbed694cc8b0 1-3
+apps/agentclawscs/docker/bcnruntime/tests/test_lifecycle.py
+  h_45bbed694cc8b0 1-275
+apps/bcs-internal/.aci/bcnruntime-dev-deploy.aci.yml
+  h_45bbed694cc8b0 1-110
+apps/bcs-internal/.aci/bcnruntime-pre-deploy.aci.yml
+  h_45bbed694cc8b0 1-108
+apps/bcs-internal/.aci/bcnruntime-prod-deploy.aci.yml
+  h_45bbed694cc8b0 1-142
+apps/bcs-internal/Cargo.lock
+  h_45bbed694cc8b0 2681-2701
+apps/bcs-internal/Cargo.toml
+  h_45bbed694cc8b0 7
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/cell.rs
+  h_45bbed694cc8b0 136,210
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  h_45bbed694cc8b0 22-37,41,44-48
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/lib.rs
+  h_45bbed694cc8b0 1-174
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  h_45bbed694cc8b0 2-3
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_45bbed694cc8b0 16-17
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  h_45bbed694cc8b0 207-224,227-239,1103-1108,1111,1366-1368,1374
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/schema.rs
+  h_45bbed694cc8b0 162-163,194
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/lib.rs
+  h_45bbed694cc8b0 1-9,10-12,14-252,254-311,313-398
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_45bbed694cc8b0 2-3
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/Cargo.toml
+  h_45bbed694cc8b0 1-28
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/lib.rs
+  h_45bbed694cc8b0 1-541
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/main.rs
+  h_45bbed694cc8b0 1-13
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/shutdown.rs
+  h_45bbed694cc8b0 1-184
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  h_45bbed694cc8b0 24-34,36,38,40,42,44,46,50,53-64,114
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lib.rs
+  h_45bbed694cc8b0 1,4-6,15,22-36,141-389
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  h_45bbed694cc8b0 19,21
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  h_45bbed694cc8b0 2-3
+apps/bcs-internal/dist-configs/bcnruntime-dev.toml
+  h_45bbed694cc8b0 1-19
+apps/bcs-internal/dist-configs/bcnruntime-gray.toml
+  h_45bbed694cc8b0 1-22
+apps/bcs-internal/dist-configs/bcnruntime-local.toml
+  h_45bbed694cc8b0 1-3
+apps/bcs-internal/dist-configs/bcnruntime-pre.toml
+  h_45bbed694cc8b0 1-22
+apps/bcs-internal/dist-configs/bcnruntime-prod.toml
+  h_45bbed694cc8b0 1-22
+apps/bcs-internal/scripts/package-bcnruntime.sh
+  h_45bbed694cc8b0 1-13
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  h_45bbed694cc8b0 94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8ad0c53ace46a2f7eb9c8849f2311a337d649965",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

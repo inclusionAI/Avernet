@@ -1,0 +1,16 @@
+apps/frontend-nextgen/src/pages/Lab/Todos/TodoDetailPage.tsx
+  h_7d0b9a8bece088 2,17,40
+apps/frontend-nextgen/src/pages/Lab/Todos/components/useTodoDetailParticipants.ts
+  h_7d0b9a8bece088 1-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1e7bbf40d15d249c6c330031d6d25ba2695d04b3",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

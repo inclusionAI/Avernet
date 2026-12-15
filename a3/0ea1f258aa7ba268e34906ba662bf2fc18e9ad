@@ -1,0 +1,16 @@
+apps/frontend-nextgen/README.md
+  h_b601d8706f5d44 470-472
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBotIdentity.tsx
+  h_b601d8706f5d44 18-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a30ea1f258aa7ba268e34906ba662bf2fc18e9ad",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

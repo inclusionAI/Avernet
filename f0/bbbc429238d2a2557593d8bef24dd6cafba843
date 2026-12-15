@@ -1,0 +1,28 @@
+src/ecb/tests/infrastructure/task_benchmark/task_monitor/test_task_monitor_source.py
+  s_885ffb973587a3::t_7e8097c3600ec7 224-254
+  s_885ffb973587a3::t_76156aec3d9289 63-64,69-71,84-85,87,115-128,131-133,141-143,152-159,174-175,190,193,201-202,213-214,257-262,273
+  s_885ffb973587a3::t_dae32d51e9043d 151
+src/ecb/ecb/infrastructure/task_benchmark/task_monitor/source.py
+  s_885ffb973587a3::t_7e8097c3600ec7 239
+  s_885ffb973587a3::t_1bae31092da76a 47,102,113-114,130,132-138,140,143-189,192-193,226-230,248-251,253,255-270,274-277,280
+  s_885ffb973587a3::t_76156aec3d9289 190-191
+  s_885ffb973587a3::t_d6f0e751113904 238,240-241
+src/ecb/docs/task_benchmark/TASK_MONITOR.md
+  s_885ffb973587a3::t_7e8097c3600ec7 7,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f0bbbc429238d2a2557593d8bef24dd6cafba843",
+  "prompts": {},
+  "sessions": {
+    "s_885ffb973587a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17742-1085-7833-94e1-041d70172b63",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

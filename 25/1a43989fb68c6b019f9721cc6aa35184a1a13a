@@ -1,0 +1,14 @@
+apps/backend/src/agentclaw/corp/core/default_env_bot/eval_env_build_info.py
+  h_8cf115709f234f 33-38,100-107,146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "251a43989fb68c6b019f9721cc6aa35184a1a13a",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

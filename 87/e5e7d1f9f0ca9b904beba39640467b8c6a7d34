@@ -1,0 +1,14 @@
+apps/backend/tests/community/core/bot_management/aicoding/test_recycle_strategy.py
+  h_9d7cfd405752f5 309,311,318-332
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87e5e7d1f9f0ca9b904beba39640467b8c6a7d34",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

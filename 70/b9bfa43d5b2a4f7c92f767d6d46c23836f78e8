@@ -1,0 +1,19 @@
+submodules/avernet
+  s_30040872b250e2::t_aadcaf528ee0ec 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "70b9bfa43d5b2a4f7c92f767d6d46c23836f78e8",
+  "prompts": {},
+  "sessions": {
+    "s_30040872b250e2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_30040872b250e2",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

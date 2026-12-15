@@ -1,0 +1,23 @@
+singlebox/ci/tests/test_singlebox_startup_parallel.py
+  s_3ba3dd6bcd4d87::t_9f8284ca145984 278-343
+singlebox/modules/bcs_coverage.sh
+  s_3ba3dd6bcd4d87::t_8845ce99c87844 91-99
+singlebox/modules/bots.sh
+  s_3ba3dd6bcd4d87::t_3ee683fc5bbcdb 1468-1469,1746-1749,1922-1923
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0f85806ad68f1c94416d4d51285d4e058d205615",
+  "prompts": {},
+  "sessions": {
+    "s_3ba3dd6bcd4d87": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273b9-6495-73a1-8c85-35bfe3770a49",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

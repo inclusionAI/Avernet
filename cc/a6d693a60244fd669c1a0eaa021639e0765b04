@@ -1,0 +1,23 @@
+apps/backend/tests/community/core/space_knowledge/test_bot_knowledge_lifecycle.py
+  s_beda41716b791c::t_84cea9b362ac8e 326,423-424
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cca6d693a60244fd669c1a0eaa021639e0765b04",
+  "prompts": {},
+  "sessions": {
+    "s_beda41716b791c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a96-3e0a-79c2-87ae-59af5a50eb65",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_84cea9b362ac8e": 19,
+    "t_c7209afc5d87a3": 8
+  }
+}
