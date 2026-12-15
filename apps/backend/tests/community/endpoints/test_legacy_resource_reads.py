@@ -2,17 +2,12 @@
 
 import asyncio
 import threading
+from typing import Annotated
 
 import pytest
 
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import (
     CollaboratorLockService,
-)
-from agentclaw.community.core.devices.services.conn_info_builders.arca_builder import (
-    ArcaConnInfoBuilder,
-)
-from agentclaw.community.core.devices.services.conn_info_builders.baas_builder import (
-    BaasConnInfoBuilder,
 )
 from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -26,12 +21,15 @@ from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from agentclaw.community.di.modules.skill_center_module import (
     DeviceFilesystemDispatcher,
 )
+from agentclaw.community.plugin_api.http_client import QUALIFIER_BAAS, HttpClient
 from tests.community.factories.access import make_staff_user
 from tests.community.factories.bot_collaborator import make_bot, make_collaborator
 from tests.community.factories.devices import make_active_local_device
 from tests.community.framework.device_seams import (
     install_fake_filesystem_dispatcher,
+    install_fake_resolver,
 )
+from tests.community.framework.endpoint_helpers import http_envelope_response
 
 
 @pytest.fixture
@@ -298,7 +296,7 @@ class _RemoteFiles:
     ],
 )
 async def test_legacy_remote_file_roundtrip(
-    world, async_client, monkeypatch, entity, owner, actor, provider, device_id
+    world, async_client, entity, owner, actor, provider, device_id
 ):
     for user in {entity, owner, "u_collab"}:
         make_staff_user(world, user_id=user)
@@ -335,13 +333,32 @@ async def test_legacy_remote_file_roundtrip(
 
     calls = []
 
-    def build(self, record, user_id, *, device_uuid=None):
+    def ws_info(path, *, params, **kwargs):
         assert threading.get_ident() != loop_thread
-        calls.append((record.id, user_id))
-        return {"url": "http://test"}
+        calls.append((path, params["device_affinity"]))
+        return http_envelope_response(
+            {
+                "ws_url": "ws://localhost:8890/api/openclaw/ws",
+                "token": "test-token",
+                "target": "remote",
+                "expires_at": 0,
+            }
+        )
 
-    builder = ArcaConnInfoBuilder if provider == "arca" else BaasConnInfoBuilder
-    monkeypatch.setattr(builder, "build", build)
+    if provider == "arca":
+        # The community test DeviceService only supports local connections.
+        install_fake_resolver(
+            world,
+            provider=provider,
+            binding_id=binding,
+            conn_info={"sandbox_id": "sandbox", "url": "http://test"},
+            record_calls_to=calls,
+        )
+        target = "bot_test"
+    else:
+        world.get(Annotated[HttpClient, QUALIFIER_BAAS]).set_override("get", ws_info)
+        target = "/api/v1/bots/remote/ws-info"
+
     fs = _RemoteFiles()
     install_fake_filesystem_dispatcher(
         world, fs=fs, dispatcher_cls=DeviceFilesystemDispatcher
@@ -382,7 +399,7 @@ async def test_legacy_remote_file_roundtrip(
     assert not fs.files
     row = world.get(ResourceRepositoryProtocol).get_by_id(path.rsplit("/", 1)[1])
     assert row["status"] == "deleted"
-    assert calls == [(binding, owner)] + [(binding, entity)] * 5
+    assert calls == [(target, owner)] + [(target, entity)] * 5
 
 
 @pytest.mark.asyncio
