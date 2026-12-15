@@ -163,8 +163,10 @@ class AgentSwarmWorker(LifecycleBase):
         if self._maintenance_enabled():
             self._maintenance_task = asyncio.create_task(self._maintenance_loop())
             logger.info(
-                "[agentswarm][worker] maintenance reaper started interval=%ss worker_id=%s",
-                self._config.maintenance.reaper_interval_seconds, self._worker_id,
+                "[agentswarm][worker] maintenance reaper started interval=%ss "
+                "lock=%s worker_id=%s",
+                self._config.maintenance.reaper_interval_seconds,
+                "on" if self._cache is not None else "off", self._worker_id,
             )
 
     async def shutdown(self) -> None:
@@ -484,6 +486,10 @@ class AgentSwarmWorker(LifecycleBase):
         work: a busy lock skips this tick, and a cache outage sweeps unlocked
         — the behaviour before the lock existed — rather than leaving
         terminal runs uncleaned until the cache recovers.
+
+        Each tick logs one line saying which of those happened, under the
+        lock key, and a sweep that ran logs its start and its end, so the
+        log shows that a sweep only ever starts after its lock is held.
         """
         if self._cache is None:
             return await self._sweep_unlocked()
@@ -491,24 +497,61 @@ class AgentSwarmWorker(LifecycleBase):
         ttl = max(30, int(self._config.maintenance.reaper_interval_seconds))
         try:
             token = await run_blocking(self._cache.acquire_lock_strict, key, ttl)
-        except CacheLockInfrastructureError:
+        except CacheLockInfrastructureError as exc:
             logger.warning(
-                "[agentswarm][worker] reaper lock unavailable, sweeping "
-                "unlocked worker_id=%s", self._worker_id,
+                "[agentswarm][worker] reaper lock unavailable key=%s, sweeping "
+                "unlocked worker_id=%s: %s", key, self._worker_id, exc,
             )
-            return await self._sweep_unlocked()
+            return await self._logged_sweep(key, locked=False)
         if token is None:
+            logger.info(
+                "[agentswarm][worker] reaper lock held elsewhere key=%s, "
+                "skipping tick worker_id=%s", key, self._worker_id,
+            )
             return 0
+        logger.info(
+            "[agentswarm][worker] reaper lock acquired key=%s ttl=%ss "
+            "worker_id=%s", key, ttl, self._worker_id,
+        )
         try:
-            return await self._sweep_unlocked()
+            return await self._logged_sweep(key, locked=True)
         finally:
             try:
-                await run_blocking(self._cache.release_lock, key, token)
+                released = await run_blocking(self._cache.release_lock, key, token)
             except Exception:
                 logger.warning(
-                    "[agentswarm][worker] reaper lock release failed "
-                    "worker_id=%s", self._worker_id, exc_info=True,
+                    "[agentswarm][worker] reaper lock release failed key=%s "
+                    "worker_id=%s", key, self._worker_id, exc_info=True,
                 )
+            else:
+                if released:
+                    logger.info(
+                        "[agentswarm][worker] reaper lock released key=%s "
+                        "worker_id=%s", key, self._worker_id,
+                    )
+                else:
+                    # The lease expired mid-sweep (sweep outran the ttl) and
+                    # another worker may have swept alongside: harmless, as
+                    # every step is idempotent, but worth seeing.
+                    logger.warning(
+                        "[agentswarm][worker] reaper lock expired before "
+                        "release key=%s worker_id=%s", key, self._worker_id,
+                    )
+
+    async def _logged_sweep(self, key: str, *, locked: bool) -> int:
+        logger.info(
+            "[agentswarm][worker] reaper sweep started key=%s locked=%s "
+            "worker_id=%s", key, locked, self._worker_id,
+        )
+        started = time.monotonic()
+        acted = await self._sweep_unlocked()
+        logger.info(
+            "[agentswarm][worker] reaper sweep finished key=%s locked=%s "
+            "acted=%d elapsed_ms=%d worker_id=%s",
+            key, locked, acted, int((time.monotonic() - started) * 1000),
+            self._worker_id,
+        )
+        return acted
 
     async def _sweep_unlocked(self) -> int:
         page = 1

@@ -9,6 +9,7 @@ via runtime.offload.run_blocking), hand-fakes only — no MagicMock.
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 import uuid
 
@@ -533,10 +534,11 @@ class _LockCache:
     """Hand-fake CachePlugin lock surface: free, busy or down."""
 
     def __init__(self, *, busy: bool = False, down: bool = False,
-                 release_raises: bool = False) -> None:
+                 release_raises: bool = False, released: bool = True) -> None:
         self.busy = busy
         self.down = down
         self.release_raises = release_raises
+        self.release_result = released
         self.acquired: list[tuple[str, int]] = []
         self.released: list[tuple[str, str]] = []
 
@@ -550,7 +552,7 @@ class _LockCache:
         self.released.append((lock_key, lock_value))
         if self.release_raises:
             raise RuntimeError("release failed")
-        return True
+        return self.release_result
 
 
 class TestSweepLock:
@@ -615,3 +617,68 @@ class TestSweepLock:
         cache.release_lock(f"agentswarm:reaper:{get_current_env()}", held)
         assert asyncio.run(self._worker(env, cache)._sweep_once()) == 1
         assert env.runtime._factory.disposals == [str(run.run_id)]
+
+
+def _reaper_lines(caplog) -> list[str]:
+    return [
+        r.getMessage() for r in caplog.records
+        if "[agentswarm][worker] reaper" in r.getMessage()
+    ]
+
+
+class TestSweepLockLogging:
+    """One line per tick says what the lock did, under its key, and a sweep
+    that ran is bracketed by start/finish lines inside the held lock."""
+
+    def _worker(self, env, cache) -> AgentSwarmWorker:
+        return TestSweepLock()._worker(env, cache)
+
+    def _env(self, db):
+        return TestSweepLock()._env(db)
+
+    def test_sweep_runs_only_between_acquire_and_release(self, db, caplog):
+        env, _run = self._env(db)
+        key = f"agentswarm:reaper:{get_current_env()}"
+
+        with caplog.at_level(logging.INFO, logger="agentswarm"):
+            asyncio.run(self._worker(env, _LockCache())._sweep_once())
+
+        lines = _reaper_lines(caplog)
+        assert [line.split(" key=")[0] for line in lines] == [
+            "[agentswarm][worker] reaper lock acquired",
+            "[agentswarm][worker] reaper sweep started",
+            "[agentswarm][worker] reaper sweep finished",
+            "[agentswarm][worker] reaper lock released",
+        ]
+        assert all(f"key={key}" in line for line in lines)
+        assert "locked=True acted=1" in lines[2]
+
+    def test_busy_lock_logs_the_skip_and_no_sweep(self, db, caplog):
+        env, _run = self._env(db)
+
+        with caplog.at_level(logging.INFO, logger="agentswarm"):
+            asyncio.run(self._worker(env, _LockCache(busy=True))._sweep_once())
+
+        lines = _reaper_lines(caplog)
+        assert len(lines) == 1
+        assert "reaper lock held elsewhere" in lines[0]
+
+    def test_outage_logs_an_unlocked_sweep(self, db, caplog):
+        env, _run = self._env(db)
+
+        with caplog.at_level(logging.INFO, logger="agentswarm"):
+            asyncio.run(self._worker(env, _LockCache(down=True))._sweep_once())
+
+        lines = _reaper_lines(caplog)
+        assert "reaper lock unavailable" in lines[0]
+        assert "locked=False" in lines[1] and "sweep started" in lines[1]
+
+    def test_expired_lease_is_reported_at_release(self, db, caplog):
+        env, _run = self._env(db)
+
+        with caplog.at_level(logging.INFO, logger="agentswarm"):
+            asyncio.run(
+                self._worker(env, _LockCache(released=False))._sweep_once()
+            )
+
+        assert "reaper lock expired before release" in _reaper_lines(caplog)[-1]
