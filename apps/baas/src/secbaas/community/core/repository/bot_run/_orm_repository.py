@@ -73,18 +73,23 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
         return record
 
     @with_orm_session
-    def update_status(self, run_id: str, status: str) -> None:
+    def update_status(self, run_id: str, status: str) -> bool:
         log.info("update_status: run_id=%s, status=%s", run_id, status)
         from sqlalchemy import func
 
-        self._session.query(BotRunModel).filter(
-            BotRunModel.run_id == run_id,
-            BotRunModel.status.in_(("PENDING", "RUNNING")),
-        ).update(
-            {"status": status, "error_code": None, "gmt_modified": func.now()},
-            synchronize_session=False,
+        updated = (
+            self._session.query(BotRunModel)
+            .filter(
+                BotRunModel.run_id == run_id,
+                BotRunModel.status.in_(("PENDING", "RUNNING")),
+            )
+            .update(
+                {"status": status, "error_code": None, "gmt_modified": func.now()},
+                synchronize_session=False,
+            )
         )
-        log.info("[bot-run:update_status] result: done")
+        log.info("[bot-run:update_status] result: updated=%s", updated)
+        return updated > 0
 
     @with_orm_session
     def update_result(

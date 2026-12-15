@@ -152,7 +152,8 @@ class TestGetByRunId:
 
 class TestUpdateStatus:
     def test_update_to_completed(self, repository, mock_session):
-        repository.update_status("run-001", "COMPLETED")
+        mock_session.query.return_value.filter.return_value.update.return_value = 1
+        assert repository.update_status("run-001", "COMPLETED") is True
 
         mock_session.query.return_value.filter.return_value.update.assert_called_once()
         call_kwargs = (
@@ -163,7 +164,8 @@ class TestUpdateStatus:
         assert "gmt_modified" in update_dict
 
     def test_update_to_failed(self, repository, mock_session):
-        repository.update_status("run-002", "FAILED")
+        mock_session.query.return_value.filter.return_value.update.return_value = 1
+        assert repository.update_status("run-002", "FAILED") is True
 
         call_kwargs = (
             mock_session.query.return_value.filter.return_value.update.call_args
@@ -172,7 +174,8 @@ class TestUpdateStatus:
         assert update_dict["status"] == "FAILED"
 
     def test_update_to_running(self, repository, mock_session):
-        repository.update_status("run-003", "RUNNING")
+        mock_session.query.return_value.filter.return_value.update.return_value = 1
+        assert repository.update_status("run-003", "RUNNING") is True
 
         call_kwargs = (
             mock_session.query.return_value.filter.return_value.update.call_args

@@ -239,7 +239,7 @@
     "core/service/bot_run/_claw_service.py::ClawBotService.send_message": 68,
     "core/service/bot_run/_claw_service.py::ClawBotService.send_message_stream": 54,
     "core/service/bot_run/_executor.py::BotRunRequestExecutor._do_send_stream": 181,
-    "core/service/bot_run/_executor.py::BotRunRequestExecutor.execute": 130,
+    "core/service/bot_run/_executor.py::BotRunRequestExecutor.execute": 128,
     "core/service/bot_run/_queue_task_message_dispatcher.py::QueueTaskMessageDispatcher._poll_chunks": 124,
     "core/service/bot_run/_runner.py::BotRunner._caller_dispatch": 64,
     "core/service/bot_run/_runner.py::BotRunner._caller_stream": 69,

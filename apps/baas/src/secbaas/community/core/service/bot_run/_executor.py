@@ -313,11 +313,7 @@ class BotRunRequestExecutor:
         )
         request_type = metadata.get("request_type", "chat")
         stream = metadata.get("stream", "false") == "true"
-        timeout_sec = (
-            metadata.get("timeout")
-            if metadata.get("timeout")
-            else queue_meta.get("timeout")
-        )
+        timeout_sec = metadata.get("timeout") or queue_meta.get("timeout")
         chat_metadata = build_chat_metadata(
             metadata, run.run_id, self._eval_session_log
         )
@@ -343,7 +339,9 @@ class BotRunRequestExecutor:
             return
 
         # 客户端可见性：进入执行即置 baas_bot_run RUNNING（低频，仅一次）。
-        self._repo.update_status(run.run_id, "RUNNING")
+        if not self._repo.update_status(run.run_id, "RUNNING"):
+            # An abort/terminal result may have won during binding resolution.
+            return
 
         bot_service = self._bot_service_selector.select(binding_info)
         resolved_bot_id = resolve_bot_id(run.bot_id, binding_info)

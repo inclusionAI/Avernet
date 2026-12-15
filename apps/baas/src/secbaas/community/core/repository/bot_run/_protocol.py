@@ -49,8 +49,12 @@ class BotRunRepository(Protocol):
         """
         ...
 
-    def update_status(self, run_id: str, status: str) -> None:
-        """更新运行状态
+    def update_status(self, run_id: str, status: str) -> bool:
+        """Atomically update a PENDING/RUNNING run; return whether it matched.
+
+        Terminal or missing runs return False and remain unchanged. Execution
+        callers must check the outcome before contacting the engine. RUNNING
+        remains eligible for queue recovery of an interrupted attempt.
 
         Args:
             run_id: 运行ID
