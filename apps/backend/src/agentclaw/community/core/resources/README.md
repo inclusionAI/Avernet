@@ -37,9 +37,14 @@ Upload signatures here flow up to api/resources routes — the kw-only (data, fi
 
 A numeric ID is global. Detail, preview and download therefore check the same
 Bot permission as list, without an edit lock. The legacy service additionally
-matches the row's `bolt_id` and workspace entity before returning it. The
-entity comes from upload metadata, falling back to `user_id` for older rows
-and per-user default Bots. Missing, mismatched and deleted rows return 404.
+matches the row's `bolt_id` and workspace entity before returning it.
+Upload metadata takes precedence. Without it, a non-default Bot's `entity_id`
+or `owner_id` identifies the workspace because `user_id` may identify the
+collaborator who created the row.
+Default Bots and rows without a Bot record fall back to the row's `user_id`.
+Missing rows, workspace mismatches and deleted files return 404. Deleted links
+remain readable with status `deleted`. Legacy deletion uses the same lookup
+and resolves a device only for files.
 
 ### Desktop link management
 

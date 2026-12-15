@@ -2,19 +2,23 @@
 
 import pytest
 
+from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import (
+    CollaboratorLockService,
+)
 from agentclaw.community.core.repository.protocols.platform import (
     ResourceRepositoryProtocol,
 )
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from tests.community.factories.access import make_staff_user
 from tests.community.factories.bot_collaborator import make_bot, make_collaborator
+from tests.community.factories.devices import make_active_local_device
 
 
 @pytest.fixture
 def resource_path(world):
     for user in ("u_owner", "u_collab", "outsider"):
         make_staff_user(world, user_id=user)
-    make_bot(world)
+    make_bot(world, binding_id=make_active_local_device(world))
     make_bot(world, bot_id="other", owner_id="outsider")
     make_collaborator(world)
     row = world.get(ResourceRepositoryProtocol).create(
@@ -113,11 +117,15 @@ async def test_default_bot_rows_without_workspace_metadata_are_owner_scoped(
             "bolt_id": "default",
         }
     )
-    for actor, status in (("owner", 200), ("other", 404)):
+    for actor, extra, status in (
+        ("owner", {}, 200),
+        ("other", {}, 404),
+        ("other", {"entity_id": "owner"}, 403),
+    ):
         response = await async_client.get(
             f"/api/resources/{row['id']}",
             headers={"x-user-id": actor},
-            params={"engine_type": "openclaw"},
+            params={"engine_type": "openclaw", **extra},
         )
         assert response.status_code == status
 
@@ -151,3 +159,92 @@ async def test_deleted_link_detail_preserves_deleted_status_contract(
     )
     assert resp.status_code == 200
     assert resp.json()["data"]["status"] == "deleted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kind, payload",
+    [
+        ("url", {"name": "Guide", "url": "https://example.com/guide"}),
+        ("node", {"name": "Dataset", "node_address": "ipfs://dataset"}),
+        (
+            "links",
+            {"links": {"dima": [{"name": "Task", "url": "https://example.com/task"}]}},
+        ),
+    ],
+)
+@pytest.mark.parametrize("deleter", ["u_owner", "u_collab"])
+async def test_collaborator_created_resource_workspace(
+    world, async_client, kind, payload, deleter
+):
+    for user in ("u_owner", "u_collab", "outsider"):
+        make_staff_user(world, user_id=user)
+    make_bot(world)
+    make_collaborator(world)
+    locks = world.get(CollaboratorLockService)
+    locks.acquire_lock("bot_test", "u_owner", "u_collab")
+    params = {"bot_id": "bot_test"}
+    created = await async_client.post(
+        f"/api/resources/{kind}",
+        headers={"x-user-id": "u_collab"},
+        params=params,
+        json=payload,
+    )
+    assert created.status_code == 200, created.text
+    data = created.json()["data"]
+    resource_id = str((data[0] if kind == "links" else data)["id"])
+    repo = world.get(ResourceRepositoryProtocol)
+    row = repo.get_by_id(resource_id)
+    assert row["user_id"] == "u_collab"
+    assert row["bolt_id"] == "bot_test"
+    assert not (row.get("metadata") or {}).get("entity_id")
+    locks.release_lock("bot_test", "u_owner", "u_collab")
+
+    path = f"/api/resources/{resource_id}"
+    for actor in ("u_owner", "u_collab"):
+        headers = {"x-user-id": actor}
+        for extra, expected in (
+            ({}, 200),
+            ({"entity_id": "u_owner"}, 200),
+            ({"entity_id": "outsider"}, 404),
+        ):
+            response = await async_client.get(
+                path, headers=headers, params={**params, **extra}
+            )
+            assert response.status_code == expected, response.text
+    denied = await async_client.get(
+        path, headers={"x-user-id": "outsider"}, params=params
+    )
+    assert denied.status_code in (403, 404)
+
+    denied_delete = await async_client.delete(
+        path, headers={"x-user-id": "outsider"}, params={"default_bot_id": "bot_test"}
+    )
+    assert denied_delete.status_code in (403, 404)
+
+    locks.acquire_lock("bot_test", "u_owner", deleter)
+    mismatch = await async_client.delete(
+        path, headers={"x-user-id": deleter}, params={**params, "entity_id": "outsider"}
+    )
+    assert mismatch.status_code == 404
+    assert repo.get_by_id(resource_id)["status"] == "active"
+    deleted = await async_client.delete(
+        path, headers={"x-user-id": deleter}, params=params
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert repo.get_by_id(resource_id)["status"] == "deleted"
+
+
+@pytest.mark.asyncio
+async def test_legacy_file_delete_uses_bound_device(world, async_client, resource_path):
+    world.get(CollaboratorLockService).acquire_lock("bot_test", "u_owner", "u_owner")
+    response = await async_client.delete(
+        resource_path,
+        headers={"x-user-id": "u_owner"},
+        params={"bot_id": "bot_test", "entity_id": "u_owner"},
+    )
+    assert response.status_code == 200, response.text
+    row = world.get(ResourceRepositoryProtocol).get_by_id(
+        resource_path.rsplit("/", 1)[1]
+    )
+    assert row["status"] == "deleted"

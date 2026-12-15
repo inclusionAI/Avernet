@@ -624,11 +624,21 @@ class ResourceService:
             and item.get("resource_type") == ResourceType.FILE
         ):
             return None
-        if item.get("bolt_id") != (self._bot_id or "default"):
+        effective_bot_id = self._bot_id or "default"
+        if item.get("bolt_id") != effective_bot_id:
             return None
-        # File uploads record the workspace entity separately from the uploader.
-        # Older rows (including per-user default Bots) only carry the owner.
-        entity_id = (item.get("metadata") or {}).get("entity_id") or item.get("user_id")
+        entity_id = (item.get("metadata") or {}).get("entity_id")
+        if not entity_id:
+            # URL, Node and Link rows can name the collaborator who created them.
+            # The shared default Bot has no unique workspace to look up.
+            bot = None
+            if effective_bot_id != "default" and self._bot_repo is not None:
+                bot = self._bot_repo.get_by_id(effective_bot_id)
+            entity_id = (
+                (bot.get("entity_id") or bot.get("owner_id"))
+                if bot is not None
+                else item.get("user_id")
+            )
         if not entity_id or entity_id != self._entity_id:
             return None
         return Resource(**item)

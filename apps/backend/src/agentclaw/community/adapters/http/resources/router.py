@@ -561,14 +561,28 @@ async def update_link_resource(
 # ---- Legacy endpoints (backward compatibility — remove after frontend migration) ----
 
 
+def _legacy_resource_permission_owner(
+    entity_id: str | None = Query(None),
+    ctx: RequestContext = Depends(get_request_context),
+    bot_repo: BotRepository = Injected(BotRepository),
+) -> str | None:
+    # An explicit workspace selector does not identify the Bot's owner.
+    # Preserve the interceptor's normal lookup for omitted selectors.
+    if not entity_id or ctx.bot_id == "default":
+        return entity_id
+    bot = bot_repo.get_by_id(ctx.bot_id)
+    return bot.get("owner_id") if bot else entity_id
+
+
 @router.get("/{resource_id}", response_model=ResourceDetailResponse)
 @with_interceptors(
     CollaboratorPermissionInterceptor(
-        bot_id="$ctx.bot_id", owner_id="$entity_id", persist_audit_log=False
+        bot_id="$ctx.bot_id", owner_id="$permission_owner", persist_audit_log=False
     )
 )
 async def get_resource(
     resource_id: str,
+    permission_owner: str | None = Depends(_legacy_resource_permission_owner),
     entity_id: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
     bot_id: Optional[str] = Query(None),
@@ -588,12 +602,15 @@ async def get_resource(
 
 
 @router.delete("/{resource_id}", response_model=ResourceDeleteResponse)
-@with_interceptors(CollaboratorPermissionInterceptor(
-    bot_id="$bot_id",
-    owner_id="$entity_id",
-))
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$ctx.bot_id",
+        owner_id="$permission_owner",
+    )
+)
 async def delete_resource(
     resource_id: str,
+    permission_owner: str | None = Depends(_legacy_resource_permission_owner),
     entity_id: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
     bot_id: Optional[str] = Query(None),
@@ -611,10 +628,6 @@ async def delete_resource(
     logger.info(f"[resources.delete_resource] user_id={effective_user_id}, resource_id={resource_id}")
 
     eid, ebid, eeng, eetype = _get_path_params(ctx, entity_id, entity_type, bot_id, engine_type, bot_repo=bot_repo)
-    device_provider, sandbox_id = device_info_lookup.get_device_info(ebid, effective_user_id, bot_repo)
-    ctx_dev = resolver.resolve_for_bot(ebid, effective_user_id)
-    device_fs = device_fs_dispatcher.dispatch(ctx_dev)
-
     legacy_svc = get_legacy_resource_service(resource_repo, bot_repo, path_factory=path_factory, entity_id=eid, bot_id=ebid, engine_type=eeng, entity_type=eetype)
     resource = legacy_svc.get_resource(resource_id)
     if not resource:
@@ -625,7 +638,19 @@ async def delete_resource(
         and hasattr(resource, "link_type") and resource.link_type == "yuque"
     )
 
-    success = legacy_svc.delete_resource(resource_id, device_provider=device_provider, sandbox_id=sandbox_id, device_fs=device_fs)
+    if resource.is_file:
+        device_provider, sandbox_id = device_info_lookup.get_device_info(
+            ebid, effective_user_id, bot_repo
+        )
+        ctx_dev = resolver.resolve_for_bot(ebid, effective_user_id)
+        success = legacy_svc.delete_resource(
+            resource_id,
+            device_provider=device_provider,
+            sandbox_id=sandbox_id,
+            device_fs=device_fs_dispatcher.dispatch(ctx_dev),
+        )
+    else:
+        success = legacy_svc.delete_resource(resource_id)
     if not success:
         raise HTTPException(status_code=500, detail="Failed to delete resource")
 
