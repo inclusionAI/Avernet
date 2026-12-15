@@ -235,7 +235,7 @@ def test_live_search_archive(resource_workspace, sim_api, resource_registry, e2e
 
 @e2e_case(
     id="BACKEND-LEGACY-RESOURCES-008", suite="backend-legacy-resources",
-    layer="simulator", state="draft",
+    layer="simulator", state="ready",
     covers=["POST /api/resources/folder", "POST /api/resources/file", "GET /api/resources/{}/download",
             "GET /api/resources/{}/preview", "GET /api/resources/{}", "DELETE /api/resources/{}"],
     summary="Create legacy folder and file IDs, reconcile parent path, bytes and deleted handles",
