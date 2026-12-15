@@ -408,6 +408,153 @@ describe('mapWorkOrderDto', () => {
   });
 });
 
+describe('mapWorkOrderDto · 好友申请驳回理由透出', () => {
+  // 真实列表/详情 payload：content 为 JSON 对象，理由在 review_remark 内；工单顶层同时有 review_remark。
+  const friendRejectedDto = (overrides: BackendUnknownRecord = {}): BackendUnknownRecord => ({
+    item_id: 'NOTIFICATION_50001',
+    item_type: 'NOTICE',
+    work_order_id: 40001,
+    notification_id: 50001,
+    notification_category: 'NOTICE',
+    biz_type: 'BOT_FRIEND',
+    biz_id: 'bot-1',
+    event_type: 'BOT2BOT_FRIEND_REVIEWED',
+    title: 'Bot 好友申请未通过',
+    summary: '你的 Bot 好友申请未通过。',
+    content: { text: '你的 Bot 好友申请未通过。', review_remark: '暂不接受外部 Bot 好友申请' },
+    review_remark: '暂不接受外部 Bot 好友申请',
+    status: 'REJECTED',
+    is_read: false,
+    ...overrides,
+  });
+
+  it('AC-1 被拒通知正文为「…未通过。拒绝原因：<理由>」（HUMAN2BOT / BOT2BOT 同形态）', () => {
+    for (const eventType of ['HUMAN2BOT_FRIEND_REVIEWED', 'BOT2BOT_FRIEND_REVIEWED']) {
+      const { item } = mapWorkOrderDto(friendRejectedDto({ event_type: eventType }));
+      // 列表行与详情抽屉共用 item.content，同一文案两处生效。
+      expect(item.content).toBe('你的 Bot 好友申请未通过。拒绝原因：暂不接受外部 Bot 好友申请');
+    }
+  });
+
+  it('AC-2 存量通知 content 未携带 review_remark 时回退工单顶层字段', () => {
+    const { item } = mapWorkOrderDto(
+      friendRejectedDto({
+        content: '你的 Bot 好友申请未通过。',
+        review_remark: '历史驳回理由',
+      }),
+    );
+    expect(item.content).toBe('你的 Bot 好友申请未通过。拒绝原因：历史驳回理由');
+  });
+
+  it('AC-2 更早的存量通知 content 只存理由文本时还原标准驳回模板', () => {
+    const { item } = mapWorkOrderDto(
+      friendRejectedDto({
+        content: '历史驳回理由',
+        summary: '历史驳回理由',
+        review_remark: undefined,
+      }),
+    );
+    expect(item.content).toBe('你的 Bot 好友申请未通过。拒绝原因：历史驳回理由');
+  });
+
+  it('AC-2 旧版固定正文（缺句号等近似文案）不被误当成理由', () => {
+    const { item } = mapWorkOrderDto(
+      friendRejectedDto({
+        content: '你的 Bot 好友申请未通过',
+        summary: '你的 Bot 好友申请未通过',
+        review_remark: undefined,
+      }),
+    );
+    expect(item.content).toBe('你的 Bot 好友申请未通过');
+  });
+
+  it('AC-2 通知详情 VO（work_order_status + 纯理由 content，无顶层 review_remark）同样透出理由', () => {
+    // 真实通知详情（GET /work-order-notifications/{id}）payload：无 item_type/status，
+    // 状态字段为 work_order_status，且不返回工单顶层 review_remark；更早存量 content 只存理由文本。
+    const { item } = mapWorkOrderDto({
+      notification_id: 30,
+      work_order_id: 16,
+      notification_category: 'NOTICE',
+      event_type: 'HUMAN2BOT_FRIEND_REVIEWED',
+      title: '人机好友申请未通过',
+      content: '历史驳回理由',
+      is_read: true,
+      work_order_status: 'REJECTED',
+      can_approve: false,
+      biz_type: 'BOT_FRIEND',
+      biz_id: '8',
+    });
+    expect(item.itemType).toBe('NOTIFICATION');
+    expect(item.status).toBe('REJECTED');
+    expect(item.content).toBe('你的 Bot 好友申请未通过。拒绝原因：历史驳回理由');
+    expect(item.contentRaw).toBeUndefined();
+  });
+
+  it('AC-3 通过（APPROVED）通知不拼「拒绝原因」', () => {
+    const { item } = mapWorkOrderDto(
+      friendRejectedDto({
+        title: 'Bot 好友申请已通过',
+        summary: '你的 Bot 好友申请已通过。',
+        content: { text: '你的 Bot 好友申请已通过。', review_remark: '复核通过' },
+        review_remark: '复核通过',
+        status: 'APPROVED',
+      }),
+    );
+    expect(item.content).toBe('你的 Bot 好友申请已通过。');
+    expect(item.content).not.toContain('拒绝原因');
+  });
+
+  it('AC-4 「我发起的」审批详情（APPROVAL）正文不拼理由，避免与审批意见行重复', () => {
+    const { item } = mapWorkOrderDto(
+      friendRejectedDto({
+        item_id: 'WORK_ORDER_40001',
+        item_type: 'APPROVAL',
+        notification_category: 'APPROVAL',
+        event_type: 'BOT2BOT_FRIEND_APPLIED',
+        title: 'Bot 好友申请待审批',
+        summary: 'Bot 好友申请未通过。',
+        content: { text: 'Bot 好友申请未通过。', review_remark: '暂不接受外部 Bot 好友申请' },
+      }),
+    );
+    expect(item.itemType).toBe('APPROVAL');
+    expect(item.content).toBe('Bot 好友申请未通过。');
+    expect(item.reviewRemark).toBe('暂不接受外部 Bot 好友申请');
+  });
+
+  it('正文已含「拒绝原因：」时不重复拼接', () => {
+    const { item } = mapWorkOrderDto(
+      friendRejectedDto({
+        summary: '你的 Bot 好友申请未通过。拒绝原因：暂不接受外部 Bot 好友申请',
+        content: {
+          text: '你的 Bot 好友申请未通过。拒绝原因：暂不接受外部 Bot 好友申请',
+          review_remark: '暂不接受外部 Bot 好友申请',
+        },
+      }),
+    );
+    expect(item.content).toBe('你的 Bot 好友申请未通过。拒绝原因：暂不接受外部 Bot 好友申请');
+  });
+
+  it('空间加入等非好友申请驳回通知不被改写（模板理由已由后端拼好）', () => {
+    const { item } = mapWorkOrderDto({
+      item_id: 'NOTIFICATION_60001',
+      item_type: 'NOTICE',
+      notification_id: 60001,
+      work_order_id: 50001,
+      notification_category: 'NOTICE',
+      biz_type: 'SPACE_JOIN',
+      biz_id: 'space-1',
+      event_type: 'SPACE_JOIN_REVIEWED',
+      title: '空间加入申请未通过',
+      summary: '你加入空间「风控团队」的申请未通过。拒绝原因：本期名额已满',
+      content: { legacy_value: '你加入空间「风控团队」的申请未通过。拒绝原因：本期名额已满' },
+      review_remark: '本期名额已满',
+      status: 'REJECTED',
+      is_read: false,
+    });
+    expect(item.content).toBe('你加入空间「风控团队」的申请未通过。拒绝原因：本期名额已满');
+  });
+});
+
 describe('mapSpaceDto', () => {
   it('maps a team space with admin role', () => {
     const { item } = mapSpaceDto(spaceDto);

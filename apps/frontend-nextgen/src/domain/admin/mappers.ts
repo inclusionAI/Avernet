@@ -26,6 +26,13 @@ const asBool = (value: unknown) => (typeof value === 'boolean' ? value : undefin
 
 const UNKNOWN_SUFFIX = 'UNKNOWN' as const;
 
+/** 好友申请/空间加入等驳回模板共用的理由前缀。 */
+const REJECT_REASON_PREFIX = '拒绝原因：';
+/** 好友申请被拒通知的统一正文开头（HUMAN2BOT / BOT2BOT 模板一致）。 */
+const FRIEND_REJECT_BASE = '你的 Bot 好友申请未通过。';
+/** 好友申请被拒通知的 event_type；空间加入/共同编辑类模板已由后端拼好理由，不在此列。 */
+const FRIEND_REVIEWED_EVENT_TYPES = new Set(['HUMAN2BOT_FRIEND_REVIEWED', 'BOT2BOT_FRIEND_REVIEWED']);
+
 /**
  * 工单详情 content 为结构化对象（SPACE_JOIN 形态：space_id/space_name/applicant_user_id/
  * applicant_name/reason）；列表/通知 content 已是字符串，原样透传不走此处。
@@ -70,6 +77,31 @@ function synthesizeContentDisplay(contentObj: BackendUnknownRecord): string {
   const spaceName = asString(contentObj.space_name);
   if (spaceName) return `申请加入空间「${spaceName}」`;
   return asString(contentObj.reason) ?? '';
+}
+
+/**
+ * 被拒通知正文合成：后端好友申请驳回通知的 content 形如
+ * `{ text: "你的 Bot 好友申请未通过。", review_remark: "<理由>" }`，理由未嵌进 text，
+ * 与空间加入/共同编辑类驳回模板（…未通过。拒绝原因：<理由>）形态不一致。此处对齐既有模板。
+ *
+ * 兼容两类存量：content 对象无 review_remark（回退工单顶层 review_remark）；更早的通知
+ * content 只持久化了理由文本本身（用统一正文开头还原「…未通过。拒绝原因：<理由>」）。
+ * 正文已含「拒绝原因：」时直接返回，避免重复拼接。
+ */
+function withRejectReason(base: string, rejectRemark: string | undefined): string {
+  if (!rejectRemark || base.includes(REJECT_REASON_PREFIX)) return base;
+  const head = base.trim() === rejectRemark ? FRIEND_REJECT_BASE : base;
+  return `${head}${REJECT_REASON_PREFIX}${rejectRemark}`;
+}
+
+/** 识别后端好友申请通知的固定正文（含历史文案），避免把固定文案误当成理由。 */
+function looksLikeFriendReviewCopy(text: string): boolean {
+  return (
+    text.startsWith('你的 Bot 好友申请') ||
+    text.startsWith('Bot 好友申请') ||
+    text.startsWith('人机好友申请') ||
+    text.includes('好友申请未通过')
+  );
 }
 
 function spaceTypeFrom(dto: BackendUnknownRecord): SpaceType {
@@ -192,19 +224,38 @@ export function mapWorkOrderDto(dto: BackendUnknownRecord): { item: WorkOrder; w
       : contentObj
       ? synthesizeContentDisplay(contentObj)
       : '';
-  // { text } 是消息正文信封，应按纯文本展示；其他结构化对象仍保留 JSON 详情。
-  const contentRaw = contentObj && !asString(contentObj.text) ? JSON.stringify(contentObj, null, 2) : undefined;
   // 列表/详情均有顶层 summary（与 content 同级，后端合成好的展示文案）：有则优先，替代 content.legacy_value。
   const summary = asString(dto.summary);
   // 好友申请被拒通知（HUMAN2BOT/BOT2BOT_FRIEND_REVIEWED）：后端 content 形如
   // { text: "你的 Bot 好友申请未通过。", review_remark: "<理由>" }，与空间加入/共同编辑类
   // 驳回模板不同，理由未嵌进 text。此处对齐既有模板形态（拒绝原因内嵌正文一句话），
   // 在展示层合成，存量已驳回通知（content 已持久化 review_remark）同样生效。
+  // 理由来源依次回退：content.review_remark → 工单顶层 review_remark → 更早存量通知
+  // 仅持久化了理由文本的字符串 content（通知详情 VO 无顶层 review_remark 时也能还原）。
+  // 仅限好友申请被拒的通知事件；空间加入/共同编辑类正文已由后端拼好，避免跨模板误改。
   // 仅通知类条目：「我发起的」详情（APPROVAL）dl 区已有「审批意见」，避免正文重复展示。
   // 仅 REJECTED：APPROVED 时 owner 意见并非「拒绝原因」，拼上会语义错误。
-  const rejectRemark =
-    itemType === 'NOTIFICATION' && status === 'REJECTED' && contentObj
-      ? asString(contentObj.review_remark)
+  const isFriendRejectedNotice =
+    itemType === 'NOTIFICATION' &&
+    status === 'REJECTED' &&
+    !!eventType &&
+    FRIEND_REVIEWED_EVENT_TYPES.has(eventType);
+  const legacyRawReason =
+    isFriendRejectedNotice &&
+    typeof rawContent === 'string' &&
+    rawContent.trim() !== FRIEND_REJECT_BASE &&
+    !looksLikeFriendReviewCopy(rawContent) &&
+    !rawContent.includes(REJECT_REASON_PREFIX)
+      ? asString(rawContent)
+      : undefined;
+  const rejectRemark = isFriendRejectedNotice
+    ? asString(contentObj?.review_remark) ?? asString(dto.review_remark) ?? legacyRawReason
+    : undefined;
+  // { text } 是消息正文信封，应按纯文本展示；其他结构化对象仍保留 JSON 详情。
+  // 已能合成被拒正文时优先展示合成文案，避免退化成 JSON。
+  const contentRaw =
+    contentObj && !asString(contentObj.text) && !rejectRemark
+      ? JSON.stringify(contentObj, null, 2)
       : undefined;
   // apply_reason / applicant_* 在详情里藏在 content 内，在列表里位于顶层；顶层优先、对象兜底。
   const applyReason = asString(dto.apply_reason) ?? (contentObj ? asString(contentObj.reason) : undefined);
@@ -243,9 +294,7 @@ export function mapWorkOrderDto(dto: BackendUnknownRecord): { item: WorkOrder; w
     title: asString(dto.title) ?? '',
     // content 取「summary ?? contentDisplay」后仍不含被拒理由（summary 由后端合成、只取
     // content.text），rejectRemark 场景须在最终展示文案上拼接才能透出。
-    content: rejectRemark
-      ? `${summary ?? contentDisplay}拒绝原因：${rejectRemark}`
-      : summary ?? contentDisplay,
+    content: withRejectReason(summary ?? contentDisplay, rejectRemark),
     contentRaw,
     sessionUrl,
     bbsTarget,
