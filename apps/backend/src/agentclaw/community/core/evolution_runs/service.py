@@ -176,7 +176,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         if (
             row["state"] != "completed"
             or bot.mcp_owner_id != operator
-            or p["bot"] != _assignment_bot(bot)
+            or _assignment_bot(BotRef(**p["bot"])) != _assignment_bot(bot)
             or candidate.get("revision") != body.revision
             or p["parent"] != body.expected_parent
             or p.get("verdict") not in {"improved", "not_improved"}
