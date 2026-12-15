@@ -45,7 +45,7 @@ export function hardeningView(task: EvolveTask, canOperate: boolean) {
     : awaiting || waiting ? (canOperate ? '待你确认' : '待确认') : '执行中'
   const states = hardeningSteps.map((_, i): State => i === index ? active : i > index ? '未开始'
     : i === 2 && !questions.length ? '无需交互' : '已完成')
-  return { states, index, diagnosis, current, core, questions }
+  return { states, index, progress, diagnosis, current, core, questions }
 }
 
 function StepSection({ position, state, outcome, children }: {
@@ -105,7 +105,7 @@ export default function HardeningTimeline({ task, canOperate, onUpdated, renderR
   controls: ReactNode
   versionStatus?: ReactNode
 }) {
-  const { states, index, diagnosis, current, core, questions } = hardeningView(task, canOperate)
+  const { states, index, progress, diagnosis, current, core, questions } = hardeningView(task, canOperate)
   const target = task.config.targetSkill as {
     name?: string; ownerUserId?: string; baseline?: { versionNo?: number; sha256?: string }
     candidate?: { artifact?: unknown }
@@ -128,13 +128,13 @@ export default function HardeningTimeline({ task, canOperate, onUpdated, renderR
       {Boolean(task.config.reference_materials) && <TaskReferenceMaterialsDetail key={task.task_id} taskId={task.task_id} />}
     </>,
     summary ? <p className="whitespace-pre-wrap break-words">{summary}</p>
-      : index === 1 && states[1] === '执行中' ? (core?.hardeningProgress ? '正在检查 Skill 内容与执行边界。' : '等待加固运行时上报诊断进度。')
+      : index === 1 && states[1] === '执行中' ? (progress ? '正在检查 Skill 内容与执行边界。' : '等待加固运行时上报诊断进度。')
       : index > 1 ? (questions.length ? '诊断依据见下方交互记录。' : '暂无可展示的诊断摘要。') : null,
     steps.map(step => <StepInteractions key={step.stepId} task={task} stepId={step.stepId}
       section="questions" canOperate={canOperate} onUpdated={onUpdated} />),
     <>
       {index === 3 && states[3] === '执行中' && current?.stepType === 'hardening' &&
-        <p>{diagnosis || current.hardeningProgress?.phase === 'executing' ? '正在加固 Skill。'
+        <p>{diagnosis || progress?.phase === 'executing' ? '正在加固 Skill。'
           : (current.stageLoop?.round ?? 1) > 1 ? '正在根据反馈继续加固。' : '正在处理已提交的回答。'}</p>}
       {current?.stepType === 'skill_finalize' && states[3] === '执行中' && <p>正在生成候选版本。</p>}
       {steps.filter(step => ['hardening', 'stage_extension'].includes(step.stepType)).map(step =>
