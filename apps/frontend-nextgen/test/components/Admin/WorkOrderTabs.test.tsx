@@ -116,9 +116,7 @@ describe('WorkOrderTabs', () => {
     expect(mockMarkOneRead).toHaveBeenCalledWith(9002);
     expect(mockNavigate).toHaveBeenCalledWith('/lab/community?topicId=topic-1&postId=post-1');
   });
-});
 
-describe('WorkOrderTabs', () => {
   it('opens a Todo notice with the notification deep-link context', async () => {
     mockWorkOrder = todoWorkOrder;
     mockNavigate.mockClear();

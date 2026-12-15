@@ -61,6 +61,10 @@ from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_capab
 
 
 OWNER = ActorContext(PrincipalRef("human", "u1"), "api")
+INTERACTIVE_ACTOR = ActorContext(
+    PrincipalRef("human", "product-runtime-ingress"), "product_interactive"
+)
+
 STAGES = """stages:
   - name: implementation
     candidates: [{type: bot, uuid: worker}]
@@ -162,7 +166,7 @@ def seed_collet(world):
 
 def seed_intervention(world):
     service = seed_collet(world)
-    with actor_context_scope(OWNER):
+    with actor_context_scope(INTERACTIVE_ACTOR):
         asyncio.run(
             service.interactive(2, "endpoint-intervention", "original feedback")
         )
