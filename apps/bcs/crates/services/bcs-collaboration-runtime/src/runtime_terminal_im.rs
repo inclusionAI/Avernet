@@ -40,19 +40,24 @@ impl CollaborationRuntime {
         result
     }
 
-    async fn terminal_im_progress(&self, claim: &StateMachineTerminalImClaim, progress: &mut Progress, next: Progress) -> Result<bool, CollaborationRuntimeError> {
-        if !self.runs.update_terminal_im_progress(claim, progress.clone(), next.clone(), bcs_protocol::now_ms()).await? { return Ok(false); }
-        *progress = next; Ok(true)
+    async fn terminal_im_progress(&self, claim: &StateMachineTerminalImClaim, progress: &mut Progress,
+        progress_version: &mut i64, next: Progress) -> Result<bool, CollaborationRuntimeError> {
+        if !self.runs.update_terminal_im_progress(claim, progress.clone(), *progress_version, next.clone(), bcs_protocol::now_ms()).await? { return Ok(false); }
+        *progress = next;
+        *progress_version = progress_version.checked_add(1).ok_or_else(||
+            CollaborationRuntimeError::InvalidRequest("terminal IM progress version overflow".into()))?;
+        Ok(true)
     }
 
     async fn deliver_claimed_terminal_im(&self, claim: &StateMachineTerminalImClaim) -> Result<(), CollaborationRuntimeError> {
         let outbound = self.session_channel_outbound.as_ref().ok_or_else(|| CollaborationRuntimeError::InvalidRequest("terminal IM delivery is not configured".into()))?;
         let payload = &claim.checkpoint.payload;
         let mut progress = claim.checkpoint.progress.clone();
+        let mut progress_version = claim.checkpoint.progress_version;
         if !progress.cleanup_completed {
             outbound.finish_state_machine_terminal(&payload.event).await?;
             let mut next = progress.clone(); next.cleanup_completed = true;
-            if !self.terminal_im_progress(claim, &mut progress, next).await? { return Ok(()); }
+            if !self.terminal_im_progress(claim, &mut progress, &mut progress_version, next).await? { return Ok(()); }
         }
         for (index, notification) in payload.notifications.iter().enumerate() {
             let now = bcs_protocol::now_ms();
@@ -61,13 +66,13 @@ impl CollaborationRuntime {
                 Delivery::Delivered { .. } | Delivery::Failed { .. } => continue,
                 Delivery::Sending => {
                     next.deliveries[index] = Delivery::Failed { error: "terminal IM result is unknown after interrupted delivery; not resent".into() };
-                    if !self.terminal_im_progress(claim, &mut progress, next).await? { return Ok(()); }
+                    if !self.terminal_im_progress(claim, &mut progress, &mut progress_version, next).await? { return Ok(()); }
                     continue;
                 }
                 Delivery::Pending { next_attempt_at_ms, .. } => {
                     if now >= payload.deadline_ms {
                         next.deliveries[index] = Delivery::Failed { error: "terminal IM original deadline reached before send".into() };
-                        if !self.terminal_im_progress(claim, &mut progress, next).await? { return Ok(()); }
+                        if !self.terminal_im_progress(claim, &mut progress, &mut progress_version, next).await? { return Ok(()); }
                         continue;
                     }
                     if now < *next_attempt_at_ms { continue; }
@@ -76,16 +81,16 @@ impl CollaborationRuntime {
             // This port explicitly guarantees preflight performs no external send.
             if let Err(error) = outbound.validate_terminal_notification(notification).await {
                 next.deliveries[index] = Delivery::Pending { next_attempt_at_ms: now.saturating_add(1_000).min(payload.deadline_ms), last_error: Some(error.to_string()) };
-                if !self.terminal_im_progress(claim, &mut progress, next).await? { return Ok(()); }
+                if !self.terminal_im_progress(claim, &mut progress, &mut progress_version, next).await? { return Ok(()); }
                 continue;
             }
             if bcs_protocol::now_ms() >= payload.deadline_ms {
                 next.deliveries[index] = Delivery::Failed { error: "terminal IM original deadline reached during preflight".into() };
-                if !self.terminal_im_progress(claim, &mut progress, next).await? { return Ok(()); }
+                if !self.terminal_im_progress(claim, &mut progress, &mut progress_version, next).await? { return Ok(()); }
                 continue;
             }
             next.deliveries[index] = Delivery::Sending;
-            if !self.terminal_im_progress(claim, &mut progress, next).await? { return Ok(()); }
+            if !self.terminal_im_progress(claim, &mut progress, &mut progress_version, next).await? { return Ok(()); }
             let remaining = claim.lease_until_ms.min(payload.deadline_ms).saturating_sub(bcs_protocol::now_ms());
             if remaining == 0 { return Ok(()); }
             let result = tokio::time::timeout(Duration::from_millis(remaining), outbound.deliver_terminal_notification(&payload.event, notification)).await;
@@ -95,7 +100,7 @@ impl CollaborationRuntime {
                 Ok(Err(error)) => Delivery::Failed { error: format!("terminal IM delivery failed or is unknown; not resent: {error}") },
                 Err(_) => Delivery::Failed { error: "terminal IM delivery timed out; result unknown, not resent".into() },
             };
-            if !self.terminal_im_progress(claim, &mut progress, next).await? { return Ok(()); }
+            if !self.terminal_im_progress(claim, &mut progress, &mut progress_version, next).await? { return Ok(()); }
             info!(run_id = %payload.event.run_id, session_id = %payload.event.session_id,
                 activation = payload.session_activation_count, recipient = index, lease_token = claim.token,
                 delivered = matches!(progress.deliveries[index], Delivery::Delivered { .. }), "state_machine: terminal IM checkpoint updated");

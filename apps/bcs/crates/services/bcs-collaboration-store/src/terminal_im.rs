@@ -53,6 +53,11 @@ fn lease(owner: &str, now: u64, until: u64) -> ServiceResult<()> {
     if owner.is_empty() || owner.len() > 64 || until <= now || until > i64::MAX as u64 { return Err(invalid("invalid terminal IM lease")); }
     Ok(())
 }
+fn version(expected: i64) -> ServiceResult<()> {
+    if expected < 0 { return Err(invalid("invalid terminal IM progress version")); }
+    if expected == i64::MAX { return Err(invalid("terminal IM progress version overflow")); }
+    Ok(())
+}
 fn owns(saved: &Checkpoint, c: &Claim) -> bool {
     saved.lease_owner.as_ref() == Some(&c.owner) && saved.lease_token == c.token && saved.lease_until_ms == Some(c.lease_until_ms)
         && saved.payload == c.checkpoint.payload
@@ -70,7 +75,7 @@ impl MemoryCollaborationStore {
         let mut inner = self.inner.write().await;
         if let Some(saved) = inner.terminal_notifications.get(&p.event.run_id) { return same(&saved.payload, &p); }
         if !valid_run(&inner, &p) || !self.terminal_im_session(&p, false).await? { return Ok(false); }
-        inner.terminal_notifications.insert(p.event.run_id.clone(), Checkpoint { progress: initial(&p), payload: p,
+        inner.terminal_notifications.insert(p.event.run_id.clone(), Checkpoint { progress: initial(&p), progress_version: 0, payload: p,
             status: Status::Pending, lease_owner: None, lease_token: 0, lease_until_ms: None });
         Ok(true)
     }
@@ -92,12 +97,14 @@ impl MemoryCollaborationStore {
         saved.lease_owner = Some(owner.clone()); saved.lease_until_ms = Some(until);
         Ok(Some(Claim { checkpoint: saved.clone(), owner, token: saved.lease_token, lease_until_ms: until }))
     }
-    pub(super) async fn update_terminal_notification(&self, c: &Claim, expected: Progress, next: Progress, now: u64) -> ServiceResult<bool> {
+    pub(super) async fn update_terminal_notification(&self, c: &Claim, expected: Progress, expected_version: i64, next: Progress, now: u64) -> ServiceResult<bool> {
         valid_change(&c.checkpoint.payload, &expected, &next)?;
+        version(expected_version)?;
         let mut inner = self.inner.write().await;
         if c.lease_until_ms <= now || !valid_run(&inner, &c.checkpoint.payload) || !self.terminal_im_session(&c.checkpoint.payload, true).await? { return Ok(false); }
         let Some(saved) = inner.terminal_notifications.get_mut(&c.checkpoint.payload.event.run_id) else { return Ok(false); };
-        if saved.status != Status::Pending || !owns(saved, c) || saved.progress != expected { return Ok(false); }
+        if saved.status != Status::Pending || !owns(saved, c) || saved.progress_version != expected_version { return Ok(false); }
+        saved.progress_version = saved.progress_version.checked_add(1).ok_or_else(|| invalid("terminal IM progress version overflow"))?;
         saved.status = status(&next); saved.progress = next;
         if saved.status != Status::Pending { saved.lease_owner = None; saved.lease_until_ms = None; }
         Ok(true)
@@ -150,7 +157,7 @@ impl MySqlCollaborationStore {
     }
     pub(super) async fn get_terminal_notification(&self, run: &str) -> ServiceResult<Option<Checkpoint>> {
         let rows = self.db.query(DbStatement::with_params(
-            "SELECT aggregate_kind, aggregate_id, operation_kind, payload_json, progress_json, status, created_at_ms, deadline_ms, lease_owner, lease_token, lease_until_ms \
+            "SELECT aggregate_kind, aggregate_id, operation_kind, payload_json, progress_json, progress_version, status, created_at_ms, deadline_ms, lease_owner, lease_token, lease_until_ms \
              FROM bcs_collaboration_delivery_checkpoints WHERE env = ? AND operation_key = ?",
             vec![DbValue::from(self.env.as_str()), DbValue::from(key(run))])).await.map_err(db_error)?;
         rows.first().map(|row| {
@@ -159,6 +166,7 @@ impl MySqlCollaborationStore {
             let progress: Progress = serde_json::from_str(&string("progress_json")?).map_err(|e| invalid(&e.to_string()))?;
             validate(&payload)?;
             let saved_status: Status = serde_json::from_value(serde_json::Value::String(string("status")?)).map_err(|e| invalid(&e.to_string()))?;
+            let progress_version = db_get_column::<i64>(row, "progress_version").map_err(db_error)?;
             let lease_owner = db_get_column_opt::<String>(row, "lease_owner").map_err(db_error)?;
             let lease_token = db_get_column::<i64>(row, "lease_token").map_err(db_error)?;
             let lease_until_ms = db_get_column_opt::<u64>(row, "lease_until_ms").map_err(db_error)?;
@@ -167,10 +175,10 @@ impl MySqlCollaborationStore {
                 || (saved_status != Status::Superseded && saved_status != status(&progress))
                 || db_get_column::<u64>(row, "created_at_ms").map_err(db_error)? != payload.created_at_ms
                 || db_get_column::<u64>(row, "deadline_ms").map_err(db_error)? != payload.deadline_ms
-                || lease_token < 0 || lease_owner.is_some() != lease_until_ms.is_some() {
+                || progress_version < 0 || lease_token < 0 || lease_owner.is_some() != lease_until_ms.is_some() {
                 return Err(invalid("invalid terminal IM checkpoint state"));
             }
-            Ok(Checkpoint { payload, progress, status: saved_status, lease_owner, lease_token, lease_until_ms })
+            Ok(Checkpoint { payload, progress, progress_version, status: saved_status, lease_owner, lease_token, lease_until_ms })
         }).transpose()
     }
     pub(super) async fn list_terminal_notifications(&self, after: Option<&str>, limit: usize) -> ServiceResult<Vec<String>> {
@@ -197,17 +205,17 @@ impl MySqlCollaborationStore {
     fn terminal_im_fence(&self, c: &Claim) -> Vec<DbValue> {
         vec![DbValue::from(self.env.as_str()), DbValue::from(key(&c.checkpoint.payload.event.run_id)), DbValue::from(c.owner.as_str()), DbValue::from(c.token), DbValue::from(c.lease_until_ms)]
     }
-    pub(super) async fn update_terminal_notification(&self, c: &Claim, expected: Progress, next: Progress, now: u64) -> ServiceResult<bool> {
+    pub(super) async fn update_terminal_notification(&self, c: &Claim, expected: Progress, expected_version: i64, next: Progress, now: u64) -> ServiceResult<bool> {
         valid_change(&c.checkpoint.payload, &expected, &next)?;
+        version(expected_version)?;
         let terminal = status(&next) != Status::Pending;
         let status = match status(&next) { Status::Pending => "pending", Status::Delivered => "delivered", _ => "failed" };
-        let progress_compare = match self.flavor { DbSqlFlavor::Mysql => "progress_json = CAST(? AS JSON)", DbSqlFlavor::Sqlite => "progress_json = ?" };
         let mut params = vec![DbValue::from(encoded!(&next)?), DbValue::from(status), optional_u64_value(if status == "delivered" { Some(now) } else { None })];
-        params.extend(self.terminal_im_fence(c)); params.extend([DbValue::from(now), DbValue::from(encoded!(&expected)?)]);
+        params.extend(self.terminal_im_fence(c)); params.extend([DbValue::from(now), DbValue::from(expected_version)]);
         let changed = self.db.execute(DbStatement::with_params(format!(
-            "UPDATE bcs_collaboration_delivery_checkpoints SET progress_json = ?, status = ?, delivered_at_ms = ? {} \
+            "UPDATE bcs_collaboration_delivery_checkpoints SET progress_json = ?, progress_version = progress_version + 1, status = ?, delivered_at_ms = ? {} \
              WHERE env = ? AND operation_key = ? AND lease_owner = ? AND lease_token = ? AND lease_until_ms = ? AND lease_until_ms > ? \
-             AND {progress_compare} AND status = 'pending' AND operation_kind = 'im_terminal' AND {}",
+             AND progress_version = ? AND status = 'pending' AND operation_kind = 'im_terminal' AND {}",
              if terminal { ", lease_owner = NULL, lease_until_ms = NULL" } else { "" }, active(true)), params)).await.map_err(db_error)?;
         Ok(changed.affected_rows > 0)
     }
