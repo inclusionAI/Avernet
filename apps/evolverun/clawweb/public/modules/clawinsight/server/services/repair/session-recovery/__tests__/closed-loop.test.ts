@@ -18,6 +18,8 @@ import { RecoverySessionReader } from "../session-reader.js";
 import { createSessionRecoveryRouter } from "../../../../routes/session-recovery.js";
 import { reconcileAgentExecutions } from "../../common/agent-execution-monitor.js";
 import type { RecoveryTaskResult, RecoveryPlan, RecoveryStoredTask } from "../task-contracts.js";
+import { guardTicketWrite } from "../../../../repositories/repair/ticket-write-guard.js";
+import { registerTicketTests } from "./ticket-cases.js";
 const exec = promisify(execFile), flush = () => new Promise(resolve => setImmediate(resolve));
 const actor = { userId: "owner", isAdmin: false };
 const request = { event_id: "event-fixture", tc_fault_label: "TC.MCP.PERMISSION", delivery_key: "initial-1", diagnosis: "原 MCP 操作失败", error_location: "原会话第1行",
@@ -26,6 +28,7 @@ const plan: RecoveryPlan = { summary: "修正局部配置并重试", basis: "原
   actions: [{ actionId: "fix", type: "container_command", operationScope: { operation: "file.write", target: "/workspace/memory.md" }, command: "printf repaired", summary: "修正配置", risk: "局部修改", rollback: "恢复原值", verification: "读取配置确认" }], owner_cooperation: [] };
 let db: SqliteDatabase, repo: EvolveRepository, tasks: SessionRecoveryTaskRepository, service: SessionRecoveryTaskService, agent: SessionRecoveryAgentService,
   runtime: BotRuntime, directory: string, sessionFile: string, now: number, target: ResolvedBotTarget, submissions: any[], callbacks: RecoveryTaskResult[], ais: any, notifier: any, actionNotifier: { after: ReturnType<typeof vi.fn> }, reporter: { report: (result: RecoveryTaskResult) => Promise<void> };
+let ticketUpdates: RecoveryStoredTask[];
 let artifactStore: ConstructorParameters<typeof SessionRecoveryTaskRepository>[2];
 const current = async (id: string): Promise<RecoveryStoredTask> => (await tasks.find(id))!;
 async function create(level = "approval", patch = {}) {
@@ -50,7 +53,7 @@ async function toPlan(task: RecoveryStoredTask) {
   return current(task.taskId);
 }
 beforeEach(async () => {
-  now = Date.now(); submissions = []; callbacks = [];
+  now = Date.now(); submissions = []; callbacks = []; ticketUpdates = [];
   db = new SqliteDatabase(new Database(":memory:")); await runMigrations(db, "sqlite"); repo = new EvolveRepository(db); const objects = new Map<string, Buffer>();
   artifactStore = { putObject: async (key, content) => { objects.set(key, Buffer.from(content)); return { etag: null }; },
     getObject: async key => ({ content: objects.get(key)!, etag: null, contentType: "application/json" }) };
@@ -66,10 +69,13 @@ beforeEach(async () => {
   const targets = { resolve: vi.fn(async () => target) };
   ais = { execute: vi.fn(async (_owner, params) => { submissions.push(JSON.parse(params["${clawevolve_params}"])); return `job-${submissions.length}`; }), getJobStatusDetail: vi.fn(async () => ({ status: "running", rawStatus: "RUNNING", errorMessage: null })), stopExecution: vi.fn(), getJobStatus: vi.fn() }; notifier = { notify: vi.fn() };
   actionNotifier = { after: vi.fn() };
-  agent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "pre", tasks, repo, audit: new AgentToolCallRepository(db, "session_recovery"), ais, runtime, targets, business: () => service, publicBaseUrl: "https://service.invalid", snapshotId: 1, nasRoots: [directory], leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now, actionNotifier });
+  agent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "pre", tasks, repo, audit: new AgentToolCallRepository(db, "session_recovery", guardTicketWrite), ais, runtime, targets, business: () => service, publicBaseUrl: "https://service.invalid", snapshotId: 1, nasRoots: [directory], leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now, actionNotifier });
   reporter = { report: async result => { callbacks.push(result); } };
-  service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter, observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target), actionNotifier });
+  service = new SessionRecoveryTaskService({ ticketChanged: t => ticketUpdates.push(t), controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter, observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target), actionNotifier });
 });
+registerTicketTests(() => ({ service, agent, current, inspect, now, notifier, actor, runtime,
+  plan, submissions, callbacks, ticketUpdates, create, db, request, target }));
+
 it("queries private event tasks for administrators while preserving Owner and sharing filters", async () => {
   const task = await create();
   expect((await service.list(request.event_id, { userId: "admin", isAdmin: true })).map(value => value.task_id)).toEqual([task.taskId]);
@@ -866,7 +872,7 @@ it("isolates background recovery maintenance by control plane without hiding sha
   let task = await create();
   expect(task.controlPlaneEnvironment).toBe("pre");
   const prodAgent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "prod", tasks, repo,
-    audit: new AgentToolCallRepository(db, "session_recovery"), ais, runtime, targets: { resolve: async () => target },
+    audit: new AgentToolCallRepository(db, "session_recovery", guardTicketWrite), ais, runtime, targets: { resolve: async () => target },
     business: () => prod, publicBaseUrl: "https://clawweb.alipay.com", snapshotId: 1, nasRoots: [directory],
     leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now });
   const prod = new SessionRecoveryTaskService({ controlPlaneEnvironment: "prod", tasks, agent: prodAgent, notifier, reporter, observationMs: 3600000, now: () => now });
