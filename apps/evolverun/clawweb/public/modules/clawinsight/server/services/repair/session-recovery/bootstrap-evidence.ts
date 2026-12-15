@@ -1,5 +1,5 @@
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
-import type { RecoveryEvidence, RecoveryTimelineEvent } from "./task-contracts.js";
+import type { RecoveryEvidence, RecoveryTimelineEvent, RecoveryStoredTask } from "./task-contracts.js";
 
 export type TrajectoryIndexRead = {
   callId: string;
@@ -63,4 +63,18 @@ export function bootstrapEvidence(evidence: readonly RecoveryEvidence[], reads: 
     return { ...projected, recorded_at_ms,
       ...(reference && reference.length <= 400 && reference.length < projected.excerpt.length ? { excerpt: reference } : {}) };
   });
+}
+
+/** Distinct returned content positions, independent of read IDs, ordering and paging. */
+export function traceContentCoverage(facts: RecoveryStoredTask["noRecoveryReadFacts"], traceId?: string): number {
+  if (!traceId) return 0;
+  const pages = (facts ?? []).flatMap(fact => fact.traceId === traceId && fact.contentRange ? [fact.contentRange] : []);
+  const ends = new Map<string, number>();
+  let size = 0;
+  for (const { key, start, end } of pages.sort((a, b) => a.start - b.start)) {
+    const prior = ends.get(key) ?? 0;
+    size += Math.max(0, end - Math.max(prior, start));
+    ends.set(key, Math.max(end, prior));
+  }
+  return size;
 }

@@ -283,12 +283,14 @@ describe("independent review progress", () => {
 
   it("pins the saved decision to its reason, timing and current read", async () => {
     const f = fixture();
-    const result = { ...resolution, no_recovery_reason: "self_recovered", self_recovery_timing: "during_check" };
+    Object.assign(f.task, { interventionStatus: "none", noRecoveryReadFacts: [
+      { callId: "read", source: "session_read", sessionId: "original", hasOutput: true }] });
+    const result = { ...resolution, no_recovery_reason: "self_recovered", self_recovery_timing: "unknown" };
     Object.assign(f.body.assessmentReview, { resolution: result });
     await recorded(f);
     const report = { ...result, assessment_review_id: "review", evidence_ids: ["evidence-read"] };
     expect(() => validateAssessmentReviewReference(f.task, report)).not.toThrow();
-    expect(() => validateAssessmentReviewReference(f.task, { ...report, self_recovery_timing: "unknown" })).toThrow();
+    expect(() => validateAssessmentReviewReference(f.task, { ...report, self_recovery_timing: "during_check" })).toThrow();
     f.task.requiresFreshObservation = true;
     expect(() => validateAssessmentReviewReference(f.task, report)).toThrow();
   });
@@ -303,5 +305,55 @@ describe("independent review progress", () => {
     if (issue === "noPolicy") result.no_recovery_reason = "policy_allowed_nonblocking";
     Object.assign(f.body.assessmentReview, { resolution: result });
     await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow();
+  });
+});
+
+describe("recovery checkpoint boundaries", () => {
+  const resolution = { decision: "no_recovery_needed", no_recovery_reason: "diagnosis_unfounded", final_summary: "Done" };
+
+  it("rejects an impossible accumulation before saving the next batch", async () => {
+    const f = fixture();
+    const checks = (first: number, count: number) => Array.from({ length: count }, (_, index) => ({
+      ...f.body.assessmentReview.checks[0], requirement: "task-" + (index + first) }));
+    Object.assign(f.body.assessmentReview, { partial: true, checks: checks(0, 7) });
+    await recorded({ ...f, body: structuredClone(f.body) });
+    f.task.timeline.push({ ...f.task.timeline[0], event_id: "next-read" });
+    f.body.assessmentReview.checks = checks(7, 6);
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow("超出最终核查容量");
+    f.body.assessmentReview.checks = checks(7, 5);
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).resolves.toHaveProperty("reviewWatermark");
+  });
+
+  it("will not accept more unresolved disputes than one correction can address", async () => {
+    const f = fixture();
+    f.body.assessmentReview.checks[0].status = "unknown";
+    await recorded(f);
+    const prior = f.task.timeline[1];
+    for (let i = 0; i < 11; i++) f.task.timeline.push({ ...prior, event_id: String(i) });
+    f.task.timeline.push({ event_id: "later", kind: "operation", actor: "agent", at_ms: 7,
+      summary: "new evidence", payload: { tool_call_id: "read", status: "succeeded" } });
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow("补正容量");
+  });
+
+  it("cannot save or report a retained contradiction as an unfounded diagnosis", async () => {
+    const f = fixture();
+    Object.assign(f.task, { interventionStatus: "none" });
+    f.body.assessmentReview.checks[0].status = "contradicted";
+    Object.assign(f.body.assessmentReview, { basis: "non_intervention",
+      policy: { condition: "allowed exception", evidenceToolCallIds: ["read"] } });
+    await recorded(f);
+    expect(() => validateAssessmentReviewReference(f.task, { ...resolution, assessment_review_id: "review",
+      evidence_ids: ["evidence-read"] })).toThrow();
+    Object.assign(f.body.assessmentReview, { resolution });
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow("结案决定");
+  });
+
+  it("checks the same known failure before saving a decision as on report", async () => {
+    const f = fixture();
+    Object.assign(f.task.request, { fault_at_ms: 10 });
+    Object.assign(f.task, { interventionStatus: "none", noRecoveryReadFacts: [{ source: "session_read", sessionId: "original",
+      events: [{ identity: "failure", atMs: 10, failed: true }], callId: "read", hasOutput: false }] });
+    Object.assign(f.body.assessmentReview, { resolution });
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow("明确失败");
   });
 });

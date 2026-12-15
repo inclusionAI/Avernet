@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { RecoveryTimelineEvent } from "../task-contracts.js";
 import type { AgentToolCall } from "../../../../repositories/repair/agent-tool-call-repository.js";
-import { bootstrapEvidence, trajectoryIndexReads } from "../bootstrap-evidence.js";
+import { noRecoveryReadFacts } from "../no-recovery-evidence.js";
+import { bootstrapEvidence, traceContentCoverage, trajectoryIndexReads } from "../bootstrap-evidence.js";
 
 function call(index: number, patch: Partial<AgentToolCall> = {}): AgentToolCall {
   return { id: index, callId: `call-${index}`, taskId: "task", stepId: "step", executionId: "execution",
@@ -124,4 +125,11 @@ it("retains full-Task audit read times across executions without interpreting em
   expect(JSON.parse(projected[0].excerpt).messages).toEqual([]);
   // No fallback to event.at_ms (which may itself fall back to a legacy row's creation time).
   expect(projected[5]).not.toHaveProperty("recorded_at_ms");
+});
+
+it("counts disjoint new original content even if an index or repeated slice is read last", () => {
+  const page = (start: number, traceId = "trace") => call(start, { request: { field: "output", observation_id: "node" },
+    result: { read_scope: "content", trace: { traceId }, content_offset: start, content: "test" } });
+  const facts = noRecoveryReadFacts([page(0), page(2), page(8), page(12, "other"), page(0), call(4)]);
+  expect(traceContentCoverage(facts, "trace")).toBe(10);
 });

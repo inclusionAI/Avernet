@@ -3,7 +3,7 @@ import { containsSecret } from "@avernet/clawweb-shared/server/services/redactio
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
 import type { RecoveryStoredTask, RecoveryNoRecoveryReason, RecoverySelfRecoveryTiming } from "./task-contracts.js";
 import { originalRecoverySessionId } from "./session-identity.js";
-import { noRecoveryClassification } from "./validation.js";
+import { noRecoveryClassification, validateNoRecoveryClassification } from "./validation.js";
 import { SessionRecoveryError } from "./errors.js";
 
 export const ASSESSMENT_REVIEW_PROTOCOL = "session-recovery-assessment/v1";
@@ -34,7 +34,12 @@ export function isReviewProgress(payload: Record<string, unknown>): boolean {
   return object(payload.assessmentReview).partial === true;
 }
 
-function validateResolution(review: Record<string, unknown>): void {
+function requiresPolicy(review: AssessmentReview): boolean {
+  return review.checks.some(check => check.status !== "supported")
+    || !!review.corrections?.some(correction => correction.disposition === "unresolved");
+}
+
+function validateResolution(review: AssessmentReview): void {
   const resolution = object(review.resolution);
   fields(resolution, ["decision", "no_recovery_reason", "self_recovery_timing", "final_summary"]);
   const reason = resolution.no_recovery_reason;
@@ -43,9 +48,7 @@ function validateResolution(review: Record<string, unknown>): void {
     || !classification || classification.noRecoveryReason !== reason
     || (reason === "self_recovered" && (review.basis !== "completion" || !resolution.self_recovery_timing))
     || (classification.noRecoveryReason.startsWith("policy_") && review.basis !== "non_intervention")
-    || (review.basis === "completion" && (review.checks as Check[]).some(check => check.status !== "supported"))
-    || ((review.corrections as Correction[] | undefined)?.some(correction => correction.disposition === "unresolved")
-      && !classification.noRecoveryReason.startsWith("policy_"))) invalid("结案决定必须有对应的完成依据或明确的不干预策略");
+    || (requiresPolicy(review) && !classification.noRecoveryReason.startsWith("policy_"))) invalid("结案决定必须有对应的完成依据或明确的不干预策略");
 }
 
 export function parseAssessmentReview(value: unknown): AssessmentReview {
@@ -87,8 +90,9 @@ export function parseAssessmentReview(value: unknown): AssessmentReview {
   }
   if (review.basis === "non_intervention" && review.policy === undefined) invalid("不干预核查需要正常等待或适用策略的独立依据");
   if (review.partial !== undefined && (review.partial !== true || review.resolution !== undefined
-    || review.basis !== "completion" || review.corrections !== undefined)) invalid("阶段核查只保存进度，不得提交结案决定或补正");
-  if (review.resolution !== undefined) validateResolution(review);
+    || review.basis !== "completion" || review.corrections !== undefined || review.policy !== undefined
+    || review.checks.some(check => object(check).status !== "supported"))) invalid("阶段进度只保存已核实项；争议请用完整核查记录");
+  if (review.resolution !== undefined) validateResolution(review as AssessmentReview);
   return value as AssessmentReview;
 }
 
@@ -104,6 +108,35 @@ export function assessmentReviewWatermark(task: RecoveryStoredTask): string {
   return createHash("sha256").update(JSON.stringify([task.execution?.executionId, task.request.session_id,
     task.request.session_key, task.request.trace_id, task.simulation?.inputDigest, task.ownerRequest?.feedback,
     task.requiresFreshObservation === true, reads])).digest("hex");
+}
+
+/** Bound accumulated work before writing it. Repeat registration of the
+ * same source at the same watermark is handled by the idempotency check. */
+function checkCapacity(task: RecoveryStoredTask, review: AssessmentReview, source: unknown, watermark: string) {
+  const partial = new Set<string>();
+  let disputes = 0;
+  for (const event of task.timeline) {
+    const payload = event.payload;
+    const prior = payload.assessmentReview as AssessmentReview | undefined;
+    if (event.kind !== "observation" || event.actor !== "agent" || !prior
+      || payload.reviewExecutionId !== task.execution?.executionId || event.at_ms <= (task.ownerRequest?.feedback?.atMs ?? -1)
+      || !["messageId", "traceId", "observationId"].every(key => object(prior.object)[key] === object(review.object)[key])) continue;
+    if (prior.partial) for (const check of prior.checks) partial.add(check.requirement);
+    if (prior.basis === "completion" && (payload.sourceToolCallId !== source || payload.reviewWatermark !== watermark)) {
+      disputes += prior.checks.filter(check => check.status !== "supported").length;
+    }
+  }
+  if (review.partial) {
+    for (const check of review.checks) partial.add(check.requirement);
+    if (partial.size > 12 || [...partial].join("").length > 4000) invalid("阶段进度超出最终核查容量，请合并相关要求后再保存，已有要求不可丢弃");
+  }
+  if (review.resolution && [...partial].some(key => !review.checks.some(check => check.requirement === key))) {
+    invalid("最终决定必须覆盖已保存进度中的原要求");
+  }
+  if (review.basis === "completion" && review.checks.some(check => check.status !== "supported")
+    && disputes + review.checks.filter(check => check.status !== "supported").length > 12) {
+    invalid("争议已达补正容量，请先处理已有争议，不重复登记未解决项");
+  }
 }
 
 export async function bindAssessmentReview(task: RecoveryStoredTask, body: Record<string, unknown>,
@@ -157,7 +190,13 @@ export async function bindAssessmentReview(task: RecoveryStoredTask, body: Recor
       || !task.request.trace_id && (!originalRecoverySessionId(task) || trace.sessionId !== originalRecoverySessionId(task))
       || review.object.observationId !== undefined && result.observation_id !== review.object.observationId) invalid("核查对象不在原轨迹实际返回内容中");
   }
-  return { ...body, assessmentReview: review, reviewExecutionId: task.execution!.executionId, reviewWatermark: assessmentReviewWatermark(task) };
+  const watermark = assessmentReviewWatermark(task);
+  checkCapacity(task, review, source.callId, watermark);
+  if (review.resolution) {
+    const evidence = task.evidence.filter(item => ids.has(item.tool_call_id)).map(item => item.evidence_id);
+    validateNoRecoveryClassification(task, review.resolution.no_recovery_reason, evidence, review.resolution.self_recovery_timing);
+  }
+  return { ...body, assessmentReview: review, reviewExecutionId: task.execution!.executionId, reviewWatermark: watermark };
 }
 
 export function currentAssessmentReviews(task: RecoveryStoredTask): Array<{ reviewId: string; basis: string; sourceEvidenceId: string; canConcludeNoRecovery: boolean; evidenceIds: string[] }> {
@@ -184,7 +223,6 @@ export function validateAssessmentReviewReference(task: RecoveryStoredTask, inpu
     || detail?.resolution && (input.no_recovery_reason !== detail.resolution.no_recovery_reason
       || (input.self_recovery_timing ?? null) !== (detail.resolution.self_recovery_timing ?? null))
     || reason === "self_recovered" && review.basis !== "completion"
-    || detail?.corrections?.some(item => item.disposition === "unresolved") && reason !== undefined
-      && !["policy_excluded", "policy_allowed_degradation", "policy_allowed_nonblocking"].includes(reason)
+    || detail && requiresPolicy(detail) && reason !== undefined && !reason.startsWith("policy_")
     || review.evidenceIds.some(id => !input.evidence_ids.includes(id))) invalid("无需自愈核查引用已失效或未覆盖核查依据；重新核实当前现场，不重放业务操作");
 }
