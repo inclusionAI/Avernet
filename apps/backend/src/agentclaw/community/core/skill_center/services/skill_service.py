@@ -23,8 +23,14 @@ from pathlib import Path
 from typing import Any, Callable, TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DeviceFileSystem,
+    )
     from agentclaw.community.core.devices.services.device_context_resolver import (
         DeviceContextResolver,
+    )
+    from agentclaw.community.core.devices.services.device_filesystem_dispatcher import (
+        DeviceFilesystemDispatcher,
     )
     from agentclaw.community.core.skill_center.services.git_sync import GitSyncService
 
@@ -94,6 +100,7 @@ class SkillService:
         local_skill_locator_adapter: "Callable[[str], str] | None" = None,
         runtime_uses_pool_paths: bool = False,
         device_owner_id: str | None = None,
+        device_fs_dispatcher: DeviceFilesystemDispatcher | None = None,
     ):
         """
         Args:
@@ -125,6 +132,7 @@ class SkillService:
         # Device filesystem factory — supplied per-request by
         # SkillServiceFactory.create() (uses DeviceFilesystemDispatcher.for_bot).
         self._device_fs_factory = device_fs_factory
+        self._device_fs_dispatcher = device_fs_dispatcher
         self._device_owner_id = device_owner_id
 
         # Adapter applied to a local-skill path right before it is handed to the
@@ -498,19 +506,30 @@ class SkillService:
         resolver: DeviceContextResolver,
     ) -> list[SkillInfo]:
         """Read projected entries on desktop and BaaS, otherwise scan management."""
+        device_fs = None
         active_root = desktop_active_root
         if active_root is None and runtime_engine in FILESYSTEM_POOL_ENGINES:
             try:
-                device = resolver.resolve_for_bot(bot_id, owner_id)
+                device = await asyncio.to_thread(
+                    resolver.resolve_for_bot, bot_id, owner_id
+                )
             except DeviceNotBoundError:
                 return self.get_active_skills()
             if device.provider == "baas":
                 # Legacy and Pool project entries into the same runtime root.
                 active_root = Path(pool_paths_for_engine(runtime_engine).active)
+                # for_bot would fetch the same BaaS connection a second time.
+                if self._device_fs_dispatcher is not None:
+                    device_fs = await asyncio.to_thread(
+                        self._device_fs_dispatcher.dispatch, device
+                    )
         if active_root is None:
             return self.get_active_skills()
         return await self.get_active_skills_from_device(
-            bot_id=bot_id, owner_id=owner_id, active_dir=active_root
+            bot_id=bot_id,
+            owner_id=owner_id,
+            active_dir=active_root,
+            device_fs=device_fs,
         )
 
     async def get_active_skills_from_device(
@@ -519,6 +538,7 @@ class SkillService:
         bot_id: str,
         owner_id: str,
         active_dir: Path | None = None,
+        device_fs: DeviceFileSystem | None = None,
     ) -> list[SkillInfo]:
         """Read active Skill entries from a Bot's live device filesystem.
 
@@ -533,7 +553,10 @@ class SkillService:
         from a Bot with no active Skills.
         """
         active_root = active_dir or self.active_dir
-        device_fs = self._device_fs_factory(bot_id, owner_id)
+        if device_fs is None:
+            device_fs = await asyncio.to_thread(
+                self._device_fs_factory, bot_id, owner_id
+            )
         entries = await device_fs.list_dir(str(active_root), recursive=False)
         if entries is None:
             return []

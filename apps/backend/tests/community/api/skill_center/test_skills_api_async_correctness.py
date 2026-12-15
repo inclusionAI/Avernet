@@ -1,5 +1,6 @@
 from pathlib import Path
-from unittest.mock import call
+from threading import get_ident
+from unittest.mock import AsyncMock, Mock, call
 
 import httpx
 import pytest
@@ -21,7 +22,9 @@ from agentclaw.community.core.skill_center.errors import (
     SkillRuntimeNameConflictError,
     SkillSetControlPlaneConflictError,
 )
+from agentclaw.community.core.skill_center.factories import SkillServiceFactory
 from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
+    CurrentRuntimeLayoutProbeService,
     LAYOUT_CONTRACT_VERSION,
     RuntimeLayoutProbeResult,
     RuntimeLayoutProbeStatus,
@@ -69,6 +72,7 @@ class TestActiveSkillsRuntimeRead:
                 bot_id=mock_ctx.bot_id,
                 owner_id=mock_ctx.user_id,
                 active_dir=Path(runtime_active_root),
+                device_fs=None,
             )
 
     def test_desktop_active_list_reads_the_live_device(self, mock_ctx):
@@ -96,6 +100,7 @@ class TestActiveSkillsRuntimeRead:
                 bot_id=mock_ctx.bot_id,
                 owner_id=mock_ctx.user_id,
                 active_dir=Path("/home/admin/.openclaw/workspace/skills"),
+                device_fs=None,
             )
             mock_svc.get_active_skills.assert_not_called()
 
@@ -160,6 +165,65 @@ class TestActiveSkillsRuntimeRead:
             assert response.json()["detail"] == "Bot not found"
             svc.get_active_skills.assert_not_called()
 
+    @pytest.mark.parametrize("desktop", [False, True])
+    def test_active_list_resolves_and_builds_filesystem_off_loop(
+        self, mock_ctx, test_injector, monkeypatch, desktop
+    ):
+        with _skill_service_di_app(
+            mock_ctx,
+            bot_type="desktop" if desktop else "personal",
+            device_provider="baas",
+        ) as (client, svc, _):
+            threads = {}
+            device = svc.resolver.resolve_for_bot.return_value
+
+            def resolve(bot_id, owner_id):
+                threads["resolve"] = get_ident()
+                return device
+
+            async def list_dir(path, *, recursive):
+                threads["loop"] = get_ident()
+                return []
+
+            def dispatch(context):
+                threads["dispatch"] = get_ident()
+                assert context is device
+                return Mock(list_dir=list_dir)
+
+            svc.resolver.resolve_for_bot.side_effect = resolve
+            factory = test_injector.get(SkillServiceFactory)
+            dispatcher = factory._device_fs_dispatcher
+            monkeypatch.setattr(dispatcher, "dispatch", dispatch)
+            monkeypatch.setattr(dispatcher, "_resolver_provider", lambda: svc.resolver)
+            service = factory.create()
+            svc.list_active_skills_for_workspace = (
+                service.list_active_skills_for_workspace
+            )
+
+            response = client.get("/api/skills/active/list")
+            assert response.status_code == 200, response.text
+            svc.resolver.resolve_for_bot.assert_called_once_with(
+                mock_ctx.bot_id, mock_ctx.user_id
+            )
+            assert threads["resolve"] != threads["loop"]
+            assert threads["dispatch"] != threads["loop"]
+
+    @pytest.mark.asyncio
+    async def test_desktop_layout_probe_resolves_off_loop(self):
+        resolver = Mock()
+        loop_thread = get_ident()
+
+        def resolve(bot_id, user_id):
+            assert get_ident() != loop_thread
+            return Mock(conn_info={})
+
+        resolver.resolve_for_bot.side_effect = resolve
+        probe = CurrentRuntimeLayoutProbeService(
+            resolver=resolver, adapter_transport=Mock(invoke=AsyncMock(return_value={}))
+        )
+        await probe.probe_bot(bot_id="bot", user_id="owner", engine="openclaw")
+        resolver.resolve_for_bot.assert_called_once_with("bot", "owner")
+
     def test_cloud_active_list_reads_projected_skill_from_baas(self, mock_ctx):
         with _skill_service_di_app(mock_ctx, device_provider="baas") as (
             client,
@@ -187,7 +251,10 @@ class TestActiveSkillsRuntimeRead:
             assert response.status_code == 200, response.text
             assert [row["name"] for row in response.json()["data"]] == ["demo"]
             svc.get_active_skills_from_device.assert_awaited_once_with(
-                bot_id=mock_ctx.bot_id, owner_id=mock_ctx.user_id, active_dir=root
+                bot_id=mock_ctx.bot_id,
+                owner_id=mock_ctx.user_id,
+                active_dir=root,
+                device_fs=svc._device_fs_dispatcher.dispatch.return_value,
             )
             svc.get_active_skills.assert_not_called()
 
@@ -230,6 +297,7 @@ class TestActiveSkillsRuntimeRead:
                 bot_id=mock_ctx.bot_id,
                 owner_id=mock_ctx.user_id,
                 active_dir=fallback_root,
+                device_fs=None,
             )
 
     def test_desktop_teclaw_keeps_artifact_layout_without_probe(self, mock_ctx):
@@ -248,6 +316,7 @@ class TestActiveSkillsRuntimeRead:
                 bot_id=mock_ctx.bot_id,
                 owner_id=mock_ctx.user_id,
                 active_dir=management_root,
+                device_fs=None,
             )
             mock_svc.runtime_layout_probe.probe_bot.assert_not_awaited()
 
