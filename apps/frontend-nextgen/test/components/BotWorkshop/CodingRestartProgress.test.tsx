@@ -2,6 +2,7 @@
 import { CodingRestartProgress } from '@/components/BotWorkshop/BotCard/CodingRestartProgress';
 import type { BotRestartTracking } from '@/domain/botWorkshop';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 const progress: BotRestartTracking = {
   operationId: 'op-1',
   startedAt: 1000,
@@ -47,4 +48,24 @@ it('does not invent a current step for missing or future phases, and explains fa
   expect(screen.getByText('正在确认重启进度，请稍候。')).toBeTruthy();
   rerender(<CodingRestartProgress progress={{ ...progress, status: 'FAILED', message: '备份未完成' }} />);
   expect(screen.getByText('备份未完成')).toBeTruthy();
+});
+
+it('keeps the shared Button keyboard-accessible without navigating the parent bot card', async () => {
+  const user = userEvent.setup();
+  const onCardClick = jest.fn();
+  render(
+    <div onClick={onCardClick}>
+      <CodingRestartProgress progress={progress} />
+    </div>,
+  );
+  const trigger = screen.getByRole('button', { name: '重启进度' });
+  await user.tab();
+  expect(document.activeElement).toBe(trigger);
+  await user.keyboard('{Enter}');
+  expect(await screen.findByRole('list', { name: 'Bot 重启流程' })).toBeTruthy();
+  expect(trigger.getAttribute('aria-expanded')).toBe('true');
+  expect(onCardClick).not.toHaveBeenCalled();
+  await user.click(trigger);
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(onCardClick).not.toHaveBeenCalled();
 });

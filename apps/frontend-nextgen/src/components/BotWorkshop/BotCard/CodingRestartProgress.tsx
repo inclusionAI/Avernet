@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/Button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import type { BotRestartTracking } from '@/domain/botWorkshop';
 import { usePopoverHover } from '@/hooks/usePopoverHover';
@@ -36,15 +37,16 @@ export function CodingRestartProgress({ progress }: { progress: BotRestartTracki
   return (
     <Popover open={hover.popoverOpen} onOpenChange={hover.setPopoverOpen}>
       <PopoverTrigger asChild>
-        <button
+        <Button
           type="button"
-          className="cursor-pointer whitespace-nowrap rounded-sm text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          variant="ghost"
+          className="h-auto cursor-pointer whitespace-nowrap rounded-sm border-0 p-0 text-xs font-normal text-muted-foreground underline-offset-4 hover:bg-transparent hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onMouseEnter={hover.handleMouseEnterTrigger}
           onMouseLeave={hover.handleMouseLeaveTrigger}
           onClick={(event) => event.stopPropagation()}
         >
           重启进度
-        </button>
+        </Button>
       </PopoverTrigger>
       <PopoverContent
         aria-label="Bot 重启进度"
