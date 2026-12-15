@@ -19,7 +19,7 @@ describe('resolveConversationPresentation', () => {
     expect(presentation.resourceManager).toBe(false);
     expect(presentation.fileFeatures).toBe(true); // 共用的命令宿主仍支持 /skill。
     expect(presentation.composerPlaceholder).not.toContain('/file');
-    expect(presentation.composerPlaceholder).toContain('/skill');
+    expect(presentation.composerPlaceholder).toBe('可使用 /skill 调用技能、/mcp 调用 MCP、/cli 调用 CLI');
     expect(presentation.modelSelector).toBe(true);
     expect(presentation.taskComposer).toBe(true);
   });
@@ -27,6 +27,7 @@ describe('resolveConversationPresentation', () => {
     expect(resolveConversationPresentation(botOf())).toEqual(
       expect.objectContaining({
         variant: 'standard',
+        composerPlaceholder: '可使用 /file 引用文件、/skill 调用技能、/mcp 调用 MCP、/cli 调用 CLI',
         composerExtensions: true,
         taskComposer: true,
         modelSelector: true,

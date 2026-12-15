@@ -41,6 +41,7 @@ from ._chat_errors import (
 from ._chat_errors import NotConnectedError as NotConnectedError
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
+from ._stream_disconnect import disconnect_current_stream
 from ._ws_failure import WsErrorChunk, ack_error_code
 
 logger = get_logger("core-bot-run")
@@ -429,13 +430,7 @@ class AsyncChatClient(AsyncChatEvents):
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
     ) -> AsyncIterator[StreamChunk]:
-        """流式发送消息，逐 chunk 产出 StreamChunk。
-
-        与 send_message 相同的并发控制和 session 注册逻辑，
-        但不等 chat_complete Event，而是从 state.stream_queue 消费。
-
-        终止 chunk（type=final/error/agent_end）之后迭代器自然结束。
-        """
+        """Reserve the session through terminal output or direct-stream abort."""
         if session_key is None:
             session_key = f"{uuid.uuid4().hex}"
 
@@ -507,6 +502,9 @@ class AsyncChatClient(AsyncChatEvents):
                         )
                     yield chunk
 
+            except asyncio.CancelledError:
+                await disconnect_current_stream()
+                raise
             finally:
                 async with self._condition:
                     self._active_sessions.discard(session_key)

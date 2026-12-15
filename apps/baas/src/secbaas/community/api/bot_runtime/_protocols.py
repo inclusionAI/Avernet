@@ -25,6 +25,7 @@ from ._http_connection_info import HttpConnectionInfo
 from ._models import (
     BotChatContext,
     BotRunAbortResult,
+    MessageAttachment,
     MessageInfo,
     SessionInfo,
 )
@@ -308,6 +309,7 @@ class BotRunner(Protocol):
         metadata: dict[str, Any],
         message_id: str | None = None,
         callback: Any = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str | None]:
         """异步投递消息
 
@@ -322,6 +324,7 @@ class BotRunner(Protocol):
                       也可通过 ``timeout`` 键传递超时时间（秒），None 表示不限制
             message_id: 可选的 message_id
             callback: 可选的任务完成回调
+            attachments: 可选的附件列表
 
         Returns:
             Tuple of (message_id, session_id | None)。幂等命中既有 run 但该
@@ -338,6 +341,7 @@ class BotRunner(Protocol):
         context: "BotChatContext",
         metadata: dict[str, Any],
         message_id: str | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str, "AsyncIterator[StreamChunk]"]:
         """流式投递消息
 
@@ -352,6 +356,7 @@ class BotRunner(Protocol):
             metadata: 元数据，支持 bot_options.lifecycle_stage 指定生命周期阶段，
                       也可通过 ``timeout`` 键传递超时时间（秒），None 表示不限制
             message_id: 可选的 message_id
+            attachments: 可选的附件列表
 
         Returns:
             Tuple of (message_id, session_id, AsyncIterator[StreamChunk])

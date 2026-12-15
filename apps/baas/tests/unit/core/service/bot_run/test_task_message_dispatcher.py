@@ -26,6 +26,7 @@ def mock_bot_service():
         return_value=MagicMock(session_id="agent:main:sess-001")
     )
     svc.send_message = AsyncMock(return_value=MagicMock(content="reply", usage={}))
+    svc.abort = AsyncMock()
     svc.inject_message = AsyncMock()
     return svc
 
@@ -295,7 +296,7 @@ class TestTaskMessageDispatcherSendStream:
         mock_run_repo.update_error.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_stream_interrupted_marks_error_when_not_terminal(
+    async def test_stream_interrupted_aborts_when_not_terminal(
         self, mock_bot_service, mock_run_repo, arca_binding, context
     ):
         from secbaas.community.api.sse import StreamChunk
@@ -323,7 +324,14 @@ class TestTaskMessageDispatcherSendStream:
             ):
                 chunks.append(c)
 
-        mock_run_repo.update_error.assert_called()
+        mock_bot_service.abort.assert_awaited_once_with(
+            session_id="sess-001", binding_info=arca_binding, context=context
+        )
+        mock_run_repo.update_aborted.assert_called_once_with(
+            "run-001", "stream interrupted"
+        )
+        mock_run_repo.mark_abort_dispatched.assert_called_once_with("run-001")
+        mock_run_repo.update_error.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_stream_timeout_run_skips_error_mark(

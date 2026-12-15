@@ -42,7 +42,7 @@ def test_missing_market_cli(signed_api, e2e_recorder):
         "DELETE /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}",
         "POST /openapi/v1/bots/{bot_id}/clis/{cli_code}/retry",
     ],
-    summary="Round-trip an inactive SkillSet's CLI membership and reject retry without a failed delivery",
+    summary="Round-trip an active SkillSet's CLI membership and reject retry without a failed delivery",
 )
 def test_cli_membership_and_retry(bot_path, api, sim_api, track, e2e_recorder):
     skill_sets = bot_path + "/skill-sets"
@@ -59,7 +59,9 @@ def test_cli_membership_and_retry(bot_path, api, sim_api, track, e2e_recorder):
         )
 
     track("skill-set", path, before_delete=deactivate_before_delete)
-    e2e_recorder.expect("new SkillSet is inactive", skill_set["is_active"], False)
+    e2e_recorder.expect(
+        "new SkillSet is active by default", skill_set["is_active"] is True, True
+    )
 
     cli_code = "example-" + sim_api.run_id.lower()
     members = path + "/clis"

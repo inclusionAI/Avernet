@@ -4,7 +4,6 @@ import type { RecoveryStoredTask } from "../session-recovery/task-contracts.js";
 
 export interface RepairTicket {
   inputDigest?: string;
-  caller?: string;
   ticketId: string;
   source?: string;
   description: string;

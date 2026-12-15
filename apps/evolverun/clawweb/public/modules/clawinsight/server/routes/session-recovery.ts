@@ -1,3 +1,4 @@
+import { createRepairRouter } from "./repair-v2.js";
 import { withRequestCancellation } from './request-cancellation.js';
 import { AgentToolCallIdempotencyConflictError, AgentToolCallWorkloadConflictError } from "../repositories/repair/agent-tool-call-record.js";
 import { logRepairEvent, repairLogError } from "../services/repair/common/logging.js";
@@ -52,6 +53,8 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
     if (!supplied?.tasks) throw new SessionRecoveryError(503, "recovery_not_ready", "自愈任务服务未配置");
     return supplied.tasks;
   };
+  if (supplied?.repair) router.use("/internal/monitoring/repairs",
+    createRepairRouter(supplied.repair, async (id, req) => tasks().detail(id, await actor(req))));
   router.get("/monitoring/session-recoveries", async (req, res, next) => {
     try { res.json({ items: await tasks().list(String(req.query.event_id ?? ""), await actor(req)) }); }
     catch (error) { next(error); }
@@ -199,12 +202,15 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
     try { res.json(await worker().toolGet(await verifyWorker(req), String(req.params.toolCallId))); } catch (error) { next(error); }
   });
   router.use((error: unknown, req: Request, res: import("express").Response, next: import("express").NextFunction) => {
-    if (!/^\/(?:internal\/)?monitoring\/session-recoveries(?:\/|$)/.test(req.path)) { next(error); return; }
+    if (!/^\/(?:internal\/)?monitoring\/(?:session-recoveries|repairs)(?:\/|$)/.test(req.path)) { next(error); return; }
+    const parserType = (error as { type?: string })?.type;
     const failure = error instanceof SessionRecoveryError || error instanceof BotRuntimeError || error instanceof AgentToolError ? error
       : error instanceof AgentToolCallIdempotencyConflictError ? new SessionRecoveryError(409, "recovery_request_conflict", "同一工具请求标识不能用于不同内容")
       : error instanceof AgentToolCallWorkloadConflictError ? new SessionRecoveryError(409, "recovery_execution_conflict", "执行授权已变化，不能继续当前操作")
-      : (error as { type?: string })?.type === "entity.too.large" ? new SessionRecoveryError(413, "invalid_session_recovery", "请求过大")
-      : (error as { type?: string })?.type === "entity.parse.failed" ? new SessionRecoveryError(422, "invalid_session_recovery", "JSON 格式无效")
+      : parserType === "entity.too.large" ? new SessionRecoveryError(413, "invalid_session_recovery", "请求过大")
+      : parserType === "encoding.unsupported" || parserType === "charset.unsupported"
+        ? new SessionRecoveryError(415, "invalid_session_recovery", "不支持的请求编码或字符集")
+      : parserType === "entity.parse.failed" ? new SessionRecoveryError(422, "invalid_session_recovery", "JSON 格式无效")
       : new SessionRecoveryError(503, "recovery_unavailable", "自愈发送服务暂不可用；发送结果可能未知");
     if (failure.status >= 500) logRepairEvent("session-recovery", "session_recovery_request", "failed", {
       operation: `${req.method} ${redactPersistableText(req.path, 1024)}`, ...repairLogError(error),
