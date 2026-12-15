@@ -861,6 +861,9 @@ function stepView(row: EvolveStepRow, includeOutput = false) {
     gmtModified: row.gmt_modified,
     summary: row.summary,
     ...(includeOutput ? { output: parseJson(row.output_json) } : {}),
+    ...(includeOutput && row.step_type === "hardening" ? {
+      hardeningProgress: (parseJson(row.ext_json) as Record<string, unknown> | null)?.hardening_progress,
+    } : {}),
     error: row.error_code || row.error_message ? {
       code: row.error_code, message: row.error_message, retryable: row.retryable == null ? null : Boolean(row.retryable),
     } : null,
@@ -1650,6 +1653,9 @@ async function stageRuntimeInput(
     const frozen = await repo.freezeStageInput(inputRootId, input);
     return {
       ...frozen,
+      ...(task.task_type === "hardening" && step.step_type === "hardening" ? {
+        hardening_attempt: latestAnswer?.step_id === step.step_id ? latestAnswer.attempt_no : 0,
+      } : {}),
       ...(mode === "replace" ? { command: step.command } : {}),
       ...(humanInput ? { human_input: humanInput } : {}),
       ...(loopInput ? { loop: loopInput } : {}),
@@ -5392,6 +5398,15 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     let loopRequest: StageLoopRequest | undefined;
     let loopRawResult: Record<string, unknown> | undefined;
     if (!status) { res.status(400).json({ error: "status 为必填项" }); return; }
+    if (step.step_type === "hardening" && aisTask?.task_type === "hardening" && status === "hardening_progress") {
+      const { attempt, diagnosis } = req.body.progress ?? {};
+      if (!Number.isSafeInteger(attempt) || attempt < 0 ||
+          (diagnosis !== undefined && (typeof diagnosis !== "string" || !diagnosis.trim() || diagnosis.length > 2000))) {
+        res.status(400).json({ error: "加固进度无效" }); return;
+      }
+      const recorded = await repo.recordHardeningProgress(step.task_id, stepId, attempt, diagnosis?.trim());
+      res.json({ ok: true, recorded }); return;
+    }
     if (!ALLOWED_STATUSES.has(String(status))) { res.status(400).json({ error: `不支持的状态: ${status}` }); return; }
     const reportTask = await repo.findTask(step.task_id);
     const reportCoreBinding = reportTask ? coreStageBinding(reportTask, step.step_type) : null;
