@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
-import type { RecoveryStoredTask } from "./task-contracts.js";
+import type { RecoveryStoredTask, RecoveryNoRecoveryReason, RecoverySelfRecoveryTiming } from "./task-contracts.js";
 import { originalRecoverySessionId } from "./session-identity.js";
 import { noRecoveryClassification } from "./validation.js";
 import { SessionRecoveryError } from "./errors.js";
@@ -17,6 +17,9 @@ export type AssessmentReview = {
   basis: "completion" | "non_intervention";
   policy?: { condition: string; evidenceToolCallIds: string[] };
   corrections?: Correction[];
+  partial?: true;
+  resolution?: { decision: "no_recovery_needed"; no_recovery_reason: RecoveryNoRecoveryReason;
+    self_recovery_timing?: RecoverySelfRecoveryTiming; final_summary: string };
 };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 function invalid(message: string): never { throw new SessionRecoveryError(422, "invalid_assessment_review", message); }
@@ -27,9 +30,27 @@ function fields(value: Record<string, unknown>, names: string[]): void {
 function references(value: unknown): value is string[] {
   return Array.isArray(value) && value.length > 0 && value.length <= 20 && value.every(id => text(id, 64)) && new Set(value).size === value.length;
 }
+export function isReviewProgress(payload: Record<string, unknown>): boolean {
+  return object(payload.assessmentReview).partial === true;
+}
+
+function validateResolution(review: Record<string, unknown>): void {
+  const resolution = object(review.resolution);
+  fields(resolution, ["decision", "no_recovery_reason", "self_recovery_timing", "final_summary"]);
+  const reason = resolution.no_recovery_reason;
+  const classification = noRecoveryClassification(reason, resolution.self_recovery_timing);
+  if (resolution.decision !== "no_recovery_needed" || !text(resolution.final_summary, 4000)
+    || !classification || classification.noRecoveryReason !== reason
+    || (reason === "self_recovered" && (review.basis !== "completion" || !resolution.self_recovery_timing))
+    || (classification.noRecoveryReason.startsWith("policy_") && review.basis !== "non_intervention")
+    || (review.basis === "completion" && (review.checks as Check[]).some(check => check.status !== "supported"))
+    || ((review.corrections as Correction[] | undefined)?.some(correction => correction.disposition === "unresolved")
+      && !classification.noRecoveryReason.startsWith("policy_"))) invalid("结案决定必须有对应的完成依据或明确的不干预策略");
+}
+
 export function parseAssessmentReview(value: unknown): AssessmentReview {
   const review = object(value), target = object(review.object);
-  fields(review, ["object", "checks", "basis", "policy", "corrections"]); fields(target, ["messageId", "traceId", "observationId"]);
+  fields(review, ["object", "checks", "basis", "policy", "corrections", "partial", "resolution"]); fields(target, ["messageId", "traceId", "observationId"]);
   if (!(text(target.messageId, 255) && target.traceId === undefined && target.observationId === undefined
     || text(target.traceId, 255) && target.messageId === undefined && (target.observationId === undefined || text(target.observationId, 255)))
     || !Array.isArray(review.checks) || !review.checks.length || review.checks.length > 12
@@ -65,6 +86,9 @@ export function parseAssessmentReview(value: unknown): AssessmentReview {
     if (!text(policy.condition) || !references(policy.evidenceToolCallIds)) invalid("保留问题不干预需要适用条件与证据");
   }
   if (review.basis === "non_intervention" && review.policy === undefined) invalid("不干预核查需要正常等待或适用策略的独立依据");
+  if (review.partial !== undefined && (review.partial !== true || review.resolution !== undefined
+    || review.basis !== "completion" || review.corrections !== undefined)) invalid("阶段核查只保存进度，不得提交结案决定或补正");
+  if (review.resolution !== undefined) validateResolution(review);
   return value as AssessmentReview;
 }
 
@@ -143,7 +167,7 @@ export function currentAssessmentReviews(task: RecoveryStoredTask): Array<{ revi
     const payload = event.payload;
     if (event.kind !== "observation" || payload.reviewExecutionId !== task.execution?.executionId || payload.reviewWatermark !== watermark) return [];
     const review = payload.assessmentReview as AssessmentReview | undefined;
-    if (!review) return [];
+    if (!review || review.partial) return [];
     const ids = new Set(payload.evidenceToolCallIds as string[]);
     return [{ reviewId: event.event_id, basis: review.basis, canConcludeNoRecovery: review.basis === "non_intervention"
       || review.checks.every(item => item.status === "supported") && !(review.corrections ?? []).some(item => item.disposition === "unresolved"),
@@ -157,6 +181,8 @@ export function validateAssessmentReviewReference(task: RecoveryStoredTask, inpu
   const detail = task.timeline.find(event => event.event_id === input.assessment_review_id)?.payload.assessmentReview as AssessmentReview | undefined;
   const reason = noRecoveryClassification(input.no_recovery_reason, input.self_recovery_timing)?.noRecoveryReason;
   if (input.decision !== "no_recovery_needed" || !review || !review.canConcludeNoRecovery || !review.evidenceIds.length
+    || detail?.resolution && (input.no_recovery_reason !== detail.resolution.no_recovery_reason
+      || (input.self_recovery_timing ?? null) !== (detail.resolution.self_recovery_timing ?? null))
     || reason === "self_recovered" && review.basis !== "completion"
     || detail?.corrections?.some(item => item.disposition === "unresolved") && reason !== undefined
       && !["policy_excluded", "policy_allowed_degradation", "policy_allowed_nonblocking"].includes(reason)
