@@ -31,7 +31,7 @@ import { RecoverySessionReader } from "./session-reader.js";
 import { redactSessionReadEvidence, visibleSessionEvidence } from "./session-argument-evidence.js";
 import { recoveryBootstrap } from "./bootstrap-context.js";
 import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-read-coverage.js";
-import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "./session-identity.js";
+import { cronJobId, cronRunSessionId, originalRecoverySessionId, targetsSessionHistory } from "./session-identity.js";
 import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperation.js";
 import { recoveryTaskResult, recoveryBlockCode } from "./task-state.js";
 import { recoveryResult, recoveryToolResult } from "./result.js";
@@ -486,8 +486,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     if (body.operation === "shell_exec") fail(403, "调查阶段只开放结构化读取；环境命令经方案操作入口执行");
     if (task.execution?.effectRecheck && body.operation === "http_get") fail(403, "离线补验仅允许声明的受控读取");
     if (task.simulation || task.request.ticket && !task.request.session_key) {
-      const candidate = JSON.stringify(body.operation === "engine_read" ? body.request : body.path ?? "");
-      if (body.operation === "http_get" || /(?:\.openclaw\/agents\/[^/]+\/sessions|\.claude\/projects|\/(?:sessions|trajectories)(?:[\/?."\s]|$))/i.test(candidate)) {
+      if (body.operation === "http_get" || targetsSessionHistory(body)) {
         fail(403, "历史会话和轨迹须通过专用受控工具读取，环境接口使用已声明的结构化只读操作");
       }
     }
