@@ -13,7 +13,12 @@ from secbaas.community.core.repository.publish_record import PublishRecordModel
 
 BASE = dict(tenant="t", env="dev", creator="op", modifier="op", bot_id=7)
 CLAIM = dict(
-    publish_id=1, tenant="t", env="dev", modifier="me", attempt_started_at="now"
+    publish_id=1,
+    tenant="t",
+    env="dev",
+    modifier="me",
+    attempt_started_at="now",
+    cleanup_message="Publish marked as FAILED before this record could be processed",
 )
 
 
@@ -56,7 +61,7 @@ def retry():
                     result_message="failure",
                     extra_config='{"cleanup_reason":"stage_failed"}'
                     if i == 3
-                    else "{}",
+                    else '{"device_uuid":"dev"}',
                 )
             )
     yield OrmPublishRepository(SimpleNamespace(orm_session=sessions.begin)), sessions
@@ -80,6 +85,7 @@ def test_claims_once_and_restores_only_cleanup_records(retry):
             assert state["publish_manual_retry_count"] == 1
             assert state["publish_manual_retry_operator"] == "me"
             assert state["attempt_started_at"] == "now"
+            assert state["device_uuid"] == "dev"
         cleanup = db.get(PublishRecordModel, 3)
         assert cleanup.result_status == "PENDING"
         assert cleanup.result_message is None
@@ -93,7 +99,7 @@ def test_stale_or_invalid_claim_changes_nothing(retry, counts):
     with sessions() as db:
         assert db.get(PublishModel, 1).status == "FAILED"
         assert db.get(PublishBatchModel, 1).status == "FAILED"
-        assert db.get(PublishRecordModel, 1).extra_config == "{}"
+        assert db.get(PublishRecordModel, 1).extra_config == '{"device_uuid":"dev"}'
         assert db.get(PublishRecordModel, 3).result_status == "FAILED"
 
 
@@ -109,9 +115,7 @@ def test_partial_claim_leaves_real_failures_and_clears_legacy_cleanup(retry):
     with sessions.begin() as db:
         cleanup = db.get(PublishRecordModel, 3)
         cleanup.extra_config = None
-        cleanup.result_message = (
-            "Publish marked as FAILED before this record could be processed"
-        )
+        cleanup.result_message = CLAIM["cleanup_message"]
     assert repo.claim_failed_update(**CLAIM, expected_counts={1: 0})
     with sessions() as db:
         assert db.get(PublishRecordModel, 1).result_status == "PROCESSING"

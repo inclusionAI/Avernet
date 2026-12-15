@@ -77,10 +77,10 @@ from secbaas.community.core.utils.provision_retry import attempt_started_at
 from secbaas.community.logger import get_logger
 
 from ._manual_retry import (
-    BOT_PUBLISH_LOCK_EXPIRE_SECONDS,
     claim_update_retries,
-    retry_failed_records,
-    validate_retry,
+    dispatch_update_retries,
+    is_failed_update,
+    retry_in_flight,
 )
 from ._publish_retry_orchestrator import (
     DEFAULT_MAX_MANUAL_RETRIES,
@@ -91,6 +91,8 @@ from ._publish_retry_orchestrator import (
 )
 
 logger = get_logger("core-service")
+
+_BOT_PUBLISH_LOCK_EXPIRE_SECONDS = 300
 
 
 # Detached observer pre-check tasks: kept alive until completion so the
@@ -806,7 +808,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         lock_name = f"bot:publish:{tenant}:{env}:{bot.bot_uuid}"
         with self._lock_service.try_lock(
-            lock_name, expire_seconds=BOT_PUBLISH_LOCK_EXPIRE_SECONDS
+            lock_name, expire_seconds=_BOT_PUBLISH_LOCK_EXPIRE_SECONDS
         ) as lock:
             if not lock.acquired:
                 raise PublishConflictError(
@@ -2532,6 +2534,64 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         return await self._refresh_publish_response(tenant, publish_id)
 
+    def _retry_publish(self, tenant: str, env: str, publish_id: int) -> PublishRecord:
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
+        if publish.status in (
+            PublishStatus.SUCCESS.value,
+            PublishStatus.REVOKED.value,
+            PublishStatus.REJECTED.value,
+        ):
+            raise ValueError(
+                f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
+            )
+        return publish
+
+    def _assert_device_retryable(
+        self,
+        *,
+        tenant: str,
+        env: str,
+        publish_id: int,
+        device_uuid: str,
+        max_manual_retries: int,
+    ) -> tuple[PublishRecordRecord, PublishRecord, int]:
+        """Validate the device and return its expected retry count for the claim."""
+        publish = self._retry_publish(tenant, env, publish_id)
+        device = self._device_repo.get_by_device_uuid(
+            device_uuid=device_uuid, tenant=tenant, env=env, status=None
+        )
+        if device is None:
+            raise ValueError(f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid}")
+
+        record = self._publish_record_repo.get_by_device_id_and_publish_id(
+            device.id, publish_id, tenant, env
+        )
+        if record is None:
+            raise ValueError(
+                f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid} "
+                f"has no record in publish_id={publish_id}"
+            )
+        if record.result_status != PublishRecordResult.FAILED.value:
+            raise ValueError(
+                f"RECORD_NOT_FAILED: record_id={record.id} is {record.result_status}"
+            )
+
+        state = self._publish_record_repo.get_retry_state(record.id, tenant, env)
+        if state is None or not self._provider_supports_retry(record, tenant, env):
+            raise ValueError(
+                f"PROVIDER_RETRY_UNSUPPORTED: device_uuid={device_uuid} "
+                f"provider is not retryable"
+            )
+        if state.publish_manual_retry_count >= max_manual_retries:
+            raise ValueError(
+                f"MANUAL_RETRY_EXHAUSTED: record_id={record.id} already retried "
+                f"{state.publish_manual_retry_count} times "
+                f"(limit={max_manual_retries})"
+            )
+        return record, publish, state.publish_manual_retry_count
+
     async def retry_device(
         self,
         *,
@@ -2541,7 +2601,11 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         operator: str,
         max_manual_retries: int = 3,
     ) -> dict:
-        """Retry a single device, reopening failed UPDATEs before dispatch."""
+        """Retry one failed device inside an existing publish.
+
+        Reopen failed UPDATEs before dispatch. The HTTP layer maps each
+        precondition error by its stable prefix.
+        """
         env = get_current_env()
         if max_manual_retries is None or max_manual_retries < 1:
             max_manual_retries = DEFAULT_MAX_MANUAL_RETRIES
@@ -2551,8 +2615,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             f"operator={operator}, max_manual_retries={max_manual_retries}"
         )
 
-        record, publish, count = validate_retry(
-            self,
+        record, publish, count = self._assert_device_retryable(
             tenant=tenant,
             env=env,
             publish_id=publish_id,
@@ -2560,10 +2623,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             max_manual_retries=max_manual_retries,
         )
 
-        if (
-            publish.publish_type == PublishType.UPDATE.value
-            and publish.status == PublishStatus.FAILED.value
-        ):
+        if is_failed_update(publish):
             started = await claim_update_retries(
                 self, env, tenant, publish, operator, [(record, count)]
             )
@@ -2603,26 +2663,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         operator: str,
         max_manual_retries: int = 3,
     ) -> dict:
-        """Retry every failed device of a publish in one call.
-
-        Failed UPDATEs claim eligible records together before dispatch.
-        A failure on one device never aborts the
-        rest: each outcome is reported individually so the operator can see
-        exactly which devices were accepted and why the others were refused.
-        """
+        """Claim failed UPDATE records together before starting any device."""
         env = get_current_env()
-        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
-        if publish is None:
-            raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
-        if publish.status in (
-            PublishStatus.SUCCESS.value,
-            PublishStatus.REVOKED.value,
-            PublishStatus.REJECTED.value,
-        ):
-            raise ValueError(
-                f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
-            )
-
+        publish = self._retry_publish(tenant, env, publish_id)
         failed_records = [
             r
             for r in self._publish_record_repo.list_by_publish_id(
@@ -2632,17 +2675,57 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             and not is_cleanup_record(r)
         ]
 
+        accepted: list[dict] = []
+        skipped: list[dict] = []
+        candidates = []
         if max_manual_retries is None or max_manual_retries < 1:
             max_manual_retries = DEFAULT_MAX_MANUAL_RETRIES
-        accepted, skipped = await retry_failed_records(
-            self,
-            env,
-            tenant,
-            publish,
-            operator,
-            failed_records,
-            max_manual_retries,
-        )
+        for record in failed_records:
+            try:
+                if not record.device_uuid:
+                    raise ValueError(
+                        "DEVICE_NOT_IN_PUBLISH: record carries no device_uuid"
+                    )
+                if is_failed_update(publish):
+                    row, _, count = self._assert_device_retryable(
+                        tenant=tenant,
+                        env=env,
+                        publish_id=publish_id,
+                        device_uuid=record.device_uuid,
+                        max_manual_retries=max_manual_retries,
+                    )
+                    candidates.append((row, count))
+                    continue
+                result = await self.retry_device(
+                    tenant=tenant,
+                    publish_id=publish_id,
+                    device_uuid=record.device_uuid,
+                    operator=operator,
+                    max_manual_retries=max_manual_retries,
+                )
+            except ValueError as exc:
+                code, _, detail = str(exc).partition(": ")
+                skipped.append(
+                    {
+                        "record_id": record.id,
+                        "device_uuid": record.device_uuid,
+                        "error_code": code,
+                        "message": detail or code,
+                    }
+                )
+                if code == "PUBLISH_TERMINAL":
+                    break
+                continue
+            accepted.append(
+                {
+                    k: result[k]
+                    for k in ("record_id", "device_uuid", "publish_manual_retry_count")
+                }
+            )
+        if candidates:
+            await dispatch_update_retries(
+                self, env, tenant, publish, operator, candidates, accepted, skipped
+            )
 
         logger.info(
             f"[retry_failed_devices] publish_id={publish_id} operator={operator} "
@@ -3170,12 +3253,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         if (
             publish_record.publish_type == PublishType.UPDATE.value
             and any(b.status == BatchStatus.RUNNING.value for b in batches)
-            and any(
-                r.result_status == PublishRecordResult.PROCESSING.value
-                and _retry_field(r, "publish_manual_retry_count") > 0
-                for r in self._publish_record_repo.list_by_publish_id(
-                    publish_id, tenant, env
-                )
+            and retry_in_flight(
+                self._publish_record_repo.list_by_publish_id(publish_id, tenant, env)
             )
         ):
             logger.info(
@@ -3345,9 +3424,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         if not all_success:
             # Stage failed - transition to FAILED
             repo = self._publish_repo
-            # Do not expose a retryable UPDATE until its pending rows are cleaned.
-            is_update = publish_record.publish_type == PublishType.UPDATE.value
-            if not is_update:
+            if publish_record.publish_type != PublishType.UPDATE.value:
                 repo.update_status(
                     publish_id=publish_id,
                     tenant=tenant,
@@ -3429,7 +3506,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
             self._fail_pending_records(tenant, env, publish_id, operator)
 
-            if is_update:
+            if publish_record.publish_type == PublishType.UPDATE.value:
                 repo.update_status(
                     publish_id=publish_id,
                     tenant=tenant,
@@ -5299,9 +5376,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         if stage_failed:
             # Preserve the original state for retry reconciliation.
             self._record_failed_from_status(tenant=tenant, publish_id=publish_id)
-            # Do not expose a retryable UPDATE until its pending rows are cleaned.
-            is_update = publish_record.publish_type == PublishType.UPDATE.value
-            if not is_update:
+            if publish_record.publish_type != PublishType.UPDATE.value:
                 publish_repo.update_status(
                     publish_id=publish_id,
                     tenant=tenant,
@@ -5378,7 +5453,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     publish_id=publish_id,
                     operator="callback",
                 )
-            if is_update:
+            if publish_record.publish_type == PublishType.UPDATE.value:
                 publish_repo.update_status(
                     publish_id=publish_id,
                     tenant=tenant,
@@ -5568,7 +5643,6 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 tenant=tenant,
                 env=env,
                 extra_config=config,
-                modifier="callback",
             )
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning(

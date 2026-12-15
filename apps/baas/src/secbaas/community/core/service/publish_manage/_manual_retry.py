@@ -17,6 +17,8 @@ from secbaas.community.core.utils.provision_retry import (
 )
 from secbaas.community.logger import get_logger
 
+from ._publish_retry_orchestrator import STAGE_CLEANUP_MESSAGE, _retry_field
+
 if TYPE_CHECKING:
     from secbaas.community.core.repository.publish import PublishRecord
     from secbaas.community.core.repository.publish_record import PublishRecordRecord
@@ -24,68 +26,13 @@ if TYPE_CHECKING:
     from ._publish_service import DefaultPublishService
 
 logger = get_logger("core-service")
-BOT_PUBLISH_LOCK_EXPIRE_SECONDS = 300
 
 
-def validate_retry(
-    service: DefaultPublishService,
-    *,
-    tenant: str,
-    env: str,
-    publish_id: int,
-    device_uuid: str,
-    max_manual_retries: int,
-) -> tuple[PublishRecordRecord, PublishRecord, int]:
-    """Validate every precondition for an operator-authorized device retry.
-
-    Returns the device record, publish and expected manual attempt count.
-    Raises ValueError prefixed with a
-    stable error code that the HTTP layer maps to a status.
-    """
-    publish = service._publish_repo.get_by_id(publish_id, tenant, env)
-    if publish is None:
-        raise ValueError(f"PUBLISH_NOT_FOUND: publish_id={publish_id}")
-    if publish.status in (
-        PublishStatus.SUCCESS.value,
-        PublishStatus.REVOKED.value,
-        PublishStatus.REJECTED.value,
-    ):
-        raise ValueError(
-            f"PUBLISH_TERMINAL: publish_id={publish_id} is {publish.status}"
-        )
-
-    device = service._device_repo.get_by_device_uuid(
-        device_uuid=device_uuid, tenant=tenant, env=env, status=None
+def is_failed_update(publish: PublishRecord) -> bool:
+    return bool(
+        publish.publish_type == PublishType.UPDATE.value
+        and publish.status == PublishStatus.FAILED.value
     )
-    if device is None:
-        raise ValueError(f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid}")
-
-    record = service._publish_record_repo.get_by_device_id_and_publish_id(
-        device.id, publish_id, tenant, env
-    )
-    if record is None:
-        raise ValueError(
-            f"DEVICE_NOT_IN_PUBLISH: device_uuid={device_uuid} "
-            f"has no record in publish_id={publish_id}"
-        )
-    if record.result_status != PublishRecordResult.FAILED.value:
-        raise ValueError(
-            f"RECORD_NOT_FAILED: record_id={record.id} is {record.result_status}"
-        )
-
-    state = service._publish_record_repo.get_retry_state(record.id, tenant, env)
-    if state is None or not service._provider_supports_retry(record, tenant, env):
-        raise ValueError(
-            f"PROVIDER_RETRY_UNSUPPORTED: device_uuid={device_uuid} "
-            f"provider is not retryable"
-        )
-    if state.publish_manual_retry_count >= max_manual_retries:
-        raise ValueError(
-            f"MANUAL_RETRY_EXHAUSTED: record_id={record.id} already retried "
-            f"{state.publish_manual_retry_count} times "
-            f"(limit={max_manual_retries})"
-        )
-    return record, publish, state.publish_manual_retry_count
 
 
 async def _retry_claimed_update(
@@ -153,6 +100,8 @@ async def claim_update_retries(
     operator: str,
     candidates: list[tuple[PublishRecordRecord, int]],
 ) -> bool:
+    from ._publish_service import _BOT_PUBLISH_LOCK_EXPIRE_SECONDS
+
     # Claim every eligible record before the first provider call. An inline
     # completion must see its siblings in flight, not as old failures.
     publish_id = publish.id
@@ -162,7 +111,7 @@ async def claim_update_retries(
     # Serialize with create_publish, but release the lock before provider I/O.
     with service._lock_service.try_lock(
         f"bot:publish:{tenant}:{env}:{bot.bot_uuid}",
-        expire_seconds=BOT_PUBLISH_LOCK_EXPIRE_SECONDS,
+        expire_seconds=_BOT_PUBLISH_LOCK_EXPIRE_SECONDS,
     ) as lock:
         if not lock.acquired:
             logger.info(f"[retry] publish lock busy publish_id={publish_id}")
@@ -173,6 +122,7 @@ async def claim_update_retries(
             publish_id=publish_id,
             modifier=operator,
             attempt_started_at=attempt_started_at(),
+            cleanup_message=STAGE_CLEANUP_MESSAGE,
             expected_counts={row.id: count for row, count in candidates},
         )
     logger.info(
@@ -186,65 +136,7 @@ async def claim_update_retries(
     return True
 
 
-async def retry_failed_records(
-    service: DefaultPublishService,
-    env: str,
-    tenant: str,
-    publish: PublishRecord,
-    operator: str,
-    records: list[PublishRecordRecord],
-    budget: int,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Keep individual refusals, then dispatch eligible UPDATE records together."""
-    accepted, skipped, candidates = [], [], []
-    resume = (
-        publish.publish_type == PublishType.UPDATE.value
-        and publish.status == PublishStatus.FAILED.value
-    )
-    for record in records:
-        item = {"record_id": record.id, "device_uuid": record.device_uuid}
-        try:
-            if not record.device_uuid:
-                raise ValueError("DEVICE_NOT_IN_PUBLISH: record carries no device_uuid")
-            if resume:
-                row, _, count = validate_retry(
-                    service,
-                    tenant=tenant,
-                    env=env,
-                    publish_id=publish.id,
-                    device_uuid=record.device_uuid,
-                    max_manual_retries=budget,
-                )
-                candidates.append((row, count))
-            else:
-                result = await service.retry_device(
-                    tenant=tenant,
-                    publish_id=publish.id,
-                    device_uuid=record.device_uuid,
-                    operator=operator,
-                    max_manual_retries=budget,
-                )
-                accepted.append(
-                    {
-                        **item,
-                        "publish_manual_retry_count": result[
-                            "publish_manual_retry_count"
-                        ],
-                    }
-                )
-        except ValueError as exc:
-            code, _, detail = str(exc).partition(": ")
-            skipped.append({**item, "error_code": code, "message": detail or code})
-            if code == "PUBLISH_TERMINAL":
-                break
-    if candidates:
-        await _dispatch_updates(
-            service, env, tenant, publish, operator, candidates, accepted, skipped
-        )
-    return accepted, skipped
-
-
-async def _dispatch_updates(
+async def dispatch_update_retries(
     service: DefaultPublishService,
     env: str,
     tenant: str,
@@ -269,3 +161,11 @@ async def _dispatch_updates(
                     "message": "Publish or retry state changed before claim",
                 }
             )
+
+
+def retry_in_flight(records: list[PublishRecordRecord]) -> bool:
+    return any(
+        row.result_status == PublishRecordResult.PROCESSING.value
+        and _retry_field(row, "publish_manual_retry_count") > 0
+        for row in records
+    )

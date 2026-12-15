@@ -65,6 +65,7 @@ class PublishRepository(Protocol):
         modifier: str,
         attempt_started_at: str,
         expected_counts: dict[int, int],
+        cleanup_message: str,
     ) -> bool:
         """Claim the selected failed devices and reopen their UPDATE atomically."""
         ...

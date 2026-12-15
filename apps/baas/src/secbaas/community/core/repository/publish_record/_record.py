@@ -3,7 +3,7 @@
 Tracks individual device operations within publish batches.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -44,17 +44,6 @@ class PublishRecordExtraConfig:
     skip_operator: str | None = None
     skip_at: str | None = None
 
-    def manual_attempt(
-        self, at: str, operator: str | None
-    ) -> "PublishRecordExtraConfig":
-        return replace(
-            self,
-            attempt_started_at=at,
-            publish_manual_retry_count=self.publish_manual_retry_count + 1,
-            publish_manual_retry_at=at,
-            publish_manual_retry_operator=operator,
-        )
-
 
 @dataclass(slots=True)
 class PublishRecordRecord:
@@ -86,19 +75,3 @@ class PublishRecordRecord:
     result_message: str | None
     extra_config: dict[str, Any]
     device_uuid: str | None = None
-
-
-STAGE_CLEANUP_MESSAGE = "Publish marked as FAILED before this record could be processed"
-
-
-def is_cleanup_record(record: object) -> bool:
-    """Whether a record never actually ran and only inherited its stage's failure.
-
-    Such records must not count as real failures when deciding whether a failed
-    stage can be reconciled after the genuine failure has been recovered.
-    """
-    raw = getattr(record, "extra_config", None)
-    if isinstance(raw, dict) and raw.get("cleanup_reason"):
-        return True
-    message = getattr(record, "result_message", None) or ""
-    return message.strip() == STAGE_CLEANUP_MESSAGE

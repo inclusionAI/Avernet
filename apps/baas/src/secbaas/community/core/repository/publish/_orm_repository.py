@@ -1,14 +1,9 @@
 """Publish repository ORM implementation."""
 
-from dataclasses import asdict
 from typing import Any
 
 from secbaas.community.core.repository.publish_batch import PublishBatchModel
-from secbaas.community.core.repository.publish_record import (
-    PublishRecordExtraConfig,
-    PublishRecordModel,
-    is_cleanup_record,
-)
+from secbaas.community.core.repository.publish_record import PublishRecordModel
 from secbaas.community.logger import get_logger
 
 from .. import OrmConnectionMixin, with_orm_session
@@ -176,47 +171,45 @@ class OrmPublishRepository(OrmConnectionMixin, PublishRepository):
         publish.status = status
         publish.modifier = modifier
 
-    def _lock_retry_records(
-        self, publish_id: int, tenant: str, env: str, expected_counts: dict[int, int]
-    ) -> tuple[
-        list[tuple[Any, PublishRecordExtraConfig, Any]], list[PublishRecordModel]
-    ]:
-        batches = (
-            self._session.query(PublishBatchModel)
-            .filter(
-                PublishBatchModel.tenant == tenant,
-                PublishBatchModel.env == env,
-                PublishBatchModel.publish_id == publish_id,
-                PublishBatchModel.is_deleted == 0,
-            )
-            .with_for_update()
-            .all()
+    def _has_newer_publish(self, publish: PublishModel) -> bool:
+        newer = self._session.query(PublishModel.id).filter(
+            PublishModel.tenant == publish.tenant,
+            PublishModel.env == publish.env,
+            PublishModel.is_deleted == 0,
+            PublishModel.bot_id == publish.bot_id,
+            PublishModel.id > publish.id,
+            PublishModel.status.in_(("PENDING", "ACTIVE", "APPROVING", "SUCCESS")),
         )
+        return newer.with_for_update().first() is not None
+
+    def _lock_retry_records(
+        self,
+        publish_id: int,
+        tenant: str,
+        env: str,
+        expected_counts: dict[int, int],
+        cleanup_message: str,
+    ) -> tuple[list[tuple[Any, dict[str, Any], Any]], list[PublishRecordModel]]:
+        scope = dict(tenant=tenant, env=env, publish_id=publish_id, is_deleted=0)
+        batch_query = self._session.query(PublishBatchModel).filter_by(**scope)
+        batches = batch_query.with_for_update().all()
         failed = {batch.id: batch for batch in batches if batch.status == "FAILED"}
         pending = {batch.id for batch in batches if batch.status == "PENDING"}
-        records = (
-            self._session.query(PublishRecordModel)
-            .filter(
-                PublishRecordModel.tenant == tenant,
-                PublishRecordModel.env == env,
-                PublishRecordModel.publish_id == publish_id,
-                PublishRecordModel.is_deleted == 0,
-                PublishRecordModel.result_status == "FAILED",
-            )
-            .with_for_update()
-            .all()
+        records = self._session.query(PublishRecordModel).filter_by(
+            **scope, result_status="FAILED"
         )
         cleanup = []
         claims = []
-        for row in records:
-            record = row.to_record()
-            if is_cleanup_record(record):
+        for row in records.with_for_update().all():
+            config = dict(row.to_record().extra_config or {})
+            message = (row.result_message or "").strip()
+            if config.get("cleanup_reason") or message == cleanup_message:
                 if row.batch_id in pending:
                     cleanup.append(row)
             elif row.id in expected_counts and row.batch_id in failed:
-                state = PublishRecordExtraConfig(**(record.extra_config or {}))
-                if state.publish_manual_retry_count == expected_counts[row.id]:
-                    claims.append((row, state, failed[row.batch_id]))
+                count = config.get("publish_manual_retry_count", 0)
+                if count == expected_counts[row.id]:
+                    claims.append((row, config, failed[row.batch_id]))
         return claims, cleanup
 
     @with_orm_session
@@ -229,6 +222,7 @@ class OrmPublishRepository(OrmConnectionMixin, PublishRepository):
         modifier: str,
         attempt_started_at: str,
         expected_counts: dict[int, int],
+        cleanup_message: str,
     ) -> bool:
         """Claim the selected failed devices and reopen their UPDATE atomically."""
         import json
@@ -238,29 +232,25 @@ class OrmPublishRepository(OrmConnectionMixin, PublishRepository):
         publish = self._lock_failed_update(publish_id, tenant, env)
         if publish is None:
             return False
-        newer = self._session.query(PublishModel.id).filter(
-            PublishModel.tenant == tenant,
-            PublishModel.env == env,
-            PublishModel.is_deleted == 0,
-            PublishModel.bot_id == publish.bot_id,
-            PublishModel.id > publish_id,
-            PublishModel.status.in_(("PENDING", "ACTIVE", "APPROVING", "SUCCESS")),
-        )
-        if newer.with_for_update().first() is not None:
+        if self._has_newer_publish(publish):
             log.warning("claim_failed_update: superseded publish_id=%s", publish_id)
             return False
 
         claims, cleanup = self._lock_retry_records(
-            publish_id, tenant, env, expected_counts
+            publish_id, tenant, env, expected_counts, cleanup_message
         )
-        # Validate the entire selection before changing any row. An early False
-        # commits the session, so partial writes here would strand devices.
+        # Validate all claims before writes because returning False commits.
         if len(claims) != len(expected_counts):
             log.info("claim_failed_update: stale selection publish_id=%s", publish_id)
             return False
-        for row, state, batch in claims:
-            attempt = state.manual_attempt(attempt_started_at, modifier)
-            row.extra_config = json.dumps(asdict(attempt), ensure_ascii=False)
+        for row, config, batch in claims:
+            config.update(
+                attempt_started_at=attempt_started_at,
+                publish_manual_retry_count=expected_counts[row.id] + 1,
+                publish_manual_retry_at=attempt_started_at,
+                publish_manual_retry_operator=modifier,
+            )
+            row.extra_config = json.dumps(config, ensure_ascii=False)
             row.result_status = "PROCESSING"
             row.result_message = None
             row.modifier = modifier
