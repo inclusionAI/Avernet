@@ -121,3 +121,19 @@ runtime identity.
   discovery) no longer reports the new catalog port, Memory catalog adapter or
   generated/backfill conformance entries. Existing unrelated R25 findings
   remain; this partial diagnostic does not replace the full architecture gate.
+
+## Public PR verification
+
+- Public PR: #5251, target `dev`; initial public commit
+  `e624e8bc21838fac66961e338af1edf8996d4f45`. Remote CI started; green checks
+  are not yet claimed. Pre-push ran the repository default lint-only mode and
+  passed its credential scan; this is not a full CI result.
+- Following integration repairs, all targets of the affected 11 crates compile
+  successfully. The selected profile/store/backfill/Fuse/HTTP regression suites
+  passed, including same-batch duplicates, write/SQL-statement abort failures
+  and cancellation after a committed prefix. Environment config tests passed
+  2/2, and the production-process story passed again (41 assertions).
+- The host's independent fresh-repository mirror probe rejected the initial
+  public SHA as `not our ref`. The host checkout can test the public commit
+  locally, but its gitlink must not be pushed as an integrated release until
+  mirror/ref requirements are met. Private PR reviewer remains required.

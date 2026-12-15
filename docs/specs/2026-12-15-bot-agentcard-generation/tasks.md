@@ -28,15 +28,15 @@
 - [x] C1 两个入口验证 flag 缺省=false、false、true；null／非布尔值拒绝。
 - [x] C2 用 Backend 既有 payload 样本验证 BCS 接收 summary；新参数不要求新增 description、catalog_labels 或自制 Card。
 - [x] C3 未提供显式 Card 来源且 true 创建后读到完整模板 Card；Card 写入失败不能返回整体成功。
-- [ ] C4 未提供显式 Card 来源且 true 修改使用最终资料更新 name／description；已有 Card 不造成 name 保护分支漏更新。
+- [x] C4 未提供显式 Card 来源且 true 修改使用最终资料更新 name／description；已有 Card 不造成 name 保护分支漏更新。
 - [x] C5 无显式来源时 false／省略不生成、不删除、不替换已有 Card；显式来源仍按原生契约处理，旧调用兼容。
-- [ ] C6 注册重放／幂等、存在性、Provider 归属和所有权规则未被新逻辑绕过。
+- [x] C6 注册重放／幂等、存在性、Provider 归属和所有权规则未被新逻辑绕过。
 - [x] C7 仅状态修改不触发模板 builder，但仍触发异步 Fuse 通知。
-- [ ] C8 Plugin／Gateway 及不同 Provider 的组合显式测试；不改变连接模式或放宽旧执行准入。
-- [ ] C9 BCS 事务错误准确传播；不改 Backend 上层同步失败策略，不声称跨服务原子提交。
+- [x] C8 Plugin／Gateway 及不同 Provider 的组合显式测试；不改变连接模式或放宽旧执行准入。
+- [x] C9 BCS 事务错误准确传播；不改 Backend 上层同步失败策略，不声称跨服务原子提交。
 - [x] C10 agent_card 与 agent_card_url 分别覆盖 true／false／省略：显式来源优先，模板 builder 调用次数为零，Card 走原生校验／归一化／存储／异步发布。
 - [x] C11 同时提供两个来源、非法显式 Card、无效 URL／获取失败沿用既有错误；即使 true 也不回退生成模板，不因“单一合法来源 + true”拒绝请求。
-- [ ] C12 请求无显式来源但 DB 已有 Card／URL 时，true 仍按 D2 重建；回刷行为不受 D5 影响。
+- [x] C12 请求无显式来源但 DB 已有 Card／URL 时，true 仍按 D2 重建；回刷行为不受 D5 影响。
 - [x] C13 switch-bot 及其补注册分支保持既有行为，不新增 is_support_a2a，不因共享组件改造隐式触发模板生成。
 
 ## D. Card 与窄字段存储
@@ -58,12 +58,12 @@
 - [x] E1 Provider admin token 成功并派生范围；失效 token、runtime/downlink token 拒绝且零写入，Provider 禁用拒绝；其他 Provider 的目标按逐条不可访问处理。
 - [x] E2 不存在／跨 Provider／跨环境／human／删除 Bot 不写入，响应不泄露他方数据。
 - [x] E3 空列表、非数组、非法项、1001 项在处理开始前失败；1000 项可接受。
-- [ ] E4 输入顺序和响应顺序一致，重复 ID 按输入顺序重新生成、写入并递增 revision，业务 Card 内容可一致。
+- [x] E4 输入顺序和响应顺序一致，重复 ID 按输入顺序重新生成、写入并递增 revision，业务 Card 内容可一致。
 - [x] E5 任意时刻最多一条在处理；每 10 项含失败/相同内容写入/重复项暂停 500ms。
 - [x] E6 9/10/11/1000 项分别断言暂停 0/1/1/100 次，用可控时钟避免测试真实等待 50 秒。
 - [x] E7 sleep 与网络等待期间无 DB 事务／锁；不使用并发 fan-out 或集群锁。
-- [ ] E8 单条生成／读／写／提交失败被准确返回，后续项继续；旧 Card 保留。
-- [ ] E9 前缀成功后取消／超时不会声称整批回滚；重试不会破坏既有字段。
+- [x] E8 单条生成／读／写／提交失败被准确返回，后续项继续；旧 Card 保留。
+- [x] E9 前缀成功后取消／超时不会声称整批回滚；重试不会破坏既有字段。
 - [x] E10 最大批次正常／全失败路径统计真实 DB 读写次数，证明无全表扫描、无限重试或忙循环。
 - [x] E11 返回无 Fuse 成功回执字段；DB 失败不通知，每次成功提交（含相同内容）通知既有队列。
 - [x] E12 新路径位于 AgentCard 管理路由；V1 envelope／request_id／可选 traceId、body 限制、未知字段、方法与 Accept 错误保持一致。
@@ -89,6 +89,6 @@
 - [x] G3 本次链路：模拟 Backend 的真实格式请求（true）→ BCS DB → 异步 mock Fuse v2，含空简介与更新；真实 Backend 联调单列外部发布证据。
 - [x] G4 回刷完整链路：两种历史 bot_info → Card-only 写入 → 异步完整发布，保留所有旁路字段。
 - [ ] G5 按仓库要求运行跨模块 Singlebox／覆盖率门禁并记录实际产物；未运行项明确说明。
-- [ ] G6 源文件行数、差异范围、凭证／私有默认地址检查通过。
+- [x] G6 源文件行数、差异范围、凭证／私有默认地址检查通过。
 - [ ] G7 单独记录本地测试、远端 CI、宿主集成和 PRE／PROD 配置／版本，不互相替代。
 - [ ] G8 获得真实回刷授权和名单后再执行；逐条 DB 结果与独立 Fuse 日志分别归档。
