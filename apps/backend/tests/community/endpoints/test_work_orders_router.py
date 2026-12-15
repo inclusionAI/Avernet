@@ -927,3 +927,38 @@ def get_todo_notification_http_happy():
 )
 def get_todo_notification_http_unauthenticated():
     """The internal Agent surface still requires a verified user principal."""
+
+
+# ── GET /api/v1/work-orders/todos/{todo_id}/notifications ──────────────────────
+
+
+@endpoint_test(
+    method="GET",
+    path="/api/v1/work-orders/todos/{todo_id}/notifications",
+    scenario="happy",
+    seed=_seed_todo_notification,
+    input=CaseInput(
+        path_params={"todo_id": "todo-open-endpoint-1"},
+        headers=_principal_headers(),
+    ),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={"code": 200000},
+    ),
+)
+def list_todo_notification_links_http_happy():
+    """The internal Agent surface lists Todo-linked notification id and open facts."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/api/v1/work-orders/todos/{todo_id}/notifications",
+    scenario="unauthenticated",
+    seed=_seed_todo_notification,
+    input=CaseInput(
+        path_params={"todo_id": "todo-open-endpoint-1"},
+    ),
+    expect=ExpectError(status=401),
+)
+def list_todo_notification_links_http_unauthenticated():
+    """The internal Agent surface requires a verified user principal."""

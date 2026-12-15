@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Request
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from agentclaw.community.adapters.http.org.dependencies import require_user_caller
@@ -72,6 +73,25 @@ async def create_work_order_event_http(
     return created(data, request)
 
 
+class AgentTodoNotificationOpenFact(BaseModel):
+    """One recorded source-specific open fact."""
+
+    source: str
+    first_opened_at: datetime
+    last_opened_at: datetime
+    open_count: int
+
+
+class AgentTodoNotificationLinkItem(BaseModel):
+    """One notification related to a Todo, including its open facts."""
+
+    notification_id: int
+    event_type: str
+    title: str
+    is_read: bool
+    opens: list[AgentTodoNotificationOpenFact]
+
+
 class AgentTodoNotificationResponse(BaseModel):
     """API-only payload exposing the Todo linked to one user notification.
 
@@ -123,5 +143,54 @@ async def get_todo_notification_http(
             is_read=record.is_read,
             read_at=record.read_at,
         ),
+        request,
+    )
+
+
+@router.get(
+    "/todos/{todo_id}/notifications",
+    response_model=Envelope[list[AgentTodoNotificationLinkItem]],
+)
+@envelope_errors
+async def list_todo_notification_links_http(
+    todo_id: Annotated[str, Path(min_length=1, max_length=128)],
+    request: Request,
+    caller: VerifiedCaller = Depends(require_user_caller),
+    service: WorkOrderNotificationServiceProtocol = Injected(
+        WorkOrderNotificationServiceProtocol
+    ),
+) -> Envelope[list[AgentTodoNotificationLinkItem]]:
+    """List the recipient's notifications linked to one Todo.
+
+    This is the reverse of ``/notifications/{notification_id}/todo`` and is
+    intended for a signed Agent caller that already knows the Todo id. It
+    includes open facts so callers can distinguish inbox and DingTalk entry
+    surfaces. It never mutates a notification.
+    """
+    links = await run_in_threadpool(
+        service.list_notification_links,
+        actor_id=caller.user_id,
+        biz_type=WorkOrderBizType.TODO.value,
+        biz_id=todo_id,
+    )
+    return envelope(
+        [
+            AgentTodoNotificationLinkItem(
+                notification_id=link.notification.id,
+                event_type=link.notification.event_type,
+                title=link.notification.title,
+                is_read=link.notification.is_read,
+                opens=[
+                    AgentTodoNotificationOpenFact(
+                        source=open_.source,
+                        first_opened_at=open_.first_opened_at,
+                        last_opened_at=open_.last_opened_at,
+                        open_count=open_.open_count,
+                    )
+                    for open_ in link.opens
+                ],
+            )
+            for link in links
+        ],
         request,
     )

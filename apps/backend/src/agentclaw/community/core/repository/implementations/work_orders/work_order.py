@@ -595,6 +595,21 @@ class WorkOrderRepository(
             limit=limit,
         )
 
+    def list_notification_links(
+        self,
+        *,
+        recipient_user_id: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ):
+        return self._notifications.list_notification_links(
+            recipient_user_id=recipient_user_id,
+            biz_type=biz_type,
+            biz_id=biz_id,
+            env=env,
+        )
+
     def get_detail(self, *, work_order_id: int, actor_id: str, env: str):
         with self._db.orm_session() as db:
             work_order = (

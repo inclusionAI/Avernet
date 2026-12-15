@@ -36,6 +36,8 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderEventCreatedResult,
     WorkOrderEventStatus,
     WorkOrderNotificationDetail,
+    WorkOrderNotificationLink,
+    WorkOrderNotificationOpenRecord,
     WorkOrderNotificationRecord,
 )
 from agentclaw.community.utils.gateway_principal_config import (
@@ -496,6 +498,54 @@ def test_agent_todo_resolution_rejects_non_todo_notifications(
     assert response.json()["code"] == 404202
 
 
+def _notification_link(
+    *,
+    biz_type: WorkOrderBizType = WorkOrderBizType.TODO,
+    opened_from_inbox: bool = False,
+    opened_from_dingtalk: bool = False,
+) -> WorkOrderNotificationLink:
+    detail = _notification_detail(biz_type=biz_type)
+    opens: list[WorkOrderNotificationOpenRecord] = []
+    if opened_from_inbox:
+        opens.append(
+            WorkOrderNotificationOpenRecord(
+                id=1,
+                notification_id=21,
+                recipient_user_id=_USER_ID,
+                source="inbox",
+                biz_type=WorkOrderBizType.TODO.value,
+                biz_id="todo_9",
+                first_opened_at=_NOW,
+                last_opened_at=_NOW,
+                open_count=1,
+                env="pre",
+                gmt_created=_NOW,
+                gmt_modified=_NOW,
+            )
+        )
+    if opened_from_dingtalk:
+        opens.append(
+            WorkOrderNotificationOpenRecord(
+                id=2,
+                notification_id=21,
+                recipient_user_id=_USER_ID,
+                source="dingtalk_card",
+                biz_type=WorkOrderBizType.TODO.value,
+                biz_id="todo_9",
+                first_opened_at=_NOW,
+                last_opened_at=_NOW,
+                open_count=2,
+                env="pre",
+                gmt_created=_NOW,
+                gmt_modified=_NOW,
+            )
+        )
+    return WorkOrderNotificationLink(
+        notification=detail.notification,
+        opens=opens,
+    )
+
+
 def test_agent_todo_resolution_requires_a_verified_user_principal(
     app: FastAPI,
     notification_service: MagicMock,
@@ -506,6 +556,54 @@ def test_agent_todo_resolution_requires_a_verified_user_principal(
 
     assert response.status_code == 401
     notification_service.get_detail.assert_not_called()
+
+
+_LIST_PATH = "/api/v1/work-orders/todos/{todo_id}/notifications"
+
+
+def test_agent_lists_todo_notifications_and_open_sources_without_a_browser_cookie(
+    client: TestClient,
+    notification_service: MagicMock,
+) -> None:
+    notification_service.list_notification_links.return_value = [
+        _notification_link(
+            opened_from_inbox=True,
+            opened_from_dingtalk=True,
+        )
+    ]
+
+    response = client.get(_LIST_PATH.format(todo_id="todo_9"))
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert len(data) == 1
+    assert data[0]["notification_id"] == 21
+    assert data[0]["event_type"] == "TODO_HUMAN_ACTION_REQUIRED"
+    assert data[0]["title"] == "Todo needs your help"
+    assert data[0]["is_read"] is False
+    assert [open_["source"] for open_ in data[0]["opens"]] == [
+        "inbox",
+        "dingtalk_card",
+    ]
+    assert [open_["open_count"] for open_ in data[0]["opens"]] == [1, 2]
+    kwargs = notification_service.list_notification_links.call_args.kwargs
+    assert kwargs == {
+        "actor_id": _USER_ID,
+        "biz_type": WorkOrderBizType.TODO.value,
+        "biz_id": "todo_9",
+    }
+
+
+def test_agent_todo_notification_list_requires_a_verified_user_principal(
+    app: FastAPI,
+    notification_service: MagicMock,
+) -> None:
+    response = TestClient(app, raise_server_exceptions=False).get(
+        _LIST_PATH.format(todo_id="todo_9")
+    )
+
+    assert response.status_code == 401
+    notification_service.list_notification_links.assert_not_called()
 
 
 def test_user_and_app_principal_still_uses_the_user_as_actor(

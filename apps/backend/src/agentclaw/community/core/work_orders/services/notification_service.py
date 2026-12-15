@@ -19,6 +19,7 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderEventType,
     WorkOrderBizType,
     NotificationCategory,
+    WorkOrderNotificationLink,
     WorkOrderNotificationOpenedResult,
     WorkOrderNotificationOpenSource,
     EVENT_CATEGORIES,
@@ -158,13 +159,21 @@ class WorkOrderNotificationService(WorkOrderNotificationServiceProtocol):
             biz_id=notification.biz_id,
             env=get_current_env(),
         )
-        return WorkOrderNotificationOpenedResult(
-            notification=notification, open=open
-        )
+        return WorkOrderNotificationOpenedResult(notification=notification, open=open)
 
     def badge_summary(self, *, actor_id: str):
         return self._repository.get_notification_badge_summary(
             recipient_user_id=actor_id, env=get_current_env()
+        )
+
+    def list_notification_links(
+        self, *, actor_id: str, biz_type: str, biz_id: str
+    ) -> list[WorkOrderNotificationLink]:
+        return self._repository.list_notification_links(
+            recipient_user_id=actor_id,
+            biz_type=biz_type,
+            biz_id=biz_id,
+            env=get_current_env(),
         )
 
     def mark_read(self, *, notification_id: int, actor_id: str):

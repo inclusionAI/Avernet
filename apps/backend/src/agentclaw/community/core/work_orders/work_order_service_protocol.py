@@ -16,6 +16,7 @@ if TYPE_CHECKING:
         WorkOrderListItem,
         WorkOrderNotificationDetail,
         WorkOrderNotificationBadgeSummary,
+        WorkOrderNotificationLink,
         WorkOrderNotificationOpenedResult,
         WorkOrderNotificationOpenSource,
         WorkOrderNotificationRecord,
@@ -94,9 +95,7 @@ class WorkOrderServiceProtocol(Protocol):
         ...
 
     @abstractmethod
-    def withdraw_friend_request(
-        self, *, request_id: str, actor_id: str
-    ) -> bool:
+    def withdraw_friend_request(self, *, request_id: str, actor_id: str) -> bool:
         """Idempotently close the caller's pending friend-request work order."""
         ...
 
@@ -184,6 +183,11 @@ class WorkOrderNotificationServiceProtocol(Protocol):
 
     @abstractmethod
     def badge_summary(self, *, actor_id: str) -> WorkOrderNotificationBadgeSummary: ...
+
+    @abstractmethod
+    def list_notification_links(
+        self, *, actor_id: str, biz_type: str, biz_id: str
+    ) -> list[WorkOrderNotificationLink]: ...
 
     @abstractmethod
     def mark_read(

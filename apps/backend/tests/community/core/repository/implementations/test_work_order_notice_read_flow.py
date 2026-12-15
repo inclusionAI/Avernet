@@ -11,7 +11,10 @@ from agentclaw.community.api.work_order_service import (
     WorkOrderNotificationServiceProtocol,
     WorkOrderServiceProtocol,
 )
-from agentclaw.community.core.work_orders.models import WorkOrderBizType, WorkOrderEventType
+from agentclaw.community.core.work_orders.models import (
+    WorkOrderBizType,
+    WorkOrderEventType,
+)
 from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
     WorkOrderNotificationModel,
@@ -223,6 +226,18 @@ def test_todo_notification_open_records_fact_and_marks_read(world, client):
         assert opens[0].source == "dingtalk_card"
         assert opens[0].biz_id == "todo-open-1"
         assert opens[0].open_count == 2
+
+    service = WorkOrderNotificationService(world.repo)
+    links = service.list_notification_links(
+        actor_id="owner-1",
+        biz_type=WorkOrderBizType.TODO.value,
+        biz_id="todo-open-1",
+    )
+    assert len(links) == 1
+    assert links[0].notification.id == notice_id
+    assert links[0].notification.is_read is True
+    assert [open_.source for open_ in links[0].opens] == ["dingtalk_card"]
+    assert links[0].opens[0].open_count == 2
 
 
 def test_todo_notification_open_rejects_target_mismatch(world, client):
