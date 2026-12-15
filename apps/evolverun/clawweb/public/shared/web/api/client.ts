@@ -178,6 +178,7 @@ export type ApprovalCardSummary = {
 }
 
 export type EvolveStep = {
+  hardeningProgress?: { attempt: number; diagnosis?: string }
   stepId: string
   taskId: string
   stepType: string

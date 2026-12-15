@@ -1,0 +1,66 @@
+// @vitest-environment jsdom
+import React from 'react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { EvolveTask } from '../../api/client'
+import HardeningTimeline, { hardeningView } from '../HardeningTimeline'
+
+vi.mock('../../api/client', () => ({ api: { evolve: { getTaskSkillDiff: vi.fn(async () => ({ files: [] })) } } }))
+beforeEach(() => { vi.stubGlobal('React', React) })
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+const core = { stepId: 'core', stepType: 'hardening', status: 'running' }
+const form = { interactionId: 'form', stepId: 'core', status: 'waiting', attempt: 1,
+  question: { format: 'form', title: '确认规则', description: '缺少输入约束', questions: [
+    { id: 'a', type: 'short_text', title: '输入', required: true },
+    { id: 'b', type: 'short_text', title: '输出', required: true },
+  ] } }
+function task(value: Record<string, unknown> = {}) {
+  return { task_id: 'task', task_type: 'hardening', status: 'running', bot_id: 'bot', user_id: 'owner',
+    config: { targetSkill: { name: 'Test', baseline: { versionNo: 3 } }, model: 'model' },
+    steps: [core], ...value } as unknown as EvolveTask
+}
+function timeline(value: EvolveTask) {
+  return <HardeningTimeline task={value} canOperate onUpdated={async () => {}} renderResult={() => null} controls={null} />
+}
+
+it('keeps answers across polls, separates confirmation from feedback and shows the frozen target', () => {
+  const waiting = task({ interactions: [form], steps: [{ ...core, status: 'waiting_context' }] })
+  const page = render(timeline(waiting))
+  expect(screen.getByText('v3')).toBeTruthy()
+  expect(screen.getByText('待你确认')).toBeTruthy()
+  fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'json' } })
+  page.rerender(timeline(JSON.parse(JSON.stringify(waiting))))
+  expect(screen.getByText('已填写 1/2')).toBeTruthy()
+  expect(hardeningView(waiting, false).states[2]).toBe('待确认')
+  const resumed = { ...form, status: 'answered' }
+  const running = task({ interactions: [resumed], steps: [{ ...core, hardeningProgress: { attempt: 1, diagnosis: 'checked' } }] })
+  expect(hardeningView(running, true).states).toEqual(['已完成', '已完成', '已完成', '执行中', '未开始'])
+  expect(hardeningView(task({ interactions: [{ ...form, question: { kind: 'loop_feedback' } }] }), true).states[3]).toBe('待你确认')
+})
+
+it('handles preparation, older runners, skipped questions, retry and terminal failures', () => {
+  expect(hardeningView(task({ steps: [] }), true).index).toBe(0)
+  const page = render(timeline(task()))
+  expect(screen.getByText(/等待加固运行时/)).toBeTruthy()
+  const active = { ...core, hardeningProgress: { attempt: 0, diagnosis: 'checked' } }
+  page.rerender(timeline(task({ steps: [active] })))
+  expect(screen.getByText('checked')).toBeTruthy()
+  expect(screen.getByText('无需交互')).toBeTruthy()
+  for (const status of ['failed', 'canceled']) {
+    page.rerender(timeline(task({ status, steps: [active] })))
+    expect(screen.queryByText('执行中')).toBeNull()
+    expect(screen.getByText(status === 'failed' ? '失败' : '已停止')).toBeTruthy()
+  }
+  expect(hardeningView(task({ steps: [{ ...active, status: 'failed' }, { ...core, stepId: 'retry' }] }), true).index).toBe(1)
+})
+
+it('keeps acceptance distinct from generation and explains draft replacement', async () => {
+  const config = { lifecycleStage: 'draft', targetSkill: { name: 'Test', candidate: { artifact: { ref: 'test' } } } }
+  const page = render(timeline(task({ status: 'waiting_acceptance', config })))
+  expect(await screen.findByText(/替换源 Bot 当前的草稿态/)).toBeTruthy()
+  expect(screen.getByText('接受并应用')).toBeTruthy()
+  page.rerender(timeline(task({ status: 'completed', config: { ...config, skillDecision: { decision: 'reject' } } })))
+  expect(screen.getByText(/已拒绝/)).toBeTruthy()
+  expect(screen.queryByText('接受并应用')).toBeNull()
+})

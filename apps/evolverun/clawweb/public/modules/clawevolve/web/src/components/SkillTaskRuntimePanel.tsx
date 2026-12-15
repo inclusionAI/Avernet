@@ -50,7 +50,8 @@ function ReadOnlyInteractionForm({ html }: { html: string }) {
   return <iframe ref={frame} title="Stage 已回答的交互表单" sandbox="allow-same-origin" srcDoc={html} style={{ height }} className="mt-3 w-full rounded-xl border border-gray-200 bg-white shadow-sm" />
 }
 
-function StructuredInteractionForm({ question, initialAnswers, readOnly, busy, onSubmit }: {
+function StructuredInteractionForm({ question, initialAnswers, readOnly, busy, onSubmit, showCount }: {
+  showCount: boolean
   question: StructuredQuestion
   initialAnswers?: StructuredAnswers
   readOnly: boolean
@@ -73,6 +74,10 @@ function StructuredInteractionForm({ question, initialAnswers, readOnly, busy, o
       ? value === item.visibleWhen.value
       : Array.isArray(value) && value.includes(item.visibleWhen.value)
   })
+  const filled = visibleItems.filter(item => {
+    const value = answers[item.id]?.value
+    return Array.isArray(value) ? value.length > 0 : Boolean(value?.trim())
+  }).length
   const pageCount = Math.max(1, Math.ceil(visibleItems.length / FORM_PAGE_SIZE))
   const safePage = Math.min(page, pageCount - 1)
   const safeMaterialPage = Math.min(materialPage, Math.max(0, contents.length - 1))
@@ -151,7 +156,7 @@ function StructuredInteractionForm({ question, initialAnswers, readOnly, busy, o
         </div>
       </details>}
       <section aria-label={readOnly ? '已回答问题' : '待回答问题'} className="space-y-5 rounded-xl border border-gray-200 p-4">
-        {visibleItems.length > 0 && <div className="flex items-center justify-between gap-3"><h4 className="text-sm font-semibold text-gray-900">{readOnly ? '已回答问题' : '待回答问题'}</h4><span className="text-xs text-gray-500">第 {safePage + 1} / {pageCount} 页</span></div>}
+        {visibleItems.length > 0 && <div className="flex items-center justify-between gap-3"><h4 className="text-sm font-semibold text-gray-900">{readOnly ? '已回答问题' : '待回答问题'}</h4><span className="text-xs text-gray-500">{showCount && <><span>已填写 {filled}/{visibleItems.length}</span> · </>}第 {safePage + 1} / {pageCount} 页</span></div>}
       {pageItems.map((item, index) => {
         const current = answers[item.id] ?? { value: item.type === 'multiple_choice' ? [] : '' }
         const choice = item.type === 'single_choice' || item.type === 'multiple_choice'
@@ -295,7 +300,8 @@ function LoopFeedbackCard({ taskId, interaction, canOperate, onUpdated, closed =
   </div>
 }
 
-function InteractionCard({ taskId, interaction, canOperate, onUpdated, closed = false }: {
+function InteractionCard({ taskId, interaction, canOperate, onUpdated, closed = false, showCount }: {
+  showCount: boolean
   taskId: string
   interaction: StandardInteraction
   closed?: boolean
@@ -374,7 +380,7 @@ function InteractionCard({ taskId, interaction, canOperate, onUpdated, closed = 
       <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-medium text-blue-700">{answered ? '已回答' : closed ? '已结束 · 未回答' : '等待回答'}</span>
     </div>
     {interaction.question.format === 'form'
-      ? <StructuredInteractionForm question={interaction.question}
+      ? <StructuredInteractionForm question={interaction.question} showCount={showCount}
           initialAnswers={response && isRecord(response.answers) ? response.answers as StructuredAnswers : undefined}
           readOnly={answered || !canOperate} busy={busy} onSubmit={submit} />
       : answeredForm
@@ -407,7 +413,7 @@ function InteractionCard({ taskId, interaction, canOperate, onUpdated, closed = 
   </div>
 }
 
-function CandidateDecision({ task, canOperate, onUpdated }: {
+export function CandidateDecision({ task, canOperate, onUpdated }: {
   task: EvolveTask
   canOperate: boolean
   onUpdated: () => Promise<void>
@@ -442,7 +448,9 @@ function CandidateDecision({ task, canOperate, onUpdated }: {
   if (!target) return null
   const decide = async (decision: 'accept' | 'reject') => {
     const message = decision === 'accept'
-      ? '确认将本次候选版本应用回 Host 中的原 Skill？'
+      ? task.task_type === 'hardening' && task.config.lifecycleStage === 'draft'
+        ? '确认用新版 Skill 替换源 Bot 当前的草稿态 Skill 版本？'
+        : '确认将本次候选版本应用回 Host 中的原 Skill？'
       : '确认拒绝本次候选版本？原 Skill 不会被修改。'
     if (!window.confirm(message)) return
     setBusy(decision); setError('')
@@ -461,7 +469,8 @@ function CandidateDecision({ task, canOperate, onUpdated }: {
         : !target.candidate?.artifact ? '候选版本尚未生成。' : `${target.name || '待进化 Skill'} · Git Diff`}</p>
     </div>
     {target.candidate?.artifact && task.status === 'waiting_acceptance' && canOperate && <div className="mx-5 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
-      <p className="text-sm text-amber-900">待确认：接受后将应用到 Bot 中的原 Skill。</p>
+      <p className="text-sm text-amber-900">{task.task_type === 'hardening' && task.config.lifecycleStage === 'draft'
+        ? '接受并应用后，将替换源 Bot 当前的草稿态 Skill 版本。' : '待确认：接受后将应用到 Bot 中的原 Skill。'}</p>
       <div className="flex gap-2">
         <button disabled={Boolean(busy)} onClick={() => void decide('reject')} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 disabled:opacity-40">拒绝</button>
         <button disabled={Boolean(busy) || !canApply} title={canApply ? undefined : applyRestriction} onClick={() => void decide('accept')} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500">接受并应用</button>
@@ -502,16 +511,17 @@ export default function SkillTaskRuntimePanel({ task, canOperate, onUpdated }: {
   </div>
 }
 
-export function StepInteractions({ task, stepId, canOperate, onUpdated, result }: {
-  task: EvolveTask; stepId: string; canOperate: boolean; onUpdated: () => Promise<void>; result?: ReactNode
+export function StepInteractions({ task, stepId, canOperate, onUpdated, result, section }: {
+  task: EvolveTask; stepId: string; canOperate: boolean; onUpdated: () => Promise<void>; result?: ReactNode; section?: 'questions' | 'feedback'
 }) {
-  const interactions = (task.interactions ?? []).filter((item) => item.stepId === stepId)
+  const interactions = (task.interactions ?? []).filter((item) => item.stepId === stepId
+    && (!section || ('kind' in item.question) === (section === 'feedback')))
   if (!interactions.length && !result) return null
   const closed = interactionStepEnded(task, stepId)
   const feedbackIndex = interactions.findIndex(item => 'kind' in item.question && item.question.kind === 'loop_feedback')
   const resultIndex = feedbackIndex < 0 ? interactions.length : feedbackIndex
   const cards = interactions.map((item) => 'kind' in item.question && item.question.kind === 'loop_feedback'
     ? <LoopFeedbackCard key={item.interactionId} taskId={task.task_id} interaction={item as LoopInteraction} closed={closed} canOperate={canOperate && !closed} onUpdated={onUpdated} />
-    : <InteractionCard key={item.interactionId} taskId={task.task_id} interaction={item as StandardInteraction} closed={closed} canOperate={canOperate && !closed} onUpdated={onUpdated} />)
+    : <InteractionCard showCount={section === 'questions'} key={item.interactionId} taskId={task.task_id} interaction={item as StandardInteraction} closed={closed} canOperate={canOperate && !closed} onUpdated={onUpdated} />)
   return <div className="mt-4 space-y-3">{cards.slice(0, resultIndex)}{result}{cards.slice(resultIndex)}</div>
 }

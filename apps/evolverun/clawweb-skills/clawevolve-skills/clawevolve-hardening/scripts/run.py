@@ -6,7 +6,11 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import shlex
+import stat
+import threading
+import uuid
 import sys
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -106,6 +110,68 @@ def _validated_hardening_output(value: Any, target: str) -> dict[str, Any]:
     return {**value, "changed_files": list(dict.fromkeys(normalized))}
 
 
+def _progress(args, attempt, diagnosis=None):
+    # Telemetry has no delivery retries or lifecycle side effects.
+    try:
+        progress = {"attempt": attempt}
+        if diagnosis:
+            progress["diagnosis"] = diagnosis
+        runtime._http(
+            "POST", runtime._step_url(args, "report"), timeout=2, max_bytes=4096,
+            body=json.dumps({"status": "hardening_progress", "progress": progress}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+    except Exception as exc:
+        print(f"Hardening progress unavailable: {type(exc).__name__}", file=sys.stderr)
+
+
+def _read_diagnosis(path):
+    # The agent owns the result directory. Never follow links or block on a pipe.
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 8192:
+                return None
+            value = json.loads(stream.read(8193))
+            if isinstance(value, str) and 0 < len(value.strip()) <= 1000:
+                return value.strip()
+    except (OSError, ValueError, RecursionError):
+        pass
+    return None
+
+
+def _execute(args, context, attempt):
+    if type(attempt) is not int or attempt < 0:
+        return core_dispatcher.execute_stage_skill(context, model=args.model)
+    marker = Path(context["resultFile"]).with_name(f"diagnosis-{uuid.uuid4().hex}.json")
+    done = threading.Event()
+
+    def observe():
+        _progress(args, attempt)
+        while True:
+            finished = done.wait(2)
+            summary = _read_diagnosis(marker)
+            if summary:
+                _progress(args, attempt, summary)
+                return
+            if finished:
+                return
+
+    worker = threading.Thread(target=observe, daemon=True)
+    try:
+        worker.start()
+    except RuntimeError:
+        return core_dispatcher.execute_stage_skill(context, model=args.model)
+    try:
+        return core_dispatcher.execute_stage_skill(
+            {**context, "hardeningDiagnosisFile": str(marker)}, model=args.model,
+        )
+    finally:
+        done.set()
+        worker.join(timeout=0.25)
+
+
 def run_handler(args: argparse.Namespace) -> dict[str, Any]:
     args.workspace = str(runtime._runtime_path(args.workspace))
     args.target = str(runtime._runtime_path(args.target))
@@ -124,10 +190,11 @@ def run_handler(args: argparse.Namespace) -> dict[str, Any]:
     baseline = (runtime.SOURCE_WORKSPACE / "clawevolve_results" / args.task_id
                 / "hardening" / "candidate-baselines" / f"round-{loop_round}.json")
     changes = CandidateChanges(args.workspace, args.target, baseline)
+    attempt = business_input.get("hardening_attempt")
     execution = core_dispatcher.dispatch_stage_core(
         selection=selection,
-        run_builtin=lambda: core_dispatcher.execute_stage_skill(_builtin_context(args, selection.get("businessInput")), model=args.model),
-        run_custom=lambda context: core_dispatcher.execute_stage_skill(context, model=args.model),
+        run_builtin=lambda: _execute(args, _builtin_context(args, selection.get("businessInput")), attempt),
+        run_custom=lambda context: _execute(args, context, attempt),
     )
     output = runtime._normalize_result(execution.value)
     if not output["hitl"]:

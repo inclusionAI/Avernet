@@ -4,6 +4,15 @@ import { api, type EvolveSkillAsset, type EvolveSkillTaskDefaults } from '../api
 import { TaskReferenceMaterialsField } from './TaskReferenceMaterials'
 import { useTaskReferenceMaterials } from '../hooks/useTaskReferenceMaterials'
 import { createRequestId } from '../utils/request-id'
+import { useEvolveModelConfig } from '../hooks/useEvolveModelConfig'
+
+function HardeningModel({ value, onChange, busy }: { value: string; onChange: (value: string) => void; busy: boolean }) {
+  const { models } = useEvolveModelConfig()
+  return <select aria-label="执行模型" className="rounded-lg border border-gray-200 bg-white px-3 py-1.5"
+    value={value} disabled={busy} onChange={event => onChange(event.target.value)}>
+    {[...new Set([defaultModel, ...models])].map(model => <option key={model} value={model}>{model}</option>)}
+  </select>
+}
 
 export type SkillTaskAction = 'diagnose' | 'hardening' | 'optimize'
 const actionName = { diagnose: '诊断', hardening: '加固', optimize: '优化' } as const
@@ -32,7 +41,8 @@ export default function SkillTaskLaunchDialog({ asset, action, returnTo, onClose
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
-  const materialsEnabled = action === 'hardening' || action === 'optimize'
+  const [model, setModel] = useState(defaultModel)
+  const materialsEnabled = action === 'optimize'
   const referenceMaterials = useTaskReferenceMaterials(materialsEnabled)
 
   useEffect(() => {
@@ -90,10 +100,10 @@ export default function SkillTaskLaunchDialog({ asset, action, returnTo, onClose
         : action === 'hardening'
           ? { taskName: common.taskName, userId: defaults.userId, botId: defaults.botId,
               ...(defaults.botEnv ? { botEnv: defaults.botEnv } : {}),
-              targetSkillAssetId: asset.assetId, goal: preset.goal, model: common.model, runtimeMaintenance: false,
+              targetSkillAssetId: asset.assetId, goal: preset.goal, model, runtimeMaintenance: false,
               stageSelection: { diagnose: false, hardening: true, plan: false, optimize: false },
               ...(preset.stageExtensions ? { stageExtensions: preset.stageExtensions } : {}),
-              ...(referenceMaterials.uploadId ? { referenceMaterialsUploadId: referenceMaterials.uploadId } : {}), taskType: 'hardening' }
+              taskType: 'hardening' }
         : { ...common, taskType: 'full', inputMode: 'diagnose_goal', maxRounds: 3,
             stageSelection: { diagnose: true, hardening: false, plan: true, optimize: true },
             ...(preset.stageExtensions ? { stageExtensions: preset.stageExtensions } : {}) }, requestId)
@@ -113,6 +123,7 @@ export default function SkillTaskLaunchDialog({ asset, action, returnTo, onClose
     const query = new URLSearchParams({ target: 'skill',
       type: action === 'diagnose' ? 'diagnose' : action === 'hardening' ? 'hardening' : 'full', assetId: asset.assetId,
       skillAction: action })
+    if (action === 'hardening' && model !== defaultModel) query.set('hardeningModel', model)
     if (returnTo) query.set('returnTo', returnTo)
     onClose()
     navigate(`/evolve/new?${query}`)
@@ -138,17 +149,20 @@ export default function SkillTaskLaunchDialog({ asset, action, returnTo, onClose
         <dl className="mt-4 space-y-2 text-sm text-gray-600">
           <div><dt className="inline">所属 Bot：</dt><dd className="inline font-mono">{defaults.botId}</dd></div>
           <div><dt className="inline">Owner ID：</dt><dd className="inline font-mono">{defaults.userId}</dd></div>
-          <div><dt className="inline">执行模型：</dt><dd className="inline">{defaultModel}（平台默认，可在高级表单修改）</dd></div>
+          <div><dt className="inline">执行模型：</dt><dd className="inline">{action === 'hardening'
+            ? <HardeningModel value={model} onChange={setModel} busy={busy} />
+            : defaultModel + '（平台默认，可在高级表单修改）'}</dd></div>
         </dl>
-        <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+        {action !== 'hardening' && <div className="mt-4 rounded-xl border border-gray-200 bg-gray-50/70 p-4">
           <p className="text-xs font-semibold text-gray-600">{actionName[action]}目标</p>
           <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-gray-800">{preset?.goal}</p>
-        </div>
+        </div>}
         <div className="mt-3 rounded-xl border border-blue-100 bg-blue-50/60 p-4">
           <p className="text-xs font-semibold text-blue-800">执行说明</p>
-          <p className="mt-1 text-xs leading-5 text-blue-700">{preset?.launchDescription || (action === 'optimize'
+          <p className="mt-1 text-xs leading-5 text-blue-700">{action === 'hardening'
+            ? '预计耗时约 1 小时。Skill 信息确认 → Skill 诊断 → 异常问题交互（如有）→ Skill 加固执行 → 新版 Skill 验收（查看版本差异）'
+            : preset?.launchDescription || (action === 'optimize'
             ? '运行完整诊断、规划和优化流程，最多优化 3 轮。'
-            : action === 'hardening' ? '只运行 Skill 加固 Stage，完成后形成可审阅的新版本。'
               : '诊断当前登记的 Skill，并生成后续规划，不启动优化轮次。')}</p>
           <p className="mt-2 border-t border-blue-100 pt-2 text-xs leading-5 text-blue-600">本次不会清理历史会话或重启 Gateway。</p>
         </div>
