@@ -5,17 +5,6 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Annotated, Any
 
-from avernet_evolution.control_contract import (
-    BindingsBody,
-    CancelBody,
-    EvaluatorCatalog,
-    RunBody,
-    StrategyCatalog,
-)
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
-from injector import ProviderOf
-from starlette.concurrency import run_in_threadpool
-
 from agentclaw.community.api.evolution_binding_service import (
     BindingPreconditionFailed,
     EvolutionBindingServiceProtocol,
@@ -26,11 +15,23 @@ from agentclaw.community.api.evolution_catalog_service import (
 )
 from agentclaw.community.api.evolution_run_service import RunConflict, RunReviewBody
 from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
+from agentclaw.community.core.evolution_bindings import clawevolve
 from agentclaw.community.di import Injected
 from agentclaw.community.di.evolution_control_config import (
     EvolutionControlConfig,
 )
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
+from avernet_evolution.control_contract import (
+    BindingsBody,
+    CancelBody,
+    EvaluatorCatalog,
+    RunBody,
+    StrategyCatalog,
+)
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from injector import ProviderOf
+from starlette.concurrency import run_in_threadpool
 
 from .authorization import PublicAPIRoute
 from .authorization_rules_evolution import BASE
@@ -169,6 +170,12 @@ async def put_bindings(
             audit_actor(caller, user_id),
             tags[0][1:-1],
             payload.bindings,
+            native_image=config.clawevolve_image
+            if not caller.is_application
+            and config.native_allowed(
+                get_current_env(), get_current_avernet_tenant(), bot, user_id
+            )
+            else "",
         )
     except BindingPreconditionFailed:
         raise HTTPException(412, "Binding revision has changed") from None
@@ -234,7 +241,9 @@ async def review(
     if call_user(user_id=user_id, principal=principal) != bot.current_owner_id:
         raise HTTPException(403, "Current human Bot owner required")
     service = runs.get()
-    row = await run_in_threadpool(service.journal_port().get, scope, run_id)  # allow-run-in-threadpool
+    row = await run_in_threadpool(
+        service.journal_port().get, scope, run_id
+    )  # allow-run-in-threadpool
     if row is None:
         raise HTTPException(404, "Run not found")
     target = bot_ref(dict(bot.bot), owner_id=bot.current_owner_id, bot_id=bot.bot_id)
@@ -289,6 +298,14 @@ async def strategies(
     data = await run_in_threadpool(
         catalog.get().list_strategy_releases, get_current_avernet_tenant()
     )
+    if config.native_allowed(
+        get_current_env(), get_current_avernet_tenant(), bot, user_id
+    ):
+        for i, item in enumerate(data.strategies):
+            if f"{item.id}@{item.version}" == clawevolve.STRATEGY:
+                data.strategies[i] = item.model_copy(
+                    update={"enabled": True, "conformance": "native"}
+                )
     return envelope(data, request)
 
 

@@ -987,6 +987,8 @@ from agentclaw.community.adapters.http.openapi_v1 import build_public_router  # 
 app.include_router(build_public_router())
 from agentclaw.community.adapters.http.evolution_publisher import router as evolution_publisher_router  # noqa: E402
 app.include_router(evolution_publisher_router)
+from agentclaw.community.adapters.http.evolution_external import router as evolution_external_router  # noqa: E402
+app.include_router(evolution_external_router)
 
 
 # =============================================================================

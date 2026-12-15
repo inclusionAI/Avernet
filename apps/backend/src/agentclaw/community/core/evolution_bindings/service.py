@@ -3,8 +3,6 @@
 from dataclasses import asdict
 from typing import Any
 
-from injector import inject
-
 from agentclaw.community.core.evolution_catalog.protocols import (
     EvolutionCatalogServiceProtocol,
 )
@@ -12,7 +10,9 @@ from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionBindingRepositoryProtocol,
 )
 from agentclaw.community.utils.env_utils import get_current_env
+from injector import inject
 
+from . import clawevolve
 from .models import BindingDraft
 from .protocols import EvolutionBindingServiceProtocol
 
@@ -45,19 +45,36 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
         actor: str,
         etag: str,
         entries: list[dict[str, Any]],
+        *,
+        native_image: str = "",
     ) -> dict[str, Any]:
         if not actor or len(actor) > 256:
             raise ValueError("invalid audit actor")
         drafts = [BindingDraft.model_validate(entry) for entry in entries]
         if len({draft.id for draft in drafts}) != len(drafts):
             raise ValueError("duplicate binding id")
-        pins = {
-            draft.id: asdict(
-                self.catalog.resolve_pair(tenant, draft.strategy, draft.evaluator)
-            )
-            for draft in drafts
-        }
         bindings = [draft.model_dump(mode="json") for draft in drafts]
+        pins = {}
+        for entry in bindings:
+            ident = entry["id"]
+            if not clawevolve.reserved(entry):
+                pins[ident] = asdict(
+                    self.catalog.resolve_pair(
+                        tenant, entry["strategy"], entry["evaluator"]
+                    )
+                )
+                continue
+            previous = self.repo.get(get_current_env(), tenant, entity, bot)
+            if previous and entry in previous["bindings"] and ident in previous["pins"]:
+                pins[ident] = previous["pins"][ident]
+                continue
+            if not native_image or not any(
+                f"{item.id}@{item.version}" == clawevolve.STRATEGY
+                for item in self.catalog.list_strategy_releases(tenant).strategies
+            ):
+                raise ValueError("ClawEvolve unavailable")
+            clawevolve.validate_native(entry)
+            pins[ident] = clawevolve.pins(native_image)
         revision = self.repo.replace(
             get_current_env(),
             tenant,

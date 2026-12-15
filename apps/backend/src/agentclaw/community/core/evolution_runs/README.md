@@ -24,9 +24,28 @@ internal_dependencies:
   - agentclaw.community.core.base
   - agentclaw.community.core.content_store
   - agentclaw.community.core.bot_genome
+  - agentclaw.community.core.evolution_bindings
   - agentclaw.community.core.repository
 ```
 
 ### Change impact
 
 A state transition consumes the current random fence. Hard expiry, cancellation or ambiguous external writes never requeue a dispatched attempt. A crash between registry commit and SQL completion may leave an unreferenced candidate (never an active ref); reconcile by run ID before a new submission. Keep [the deployment and acceptance guide](../../../../../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md) in sync with the wire and persistence contracts.
+
+### Optional simulator delegation
+
+When the deployment explicitly enables ClawEvolve on its admitted test Bot, the
+owner can start a manual `clawevolve/bot-evolution@2.1.1` run. Only the fixed
+`clawevolve/native-bench@1.0.0` and `clawevolve-delegate@1` pair is accepted.
+The service pins the native executor and a single goal. No plugin image runs in
+Backend. The target Bot can change immediately, without a Genome candidate or
+promotion. Check for drift before using image strategies on the same Bot.
+
+The simulator launches a disposable strategy container to submit a task with
+a deterministic ID. After the container exits, the Run remains running.
+ClawWeb waits for Backend to confirm the task ID before starting the Bot.
+ClawWeb posts versioned snapshots to the internal external-events route and
+retries transient errors. Backend never polls ClawWeb. Only the final snapshot
+with Bench evidence can complete a Run. Cancellation fences the Run. ClawWeb
+requests a stop on the next synchronization or deadline. This does not prove
+that the Bot has stopped or rolled back its files.
