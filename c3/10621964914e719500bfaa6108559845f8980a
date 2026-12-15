@@ -1,0 +1,21 @@
+offline/teamclaw-support-eval/README.md
+  s_15e88181800f1e::t_b5cad263d8acca 7-9
+offline/teamclaw-support-eval/references/teamclaw-eval-end-to-end-flow-a-v4-20261130.html
+  s_15e88181800f1e::t_7770223508ee2a 1-885
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c310621964914e719500bfaa6108559845f8980a",
+  "prompts": {},
+  "sessions": {
+    "s_15e88181800f1e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b15-91ea-7bd0-8c6b-098447e67f20",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}

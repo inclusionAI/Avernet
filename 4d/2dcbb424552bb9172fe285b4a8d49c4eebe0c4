@@ -1,0 +1,20 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/task-guard-auto-analysis.test.ts
+  h_5f06d4d8b4bdd5 138-141
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/reads-logging.test.ts
+  h_5f06d4d8b4bdd5 81,89-92
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/task-guard-public-routes-logging.test.ts
+  h_5f06d4d8b4bdd5 135
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/task-guard-internal-logging.test.ts
+  h_5f06d4d8b4bdd5 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "4d2dcbb424552bb9172fe285b4a8d49c4eebe0c4",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

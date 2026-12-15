@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_dba8d60578801d::t_18c59a56cfe826 266-267
+  s_dba8d60578801d::t_a6d7d0ae759efa 250-254,263-265,268
+  s_dba8d60578801d::t_b29ed42920cd24 269
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d95df878ef988c27c3f0e93b58e998bace1438fc",
+  "prompts": {},
+  "sessions": {
+    "s_dba8d60578801d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232b4-5651-7a21-91d8-8c6500caf5b7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

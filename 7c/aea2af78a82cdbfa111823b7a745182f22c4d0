@@ -1,0 +1,24 @@
+engine/adapter/src/engine/corp/engines/hermes/chat.py
+  s_3b198be521bb7f::t_4baff6d4472bb4 38,46-55,388,435,447-448,493
+engine/adapter/README.md
+  s_3b198be521bb7f::t_ccc083a0265c52 79-84
+engine/adapter/src/engine/corp/engines/hermes/gateway_client.py
+  s_3b198be521bb7f::t_ccc083a0265c52 415
+  s_3b198be521bb7f::t_662d861a8c841e 56-68,339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7caea2af78a82cdbfa111823b7a745182f22c4d0",
+  "prompts": {},
+  "sessions": {
+    "s_3b198be521bb7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a166c7-61d8-7221-aa2e-e6efde122735",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

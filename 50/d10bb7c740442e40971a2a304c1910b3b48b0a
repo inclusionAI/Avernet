@@ -1,0 +1,42 @@
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_4e8364ac73e794::t_dfe3412b116ba9 329
+apps/backend/tests/community/adapters/http/skill_center/test_legacy_skill_control_plane.py
+  s_4e8364ac73e794::t_dfe3412b116ba9 361
+apps/backend/tests/community/core/skill_center/services/test_git_sync_oss_rsync.py
+  s_4e8364ac73e794::t_5a0f8d96d2d35c 24
+  s_4e8364ac73e794::t_dfe3412b116ba9 29,64,77
+  s_4e8364ac73e794::t_281429eb622e0d 1-4,6,8,11-18,21-23,25-26,28,30-37,39-46,48-54,56-59,61,63,65-73,75,78
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_service.py
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 1069-1073
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync_storage.py
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 223
+  s_4e8364ac73e794::t_34a7328b1e73bb 7,9,202-222,224-236,238-240,247-251,254-272
+apps/backend/tests/community/adapters/http/openapi_v1/test_repository_catalog_endpoints.py
+  s_4e8364ac73e794::t_5a0f8d96d2d35c 145-163
+apps/backend/tests/community/core/skill_center/services/test_git_sync_renames.py
+  s_4e8364ac73e794::t_281429eb622e0d 291-292,294-305
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync.py
+  s_4e8364ac73e794::t_32b093e9bbd8e5 416-417,590,604-611,648
+apps/backend/tests/community/core/skill_center/services/test_skill_service.py
+  s_4e8364ac73e794::t_281429eb622e0d 45,191
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_market_routes.py
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 258-259,271,284
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/repository_catalog.py
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 140-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "50d10bb7c740442e40971a2a304c1910b3b48b0a",
+  "prompts": {},
+  "sessions": {
+    "s_4e8364ac73e794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2d-1844-77d0-a6b3-cb16a7db4764",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/di/modules/infrastructure/singlebox/devices.py
+  h_3141242c39a938 154-158,163-167,172-174,179-183,188
+apps/backend/src/agentclaw/community/plugins/local/device_adapter_transport.py
+  h_3141242c39a938 85,94,247-248,256-271,368-380
+apps/backend/tests/community/acceptance/cron/test_cron_lifecycle.py
+  h_3141242c39a938 130-144
+apps/backend/tests/community/plugins/local/test_device_adapter_transport_fallback.py
+  h_3141242c39a938 142-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cc87a71eaeb6c39eb2972d23385302f355797c0a",
+  "prompts": {},
+  "humans": {
+    "h_3141242c39a938": {
+      "author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/__tests__/mcp-schema.test.ts
+  s_d53263993a86f6::t_7ca2596d9bee0b 22-23,32,39,111,320,324-355
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/common/agent-tools/mcp-schema.ts
+  s_d53263993a86f6::t_d5ac102ab55144 30,34,47-57,68,74
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-api.md
+  s_d53263993a86f6::t_d5ac102ab55144 301
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "05aebe5255707851f97c75356bf67cfc764fab26",
+  "prompts": {},
+  "sessions": {
+    "s_d53263993a86f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26466-147f-7d90-92a2-8a48d2890e95",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7ca2596d9bee0b": 34,
+    "t_d5ac102ab55144": 34
+  }
+}

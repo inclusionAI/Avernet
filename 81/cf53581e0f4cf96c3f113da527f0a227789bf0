@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/auto_import_agent_router.py
+  h_059e888e5e4e82 8
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/router.py
+  h_059e888e5e4e82 679-689,740
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  h_059e888e5e4e82 709,947
+apps/backend/tests/community/framework/coverage_baseline.txt
+  h_059e888e5e4e82 552-620
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "81cf53581e0f4cf96c3f113da527f0a227789bf0",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

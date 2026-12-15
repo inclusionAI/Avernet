@@ -1,0 +1,14 @@
+engine/installer/install/01_install_mcporter.sh
+  h_a129abc57ede46 7-14,22,35,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bd6d558dc0f9e17f87d434ce0c2c39ec1b9c6dd4",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

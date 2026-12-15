@@ -1,0 +1,64 @@
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/permission_request.rs
+  s_37d6ad4db88361::t_bbc4bab7f7d6e5 50-57,62,66
+apps/bcs/crates/services/bcs-edge-permission/src/connect/lifecycle.rs
+  s_37d6ad4db88361::t_fadf139fad41f9 117-149,849,852-853,954-959
+  s_37d6ad4db88361::t_6b784238243967 3
+  s_37d6ad4db88361::t_506661581572b7 602-603,607,613-631,642-643,648,690-691,695,701-726,737,742
+  s_37d6ad4db88361::t_49cc7cbd0fbeee 76-116,426-428,430,450-467,469-470,472-498,500,515-516,520,526-532
+  s_37d6ad4db88361::t_0c8e1173ee9f39 960
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory_tests.rs
+  s_37d6ad4db88361::t_bfb90b4f97a966 105
+apps/bcs/crates/services/bcs-edge-permission-store/src/requests.rs
+  s_37d6ad4db88361::t_5e566c35486f03 341,345-349,353-356,365-368,370,372-375,377-384
+  s_37d6ad4db88361::t_5bac2e078fe40e 350-352,357-364,369,371,376
+apps/bcs/crates/services/bcs-edge-permission/src/tests/connect_lifecycle.rs
+  s_37d6ad4db88361::t_5248e216e60448 687-746,776-812
+  s_37d6ad4db88361::t_8155ae15ea5da1 747-775
+apps/bcs/crates/services/bcs-edge-permission/src/tests/notifications.rs
+  s_37d6ad4db88361::t_5248e216e60448 639-681
+apps/bcs/crates/services/bcs-edge-permission-store/src/tests/request_profile_config.rs
+  s_37d6ad4db88361::t_bfb90b4f97a966 211-218,262-269
+apps/bcs/crates/test-support/bcs-test-support/src/contract/repo/permission_request.rs
+  s_37d6ad4db88361::t_bfb90b4f97a966 79-107
+apps/bcs/crates/services/bcs-edge-permission-store/src/memory.rs
+  s_37d6ad4db88361::t_5bac2e078fe40e 586-591
+  s_37d6ad4db88361::t_a814efed7b935c 592-600
+  s_37d6ad4db88361::t_b71adf2d14a7b8 571,575,582-584,602,604
+apps/bcs/crates/test-support/bcs-test-support/src/edge_permission_noop.rs
+  s_37d6ad4db88361::t_b71adf2d14a7b8 50-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ae18765ce539e2cc4a359df0421534feb352363d",
+  "prompts": {},
+  "sessions": {
+    "s_37d6ad4db88361": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e63-6971-7f01-8343-f7d967e660d1",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0defc1d5300fdb": 1,
+    "t_2324a468e90877": 1,
+    "t_2c782f1882a0c5": 1,
+    "t_49cc7cbd0fbeee": 1,
+    "t_506661581572b7": 1,
+    "t_5248e216e60448": 1,
+    "t_5bac2e078fe40e": 1,
+    "t_5e566c35486f03": 1,
+    "t_6b784238243967": 1,
+    "t_8155ae15ea5da1": 1,
+    "t_95e5a0c2373345": 1,
+    "t_a814efed7b935c": 1,
+    "t_b71adf2d14a7b8": 1,
+    "t_bbc4bab7f7d6e5": 1,
+    "t_bfb90b4f97a966": 1,
+    "t_e8cfbfc800c0fb": 1,
+    "t_fadf139fad41f9": 1
+  }
+}

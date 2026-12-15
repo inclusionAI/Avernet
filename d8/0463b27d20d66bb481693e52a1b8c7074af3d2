@@ -1,0 +1,42 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  h_7a798d84ef6599 21,68
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution_data.py
+  h_7a798d84ef6599 34,105
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  h_7a798d84ef6599 3-4,12-22
+apps/evolution/src/avernet_evolution/adapters/jobs.py
+  h_7a798d84ef6599 18,92-99
+apps/evolution/src/avernet_evolution/composition.py
+  h_7a798d84ef6599 235
+apps/evolution/src/avernet_evolution/core/evolution_run/job_protocol.py
+  h_7a798d84ef6599 123,386-400
+apps/evolution/src/avernet_evolution/core/evolution_run/worker.py
+  h_7a798d84ef6599 53-68,266-267
+apps/evolution/src/avernet_evolution/core/evolution_strategy/catalog.py
+  h_7a798d84ef6599 54,174-181
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local.py
+  h_7a798d84ef6599 404,423,450
+apps/evolution/src/avernet_evolution/core/evolution_strategy/protocols.py
+  h_7a798d84ef6599 39,103-108,110
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/clawevolve.py
+  h_7a798d84ef6599 1-58
+apps/evolution/src/avernet_evolution/plugin_api.py
+  h_7a798d84ef6599 58
+apps/evolution/src/avernet_evolution/plugins/job_http.py
+  h_7a798d84ef6599 89-94
+apps/evolution/tests/test_clawevolve.py
+  h_7a798d84ef6599 1-40
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  h_7a798d84ef6599 169-172,223-227,230,233,238-243,248,250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d80463b27d20d66bb481693e52a1b8c7074af3d2",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+apps/agentclawscs/docker/bcnconn/Dockerfile
+  h_45bbed694cc8b0 39
+apps/agentclawscs/docker/bcnworker/Dockerfile
+  h_45bbed694cc8b0 15
+apps/agentclawscs/docker/ocbcn/Dockerfile
+  h_45bbed694cc8b0 16-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "384cd1548e550a8ff61e1dcd4edcb1061a6cd1ef",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

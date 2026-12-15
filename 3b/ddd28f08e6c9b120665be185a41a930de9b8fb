@@ -1,0 +1,42 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 118-127
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 31-33,39-40,50-51,106-145,153-155,610-611
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/candidate_skills.py
+  h_059e888e5e4e82 1-142
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/contracts.py
+  h_059e888e5e4e82 65-73
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py
+  h_059e888e5e4e82 75,101-102,110,147-148,187-188
+apps/backend/src/agentclaw/community/di/modules/task/product_profile_runtime.py
+  h_059e888e5e4e82 94-96,269-283,294,303
+apps/backend/tests/community/core/task/context_collab/multi_rollout/conftest.py
+  h_059e888e5e4e82 232
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_adaptive.py
+  h_059e888e5e4e82 159
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_contracts.py
+  h_059e888e5e4e82 166
+apps/backend/tests/community/core/task/context_collab/product_profile_service/conftest.py
+  h_059e888e5e4e82 63-67,159-160,167,180
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_candidate_skills.py
+  h_059e888e5e4e82 1-318
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_interactive_idempotency.py
+  h_059e888e5e4e82 73
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_service.py
+  h_059e888e5e4e82 46-48,283
+apps/backend/tests/community/endpoints/product_profile_seeds.py
+  h_059e888e5e4e82 45-47,137
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_service_adapter.py
+  h_059e888e5e4e82 96-103,107-116,191,195,215,240,308,340,398,463,518,548,606,661,699,717,740,795,843,896
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3bddd28f08e6c9b120665be185a41a930de9b8fb",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
