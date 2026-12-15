@@ -1,0 +1,26 @@
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_f335df76573559::t_039db854a68fe1 15
+apps/baas/tests/e2e/contracts/test_simulator.py
+  s_f335df76573559::t_814c083d758a82 23,40,46,48-53,55-58,70,72-75,154,160,162-175,219-237,239-266,268,271-272,274-329
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2fe2554e0a0d1bfced59002f9a447afe11e3035",
+  "prompts": {},
+  "sessions": {
+    "s_f335df76573559": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d4-4141-7511-b23e-cc3e6ab6df4e",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_039db854a68fe1": 1,
+    "t_814c083d758a82": 1,
+    "t_f8c83e4a32abc4": 1
+  }
+}
