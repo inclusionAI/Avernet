@@ -19,7 +19,9 @@ launching, and product boundaries.
 - [Verified browser Run actions](public/modules/workflow/docs/run-actions.md): exact-run capabilities, analysis, diagnosis adapter expectations, recovery/approval/delete authority and native CSRF compatibility.
 
 - [HTTP callback subscriptions](public/modules/workflow/docs/http-callback-notifications.md): configure workflow and platform lifecycle subscriptions, including opt-in workflow cancellation, without changing existing defaults.
-- [DingTalk notification evidence](public/modules/workflow/docs/dingtalk-notifications.md): run-level and approval-node send/response history, read queries, and confirmed idempotent resends; existing run-log archive and schema unchanged.
+- [Independent notification nodes](public/modules/workflow/docs/notification-node.md): configurable message content and people/groups, with read-only saved business records in the existing run/DingTalk views and detail route; no approval or human wait.
+- [Notification host/schema integration](public/modules/workflow/docs/notification-integration.md): trusted router assembly, additive Web migration170 (separate runtime ledger), managed SQL artifacts, and acceptance gaps.
+- [DingTalk notification evidence](public/modules/workflow/docs/dingtalk-notifications.md): run-level and approval-node send/response history, read queries, and confirmed idempotent resends; existing run-log archive remains unchanged; independent business notification tables are covered by the integration guide.
 
 - [Terminal callback compensation](public/modules/workflow/docs/callback-compensation.md): administrator-only notification recovery in the native ClawWeb run overview for terminal runs: time ranges recover missing terminal-event logs, while explicit run IDs allow deliberate resend despite existing logs, reusing existing callback URL/signing configuration and callback logs; progress is page-local, with no new tables.
 - [Abnormal workflow runs](public/modules/workflow/docs/abnormal-runs-contract.md): permission-scoped, read-only detection of long-running node attempts and long-running flows with zero active nodes; no schema change or automated action.

@@ -1,14 +1,32 @@
 import { useState } from 'react'
+import type { NodeExecution } from '@avernet/clawweb-shared/web/types'
 import { notificationIdentity, useDingTalkNotifications } from '../../api/dingtalk-notifications'
 import NotificationCard from './NotificationCard'
+import { readNodeNotification } from '../../utils/workflow-notifications'
+import WorkflowNotificationRecord from '../WorkflowNotificationRecord'
 import { buttonClass, inputClass } from './evidence'
 
-/** The same server evidence is rendered in the run tab and inline approval node details. */
-export default function DingTalkNotificationPanel({ flowId, nodeId, readOnly = false }: { flowId: string; nodeId?: string; readOnly?: boolean }) {
+/** Business snapshots come from node executions; approval/lifecycle delivery audit keeps its own API. */
+export default function DingTalkNotificationPanel({ flowId, nodeId, nodeExecutions = [], readOnly = false, includeBusiness = true }: {
+  flowId: string; nodeId?: string; nodeExecutions?: NodeExecution[]; readOnly?: boolean; includeBusiness?: boolean
+}) {
   const query = useDingTalkNotifications(flowId)
+  const outputs = (includeBusiness ? nodeExecutions : []).filter(node => node.flow_id === flowId && node.executor_type === 'notification'
+    && (nodeId === undefined || node.node_id === nodeId)).map(node => ({ node, output: readNodeNotification(node) }))
+  const records = outputs.flatMap(({ output }) => output.status === 'recorded' ? [output.notification] : [])
+    .toSorted((a, b) => b.createdAt - a.createdAt || a.notificationId.localeCompare(b.notificationId))
   const [search, setSearch] = useState('')
   const [outcome, setOutcome] = useState('all')
-  const items = (query.data?.items ?? []).filter((item) => nodeId === undefined || item.nodeId === nodeId)
+  const businessIds = new Set(records.map(item => item.notificationId))
+  const visibleRecords = records.filter(item => {
+    const text = [item.snapshot.title, item.snapshot.summary, item.snapshot.content, item.notificationId, item.nodeId,
+      ...item.snapshot.fields?.flatMap(field => [field.label, field.value]) ?? [],
+      ...item.snapshot.recipients.flatMap(target => [target.name, target.targetId]),
+      ...item.deliveries.map(target => target.attemptId)].join(' ').toLowerCase()
+    return text.includes(search.trim().toLowerCase()) && (outcome === 'all' || item.deliveries.some(target => target.status === outcome))
+  })
+  // Business rows own their identity; audit rows remain available for approvals/lifecycle notifications.
+  const items = (query.data?.items ?? []).filter((item) => !businessIds.has(item.notificationId) && (nodeId === undefined || item.nodeId === nodeId))
   const visible = items.filter((item) => {
     const text = [item.title, item.notificationId, item.nodeId, item.robotCode, ...item.recipients, ...item.attempts.map((attempt) => attempt.processQueryKey)].join(' ').toLowerCase()
     return text.includes(search.trim().toLowerCase()) && (outcome === 'all' || item.attempts.at(-1)?.outcome === outcome)
@@ -27,10 +45,14 @@ export default function DingTalkNotificationPanel({ flowId, nodeId, readOnly = f
           <option value="all">全部受理状态</option><option value="accepted">已受理</option><option value="partial">部分受理</option><option value="rejected">未受理</option><option value="unknown">受理未知</option>
         </select></label>
       </div>}
+      {outputs.map(({ node, output }) => output.status === 'recorded' ? null : <p key={node.node_id} role={output.status === 'invalid' ? 'alert' : undefined} className="text-xs text-muted-foreground">
+        节点 {node.node_id}：{output.status === 'missing' ? '通知未记录' : '通知输出记录无效'}，无法判断发送成功或失败。
+      </p>)}
+      {visibleRecords.map(item => <WorkflowNotificationRecord key={item.notificationId} notification={item} />)}
       {query.isLoading && <p role="status" className="text-xs text-muted-foreground">加载钉钉通知证据…</p>}
       {query.isError && <div role="alert" className="rounded-md border border-border bg-card p-3 text-xs text-destructive">通知证据读取失败，不能推断没有通知。请点击“刷新通知记录”重试。</div>}
-      {!query.isLoading && !query.isError && items.length === 0 && <p className="rounded-md border border-border bg-muted p-4 text-xs text-muted-foreground">暂无钉钉通知证据。旧运行可能未采集发送审计，不代表未发送或未读。</p>}
-      {items.length > 0 && visible.length === 0 && <p className="text-xs text-muted-foreground">没有匹配的通知，请调整搜索或筛选。</p>}
+      {!query.isLoading && !query.isError && outputs.length === 0 && items.length === 0 && <p className="rounded-md border border-border bg-muted p-4 text-xs text-muted-foreground">暂无钉钉通知证据。旧运行可能未采集发送审计，不代表未发送或未读。</p>}
+      {items.length + records.length > 0 && visible.length + visibleRecords.length === 0 && <p className="text-xs text-muted-foreground">没有匹配的通知，请调整搜索或筛选。</p>}
       {visible.map((item) => <NotificationCard key={notificationIdentity(item)} flowId={flowId} notification={item} readOnly={readOnly} />)}
     </section>
   )

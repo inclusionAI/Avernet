@@ -196,11 +196,13 @@ impl WorkerProcessor {
             slot.reader_paused = false;
         }
         if slot.spec.is_none() {
+            let started = tokio::time::Instant::now();
             slot.spec = Some(
                 self.io(self.runtime.sessions.get_spec(&owner.sid))
                     .await?
                     .ok_or_else(|| err("session_spec_missing"))?,
             );
+            slot.timing.session_load = Some(started.elapsed());
         }
         if self.drive_control(slot).await? {
             return Ok(());
@@ -249,6 +251,11 @@ impl WorkerProcessor {
         })
     }
     async fn issue(&self, slot: &mut Slot, request: CommitRequest) -> Result<(), RuntimeError> {
+        if slot.timing.read.is_some() && slot.input.as_ref().is_some_and(|batch|
+            Some(&batch.read_through) == request.candidate.consumed.as_ref())
+        {
+            slot.timing.attempts = slot.timing.attempts.saturating_add(1);
+        }
         // Slot.pending was installed before calling. Timeout/cancellation keep it.
         let outcome = match self.io(self.runtime.sessions.commit(request.clone())).await {
             Ok(outcome) => outcome,
@@ -313,6 +320,7 @@ impl WorkerProcessor {
             receipt.clone(),
             effects,
         )?;
+        self.observe_commit(slot, &envelope.checkpoint);
         super::diagnostics::log_terminal_commit(&envelope.checkpoint, receipt.sequence);
         slot.dispatch_specs
             .retain(|did, _| envelope.checkpoint.dispatch_seq.contains_key(did));

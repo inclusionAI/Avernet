@@ -282,6 +282,7 @@ impl WorkerProcessor {
                 let metadata = self.metadata(slot, spec, &input.tid).await?;
                 let mut base = before.clone();
                 base.tasks.push_back(TaskProgress {
+                    trace_id: input.hop.trace_id,
                     tid: input.tid,
                     phase: TaskPhase::Queued,
                     input: match input.body {

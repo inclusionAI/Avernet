@@ -59,7 +59,7 @@ pub async fn list_actors(
             offset,
             limit,
         })
-        .await;
+        .await?;
 
     Ok(Json(result))
 }
@@ -77,7 +77,7 @@ pub async fn search_actors(
             cooperatable_only: query.cooperatable_only,
             limit: DEFAULT_SEARCH_TOP_K,
         })
-        .await;
+        .await?;
 
     Ok(Json(result))
 }

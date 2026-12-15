@@ -9,7 +9,10 @@ evidence but cannot query reading status or resend notifications.
 The **运行档案 → 运行过程 → 运行日志** view remains the existing ordinary log
 list. Notification evidence is not a second archive panel. The host writes it to
 the existing `run_logs` table; the normal archive API reads those same records.
-There are no new tables, columns, migrations, or separate notification outboxes.
+For this legacy audit view there are no new tables, columns, migrations, or separate
+notification outboxes. Independent notification executor records use their own
+business tables and are shown alongside this audit; see
+[Notification node and read-only UI](notification-node.md).
 
 ## Workflow DingTalk configuration
 

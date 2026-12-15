@@ -23,7 +23,7 @@ export interface BotSubpageShellProps {
 /**
  * Bot 管理二级页统一壳：顶栏（返回 + Bot 头像 + 标题/副标题 + actions）
  * + 灰画布滚动内容区，与首页「灰画布 + 白卡」基线同族。
- * 只服务 Bot 管理列表族子页（logs / health-check / task-instances），
+ * 只服务 Bot 管理列表族子页（logs / task-instances），
  * 不承载 Bot 编辑器（/bot-workshop/detail 有独立 bot-editor-shell）。
  */
 export function BotSubpageShell({

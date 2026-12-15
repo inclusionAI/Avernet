@@ -31,18 +31,18 @@ use bcs_api_http::{
 };
 use bcs_bot_store::MemoryBotRepo;
 use bcs_service_api::application::v1::{
-    AcceptFriendRequest, AcceptInvitation, AddGroupParticipant, AddSessionParticipant,
+    AcceptInvitation, AddGroupParticipant, AddSessionParticipant,
     ApplicationError, AuthenticatedCaller, AuthenticatedUserIdentity, BotFinalDelivery,
     ChatConfiguration, CollaborationConfiguration, CollaborationGroupDetail, CollectSession,
-    CompleteSession, CreateBotFriendRequest, CreateGroup, CreateGroupInvitation, CreateSession,
-    CreateSessionInvitation, CreateSessionOutcome, DeleteBotFriendship, DeleteGroup,
+    CompleteSession, CreateGroup, CreateGroupInvitation, CreateSession,
+    CreateSessionInvitation, CreateSessionOutcome, DeleteGroup,
     DeleteGroupParticipant, DeleteResult, DeleteSession, DeleteSessionParticipant,
-    DirectMessageGroupSummary, FriendRequest, Friendship, FriendshipService, GetGroup, GetSession,
+    DirectMessageGroupSummary, GetGroup, GetSession,
     GroupDeliveryPolicy, GroupDetail, GroupService, GroupStatus, GroupSummary, GroupVisibility,
     Invitation, InvitationAcceptResult, InvitationService, IssueRegisterToken,
-    ListBotFriendRequests, ListBotFriendships, ListGroups, ListPublicGroups, ListSessionMessages,
+    ListGroups, ListPublicGroups, ListSessionMessages,
     ListSessions, Membership, MessageViewScope, NormalGroupSummary, Page, Participant,
-    ParticipantSummary, RegisterBot, RegisterService, RegisterTokenView, RejectFriendRequest,
+    ParticipantSummary, RegisterBot, RegisterService, RegisterTokenView,
     SessionCollectionResult, SessionCompletionResult, SessionDetail, SessionMessageService,
     SessionParticipant, SessionService, SessionStatus, SessionSummary, UncollectSession,
     UpdateGroup, UpdateGroupParticipant, UpdateSession, UpdateSessionParticipant,
@@ -482,35 +482,6 @@ impl InvitationService for NoopInvitationService {
     }
 }
 
-struct NoopFriendshipService;
-
-#[async_trait]
-impl FriendshipService for NoopFriendshipService {
-    async fn list_bot_friendships(&self, _: ListBotFriendships) -> Result<Page<Friendship>, ApplicationError> {
-        unreachable!("friendship is not exercised by this contract test")
-    }
-
-    async fn delete_bot_friendship(&self, _: DeleteBotFriendship) -> Result<DeleteResult, ApplicationError> {
-        unreachable!("friendship is not exercised by this contract test")
-    }
-
-    async fn create_bot_friend_request(&self, _: CreateBotFriendRequest) -> Result<FriendRequest, ApplicationError> {
-        unreachable!("friendship is not exercised by this contract test")
-    }
-
-    async fn list_bot_friend_requests(&self, _: ListBotFriendRequests) -> Result<Page<FriendRequest>, ApplicationError> {
-        unreachable!("friendship is not exercised by this contract test")
-    }
-
-    async fn accept_friend_request(&self, _: AcceptFriendRequest) -> Result<FriendRequest, ApplicationError> {
-        unreachable!("friendship is not exercised by this contract test")
-    }
-
-    async fn reject_friend_request(&self, _: RejectFriendRequest) -> Result<FriendRequest, ApplicationError> {
-        unreachable!("friendship is not exercised by this contract test")
-    }
-}
-
 struct NoopRegisterService;
 
 #[async_trait]
@@ -548,7 +519,6 @@ fn v1_router() -> axum::Router {
         Arc::new(NoopSessionMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         Arc::new(HeaderVerifier { caller: caller() }),
     ))
 }
@@ -752,7 +722,6 @@ async fn v1_session_surfaces_serialize_participant_avatars() {
     .await;
     assert_eq!(body["data"]["avatar_url"], json!(AVATAR));
 }
-
 
 // ---------------------------------------------------------------------------
 // Wire-DTO regressions: WS connect rows and the stored Bot record.

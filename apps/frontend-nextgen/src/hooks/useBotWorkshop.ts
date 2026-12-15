@@ -4,7 +4,6 @@ import { useBotWorkshopRequestIdentity } from '@/hooks/useBotWorkshopEditorIdent
 import { useBotWorkshopNavigation } from '@/hooks/useBotWorkshopNavigation';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useVisibleInterval } from '@/hooks/useVisibleInterval';
-import { botHealthCheckService } from '@/services/botHealthCheck';
 import type { BotCreateInput, BotDomain } from '@/services/botWorkshop';
 import {
   botWorkshopService,
@@ -31,7 +30,6 @@ import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import { useBotWorkshopCopyHost } from './useBotWorkshopCopyHost';
 import { useBotWorkshopCreateFlow } from './useBotWorkshopCreateFlow';
-import { useBotWorkshopHealthCheck } from './useBotWorkshopHealthCheck';
 import { useBotWorkshopLocks } from './useBotWorkshopLocks';
 
 export function useBotWorkshop() {
@@ -147,7 +145,6 @@ export function useBotWorkshop() {
   }, [state.items, load]);
 
   const accessControl = useBotWorkshopAccess(currentOpenApiUserId, load);
-  const openHealthCheck = useBotWorkshopHealthCheck(currentOpenApiUserId);
   const runAction = useBotWorkshopActions(load, currentOpenApiUserId);
   const locks = useBotWorkshopLocks(load);
   const canEnterDetail = useCallback(
@@ -167,9 +164,6 @@ export function useBotWorkshop() {
     error: requestIdentity.error ?? spaceError ?? state.error,
     retry: load,
     ...navigation,
-    getHealthCheckAvailability: (bot: BotDomain) =>
-      botHealthCheckService.resolveAvailability(bot, currentOpenApiUserId),
-    openHealthCheck,
     openLogs: (bot: BotDomain) => {
       const params = new URLSearchParams({ bot_id: bot.id, bot_name: bot.name });
       if (bot.ownerId) params.set('owner_id', bot.ownerId);

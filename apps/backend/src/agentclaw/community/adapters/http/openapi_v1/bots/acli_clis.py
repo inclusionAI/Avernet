@@ -25,15 +25,15 @@ from agentclaw.community.adapters.http.openapi_v1.contracts import (
     BotIdPath,
     Deleted,
     Envelope,
+    USER_SCOPED_403,
 )
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.enums import RuntimeStage
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import OwnerIdDep
 from agentclaw.community.adapters.http.openapi_v1.errors_payloads import acli_operation_payload
-from agentclaw.community.adapters.http.openapi_v1.managed_cli_visibility import (
-    MANAGED_CLI_FORBIDDEN,
-    require_bot_cli_visible,
+from agentclaw.community.adapters.http.openapi_v1.principal import (
+    UserIdDep,
+    require_granted_addressed_bot,
 )
-from agentclaw.community.adapters.http.openapi_v1.principal import UserIdDep
 from agentclaw.community.adapters.http.openapi_v1.responses import (
     accepted,
     deleted,
@@ -84,7 +84,7 @@ AsyncParam = Annotated[
 ]
 _ACCEPTED = {202: {"model": Envelope[AcliCliOperation],
                    "description": "Still running; poll `…/cli-operations/{operation_id}`."}}
-_MARKET_CLI = [Depends(require_bot_cli_visible)]
+_GRANT_CHECKED_ADDRESSED_BOT = [Depends(require_granted_addressed_bot)]
 
 
 async def _lock_epoch(
@@ -121,7 +121,7 @@ def _stage(stage: RuntimeStage | None) -> str | None:
 
 @router.get(
     "", response_model=Envelope[list[BotCliItem]],
-    dependencies=_MARKET_CLI, responses=MANAGED_CLI_FORBIDDEN,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT, responses=USER_SCOPED_403,
 )
 @envelope_errors
 async def list_bot_clis(
@@ -160,7 +160,7 @@ async def list_bot_clis(
 
 @router.post(
     "", response_model=Envelope[AddedBotCli],
-    dependencies=_MARKET_CLI, responses={**_ACCEPTED, **MANAGED_CLI_FORBIDDEN},
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT, responses={**_ACCEPTED, **USER_SCOPED_403},
 )
 @envelope_errors
 async def add_bot_cli(
@@ -197,7 +197,7 @@ async def add_bot_cli(
 
 @router.delete(
     "/{cli_code}", response_model=Envelope[Deleted],
-    dependencies=_MARKET_CLI, responses={**_ACCEPTED, **MANAGED_CLI_FORBIDDEN},
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT, responses={**_ACCEPTED, **USER_SCOPED_403},
 )
 @envelope_errors
 async def remove_bot_cli(
@@ -229,7 +229,7 @@ async def remove_bot_cli(
 
 @router.post(
     "/{cli_code}/retry", status_code=202, response_model=Envelope[AcliCliOperation],
-    dependencies=_MARKET_CLI, responses=MANAGED_CLI_FORBIDDEN,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT, responses=USER_SCOPED_403,
 )
 @envelope_errors
 async def retry_bot_cli(

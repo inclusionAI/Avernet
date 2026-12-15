@@ -7,10 +7,17 @@ import type {
   BotEditorSkill,
   BotEngineConfig,
   BotRenderScreenInput,
+  DeviceRetryFailedResult,
+  DeviceRetryOutcome,
   PublishProgress,
 } from '@/domain/botEditor';
 import type { ResourceRuntimeScope } from '@/domain/botWorkshop';
-import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
+import {
+  botEditorController,
+  type DeviceRetryFailedResultDto,
+  type SkillDto,
+  type SpaceSkillDto,
+} from '@/services/backendApi/bots/botEditorController';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
 import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
@@ -405,6 +412,66 @@ export const botEditorService = {
   offlineLifecycle: (botId: string, ownerId?: string) => botEditorController.offlineLifecycle(botId, ownerId),
   retryLifecycle: (botId: string, ownerId?: string) => botEditorController.retryLifecycle(botId, ownerId),
   /**
+   * 发布失败设备级重试（service-bot-retry-failed-devices，interaction.md §4）。
+   * 请求层 suppressErrorNotification 自持错误呈现；本方法按响应语义返回三种 outcome：
+   * - 'accepted'：HTTP 200，受理数/跳过数/明细由调用方分支展示（零受理也是 200）。
+   * - 'coordination-failed'：HTTP 409 且信封 data 含受理设备（accepted_count>0）——
+   *   受理已发生、状态同步异常，必须保留受理结果（不得提示"未执行请重试"）。
+   * - 'refused'：HTTP 409 无受理数据——服务端拒绝（无资格契约，候选入口由其裁决）。
+   * 其它异常（网络/5xx/解析）原样上抛，由调用方按「结果待确认」处理；调用方自担防重复提交。
+   */
+  async retryFailedDevices(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+    maxManualRetries?: number,
+  ): Promise<DeviceRetryFailedResult> {
+    const toResult = (data: DeviceRetryFailedResultDto, outcome: DeviceRetryOutcome): DeviceRetryFailedResult => ({
+      outcome,
+      publicationId: data.publication_id,
+      baasPublishId: data.baas_publish_id ?? data.publish_id ?? undefined,
+      requested: data.requested,
+      acceptedCount: data.accepted_count,
+      skippedCount: data.skipped_count,
+      maxManualRetries: data.max_manual_retries,
+      coordinationStatus: data.coordination_status,
+      accepted: (data.accepted ?? []).map((record) => ({
+        recordId: record.record_id,
+        deviceUuid: record.device_uuid,
+        publishManualRetryCount: record.publish_manual_retry_count,
+      })),
+      skipped: (data.skipped ?? []).map((record) => ({
+        recordId: record.record_id,
+        deviceUuid: record.device_uuid,
+        errorCode: record.error_code,
+        message: record.message,
+      })),
+    });
+    try {
+      const envelope = await botEditorController.retryFailedDevices(botId, publicationId, ownerId, maxManualRetries);
+      if (!envelope.data) throw new Error('设备重试受理响应缺少数据');
+      return toResult(envelope.data, 'accepted');
+    } catch (cause) {
+      if (!(cause instanceof BackendRequestError) || cause.status !== 409) throw cause;
+      // BackendRequestError.data 为完整信封；有受理设备（accepted_count>0）说明受理已发生
+      //（协调同步异常），否则按服务端拒绝返回 refused 供调用方走固定拒绝文案。
+      const data = (cause.data as { data?: unknown } | undefined)?.data;
+      if (data && typeof data === 'object' && 'accepted_count' in data) {
+        const result = toResult(data as DeviceRetryFailedResultDto, 'refused');
+        if (result.acceptedCount > 0) return { ...result, outcome: 'coordination-failed' };
+        return result;
+      }
+      return {
+        outcome: 'refused',
+        publicationId,
+        acceptedCount: 0,
+        skippedCount: 0,
+        accepted: [],
+        skipped: [],
+      };
+    }
+  },
+  /**
    * 失败版本退回草稿（frontend-interaction.md §3/§6）：
    * - 必须显式 entity_id（契约字段，不传 owner_id 别名）；缺失由调用方阻断提示。
    * - HTTP 非 2xx 由协议层抛 BackendRequestError，按状态码映射一次友好文案；
@@ -502,6 +569,9 @@ export const botEditorService = {
       id: item.model_id,
       name: item.name || item.model_id,
       provider: item.provider,
+      ...(item.upstream_provider_id ? { upstream_provider_id: item.upstream_provider_id } : {}),
+      ...(item.upstream_provider_name ? { upstream_provider_name: item.upstream_provider_name } : {}),
+      ...(item.model_provider ? { model_provider: item.model_provider } : {}),
     }));
   },
   saveEngineConfig: (botId: string, config: BotEngineConfig, ownerId?: string) =>
@@ -521,3 +591,11 @@ export const botEditorService = {
   saveApproval: (botId: string, enabled: boolean, ownerId?: string) =>
     botEditorController.updateApprovalConfig(botId, enabled, ownerId),
 };
+
+/** 发布类操作报错的确定性判定：非 5xx 的 BackendRequestError（403 权限/404 不存在/422 校验/
+ * 423 编辑锁）视为服务端已裁决失败，可直接展示其 message；其余（网络/超时/5xx/解析）视为
+ * 结果不确定。组件层据它分流文案，不直连 API 层的错误类型（Component → Service 分层）。
+ */
+export function isDefiniteBackendRejection(cause: unknown): boolean {
+  return cause instanceof BackendRequestError && cause.status !== undefined && cause.status < 500;
+}

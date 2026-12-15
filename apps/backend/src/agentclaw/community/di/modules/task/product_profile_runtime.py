@@ -7,7 +7,13 @@ capabilities fail closed; installed provider failures are diagnosed separately.
 """
 
 from injector import Module, inject, provider, singleton
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.platform_auto import (
+    PlatformAutoService,
+)
 from injector import Injector
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import (
+    DslProductRuntime,
+)
 
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.task.task_config.repository_protocol import (
@@ -127,6 +133,12 @@ class ProductProfileRuntimeModule(Module):
         from .collet_harness import ColletHarnessModule
 
         binder.install(ColletHarnessModule())
+        from .collaboration_dsl import CollaborationDslModule
+
+        binder.install(CollaborationDslModule())
+        from .todo_platform_auto import TodoPlatformAutoModule
+
+        binder.install(TodoPlatformAutoModule())
 
     @staticmethod
     def _optional(injector: Injector, interface):
@@ -329,6 +341,8 @@ class ProductProfileRuntimeModule(Module):
         multi_rollout: MultiRolloutController,
         candidate_skills: ProductProfileCandidateSkills,
         activity: ProductInteractionActivity,
+        collaboration_runtime: DslProductRuntime,
+        platform_auto: PlatformAutoService,
     ) -> ProductProfileServiceProtocol:
         return ProductProfileService(
             repository,
@@ -339,6 +353,8 @@ class ProductProfileRuntimeModule(Module):
             multi_rollout,
             candidate_skills=candidate_skills,
             activity=activity,
+            collaboration_runtime=collaboration_runtime,
+            platform_auto=platform_auto,
         )
 
     @singleton

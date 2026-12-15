@@ -15,6 +15,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.sql import func
+from sqlalchemy.dialects.mysql import MEDIUMTEXT
 
 from agentclaw.community.core.base import Base
 from agentclaw.community.core.task.todos.artifact_models import (
@@ -31,7 +32,7 @@ from agentclaw.community.core.task.todos.auto_import_models import (
     TodoAutoImportScheduleType,
     TodoAutoImportTriggerStatus,
 )
-from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.stage_models import (
     TodoPendingActionKind,
     TodoStageRecord,
@@ -72,7 +73,10 @@ class TodoModel(Base):
     todo_id = Column(String(64), nullable=False)
     space_id = Column(AutoIncrementBigInteger, nullable=False)
     title = Column(String(200), nullable=False)
-    description = Column(Text, nullable=False)
+    # MEDIUMTEXT keeps imported Dima documents below the bounded description
+    # length from being silently constrained by MySQL's 64 KiB TEXT limit.
+    description = Column(Text().with_variant(MEDIUMTEXT(), "mysql"), nullable=False)
+    mode = Column(String(32), nullable=False, default="manual", server_default="manual")
     template_id = Column(String(64), nullable=False)
     template_version_id = Column(String(64), nullable=False)
     template_name_snapshot = Column(String(200), nullable=False)
@@ -158,6 +162,7 @@ class TodoModel(Base):
     def to_record(self) -> TodoRecord:
         owner_id, owner_name = self._owner_projection()
         return TodoRecord(
+            mode=TodoMode(self.mode),
             todo_id=self.todo_id,
             space_id=self.space_id,
             title=self.title,
@@ -223,7 +228,7 @@ class TodoStageInstanceModel(Base):
     stage_instance_id = Column(String(64), nullable=False)
     todo_id = Column(String(64), nullable=False)
     template_version_id = Column(String(64), nullable=False)
-    stage_key = Column(String(64), nullable=False)
+    stage_key = Column(String(256), nullable=False)
     stage_order = Column(Integer, nullable=False)
     stage_name = Column(String(200), nullable=False)
     purpose = Column(Text, nullable=False)
@@ -797,7 +802,7 @@ class TodoProgressCursorModel(Base):
     )
     todo_id = Column(String(64), nullable=False)
     stage_rollout_id = Column(AutoIncrementBigInteger, nullable=False)
-    stage_code = Column(String(64), nullable=False)
+    stage_code = Column(String(256), nullable=False)
     last_message_id = Column(String(128), nullable=False)
     last_message_digest = Column(String(64), nullable=False)
     previous_summary = Column(Text, nullable=False, default="")
@@ -859,7 +864,7 @@ class TodoProgressProjectionStepModel(Base):
     progress_step_id = Column(String(128), nullable=False)
     todo_id = Column(String(64), nullable=False)
     stage_rollout_id = Column(AutoIncrementBigInteger, nullable=False)
-    stage_code = Column(String(64), nullable=False)
+    stage_code = Column(String(256), nullable=False)
     status = Column(String(32), nullable=False)
     title = Column(String(200), nullable=False)
     detail = Column(Text, nullable=False)

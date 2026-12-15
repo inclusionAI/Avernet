@@ -5,6 +5,8 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from agentclaw.community.core.task.todos.models import TodoMode
+
 if TYPE_CHECKING:
     from agentclaw.community.core.task.todos.models import TodoRecord
     from agentclaw.community.core.task.todos.product_creation_models import (
@@ -29,7 +31,8 @@ class TodoProductCreationServiceProtocol(Protocol):
         actor_id: str,
         title: str,
         description: str,
-        executor: TodoExecutorSelection,
+        executor: TodoExecutorSelection | None = None,
+        mode: TodoMode = TodoMode.MANUAL,
         owner: TodoOwnerInput,
         source: TodoSourceInput | None = None,
         env: str | None = None,

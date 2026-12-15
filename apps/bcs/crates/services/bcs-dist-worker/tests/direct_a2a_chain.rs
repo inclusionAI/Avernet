@@ -5,21 +5,23 @@ mod support;
 
 use async_trait::async_trait;
 use axum::{
-    Json, Router,
+    Router,
     body::Body,
-    extract::{Extension, State},
+    extract::Extension,
     http::Request,
-    response::IntoResponse,
-    routing::post,
 };
-use bcs_a2a_http::dist_agent::{A2aDistAgentClient, DistAgentResolver, ResolvedAgent};
+use bcs_a2a_binding_api::{
+    Events,
+    delivery::{HttpCallTarget, HttpDeliveryPeer},
+    dist::{DistAgentResolver, ResolvedAgent},
+};
+use bcs_app_a2a_delivery::dist_agent::A2aDistAgentClient;
 use bcs_direct_a2a_runner::DirectA2aRunner;
 use bcs_dist_connector::{
     ConnectorConfig, ConnectorEngine, ConnectorPorts, rules::DistConnectorRules,
 };
 use bcs_dist_model::*;
 use bcs_dist_worker::{RunnerRegistry, WorkerOutputReader, WorkerTaskAdmission};
-use bcs_route_security::OutboundUrlGuard;
 use bcs_service_api::{
     application::{
         dist_gateway::GatewayCaller,
@@ -185,47 +187,61 @@ type Calls = Arc<Mutex<Vec<Value>>>;
 #[path = "direct_a2a_chain/output.rs"]
 mod output_cases;
 
-// Scripted A2A wire responses. The asking stream stays live until the reply
+// Scripted in-memory A2A responses. The asking stream stays live until the reply
 // arrives, just like an agent that waits for a user before sending its result.
-async fn downstream(State(calls): State<Calls>, Json(request): Json<Value>) -> impl IntoResponse {
-    assert_eq!(request["method"], "SendStreamingMessage");
-    let message = &request["params"]["message"];
-    calls.lock().unwrap().push(message.clone());
-    let context = &message["contextId"];
-    let text = message["parts"][0]["text"].as_str().unwrap();
-    let task_id = if text == "first" { "remote1" } else { "remote2" };
-    let delta = |s: &str, append: bool| {
-        json!({"artifactUpdate":{"taskId":task_id,"contextId":context,
-        "artifact":{"artifactId":"out", "parts":[{"text":s}]},"append":append}})
-    };
-    let mut events = vec![
-        json!({"task":{"id":task_id,"contextId":context,"status":{"state":"TASK_STATE_WORKING"}}}),
-    ];
-    match text {
-        "first" => events.extend([delta("stale", false), delta("hello", false), delta("!", true)]),
-        "second" => {
-            events.push(json!({"statusUpdate":{"taskId":task_id,"contextId":context,"status":{
-            "state":"TASK_STATE_INPUT_REQUIRED",
-            "message":{"role":"ROLE_AGENT","messageId":"prompt","parts":[{"text":"Continue?"}]}}}}))
+struct DownstreamPeer(Calls);
+
+#[async_trait]
+impl HttpDeliveryPeer for DownstreamPeer {
+    fn validate_target(&self, _: &HttpCallTarget) -> bcs_service_api::ServiceResult<()> { Ok(()) }
+    async fn send_message(&self, _: &HttpCallTarget, _: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+        Err(a2a::A2AError::internal("unexpected unary send"))
+    }
+    async fn send_streaming_message(&self, _: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
+        let message = serde_json::to_value(&request.message).unwrap();
+        self.0.lock().unwrap().push(message.clone());
+        let context = &message["contextId"];
+        let text = message["parts"][0]["text"].as_str().unwrap();
+        let task_id = if text == "first" { "remote1" } else { "remote2" };
+        let delta = |s: &str, append: bool| {
+            json!({"artifactUpdate":{"taskId":task_id,"contextId":context,
+            "artifact":{"artifactId":"out", "parts":[{"text":s}]},"append":append}})
+        };
+        let mut events = vec![
+            json!({"task":{"id":task_id,"contextId":context,"status":{"state":"TASK_STATE_WORKING"}}}),
+        ];
+        match text {
+            "first" => events.extend([delta("stale", false), delta("hello", false), delta("!", true)]),
+            "second" => {
+                events.push(json!({"statusUpdate":{"taskId":task_id,"contextId":context,"status":{
+                "state":"TASK_STATE_INPUT_REQUIRED",
+                "message":{"role":"ROLE_AGENT","messageId":"prompt","parts":[{"text":"Continue?"}]}}}}))
+            }
+            "yes" => events.push(delta("done", false)),
+            _ => panic!("unexpected downstream send {text}"),
         }
-        "yes" => events.push(delta("done", false)),
-        _ => panic!("unexpected downstream send {text}"),
+        if text != "second" {
+            events.push(json!({"statusUpdate":{"taskId":task_id,"contextId":context,"status":{"state":"TASK_STATE_COMPLETED"}}}));
+        }
+        let items: Vec<Result<a2a::StreamResponse, a2a::A2AError>> = events
+            .into_iter()
+            .map(|value| Ok(serde_json::from_value(value).unwrap()))
+            .collect();
+        if text == "second" {
+            Ok(Box::pin(stream::iter(items).chain(stream::pending())))
+        } else {
+            Ok(Box::pin(stream::iter(items)))
+        }
     }
-    if text != "second" {
-        events.push(json!({"statusUpdate":{"taskId":task_id,"contextId":context,"status":{"state":"TASK_STATE_COMPLETED"}}}));
+    async fn get_task(&self, _: &HttpCallTarget, _: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        Err(a2a::A2AError::internal("unexpected get_task"))
     }
-    let wire: String = events
-        .into_iter()
-        .map(|result| {
-            format!("data: {}\n\n", json!({"jsonrpc":"2.0","id":request["id"],"result":result}))
-        })
-        .collect();
-    let body = if text == "second" {
-        Body::from_stream(stream::iter([Ok::<_, std::io::Error>(wire)]).chain(stream::pending()))
-    } else {
-        Body::from(wire)
-    };
-    ([("content-type", "text/event-stream")], body)
+    async fn cancel_task(&self, _: &HttpCallTarget, _: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        Err(a2a::A2AError::internal("unexpected cancel_task"))
+    }
+    async fn subscribe_to_task(&self, _: &HttpCallTarget, _: &a2a::SubscribeToTaskRequest) -> Result<Events, a2a::A2AError> {
+        Err(a2a::A2AError::internal("unexpected subscribe_to_task"))
+    }
 }
 
 #[tokio::test]
@@ -240,23 +256,19 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     .await;
     let directory = Arc::new(Directory(AtomicBool::new(true)));
     let app = gateway(&f, directory.clone());
-    let first = send(&app, "first", None, None).await;
+    let first = bcs_observability::with_trace_id(
+        Some("trace-first".into()), send(&app, "first", None, None),
+    ).await;
     let tid = first["result"]["task"]["id"].as_str().expect("first task");
     let sid = first["result"]["task"]["contextId"].as_str().expect("first session");
+    f.clock.0.store(1010, Ordering::SeqCst);
     directory.0.store(false, Ordering::SeqCst);
     assert!(send(&app, "denied", Some(sid), None).await.get("error").is_some());
 
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let addr = listener.local_addr().unwrap();
     let calls = Calls::default();
-    let remote = Router::new().route("/rpc", post(downstream)).with_state(calls.clone());
-    let server = tokio::spawn(async move {
-        axum::serve(listener, remote).await.unwrap();
-    });
     let client = A2aDistAgentClient::new(
-        Arc::new(AgentRoute(format!("http://{addr}/rpc"))),
-        OutboundUrlGuard::new(false, true),
-        None,
+        Arc::new(AgentRoute("http://127.0.0.1:9000/rpc".into())),
+        Arc::new(DownstreamPeer(calls.clone())),
     );
     let mut config = ConnectorConfig::new(
         Instance { node: "connector".into(), incarnation: "1".into() },
@@ -288,6 +300,7 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     f.warm().await;
     let task = wait_for(&app, &f, tid, "TASK_STATE_COMPLETED").await;
     assert_eq!(task["artifacts"][0]["parts"][0]["text"], "hello!");
+    output_cases::assert_chain_hops(&f, &Sid(sid.into()), &Tid(tid.into())).await;
 
     directory.0.store(true, Ordering::SeqCst);
     let next = send(&app, "second", Some(sid), None).await;
@@ -300,7 +313,6 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     assert_eq!(task["artifacts"][0]["parts"][0]["text"], "done");
     connector.drain(Duration::from_secs(3)).await.unwrap();
     process.await.unwrap().unwrap();
-    server.abort();
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 3);
     for call in calls.iter() {
@@ -360,7 +372,7 @@ async fn a_confirmed_abort_keeps_the_context_and_an_unconfirmed_abort_rotates_it
             let state = if kind == AgentEventKind::Final { "completed" } else { "canceled" };
             let Report::Key(terminal) = DistConnectorRules.report(
                 &old.view,
-                &mut ReportCursor { holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) },
+                &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) },
                 kind,
                 None,
                 Payload::Inline(json!({"state":state})),

@@ -44,6 +44,7 @@ export function buildBotSessionCommandItems({
         },
       ],
       onSelect: (item) => {
+        if (item.disabled) return;
         if (item.name) onSelectSkill(item.name);
       },
       format: (item) => `/${item.name}`,

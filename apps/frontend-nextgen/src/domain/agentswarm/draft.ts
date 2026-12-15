@@ -153,16 +153,12 @@ export function validateDraft(draft: ComputeDraft): DraftIssue[] {
   }
 
   // A bot-sourced roster carries addressing, not a document: an entry with no
-  // Bot chosen cannot be submitted, and a mixed roster is refused by the
-  // gateway — so it is refused here, where the message can say why.
+  // Bot chosen cannot be submitted. Mixing sources is allowed — a Bot, an
+  // expert and a stored definition are independent roster sources and the
+  // gateway merges them into one catalog — so only the per-source checks run
+  // here.
   const botEntries = draft.refs.filter((ref) => ref.origin === 'bot');
   if (botEntries.length > 0) {
-    if (botEntries.length !== draft.refs.length) {
-      issues.push({
-        field: 'agents',
-        message: '同一次运行不能混用以 Bot 为依据与定义为依据的 Agent',
-      });
-    }
     const unresolved = botEntries.find(
       (ref) => !(ref.sourceBotId || '').trim() || !(ref.sourceBotOwnerId || '').trim(),
     );
@@ -279,14 +275,16 @@ export function toSubmitDTO(
     tenant,
     goal: draft.goal,
   };
+  // Every roster entry is submitted as a reference, and the three reference
+  // forms are independent sources rather than exclusive alternatives: a run
+  // whose executor is a Bot and whose reviewer is an expert sends both arrays.
+  // Empty arrays are omitted so the gateway never sees a placeholder it would
+  // have to interpret.
   const botRefs = draft.refs.filter((ref) => ref.origin === 'bot');
+  const expertRefs = draft.refs.filter((ref) => ref.origin === 'expert');
+  const definitionRefs = draft.refs.filter((ref) => ref.origin !== 'bot' && ref.origin !== 'expert');
+
   if (botRefs.length > 0) {
-    // The gateway admits exactly one roster form. A roster that mixes a Bot
-    // reference with a definition reference would be refused there, so it is
-    // refused here first — with a message about the roster rather than a 422.
-    if (botRefs.length !== draft.refs.length) {
-      throw new Error('同一次运行不能混用以 Bot 为依据与定义为依据的 Agent');
-    }
     dto.bot_refs = botRefs.map((ref) => {
       const botId = (ref.sourceBotId || '').trim();
       const ownerId = (ref.sourceBotOwnerId || '').trim();
@@ -313,21 +311,9 @@ export function toSubmitDTO(
       }
       return entry;
     });
-    // The run-level source is not sent alongside bot references: every entry
-    // resolves to its own Bot, so a run-level value could only be consulted
-    // for an agent that has none — which this form never produces.
-    const botOptions = normalizeOptions(draft.options);
-    if (botOptions) dto.options = botOptions;
-    return dto;
   }
-  const expertRefs = draft.refs.filter((ref) => ref.origin === 'expert');
+
   if (expertRefs.length > 0) {
-    // Same exactly-one-form rule as bot references: the gateway refuses a mixed
-    // roster, so refuse it here first with a message about the roster rather
-    // than letting it come back as a 422.
-    if (expertRefs.length !== draft.refs.length) {
-      throw new Error('同一次运行不能混用以专家为依据与定义为依据的 Agent');
-    }
     dto.expert_refs = expertRefs.map((ref) => {
       const expertId = (ref.sourceExpertId || '').trim();
       if (!expertId) {
@@ -346,26 +332,30 @@ export function toSubmitDTO(
       // under the run-level source like any inline agent.
       return entry;
     });
-    // The run-level source IS sent: unlike bot references, every expert agent
-    // still needs a passport and none of them brings its own.
-    const expertIdentity = (draft.identityBotId || '').trim();
-    if (expertIdentity) dto.identity_bot_id = expertIdentity;
-    const expertOptions = normalizeOptions(draft.options);
-    if (expertOptions) dto.options = expertOptions;
-    return dto;
   }
-  dto.agent_refs = draft.refs.map((ref) => {
-    const definitionId = ref.origin === 'new' ? resolvedIds[ref.key] : ref.definitionId;
-    if (!definitionId) {
-      throw new Error(`${ref.body.name.trim() || '未命名 Agent'} 还没有保存为定义，无法提交`);
-    }
-    // Blank alias means "use the definition's own name" — omit rather than
-    // send "", which the gateway would treat as a name.
-    const alias = ref.alias.trim();
-    return alias ? { definition_id: definitionId, alias } : { definition_id: definitionId };
-  });
+
+  if (definitionRefs.length > 0) {
+    dto.agent_refs = definitionRefs.map((ref) => {
+      const definitionId = ref.origin === 'new' ? resolvedIds[ref.key] : ref.definitionId;
+      if (!definitionId) {
+        throw new Error(`${ref.body.name.trim() || '未命名 Agent'} 还没有保存为定义，无法提交`);
+      }
+      // Blank alias means "use the definition's own name" — omit rather than
+      // send "", which the gateway would treat as a name.
+      const alias = ref.alias.trim();
+      return alias ? { definition_id: definitionId, alias } : { definition_id: definitionId };
+    });
+  }
+
+  // The run-level source is sent whenever any entry would inherit it. A
+  // Bot-sourced entry runs as its own Bot, so a roster of nothing but Bot
+  // references does not need one — and sending it there would be dead weight
+  // the gateway could only consult for an agent that has no source.
+  const hasUnsourcedBotAgent = draft.refs.some(
+    (ref) => ref.body.kind === 'bot' && ref.origin !== 'bot',
+  );
   const identity = (draft.identityBotId || '').trim();
-  if (identity) dto.identity_bot_id = identity;
+  if (identity && hasUnsourcedBotAgent) dto.identity_bot_id = identity;
   const options = normalizeOptions(draft.options);
   if (options) dto.options = options;
   return dto;

@@ -31,6 +31,8 @@ pub trait DistOutputAdapterPort: Send + Sync {
 /// cannot be folded as neutral Worker events or charged against output usage.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FormattedOutputEvent {
+    pub hop: HopMetadata,
+    pub read_at_ms: Option<i64>,
     pub id: EventId,
     pub tid: Tid,
     pub body: FormattedOutputBody,

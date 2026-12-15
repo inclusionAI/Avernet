@@ -18,7 +18,10 @@ import httpx
 
 from agentclaw.community.log import get_logger
 from agentclaw.community.core.devices.errors import DeviceFileSystemReadOnlyError
-from agentclaw.community.core.devices.services.device_filesystem import DeviceFileSystem
+from agentclaw.community.core.devices.services.device_filesystem import (
+    DeviceFileSystem,
+    FileTooLargeError,
+)
 from agentclaw.community.core.devices.services.device_read_errors import raise_if_unavailable
 from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
 from agentclaw.community.core.devices.services.baas_invoke_transport import (
@@ -34,6 +37,13 @@ logger = get_logger()
 # markers in the error body. They mean "this bot/device is gone" — unavailability —
 # never "that file does not exist".
 _PROXY_ROUTING_ERRORS = frozenset({"BOT_NOT_FOUND", "NO_DEVICES_FOUND"})
+
+# The device answers a read with the whole file as one HTTP payload and refuses
+# payloads above its own limit with 413 — so a baas read is a whole-file-into-
+# memory read exactly like Arca's and Teclaw's, and a download must be size-
+# capped before the bytes are pulled (the same 100 MB cap ``ArcaDeviceFileSystem``
+# and ``TeclawDeviceFileSystem`` enforce for ``enforce_download_limit=True``).
+_BAAS_DOWNLOAD_SIZE_LIMIT = 100 * 1024 * 1024  # 100 MB
 
 
 def _is_proxy_routing_failure(response: httpx.Response) -> bool:
@@ -112,6 +122,32 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             raise_if_unavailable(error)
             raise
 
+    async def _listed_entry_size(self, mapped_path: str) -> int | None:
+        """Size of ``mapped_path``'s own entry from the device's own listing.
+
+        Best-effort: any failure (transport error, failed listing, missing
+        entry, entry without a usable size) returns ``None`` so the caller's
+        pre-check is simply skipped — the read itself, and the 413 it can hit,
+        remains the source of truth. Mirrors ``TeclawDeviceFileSystem``.
+        """
+        parent, _, fname = mapped_path.rpartition("/")
+        try:
+            resp = await asyncio.to_thread(
+                self._transport.post, "/api/file/list",
+                json={"dir_path": parent or mapped_path, "recursive": False},
+            )
+            resp.raise_for_status()
+            entries = resp.json().get("data", {}).get("files", [])
+            for entry in entries or []:
+                if entry.get("name") == fname and not entry.get("is_dir"):
+                    size = entry.get("size")
+                    return size if isinstance(size, int) and size >= 0 else None
+        except Exception as e:
+            logger.debug(
+                "[%s.read_file] size pre-check skipped: %s", type(self).__name__, e
+            )
+        return None
+
     async def read_file(
         self,
         file_path: str,
@@ -119,13 +155,33 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         enforce_download_limit: bool = False,
         preserve_read_errors: bool = False,
     ) -> bytes | None:
-        # ``enforce_download_limit`` is for whole-file-into-memory impls (Arca); the
-        # transport here streams, so it is ignored.
+        # ``enforce_download_limit=True`` caps a whole-file download BEFORE the
+        # bytes are pulled. The old claim that the transport "streams, so it is
+        # ignored" was wrong: ``resp.content`` materializes the whole payload and
+        # the device refuses oversized ones with HTTP 413 (observed online
+        # reading multi-hundred-MB archives), exactly like Arca/Teclaw.
         file_path = self._path_mapper(file_path)
         logger.info(
             "[%s.read_file] bot_uuid=%s file=%s",
             type(self).__name__, self._bot_uuid, file_path,
         )
+        if enforce_download_limit:
+            # The read loads the whole file into memory, so an oversized
+            # download is rejected before any byte is pulled, mirroring the
+            # Arca/Teclaw guard. The listing is advisory only — no size known
+            # means the read goes ahead and its own 413 is mapped below.
+            size = await self._listed_entry_size(file_path)
+            if size and size > _BAAS_DOWNLOAD_SIZE_LIMIT:
+                logger.warning(
+                    "[%s.read_file] too large for download: %s "
+                    "(%d bytes, max %d)",
+                    type(self).__name__, file_path, size, _BAAS_DOWNLOAD_SIZE_LIMIT,
+                )
+                raise FileTooLargeError(
+                    f"File too large for download ({size} bytes, "
+                    f"max {_BAAS_DOWNLOAD_SIZE_LIMIT} bytes). "
+                    "Contact admin for assistance."
+                )
         try:
             resp = await asyncio.to_thread(
                 self._transport.post,
@@ -160,6 +216,19 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                     "[%s.read_file] not found: %s", type(self).__name__, file_path
                 )
                 return None
+            if e.response.status_code == 413:
+                # The device refuses whole-file payloads above its own limit:
+                # the file is there and is too large to be read through this
+                # channel. One answer for "too large" regardless of who
+                # noticed — the download endpoints map FileTooLargeError to
+                # HTTP 413 and ``exists`` takes it as proof the file exists.
+                logger.warning(
+                    "[%s.read_file] too large for a device read (HTTP 413): %s",
+                    type(self).__name__, file_path,
+                )
+                raise FileTooLargeError(
+                    f"File too large for a device read (HTTP 413): {file_path}"
+                ) from e
             logger.error(
                 "[%s.read_file] HTTP %d: %s",
                 type(self).__name__, e.response.status_code, file_path,
@@ -284,8 +353,15 @@ class BaasDeviceFileSystem(DeviceFileSystem):
         # ``exists`` is a boolean probe, so a genuine 404 is the answer (False), not
         # an error — but auth/server failures must still surface (don't swallow).
         # ``read_file`` already maps 404 → ``None``; anything it still raises is a
-        # non-404 failure that must propagate, so it is deliberately not caught here.
-        if await self.read_file(path) is not None:
+        # non-404 failure that must propagate, so it is deliberately not caught here —
+        # except ``FileTooLargeError``: a 413 proves the file is there, it is only
+        # too large to be read whole.
+        try:
+            content = await self.read_file(path)
+        except FileTooLargeError:
+            # An oversized file was refused by the read — it still exists.
+            return True
+        if content is not None:
             return True
         try:
             files = await self.list_dir(path)

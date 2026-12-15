@@ -9,7 +9,7 @@
 
 pub mod actors;
 pub mod application;
-pub use bcs_config_api::a2a_test_user;
+pub use bcs_config_api::A2aGrayScene;
 pub mod bot_runtime_use_cases;
 pub mod bot_use_cases;
 pub mod core;
@@ -133,7 +133,10 @@ pub use bot_runtime_use_cases::{
     BotRuntimeConnectCommand, BotRuntimeConnectOutcome, BotRuntimeConnectionService,
     BotRuntimeDisconnectCommand, BotRuntimeStatusCommand, BotRuntimeStatusOutcome,
 };
-pub use types::{BotSearchCandidateQuery, BotSearchFriendshipFilter};
+pub use types::{
+    BotSearchCandidateQuery, BotSearchFriendshipFilter, FriendRequest, FriendRequestDirection,
+    FriendRequestStatus, Friendship,
+};
 
 pub use bot_use_cases::{
     BotConnectCommand, BotDetailCommand, BotDetailResult, BotDiscoveryCommand, BotDiscoveryEntry,
@@ -189,6 +192,7 @@ pub use onboard::{
     EnsureBotCommand, EnsureBotResult, OnboardActorIdentity,
 };
 pub use application::{
+    ChatA2aGrayAdminService,
     DeleteProviderBotCommand, DeleteProviderBotOutcome,
     ProviderBotEventCommand, ProviderBotEventCredential,
     ProviderBotEventError, ProviderBotEventOutcome, ProviderBotEventService,
@@ -221,7 +225,7 @@ pub use port::{
     CompositeBotTerminalObserver, ProviderRunTransport, ProviderTransportPreference,
     NoopBotTerminalObserver, NoopBotCatalogCleanupPort, NoopChannelBindingCleanupPort,
     ChatRunCleanupPort,
-    ChatRunEventPort, ChatRunMetricCount, DeliveryBlockContext,
+    ChatRunEventPort, ChatRunMetricCount, ChatA2aGrayPolicyPort, DeliveryBlockContext,
     DeliveryBlockReason, DeliveryBlockSurface, DeliveryMetricKind, DeliveryMetricTarget,
     DeliveryPolicyBlockInstrumentationHook, DirectChatClientKind, DirectChatRunEvent,
     DirectChatRunLifecycleHook, DirectChatRunReason, DirectChatRunSnapshotPort, DirectChatRunState,
@@ -234,7 +238,7 @@ pub use port::{
     FriendConnectNotificationCommand, FriendConnectNotificationKind,
     FriendConnectNotificationPort, NoopFriendConnectNotificationPort,
     FriendAuthSyncAction, FriendAuthSyncCommand, FriendAuthSyncPort, NoopFriendAuthSyncPort,
-    FriendRepoPort, FriendRequestRepoPort, FrontendDeliveryCommand, FrontendDeliveryKind,
+    FrontendDeliveryCommand, FrontendDeliveryKind,
     FrontendDeliveryPort, FrontendDeliveryResult, FrontendDeliveryTarget, GroupDispatchContextPort,
     OutputAdmissionPort, OutputOperationAdmission,
     GroupHistoryBotRequestPort, GroupMetricCount, GroupMetricsSnapshotPort, GroupRepoPort,
@@ -301,8 +305,7 @@ pub use core::{
     ContextBotSummary, HiddenMentionInfo, ContextBotSummary as BotContextSummary, ContextConflict, ContextConflictPosition,
     ContextFusionRequest, ContextFusionResponse, ContextParticipantPerspective, DefaultDelivery,
     DeliveryType, DmActorSpec, DynamicStatusResponse, EnsureHumanResult, EnsureOwnerEdgesResult,
-    EdgePermissionFriendSyncService, FriendCoreService, FriendRequest, FriendRequestCoreService, FriendRequestDirection,
-    FriendRequestStatus, Friendship, FusionCoreService, Group, GroupCoreService, GroupKind,
+    FusionCoreService, Group, GroupCoreService, GroupKind,
     GroupMessage, GroupMessageType, GroupMutableFieldsPatch, GroupStatus, GroupStrategy,
     HumanMentionNotifyMode, MessageRole,
     Participant, ParticipantKind, ParticipantMode, ParticipantRole,

@@ -410,13 +410,13 @@ payload keys and initial Bot INSERT metadata remain unchanged.
 ## BCN identity compatibility after Owner handoff
 
 BCN Owner transfer preserves `bot_uuid` and `provider_bot_ref`. A non-default
-service Bot's provider reference is `bot_id:entity_id`; its current Owner is a
+personal or service Bot's provider reference is `bot_id:entity_id`; its current Owner is a
 separate personnel value. `bcn_identity.provider_address_kwargs` accepts an
 already-resolved Bot and supplies that stable reference to create/start/restart,
 metadata synchronization and deletion. Deletion captures the reference from the
-live Bot before soft deletion. Missing service entity fails rather than
-registering another identity under the new Owner. Existing personal/default and
-desktop provider references retain their Owner-qualified registration contract.
+live Bot before soft deletion. Missing transferable Bot entity fails rather than
+registering another identity under the new Owner. Default and desktop references
+retain their Owner-qualified registration contract.
 
 `BcnService.register_provider_bot` and `delete_provider_bot` accept an additive
 internal `provider_bot_ref` keyword. Omission retains the legacy contract for
@@ -430,13 +430,13 @@ are distinct external fields; no UUID is synthesized from a provider reference.
 
 Validation covers stable references across successive Owners, ambiguous locator
 rejection, pre-delete identity capture, current personnel in registration and
-unchanged personal/default/desktop calls. Production confirmation of existing
+unchanged default/desktop calls. Production confirmation of existing
 service references relies on the established service `owner_id == entity_id`
 data baseline before handoff. Historical exceptions must be reconciled explicitly.
 The central BotService remains on the existing oversized-module waiver; this
 change adds no waiver. BCN lifecycle extraction remains follow-up cleanup.
 
-A personal Bot may already have a Provider binding whose suffix is a staff number
+A historical personal Bot may already have a Provider binding whose suffix is a staff number
 while its entity is `staff_<number>`. Personal-to-service conversion keeps the
 existing switch request unchanged and, only for differing coordinates, persists
 its exact `bcn_provider_bot_ref` in Bot ext in the same update as `bot_type`.
@@ -448,8 +448,9 @@ we do not infer a remote UUID from a Provider reference or overwrite its history
 
 `bcn_identity.bcn_bot_reference` is also used by the Task/BCS bare-ID resolver and
 metadata synchronization. Registration and task routing therefore agree for
-staff-prefixed personal entities and converted services retaining their old
-binding. Already qualified BCS IDs are not reconstructed. This shared TeamClaw
+personal entities and converted services retaining their old binding. Historical
+personal bindings with a different suffix need explicit reconciliation before
+rollout; this change does not migrate their remote history. Already qualified BCS IDs are not reconstructed. This shared TeamClaw
 reference rule does not overwrite an external registration's returned UUID.
 Bot deletion computes and validates Provider coordinates immediately after Bot
 validation, before withdrawing grants, releasing devices, destroying credentials
@@ -495,3 +496,32 @@ All engines honor the same recycle journal and resource-release/admission lock.
 Deletion holds it across lifecycle recheck, grant withdrawal, release, Passport
 destruction and soft deletion. Already admitted recycle vetoes conflicting
 start/stop/delete/restart/activation; no extra lock type or state machine is added.
+
+## Legacy search disclosure
+
+`POST /api/bots/search` permits discovery of other users' basic Bot metadata.
+It returns full configuration only for the authenticated Owner or a persisted
+`admin`/`member` collaboration queried using that same authenticated user's ID.
+A foreign `collaborator_user_id` is rejected with the legacy error envelope
+(`success=false`, `error_code=403`) before searching. `owner_id` remains a search
+filter and never grants access. Unbound roles are removed, and unrelated results
+use the explicit basic-field allowlist, excluding `ext`, publication snapshots
+and template configuration. See the
+[route regression tests](../../../../../tests/community/api/bot_management/test_search_authorization.py).
+
+## Passport refresh lifecycle admission
+
+Historical Bot and binding records can outlive their sandbox. Passport device
+refresh admits only `ACTIVE` / `PENDING` runtime targets, before device transport
+or recovery observation. Personal refresh checks the Bot and its current binding;
+service refresh checks draft Bot/binding independently from online, verify and
+caller bindings. An inactive draft cannot suppress a live published/caller target.
+
+Inactive targets are logged at INFO and omitted from successful bindings. If all
+existing targets are inactive, the public result contains `skipped: true`, a
+`reason` and `bindings: []`. An inactive Bot is skipped before binding lookup, so
+its log records `binding_status=not_checked`. Running-target failures and missing
+or invalid runtime records retain their existing error semantics. Successful
+receipts and personal/draft recovery observations retain their existing shape;
+this admission check does not add recovery observations to published/caller paths.
+See the [lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).

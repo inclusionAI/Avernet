@@ -31,7 +31,6 @@ use bcs_service_api::application::v1::{
     SessionService, UpdateSession,
 };
 use bcs_service_api::port::repo::{GroupRepoPort, NewSessionParams, SessionRepoPort};
-use bcs_service_api::core::FriendCoreService;
 use bcs_service_api::port::repo::BotRepoPort;
 use bcs_service_api::types::HumanMessageView;
 use bcs_service_api::{
@@ -205,8 +204,9 @@ impl Fixture {
         let groups = Arc::new(GroupCore::with_repo(
             Arc::new(MemoryGroupRepo::new()) as Arc<dyn GroupRepoPort>
         ));
-        let friends: Arc<dyn FriendCoreService> =
-            Arc::new(bcs_friend::FriendCore::memory());
+        let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
+            Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new()),
+        ));
         let session_repo = Arc::new(MemorySessionRepo::new());
         let sessions = Arc::new(SessionManagementServiceImpl::new(
             session_repo.clone(),
@@ -228,7 +228,8 @@ impl Fixture {
             sessions,
             groups.clone(),
             bots.clone(),
-            friends,
+            edge_grants,
+            "dev".to_string(),
             session_repo.clone(),
             Arc::new(NoopHistory),
             Arc::new(NoopRuntime),
@@ -807,8 +808,9 @@ async fn rebuild_with_failing_hook(base: &Fixture) -> SessionServiceImpl {
     let bots: Arc<dyn BotRegistryCoreService> =
         Arc::new(BotCore::with_repo(base.repo.clone()));
     let groups = base.groups.clone();
-    let friends: Arc<dyn FriendCoreService> =
-        Arc::new(bcs_friend::FriendCore::memory());
+    let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
+        Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new()),
+    ));
     let session_repo = base.session_repo.clone();
     let sessions = Arc::new(SessionManagementServiceImpl::new(
         session_repo.clone(),
@@ -829,7 +831,8 @@ async fn rebuild_with_failing_hook(base: &Fixture) -> SessionServiceImpl {
         sessions,
         groups.clone(),
         bots.clone(),
-        friends,
+        edge_grants,
+        "dev".to_string(),
         session_repo.clone(),
         Arc::new(NoopHistory),
         Arc::new(NoopRuntime),

@@ -1,5 +1,94 @@
 # bcs-service-api Context
 
+## Version 11.0.0 — distributed hop timing
+
+The [distributed repository contracts](src/port/repo/distributed/README.md#hop-timing)
+use `bcs-dist-model` 0.3.0. Report cursors carry event creation time and task
+progress retains trace context. Command deliveries distinguish retries and
+compensating notifications. Formatted output carries the original hop and an
+optional live read time. Gateway, Worker, Connector, providers and embedding
+hosts must rebuild together and use a fresh namespace.
+
+## Version 10.3.0 — ordinary chat routing
+
+The ordinary Bot HTTP entry calls `A2aChatRunService::start_bot_chat`.
+The default delegates to `start_async_chat` for existing implementations.
+The metrics decorator forwards the distinction. `BotRegistryCoreService`
+adds `resolve_chat_target` for explicit transport selection and
+`has_enabled_provider_binding` for queue availability checks. Hosts that
+enable [chat routing](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+use the Bot core implementation. Existing specialized entries keep their
+original resolver. Consumers rebuild together without a storage migration.
+
+## Version 10.2.0 — outbound A2A delivery correlation
+
+[A2aDeliveryCoreService](src/core/a2a_delivery.rs) provides submission admission, current credential selection, Run and Task state transitions, and scoped cancellation to the monolithic delivery application. The [shared correlation types](src/types/a2a_delivery.rs) remain available at `port::repo::a2a_run` for existing stores and callers. The [message-flow implementation](../../services/bcs-message-flow/src/a2a_delivery.rs) uses the existing repository methods and version fences. The public and embedding workspaces rebuild their bootstrap composition with this additive core API.
+
+## Version 10.1.0 — directed relationship contracts
+
+Add `DirectedEdgeService`, `DirectedEdgeCoreService`, `DirectedEdgeRepoPort` and
+their business request/result types. Provider-admin management is implemented in
+`bcs-app-directed-edge`; Core and SQL repository implementations remain in
+`bcs-edge-permission` and `bcs-edge-permission-store`. HTTP consumes the
+application contract; bootstrap injects the implementations. Existing traits and
+HTTP responses are unchanged; workspace/path consumers rebuild together.
+
+Request/trace IDs and the log-only task scope are not business contracts and are
+not exported here. Conformance harnesses are in
+`bcs-test-support::contract::directed_edge`; application, Core and SQLite store
+tests invoke them. The minor version bump is for the new directed business APIs,
+not for logging.
+
+## Reciprocal Bot friendships
+
+Two Bots are friends only while each holds an approved grant referencing the other
+Bot's active default profile in the same environment. A Human's single outgoing
+grant to a Bot's active default profile is visible from either end. Pair, batch,
+list and Connect duplicate checks share this rule; directional execution grants do not.
+Existing single Bot grants require a fresh Connect request to establish friendship;
+there is no automatic repair, schema or Rust signature change. Custom implementations
+of the edge port must enforce the same rule.
+
+## Version 10.1.0 — BCS interfaces in A2A Cards
+
+Additive only; every new trait method has a default. `types::a2a_bot` re-exports
+`bcs_domain::a2a_card_bcs_interfaces` (`BcsInterface`, `BcsInterfacePolicy`) and
+adds `BcsInterfaceReconcileOutcome` and `BcsInterfaceReconcilePage`.
+`A2aBotRepoPort::cards_page` pages every A2A Card (URL-backed or inline).
+`A2aBotCoreService::{normalize_card, card_page, reconcile_bcs_interfaces}` expose
+the commit-point normalization and its per-Card reconcile; the default
+`normalize_card` returns the Card unchanged. `A2aBotManagementService::
+reconcile_card_bcs_interfaces` runs one Human-authorized reconcile page.
+Implementations that commit Cards must apply the same policy at every commit
+point; see `specs/2026-12-10-a2a-bcs-published-interface/spec.md`.
+
+## Version 10.0.0 — strict edge-owned friendship reads
+
+`EdgeGrantRepoPort::find_friend_peers(actor, env, peer_ids)` is the single
+candidate-bounded friendship predicate. It returns `ServiceResult<HashSet<String>>`;
+implementations deduplicate IDs and issue at most one read per 100 distinct
+candidates, with no read for empty input. `has_friend_edge` now returns
+`ServiceResult<bool>` and delegates to that batch predicate for one peer.
+`list_friends` now returns `ServiceResult<Vec<String>>`; the previous
+infallible bool/Vec signatures are removed rather than retained alongside
+strict duplicates. `find_human_friend_bots` rejects non-Human IDs and delegates to
+`find_friend_peers`; it does not implement a separate one-way check.
+
+SQL and memory repositories, Connect's create/historical-approval/list checks,
+Bot query edge-injected reads, test Noops and repo contract mocks migrate
+together and propagate read errors. A failed storage read is not a missing
+friend or partial list; `is_authorized` retains its separate any-approved-edge
+admission semantics. This same 10.0.0 breaking release also removes the legacy
+friendship ports/services, the mirror writeback and both legacy tables, and
+makes request decisions and revocations atomic on the edge store; the staged
+retirement commits carry no additional major versions. Workspace/path consumers
+rebuild together; no Plugin API, HTTP wire or schema change is added.
+
+`PermissionRequestRepoPort::create_connect_requests` returns `ConnectCreationOutcome`:
+`Created(edge_ids)` owns the notification/sync; `ExistingPending(forward_id)` and
+`AlreadyFriends` are replays, not new writes. A Bot↔Bot approval requires both
+Connect request rows; a lone forward row cannot grant two directed edges.
+
 ## Version 9.1.0 — V1 message delivery operations
 
 [V1 delivery operations](src/application/v1/message_delivery.rs) call the existing

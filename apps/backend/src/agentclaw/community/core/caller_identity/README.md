@@ -34,7 +34,9 @@ aggregate is recomputed under the Bot lock. Skill and MCP installation repair
 runs before acquiring the lock, and the locked read uses committed installations.
 Sparse Caller overrides survive
 removal and restore Caller on reactivation. The last-Caller guard applies to
-explicit call-type downgrades of effective resources.
+explicit call-type downgrades of effective resources. Identity-inheriting Bots
+expose a read-only Caller context. CLI and MCP call-type edits return 403 and
+direct the caller to the identity source before persisting any overrides.
 
 For IAM credentials, `TokenExchangeOrchestrator` runs Caller refresh and the
 independent outbound token plugin pipeline concurrently, awaiting both before

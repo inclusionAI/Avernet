@@ -6,6 +6,9 @@ from typing import Any
 
 import pytest
 
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
@@ -327,6 +330,7 @@ def test_product_stage_status_mapping_is_exhaustive_and_fail_closed() -> None:
         StatusEnum.RUNNING: TodoProgressStageStatus.IN_PROGRESS,
         StatusEnum.RUN_FINISHED: TodoProgressStageStatus.PENDING_ACTION,
         StatusEnum.REVIEWING: TodoProgressStageStatus.REVIEWING,
+        StatusEnum.RUN_BLOCKED: TodoProgressStageStatus.PENDING_ACTION,
         StatusEnum.RUN_FAILED: TodoProgressStageStatus.INTERRUPTED,
         StatusEnum.ACCEPTANCE_SUCCEED: TodoProgressStageStatus.COMPLETED,
         StatusEnum.ACCEPTANCE_FAILED: TodoProgressStageStatus.PENDING_ACTION,
@@ -354,6 +358,44 @@ def test_rollout_parser_rejects_missing_metadata() -> None:
     with pytest.raises(ValueError, match="Product rollout metadata is unavailable"):
         parse_product_rollouts([_rollout()])
 
+
+def test_runtime_assignee_drives_session_navigation_identity() -> None:
+    class _StaticBotTodos(_Todos):
+        def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
+            self.calls.append({"op": "list_stages", **kwargs})
+            return (_stage(0),)
+
+    products = RecordingProductProfiles(
+        rollouts=[
+            ColletRollout(
+                collet_id=22,
+                rollout_id=501,
+                stages=[
+                    replace(
+                        _runtime_stage(0),
+                        assignee_uuid="bot_3:owner_3",
+                        session_id="session_3",
+                    ),
+                ],
+                content="todo snapshot",
+                status=StatusEnum.RUNNING,
+            ),
+        ]
+    )
+    service = TodoProductProgressService(
+        todos=_StaticBotTodos(_todo()),
+        bot_teams=_BotTeams(),
+        product_profiles=products,
+        projection=RecordingProjection(),
+    )
+
+    progress = asyncio_run(
+        service.get_progress(todo_id="todo_1", actor_id="human_1", limit=25)
+    )
+
+    assert progress.stages[0].executor_subject_id == "bot_1"
+    assert progress.stages[0].session_assignee_id == "bot_3:owner_3"
+    assert progress.stages[0].session_id == "session_3"
 
 def test_service_queries_current_rollout_and_reads_persisted_projection() -> None:
     products = RecordingProductProfiles()
@@ -774,6 +816,33 @@ def asyncio_run(coroutine: Any):
     import asyncio
 
     return asyncio.run(coroutine)
+
+
+def test_progress_describes_failed_acceptance_gate() -> None:
+    stage = replace(
+        _runtime_stage(1, status=StatusEnum.ACCEPTANCE_FAILED),
+        acceptances=[
+            AcceptanceResult(
+                condition="单元测试全部通过",
+                passed=False,
+                reason="2 个用例失败：test_demo.py::test_case",
+            )
+        ],
+    )
+    rollout = replace(_rollout(), stages=[stage])
+    service, _todos, _teams, _products = _service(
+        products=RecordingProductProfiles(rollouts=[rollout])
+    )
+
+    progress = asyncio_run(service.get_progress(todo_id="todo_1", actor_id="human_1"))
+
+    blocker = progress.stages[0].blocker
+    assert blocker is not None
+    assert blocker.reason == (
+        "门禁未通过：\n- 单元测试全部通过：2 个用例失败：test_demo.py::test_case"
+    )
+    assert blocker.requested_action == "请根据门禁反馈调整执行方案"
+    assert blocker.error_code == "ACCEPTANCE_FAILED"
 
 
 def test_progress_exposes_hidden_review_stage_after_run_finished() -> None:

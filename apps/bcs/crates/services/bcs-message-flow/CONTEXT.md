@@ -47,6 +47,37 @@ The guard adds no DB reads/writes or configuration. Existing Runs are not replay
 or changed. Generic message blocks and attachment-capable entry points are not
 part of this rule.
 
+## Chat gateway routing
+
+Hosts opt in with `[chat_a2a_gateway]`. The ordinary Bot HTTP entry and the
+[admin API](../../adapters/http/bcs-http/CONTEXT.md#chat-a2a-gray-policy)
+share one policy. Direct admission checks the target Bot UUID after authorization.
+Excluded recipients and ordinary group messages use WebSocket or Provider
+webhooks. Named A2A, Task, System and Caller entries keep their
+existing resolution. Omitting the section retains automatic Card selection.
+
+For an included recipient, [Bot core](../bcs-bot/src/core/bot_delivery.rs)
+matches `base_url` plus `/a2a/agents/{bot_id}` against the Card. Only a
+missing Card or missing matching interface permits fallback. Once selected,
+gateway delivery requires `token_secret` from the host secret port on every
+operation. A failed send or uncertain outcome stays on the A2A path.
+
+[Version 2 queue projections](src/chat_routing.rs) require `chat_route` and
+pin the transport owner. Gateway sends also pin the interface, Card revision
+and any declared deduplication support. Send, callback and cancellation
+recheck the binding and destination without consulting a changed allowlist.
+Provider callbacks cannot complete a pinned gateway run. Version 1 rows
+retain the previous resolver. Upgrade queue readers before enabling the
+section and drain pinned rows before removing it.
+Disable new sends with `direct_a2a.mode = "disable"` while retaining the
+gateway configuration for outstanding Tasks.
+
+## Outbound A2A Run correlation
+
+[A2aDeliveryCoreServiceImpl](src/a2a_delivery.rs) owns durable submission identity, context reuse, Task binding and state transitions for the [A2A delivery application](../../application/bcs-app-a2a-delivery/CONTEXT.md). It resolves the frozen provider credential kind for each client operation and returns redacted credentials. Anonymous bindings skip the credential repository.
+
+Delivery admission reads the Run, checks up to two active records in the scope, then looks up the saved context before reserving the new Run. The managed Bot/Session queue supplies serialization across this sequence. State changes use the existing Run and shared Task revision checks. A terminal race during cancellation requires re-reading the durable winner. A Run that shares a Task with another active Run cannot cancel it. There are no correlation writes for text deltas. The [core conformance suite](tests/cases/conformance_a2a_delivery_core.rs) exercises these transitions against SQLite.
+
 ## Provides
 
 The shared human-mention notify helper owns the per-Group external-notify

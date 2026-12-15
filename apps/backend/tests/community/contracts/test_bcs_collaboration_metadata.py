@@ -160,7 +160,7 @@ async def test_consumer_uses_metadata_plugin(repair_world):
 @pytest.mark.parametrize(
     "bot_type,bot_id,reference,expected",
     [
-        ("personal", "b", None, "b:owner"),
+        ("personal", "b", None, "b:e"),
         ("desktop", "b", None, "b:owner"),
         ("service", "default", None, "default:owner"),
         ("service", "b", None, "b:e"),

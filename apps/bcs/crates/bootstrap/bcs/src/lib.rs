@@ -204,11 +204,15 @@ pub async fn run_from_env_with_config_dir(config_dir: Option<&std::path::PathBuf
     run_with_config(BcsConfig::load_with_env(config_dir)).await
 }
 
-pub async fn run_with_config(mut config: BcsConfig) -> Result<()> {
+pub async fn run_with_config(config: BcsConfig) -> Result<()> {
+    run_with_config_and_extensions(config, BcsServerExtensions::default()).await
+}
+
+pub async fn run_with_config_and_extensions(mut config: BcsConfig, extensions: BcsServerExtensions) -> Result<()> {
     crate::api_auth_wiring::required_api_auth(&config)?;
     let access = http_adapter::build_secret_access(&config).await?;
     resolve_config_secrets(&mut config, access.as_ref()).await?;
-    run_with_resolved_config(config).await
+    run_with_resolved_config_and_extensions(config, extensions).await
 }
 
 pub async fn run_with_resolved_config(config: BcsConfig) -> Result<()> {

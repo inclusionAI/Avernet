@@ -35,7 +35,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 log = logging.getLogger("engine.acli")
 
@@ -97,12 +97,13 @@ class AcliError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class AcliTool:
-    """One tool as acli describes it, in the market or after an install."""
+    """One CLI described by the Market ledger or observed in the Default bin."""
 
     name: str
     command: str
     description: str
     version: str
+    source: Literal["market", "default"] = "market"
 
 
 #: Called with the pid of each acli process as it starts. acli leads its own
@@ -159,11 +160,15 @@ def _installed_tool(tools: list[Mapping[str, Any]], name: str) -> AcliTool | Non
         match = next((t for t in tools if t.get("command") == name), None)
     if match is None:
         return None
+    return _market_tool(match)
+
+
+def _market_tool(tool: Mapping[str, Any]) -> AcliTool:
     return AcliTool(
-        name=str(match["name"]),
-        command=str(match.get("command") or ""),
-        description=str(match.get("description") or ""),
-        version=str(match.get("version") or ""),
+        name=str(tool["name"]),
+        command=str(tool.get("command") or ""),
+        description=str(tool.get("description") or ""),
+        version=str(tool.get("version") or ""),
     )
 
 
@@ -194,18 +199,27 @@ class AcliRunner:
     def __init__(
         self, *, environ: Mapping[str, str], install_dir: str, executable: str = "acli",
         legacy_install_dir: str | None = None,
+        default_bin_dir: str | None = None, default_cli_aliases: Mapping[str, str] | None = None,
     ) -> None:
         """``environ`` and ``install_dir`` come from the composition root.
 
-        ``install_dir`` is where every tool is installed: the engine owns that
-        placement, and callers never choose it. A value that is not an
-        absolute ``…/bin`` path is a deployment error and fails here, at start.
+        ``install_dir`` is where Market tools are installed. The optional
+        ``default_bin_dir`` is a read-only inventory source owned by Bootloader.
         """
         try:
             self._install_dir = validate_install_dir(install_dir)
             self._legacy_dir = validate_install_dir(legacy_install_dir) if legacy_install_dir else None
         except AcliError as error:
             raise ValueError(error.message) from error
+        self._default_bin_dir = Path(default_bin_dir) if default_bin_dir is not None else None
+        if self._default_bin_dir is not None and (
+            not self._default_bin_dir.is_absolute()
+            or self._default_bin_dir.resolve().is_relative_to(self.install_root.resolve())
+        ):
+            raise ValueError("Default CLI bin must be an absolute path outside the Market CLI root")
+        self._default_cli_aliases = {
+            command: validate_name(code) for command, code in (default_cli_aliases or {}).items()
+        }
         # The process environment acli inherits, supplied by the composition
         # root so this core module never reads runtime configuration itself.
         self._environ = environ
@@ -254,9 +268,12 @@ class AcliRunner:
         return installed
 
     async def list_tools(self) -> list[AcliTool]:
-        """Every tool acli has installed here. Read-only."""
+        """Effective inventory, in local Market, active Default, then NAS order."""
         env = self._env_for(self._install_dir, failure_code="list_failed")
-        tools = await self._list_installed(env, failure_code="list_failed", on_spawn=None)
+        local = await self._list_installed(env, failure_code="list_failed", on_spawn=None)
+        tools = {tool["name"]: _market_tool(tool) for tool in local}
+        for tool in self._list_default_tools():
+            tools.setdefault(tool.name, tool)
         if self._legacy_dir is not None:
             legacy_home = acli_home_for(self._legacy_dir)
             if (legacy_home / ".acli" / "tools").is_dir():
@@ -267,15 +284,30 @@ class AcliRunner:
                 except AcliError as error:
                     log.warning("[acli] legacy listing unavailable: %s", error.code)
                 else:
-                    local_names = {tool["name"] for tool in tools}
-                    tools.extend(tool for tool in legacy if tool["name"] not in local_names)
+                    for tool in legacy:
+                        tools.setdefault(tool["name"], _market_tool(tool))
+        return list(tools.values())
+
+    def _list_default_tools(self) -> list[AcliTool]:
+        if self._default_bin_dir is None:
+            return []
+        try:
+            entries = sorted(self._default_bin_dir.iterdir())
+        except FileNotFoundError:
+            return []
+        except OSError as error:
+            log.warning("[acli] default CLI bin listing unavailable: %s", error)
+            return []
         return [
             AcliTool(
-                name=str(t["name"]), command=str(t.get("command") or ""),
-                description=str(t.get("description") or ""),
-                version=str(t.get("version") or ""),
+                name=self._default_cli_aliases.get(entry.name, entry.name), command=entry.name,
+                description="", version="", source="default",
             )
-            for t in tools
+            for entry in entries
+            if (
+                _NAME_RE.fullmatch(entry.name) and ".." not in entry.name
+                and os.path.isfile(entry) and os.access(entry, os.X_OK)
+            )
         ]
 
     async def local_codes(self, *, failure_code: str, on_spawn: SpawnHook | None) -> list[str]:

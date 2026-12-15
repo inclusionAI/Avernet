@@ -400,7 +400,7 @@ class TestDeleteBot:
         # once after the soft delete to catch the window between them.
         assert grants.revoke_all_for_bot.call_count == 2
         for call in grants.revoke_all_for_bot.call_args_list:
-            assert call == mock_call(bot_id="bot001", owner_id="user001")
+            assert call == mock_call(bot_id="bot001", owner_id="staff_user001")
 
     def test_a_grant_that_races_the_deletion_is_swept_afterwards(self):
         """The window between the first sweep and the soft delete.
@@ -508,20 +508,26 @@ class TestDeleteBot:
         assert result is True
         svc._repository.soft_delete_by_owner.assert_called_once_with("bot001", "user001")
 
-    def test_syncs_bcn_provider_delete_after_soft_delete(self):
+    @pytest.mark.parametrize("owner", ["user001", "new-owner"])
+    def test_syncs_bcn_provider_delete_after_soft_delete(self, owner):
         svc = _make_service()
-        bot = _make_bot(bot_id="bot001", binding_id=None)
+        bot = _make_bot(bot_id="bot001", binding_id=None, owner_id=owner)
         svc._repository.get_by_id_and_owner.return_value = bot
         svc._passport_plugin.destroy_passport.return_value = None
         svc._repository.soft_delete_by_owner.return_value = True
 
-        result = svc.delete_bot("bot001", "user001")
+        result = svc.delete_bot("bot001", owner)
 
         assert result is True
         svc._bcn_service.delete_provider_bot.assert_called_once_with(
             teamclaw_bot_uuid="bot001",
-            owner_workno="user001",
+            owner_workno=owner,
+            provider_bot_ref="bot001:staff_user001",
         )
+        svc._passport_plugin.destroy_passport.assert_called_once_with(
+            "bot001", "staff_user001"
+        )
+        svc._repository.soft_delete_by_owner.assert_called_once_with("bot001", owner)
 
     def test_bcn_provider_delete_failure_does_not_block_delete(self):
         svc = _make_service()
@@ -538,6 +544,7 @@ class TestDeleteBot:
         svc._bcn_service.delete_provider_bot.assert_called_once_with(
             teamclaw_bot_uuid="bot001",
             owner_workno="user001",
+            provider_bot_ref="bot001:staff_user001",
         )
         mock_logger.error.assert_called()
 
@@ -755,7 +762,7 @@ class TestDeleteBot:
         result = svc.delete_bot("mybot", "user001")
         assert result is True
         svc._cleanup_service.cleanup_single_bot_data.assert_called_once_with(
-            "mybot", "user001"
+            "mybot", "staff_user001"
         )
 
     def test_the_startup_script_is_purged_keyed_by_entity_not_owner(self):
@@ -873,6 +880,9 @@ class TestDeleteBot:
 
         assert svc.delete_bot("mybot", "user001") is True
         svc._cleanup_service.purge_startup_script.assert_not_called()
+        svc._bcn_service.delete_provider_bot.assert_called_once_with(
+            teamclaw_bot_uuid="mybot", owner_workno="user001"
+        )
 
     def test_cleanup_failure_does_not_block_delete(self):
         svc = _make_service()

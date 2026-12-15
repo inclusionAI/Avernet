@@ -2,6 +2,14 @@
 
 ## Provides
 
+- [Chat target resolution](src/core/bot_delivery.rs) checks the current Bot,
+  binding, Provider and downlink. `Legacy` skips Card reads and chooses
+  WebSocket or Provider webhook. `Gateway` searches all interfaces for the
+  exact configured JSONRPC 1.0 HTTPS destination. A missing Card or interface
+  logs `agent_card_missing` or `bcn_http_interface_missing` with the Run, Bot,
+  scene and fallback transport. Store, affiliation and security errors propagate.
+  Frozen gateway requests retain the selected interface across Card changes.
+
 - Delivery and abort do not infer WebSocket from a missing local Provider binding.
   A retained affiliation marker needs current, nondeleted Plugin metadata to select
   WebSocket. A missing Gateway route or missing metadata is an explicit error until
@@ -41,6 +49,10 @@ Provider admin and Human owner checks. Corrupt discovery config remains an error
   closed until composition wiring injects the control plane. Genuinely missing
   registry ids are skipped even when the entire semantic subset vanishes,
   returning an empty `Semantic` result without triggering name fallback.
+- In `/bots/discover`, exclude the requester and candidates outside the requested
+  visibility before checking friendship. The SQL store reads at most 100 remaining
+  IDs per batch (no query for zero IDs). Friendship-dependent filtering still runs
+  on the resulting live edges.
 - Bot onboarding, discovery, status, connectivity, and binding metadata behavior.
 - Application-facing orchestration around registry reads and writes.
 - Admin onboard (`BotOnboarding`) applies an optional `AvatarChange`

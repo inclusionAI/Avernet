@@ -298,8 +298,12 @@ describe('Agent Compute 详情页（PRD v1.7 §7 整页布局）', () => {
     const svc = jest.requireMock('@/services/agentswarm/service');
     (svc.getRunDetail as jest.Mock).mockResolvedValue(detail({
       agent_catalog: [
-        { name: 'from-lib', kind: 'bot', definition_id: 'def-1', definition_row_id: 7 },
-        { name: 'from-bot', kind: 'bot', source_bot_id: 'bot_9', source_bot_owner_id: 'u1' },
+        // A resolved definition name is what the badge says; the id stays in
+        // the tooltip because it is the address, not the label.
+        { name: 'from-lib', kind: 'bot', definition_id: 'def-1', definition_row_id: 7,
+          definition_name: 'alpha_writer' },
+        { name: 'from-bot', kind: 'bot', source_bot_id: 'bot_9', source_bot_owner_id: 'u1',
+          source_bot_name: 'test1' },
         {
           name: 'from-expert',
           kind: 'bot',
@@ -307,19 +311,100 @@ describe('Agent Compute 详情页（PRD v1.7 §7 整页布局）', () => {
           source_expert_name: '后端与 API 设计专家',
         },
         { name: 'from-scratch', kind: 'llm', definition_id: null },
+        // A source deleted after the run resolves to no name: the badge must
+        // fall back to the source word, never print a raw UUID.
+        { name: 'deleted-lib', kind: 'bot', definition_id: 'def-gone', definition_row_id: 9 },
       ],
     }));
 
     render(<AgentComputeRunPage />);
 
     const catalog = await screen.findByLabelText('提交时的 Agent 配置');
-    expect(within(catalog).getByText('来源 Agent 库')).toBeInTheDocument();
-    expect(within(catalog).getByText('来源 Bot')).toBeInTheDocument();
-    expect(within(catalog).getByText('来源专家')).toBeInTheDocument();
+    // The badge keeps the source word *and* names the origin, so two entries from
+    // the same source stay distinguishable.
+    expect(within(catalog).getByText('来源 Agent 库 · alpha_writer')).toBeInTheDocument();
+    expect(within(catalog).getByText('来源 Bot · test1')).toBeInTheDocument();
+    expect(within(catalog).getByText('来源专家 · 后端与 API 设计专家')).toBeInTheDocument();
     expect(within(catalog).getByText('空白创建')).toBeInTheDocument();
-    // The expert's display name is what a reader recognises; the id is only the
-    // address, so it belongs in the tooltip.
+    // The deleted definition has no name to show; the source word stands alone
+    // rather than putting the id in a narrow card.
+    expect(within(catalog).getByText('来源 Agent 库')).toBeInTheDocument();
+    // The address rides the tooltip for each resolved source.
+    expect(within(catalog).getByTitle(/来源 Agent 库 alpha_writer（def-1）/)).toBeInTheDocument();
+    expect(within(catalog).getByTitle(/来源 Bot test1（bot_9）/)).toBeInTheDocument();
     expect(within(catalog).getByTitle(/来源专家 后端与 API 设计专家/)).toBeInTheDocument();
+  });
+
+  test('打开来源定义时携带定义自己的名字，而不是本次运行的别名', async () => {
+    // `spec.name` is the run-local alias; the library filters by the definition's
+    // own name. Sending the alias lands on a suspended filter with zero results —
+    // the definition appears not to exist.
+    const svc = jest.requireMock('@/services/agentswarm/service');
+    (svc.getRunDetail as jest.Mock).mockResolvedValue(detail({
+      agent_catalog: [
+        { name: 'mixed_writer', kind: 'bot', definition_id: 'def-1', definition_row_id: 7,
+          definition_name: 'alpha_writer' },
+        // Deleted definition: no resolved name, so the link must omit `name`
+        // rather than send a guess the library would filter to nothing.
+        { name: 'ghost', kind: 'bot', definition_id: 'def-gone', definition_row_id: 9 },
+      ],
+    }));
+
+    render(<AgentComputeRunPage />);
+
+    const catalog = await screen.findByLabelText('提交时的 Agent 配置');
+    fireEvent.click(await within(catalog).findByLabelText('打开来源 mixed_writer'));
+
+    const { history } = jest.requireMock('@umijs/max');
+    expect(history.push).toHaveBeenCalledWith(
+      '/agent-compute/definitions?definition=def-1&name=alpha_writer',
+    );
+  });
+
+  test('Bot 与专家来源各自跳到它们自己的页面', async () => {
+    // The run catalogue already carries the addresses, so no lookup is needed:
+    // a Bot opens in the workshop (view mode) and an expert in the catalogue.
+    const svc = jest.requireMock('@/services/agentswarm/service');
+    (svc.getRunDetail as jest.Mock).mockResolvedValue(detail({
+      agent_catalog: [
+        { name: 'mixed_bot', kind: 'bot', source_bot_id: '20261209_7do3gwit',
+          source_bot_owner_id: '49912', source_bot_name: 'test1' },
+        { name: 'mixed_expert', kind: 'bot', source_expert_id: 'backend-api-design-expert',
+          source_expert_name: '后端与 API 设计专家' },
+      ],
+    }));
+
+    render(<AgentComputeRunPage />);
+
+    const catalog = await screen.findByLabelText('提交时的 Agent 配置');
+    fireEvent.click(await within(catalog).findByLabelText('打开来源 mixed_bot'));
+    expect(jest.requireMock('@umijs/max').history.push).toHaveBeenLastCalledWith(
+      '/bot-workshop/detail?type=view&id=20261209_7do3gwit',
+    );
+
+    fireEvent.click(await within(catalog).findByLabelText('打开来源 mixed_expert'));
+    expect(jest.requireMock('@umijs/max').history.push).toHaveBeenLastCalledWith(
+      '/collaboration-square/experts?expert_id=backend-api-design-expert',
+    );
+  });
+
+  test('定义已被删除时不携带名字，只用 id 定位', async () => {
+    const svc = jest.requireMock('@/services/agentswarm/service');
+    (svc.getRunDetail as jest.Mock).mockResolvedValue(detail({
+      agent_catalog: [
+        { name: 'ghost', kind: 'bot', definition_id: 'def-gone', definition_row_id: 9 },
+      ],
+    }));
+
+    render(<AgentComputeRunPage />);
+
+    const catalog = await screen.findByLabelText('提交时的 Agent 配置');
+    fireEvent.click(await within(catalog).findByLabelText('打开来源 ghost'));
+
+    const { history } = jest.requireMock('@umijs/max');
+    expect(history.push).toHaveBeenCalledWith(
+      '/agent-compute/definitions?definition=def-gone',
+    );
   });
 
   test('阶段产出同时给出指令与输出', async () => {

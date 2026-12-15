@@ -11,6 +11,7 @@ if TYPE_CHECKING:
         AcceptanceVerdict,
         TodoPage,
         TodoRecord,
+        TodoMode,
         TodoStatus,
     )
     from agentclaw.community.core.task.todos.source_models import TodoSourceInput
@@ -19,7 +20,9 @@ if TYPE_CHECKING:
         TodoStageRecord,
         TodoStageStatus,
     )
-    from agentclaw.community.core.task.todos.stage_outcome_models import TodoStageOutcome
+    from agentclaw.community.core.task.todos.stage_outcome_models import (
+        TodoStageOutcome,
+    )
 
 
 @runtime_checkable
@@ -36,6 +39,7 @@ class TodoRepositoryProtocol(Protocol):
         created_by: str,
         source: TodoSourceInput | None = None,
         participant_bindings: tuple[TodoParticipantBinding, ...] = (),
+        mode: TodoMode = ...,
     ) -> TodoRecord: ...
 
     @abstractmethod
@@ -111,6 +115,17 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def list_platform_auto_product_todos_by_statuses(
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
+    ) -> tuple[TodoRecord, ...]:
+        """Return Product-bound delegated Todos in this tick-local scan."""
+        ...
+
+    @abstractmethod
     def bind_context_if_pending(
         self, *, todo_id: str, collab_context_id: str
     ) -> TodoRecord:
@@ -166,6 +181,19 @@ class TodoRepositoryProtocol(Protocol):
         ...
 
     @abstractmethod
+    def project_product_state(
+        self,
+        *,
+        todo_id: str,
+        expected_status: TodoStatus,
+        new_status: TodoStatus,
+        pending_action_kind: str | None,
+        state_reason: str | None,
+    ) -> TodoRecord:
+        """Atomically project runtime status and its Human-facing reason."""
+        ...
+
+    @abstractmethod
     def record_acceptance(
         self,
         *,
@@ -178,17 +206,21 @@ class TodoRepositoryProtocol(Protocol):
         """Atomically store the Human decision and resulting A state."""
         ...
 
-
     @abstractmethod
     def list_stages(self, *, todo_id: str) -> tuple[TodoStageRecord, ...]:
         """Return the fixed ordered stage timeline for one Todo."""
         ...
 
     @abstractmethod
-    def apply_stage_outcome(
-        self, *, outcome: TodoStageOutcome
-    ) -> TodoRecord:
+    def apply_stage_outcome(self, *, outcome: TodoStageOutcome) -> TodoRecord:
         """Atomically apply one stage outcome to the stage and Todo projection."""
+        ...
+
+    @abstractmethod
+    def upsert_platform_auto_stages(
+        self, *, todo_id: str, stages: tuple[TodoStageRecord, ...]
+    ) -> tuple[TodoStageRecord, ...]:
+        """Idempotently materialize DSL stage identity rows for one Todo."""
         ...
 
     @abstractmethod

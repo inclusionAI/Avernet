@@ -12,6 +12,9 @@ from __future__ import annotations
 from agentclaw.community.adapters.http.task.context_collab.artifact_object_files import (
     router as artifact_object_files_router,
 )
+from agentclaw.community.adapters.http.task.context_collab.collaboration_templates import (
+    router as collaboration_templates_router,
+)
 from agentclaw.community.adapters.http.task.context_collab.events import (
     router as events_router,
 )
@@ -49,11 +52,18 @@ from agentclaw.community.core.task.context_collab.service_api import ActorContex
 from agentclaw.community.di import Injected
 from fastapi import APIRouter, Depends, Request
 
+from .task_commands import legacy_router as legacy_task_commands_router
+from .task_commands import router as task_commands_router
+
 router = APIRouter(prefix="/api/v1/collaboration/task", tags=["task-context-collab"])
+
+router.include_router(task_commands_router)
+router.include_router(legacy_task_commands_router)
 router.include_router(products_router)
 router.include_router(profile_config_router)
 router.include_router(events_router)
 router.include_router(artifact_object_files_router)
+router.include_router(collaboration_templates_router)
 
 
 def _actor_context(user: AuthenticatedUser) -> ActorContext:

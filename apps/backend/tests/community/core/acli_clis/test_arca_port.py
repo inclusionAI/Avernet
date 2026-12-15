@@ -168,13 +168,15 @@ async def test_a_404_reading_back_an_accepted_operation_is_unreachable(body) -> 
 
 async def test_list_tools_reads_the_listing() -> None:
     transport = _Transport({"success": True, "data": {"tools": [
-        {"name": "deepinsight-cli", "command": "di", "description": "d", "version": "1.0.9"},
+        {"name": "deepinsight-cli", "command": "di", "source": "default"},
         {"name": "yuntu-cli"},
     ]}})
 
     tools = await _port(transport).list_tools(RUNTIME)
 
-    assert [(t.name, t.command) for t in tools] == [("deepinsight-cli", "di"), ("yuntu-cli", "")]
+    assert [(t.name, t.command, t.source) for t in tools] == [
+        ("deepinsight-cli", "di", "default"), ("yuntu-cli", "", "market"),
+    ]
     assert transport.calls[0][1:3] == ("GET", TOOLS_PATH)
 
 

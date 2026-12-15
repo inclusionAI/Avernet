@@ -121,6 +121,11 @@ async fn pending_hints_of_a_dead_consumer_are_taken_over() {
     assert_eq!(got[0].did, did());
     assert_eq!(got[0].consumer_generation, "conn-08:1794370950000");
     assert_eq!(got[0].opaque, taken[0].opaque, "the same entry");
+    assert!(!taken[0].redelivered);
+    assert!(got[0].redelivered);
+    assert!(!got[0].compensation);
+    assert_eq!(got[0].hop, taken[0].hop);
+    assert_eq!(got[0].hop, dispatch_spec(&did()).hop);
     live.ack(&got[0]).await.unwrap();
 }
 
@@ -250,6 +255,12 @@ async fn malformed_entries_are_acked_and_skipped() {
     let mut empty = BTreeMap::new();
     empty.insert("did".to_owned(), Vec::new());
     store.model.append(&key, AppendId::Auto, &empty).await.unwrap();
+    let mut invalid = bcs_dist_store::command::encode_notification(&did(), &dispatch_spec(&did()).hop, "create").unwrap();
+    invalid.insert("origin".into(), b"unknown".to_vec());
+    store.model.append(&key, AppendId::Auto, &invalid).await.unwrap();
+    invalid.insert("origin".into(), b"create".to_vec());
+    invalid.insert("hop".into(), vec![b'x'; 193]);
+    store.model.append(&key, AppendId::Auto, &invalid).await.unwrap();
     worker.notify().await;
 
     let mut feed = feed(&store, "conn-03").await;
@@ -273,6 +284,9 @@ async fn bad_delivery_handles_and_instances_are_invalid() {
     let mut feed = feed(&store, "conn-03").await;
     for opaque in ["", "p0", "p9:1-0", "px:1-0", "p0:1", "p0:a-b"] {
         let delivery = CommandDelivery {
+            hop: Default::default(),
+            redelivered: false,
+            compensation: false,
             did: did(),
             backend: BackendId("model".into()),
             consumer_generation: "c".into(),

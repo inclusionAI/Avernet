@@ -1,11 +1,9 @@
 use async_trait::async_trait;
 use bcs_service_api::application::v1::{
-    AcceptFriendRequest, AcceptInvitation, ApplicationError, AuthenticatedCaller,
-    AuthenticatedUserIdentity, CreateBotFriendRequest, CreateGroupInvitation,
-    CreateSessionInvitation, DeleteBotFriendship, DeleteResult, FriendRequest,
-    FriendRequestDirection, FriendRequestStatus, Friendship, FriendshipService, Invitation,
+    AcceptInvitation, ApplicationError, AuthenticatedCaller,
+    AuthenticatedUserIdentity, CreateGroupInvitation,
+    CreateSessionInvitation, Invitation,
     InvitationAcceptResult, InvitationService, InvitationState, InvitationTargetType,
-    ListBotFriendRequests, ListBotFriendships, Page, RejectFriendRequest,
 };
 
 fn human_caller() -> AuthenticatedCaller {
@@ -56,52 +54,6 @@ impl InvitationService for NoopInvitationService {
     }
 }
 
-struct NoopFriendshipService;
-
-#[async_trait]
-impl FriendshipService for NoopFriendshipService {
-    async fn list_bot_friendships(
-        &self,
-        _command: ListBotFriendships,
-    ) -> Result<Page<Friendship>, ApplicationError> {
-        Ok(Page::empty(0, 20))
-    }
-
-    async fn delete_bot_friendship(
-        &self,
-        _command: DeleteBotFriendship,
-    ) -> Result<DeleteResult, ApplicationError> {
-        Ok(DeleteResult { deleted: false })
-    }
-
-    async fn create_bot_friend_request(
-        &self,
-        _command: CreateBotFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("not implemented"))
-    }
-
-    async fn list_bot_friend_requests(
-        &self,
-        _command: ListBotFriendRequests,
-    ) -> Result<Page<FriendRequest>, ApplicationError> {
-        Ok(Page::empty(0, 20))
-    }
-
-    async fn accept_friend_request(
-        &self,
-        _command: AcceptFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("not implemented"))
-    }
-
-    async fn reject_friend_request(
-        &self,
-        _command: RejectFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("not implemented"))
-    }
-}
 
 #[test]
 fn invitation_service_is_object_safe() {
@@ -109,11 +61,6 @@ fn invitation_service_is_object_safe() {
     accepts_service(&NoopInvitationService);
 }
 
-#[test]
-fn friendship_service_is_object_safe() {
-    fn accepts_service(_: &dyn FriendshipService) {}
-    accepts_service(&NoopFriendshipService);
-}
 
 #[test]
 fn invitation_commands_carry_caller_and_no_raw_credentials() {
@@ -147,62 +94,6 @@ fn invitation_commands_carry_caller_and_no_raw_credentials() {
     assert_eq!(accept.token, "tok-1");
 }
 
-#[test]
-fn friendship_commands_carry_caller_and_no_raw_credentials() {
-    let caller = human_caller();
-    let list_bot_friendships = ListBotFriendships {
-        caller: caller.clone(),
-        bot_uuid: "bot-1".into(),
-        offset: 0,
-        limit: 25,
-    };
-    let remove = DeleteBotFriendship {
-        caller: caller.clone(),
-        bot_uuid: "bot-1".into(),
-        friend_bot_uuid: "bot-2".into(),
-    };
-    let create_req = CreateBotFriendRequest {
-        caller: caller.clone(),
-        bot_uuid: "bot-1".into(),
-        to_bot_uuid: "bot-2".into(),
-        request_auth: None,
-    };
-    let list_reqs = ListBotFriendRequests {
-        caller: caller.clone(),
-        bot_uuid: "bot-1".into(),
-        direction: FriendRequestDirection::Sent,
-        status: Some(FriendRequestStatus::Pending),
-        offset: 5,
-        limit: 10,
-    };
-    let accept_req = AcceptFriendRequest {
-        caller: caller.clone(),
-        request_id: "req-1".into(),
-        request_auth: None,
-    };
-    let reject_req = RejectFriendRequest {
-        caller,
-        request_id: "req-1".into(),
-        request_auth: None,
-    };
-    for cmd in [
-        &list_bot_friendships.caller,
-        &remove.caller,
-        &create_req.caller,
-        &list_reqs.caller,
-        &accept_req.caller,
-        &reject_req.caller,
-    ] {
-        let s = format!("{cmd:?}");
-        assert!(!s.contains("Cookie") && !s.contains("Bearer") && !s.contains("sender"));
-    }
-    assert_eq!(list_bot_friendships.bot_uuid, "bot-1");
-    assert_eq!(remove.friend_bot_uuid, "bot-2");
-    assert_eq!(create_req.to_bot_uuid, "bot-2");
-    assert_eq!(list_reqs.direction, FriendRequestDirection::Sent);
-    assert_eq!(list_reqs.status, Some(FriendRequestStatus::Pending));
-    assert_eq!(accept_req.request_id, "req-1");
-}
 
 #[test]
 fn invitation_target_type_serializes_snake_case() {
@@ -232,21 +123,6 @@ fn invitation_state_serializes_snake_case() {
     }
 }
 
-#[test]
-fn friend_request_direction_is_narrower_than_domain() {
-    let sent = serde_json::to_value(FriendRequestDirection::Sent).expect("serialize Sent");
-    let received =
-        serde_json::to_value(FriendRequestDirection::Received).expect("serialize Received");
-    assert_eq!(sent, "sent");
-    assert_eq!(received, "received");
-    for raw in ["\"sent\"", "\"received\""] {
-        let parsed: FriendRequestDirection =
-            serde_json::from_str(raw).expect("deserialize FriendRequestDirection");
-        assert_eq!(serde_json::to_string(&parsed).unwrap(), raw);
-    }
-    // V1 drops the domain `All` variant.
-    assert!(serde_json::from_str::<FriendRequestDirection>("\"all\"").is_err());
-}
 
 #[test]
 fn invitation_serializes_with_v1_field_names() {
@@ -296,46 +172,7 @@ fn invitation_accept_result_serializes_with_v1_field_names() {
     assert!(json.get("already_joined").is_none());
 }
 
-#[test]
-fn friendship_serializes_with_v1_field_names() {
-    let friendship = Friendship {
-        bot_uuid: "bot-1".into(),
-        friend_bot_uuid: "bot-2".into(),
-        created_at: 7,
-    };
-    let json = serde_json::to_value(&friendship).expect("serialize Friendship");
-    assert_eq!(json["bot_uuid"], "bot-1");
-    assert_eq!(json["friend_bot_uuid"], "bot-2");
-    assert_eq!(json["created_at"], 7);
-}
 
-#[test]
-fn friend_request_serializes_with_v1_field_names() {
-    let request = FriendRequest {
-        request_id: "req-1".into(),
-        from_bot_uuid: "bot-1".into(),
-        to_bot_uuid: "bot-2".into(),
-        status: FriendRequestStatus::Pending,
-        message: Some("hi".into()),
-        created_at: 10,
-        updated_at: 11,
-    };
-    let json = serde_json::to_value(&request).expect("serialize FriendRequest");
-    assert_eq!(json["request_id"], "req-1");
-    assert_eq!(json["from_bot_uuid"], "bot-1");
-    assert_eq!(json["to_bot_uuid"], "bot-2");
-    assert_eq!(json["status"], "pending");
-    assert_eq!(json["message"], "hi");
-    assert_eq!(json["created_at"], 10);
-    assert_eq!(json["updated_at"], 11);
-
-    let without_message = FriendRequest {
-        message: None,
-        ..request
-    };
-    let json = serde_json::to_value(&without_message).expect("serialize without message");
-    assert!(json.get("message").is_none());
-}
 
 #[test]
 fn authenticated_caller_can_be_carried_in_invitation_command() {

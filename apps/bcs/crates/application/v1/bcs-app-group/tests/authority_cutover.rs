@@ -14,13 +14,13 @@
     clippy::expect_used,
     reason = "test assertions intentionally fail fast"
 )]
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
 
 use std::sync::Arc;
 
 use bcs_app_group::GroupServiceImpl;
 use bcs_bot::BotCore;
 use bcs_bot_store::MemoryBotRepo;
-use bcs_friend::FriendCore;
 use bcs_group::{GroupCore, GroupManagement, MemoryGroupRepo};
 use bcs_relation::RelationCore;
 use bcs_service_api::application::v1::{
@@ -59,8 +59,8 @@ impl Fixture {
             Arc::new(MemoryGroupRepo::new()) as Arc<dyn GroupRepoPort>
         ));
         let relation = Arc::new(RelationCore::memory());
-        let friends =
-            Arc::new(FriendCore::memory().with_relation(relation.clone()));
+        let profiles = Arc::new(MemoryPermissionProfileStore::new());
+        let edge_grants = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
         let sessions: Arc<dyn SessionManagementService> = Arc::new(
             SessionManagementServiceImpl::new(
                 Arc::new(MemorySessionRepo::new()),
@@ -72,7 +72,7 @@ impl Fixture {
             GroupManagement::new(
                 groups.clone(),
                 bots.clone(),
-                friends.clone(),
+                edge_grants.clone(),
                 relation,
                 bcs_group::GroupConfig::default(),
                 sessions.clone(),
@@ -85,7 +85,8 @@ impl Fixture {
         let service = GroupServiceImpl::new(
             groups.clone(),
             bots.clone(),
-            friends,
+            edge_grants,
+            "dev".to_string(),
             sessions,
             management,
         )
@@ -412,9 +413,8 @@ async fn authority_read_failure_is_internal_at_detail() {
     let failing = GroupServiceImpl::new(
         fx.groups.clone(),
         fx.bots.clone(),
-        Arc::new(FriendCore::memory().with_relation(
-            Arc::new(RelationCore::memory()),
-        )),
+        Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))),
+        "dev".to_string(),
         {
             let sessions: Arc<dyn SessionManagementService> =
                 Arc::new(SessionManagementServiceImpl::new(
@@ -427,9 +427,7 @@ async fn authority_read_failure_is_internal_at_detail() {
             GroupManagement::new(
                 fx.groups.clone(),
                 fx.bots.clone(),
-                Arc::new(FriendCore::memory().with_relation(
-                    Arc::new(RelationCore::memory()),
-                )),
+                Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))),
                 Arc::new(RelationCore::memory()),
                 bcs_group::GroupConfig::default(),
                 {

@@ -3,7 +3,6 @@ use std::sync::Arc;
 use bcs_app_session::SessionServiceImpl;
 use bcs_bot::BotCore;
 use bcs_bot_store::MemoryBotRepo;
-use bcs_friend::FriendCore;
 use bcs_group::{GroupCore, MemoryGroupRepo};
 use bcs_service_api::application::v1::{
     ApplicationError, AuthenticatedCaller, AuthenticatedUserIdentity, SessionService,
@@ -67,7 +66,11 @@ async fn fixture() -> (SessionServiceImpl, Arc<MemorySessionRepo>, String) {
         bots.clone(), groups.clone(), sessions.clone(), runtime.clone(), system.clone(),
     ));
     let service = SessionServiceImpl::new(
-        launch, sessions, groups, bots, Arc::new(FriendCore::memory()),
+        launch, sessions, groups, bots,
+        Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
+            Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new()),
+        )),
+        "dev".to_string(),
         repo.clone(), Arc::new(NoopGroupMessageHistoryService), runtime, system,
     )
     .with_bot_authority_hook(authority_hook_for(bot_repo));

@@ -144,6 +144,10 @@ class _CompositionFactory:
         return _COMPOSITION
 
 
+class _TemplateRepository:
+    pass
+
+
 class _Profiles:
     def __init__(self, *, error: Exception | None = None) -> None:
         self.error = error
@@ -261,6 +265,7 @@ async def test_create_publishes_profile_before_revision(monkeypatch) -> None:
     templates = _Templates()
     service = TodoBotTeamService(
         templates,
+        _TemplateRepository(),
         _Access(),
         _Bots(),
         _AutoImports(),
@@ -308,6 +313,7 @@ async def test_profile_failure_keeps_revision_unpublished(monkeypatch) -> None:
     templates = _Templates()
     service = TodoBotTeamService(
         templates,
+        _TemplateRepository(),
         _Access(),
         _Bots(),
         _AutoImports(),

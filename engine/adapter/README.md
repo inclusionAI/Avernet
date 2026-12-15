@@ -94,6 +94,15 @@ A missing mount emits
 `market_cli_bot_data_missing` and permits local ACLI operations. Published
 instances use the snapshot selected by Bootloader.
 
+`GET /api/cli/acli/tools` reports OpenClaw's runtime inventory by CLI code.
+It lists the local Market ledger first, then executable entries in
+`/opt/agentclaw-default/bin` (override with `ACLI_DEFAULT_BIN_DIR`), then the
+legacy NAS Market ledger. Entries carry `source` (`market` or `default`).
+The first entry for a CLI code takes precedence. The Adapter recognizes
+executable symlinks and maps aliases such as `di` to `deepinsight-cli`.
+The Default directory is read-only for the Adapter and outside the Market
+snapshot root. A missing Default directory contributes an empty inventory.
+
 ### Personal DWS hosting
 
 See the [hosting contract and recovery diagnostics](src/engine/community/core/dws_hosting/README.md#backlog-and-restart-recovery)

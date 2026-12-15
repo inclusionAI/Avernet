@@ -4,6 +4,8 @@ use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::*, result::*, session::*};
 use std::{sync::Arc, time::Duration};
 
+pub(super) const OVERFLOW_ACTION_BYTES: usize = 896;
+
 pub(super) struct References {
     pub blobs: Arc<dyn BlobStorePort>,
     pub timeout: Duration,
@@ -92,7 +94,7 @@ impl References {
             // Several individually small payloads can still exceed the batch
             // budget. Externalize those larger than a bounded Ref envelope too.
             if !self
-                .externalize_pass(sid, candidate, limits.max_reference_metadata_bytes as usize)
+                .externalize_pass(sid, candidate, OVERFLOW_ACTION_BYTES)
                 .await?
             {
                 return Ok(false);

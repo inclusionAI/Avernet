@@ -449,6 +449,14 @@ describe('mapSpaceDto', () => {
     expect(mapSpaceDto({ join_status: 'NOT_JOINED' }).item.joinStatus).toBe('NOT_JOINED');
     expect(mapSpaceDto({ join_status: 'APPLYING' }).item.joinStatus).toBe('APPLYING');
   });
+
+  it.each(['OWNER', 'ADMINISTRATOR'])(
+    'maps legacy %s role to the canonical ADMIN role',
+    (role) => {
+      const { item } = mapSpaceDto({ ...spaceDto, current_user_role: role });
+      expect(item.currentUserRole).toBe('ADMIN');
+    },
+  );
 });
 
 describe('mapSpaceMemberDto', () => {
@@ -464,6 +472,14 @@ describe('mapSpaceMemberDto', () => {
     expect(item.userName).toBe('u1');
     expect(item.role).toBe('UNKNOWN');
   });
+
+  it.each(['OWNER', 'ADMINISTRATOR'])(
+    'maps legacy member role %s to the canonical ADMIN role',
+    (role) => {
+      const { item } = mapSpaceMemberDto({ ...memberDto, role });
+      expect(item.role).toBe('ADMIN');
+    },
+  );
 });
 
 describe('list mappers', () => {

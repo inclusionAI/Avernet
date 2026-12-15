@@ -71,7 +71,7 @@ async fn fixture() -> Fixture {
     let providers=Arc::new(MemoryProviderStore::new());
     let control=Arc::new(BotControlPlaneCore::new(Arc::new(PersistentBotRepo::with_sql_flavor(db.clone(),DbSqlFlavor::Sqlite)),providers.clone(),providers));
     let core=Arc::new(A2aBotCore::new(cards.clone(),Arc::new(DbProviderStore::sqlite(db.clone()))));
-    let app=Bot::new(registry).with_bot_authority(authority.hook).with_control_plane(control).with_a2a_queries(core);
+    let app=Bot::new(registry, Arc::new(bcs_test_support::NoopEdgeGrantRepo)).with_bot_authority(authority.hook).with_control_plane(control).with_a2a_queries(core);
     Fixture {app,db,cards,record,_dir:dir}
 }
 

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "entry_member": "sender",
+  "bots": [
+    {
+      "profile": "sender"
+    },
+    {
+      "profile": "receiver"
+    }
+  ]
+}

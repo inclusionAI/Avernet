@@ -10,8 +10,13 @@ from unicodedata import category
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
-ROOT_BUDGETS = {"AGENTS.md": 6000, "CLAUDE.md": 6000, "CONTEXT-MAP.md": 8000}
-APP_DOCS = ("AGENTS.md", "CLAUDE.md", "README.md")
+ROOT_BUDGETS = {
+    "AGENTS.md": 6000,
+    "CLAUDE.md": 6000,
+    "CONTEXT-MAP.md": 8000,
+    "REVIEW.md": 8000,
+}
+APP_DOCS = ("AGENTS.md", "CLAUDE.md", "README.md", "REVIEW.md")
 LINK = re.compile(r"(?<!\\)\]\(\s*(?:<([^>\n]+)>|((?:\\.|[^\s()\\]|\([^()\n]*\))+))")
 REFERENCE = re.compile(r"^ {0,3}\[(?!\^)[^\]]+\]:\s*(?:<([^>]+)>|(\S+))")
 INLINE_CODE = re.compile(r"`+([^`]+)`+")

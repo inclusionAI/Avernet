@@ -329,6 +329,67 @@ def _seed_auth_only(_world) -> None:
     _boot_verifier()
 
 
+def _seed_channel_surface_with_failing_sync(
+    world, *, failing: str, error: BaseException, status: str = "0"
+) -> None:
+    """Seed the channel surface with one sync method raising ``error``.
+
+    Runtime-unavailable classification: an in-sandbox engine returning HTTP
+    5xx must surface as ``ChannelSyncError`` — the fixed 502 — never as an
+    unclassified 500 and never claiming a missing config file.
+    """
+    _boot_verifier()
+    make_bot(
+        world,
+        bot_id=_BOT,
+        owner_id=_OWNER,
+        bot_type="personal",
+        status="ACTIVE",
+    )
+    record = _channel(status=status)
+
+    def _get_channel_by_id(_self, channel_id: int):
+        return record if channel_id == _CHANNEL_ID else None
+
+    def _update_channel(_self, **_kwargs):
+        return None
+
+    async def _raise_sync(*_args, **_kwargs):
+        raise error
+
+    methods = {
+        "get_channel_by_id": _get_channel_by_id,
+        "update_channel": _update_channel,
+        failing: _raise_sync,
+    }
+    bind_overrides(world, ChannelServiceProtocol, methods)
+
+
+def _seed_status_sync_fails(world) -> None:
+    from agentclaw.community.plugin_api.sandbox_runtime import SandboxFileReadError
+
+    _seed_channel_surface_with_failing_sync(
+        world,
+        failing="set_channel_status",
+        error=SandboxFileReadError("ARCA file read failed"),
+    )
+
+
+def _seed_active_sync_fails(world) -> None:
+    from agentclaw.community.core.devices.services.device_context import (
+        DeviceOfflineError,
+    )
+
+    # PATCH only re-delivers an already-active row, so the seeded record must
+    # carry status="1" for the artifact sync (and its failure) to be reached.
+    _seed_channel_surface_with_failing_sync(
+        world,
+        failing="sync_active_channel",
+        error=DeviceOfflineError("simulated inactive runtime"),
+        status="1",
+    )
+
+
 def _wrong_user(
     *, path_params: dict[str, object], json_body: dict[str, object] | None = None
 ) -> CaseInput:
@@ -585,3 +646,43 @@ def change_bot_space_happy():
 )
 def change_bot_space_wrong_user():
     """The mutation cannot be performed for a different explicit user_id."""
+
+
+@endpoint_test(
+    method="PUT",
+    path="/openapi/v1/bots/{bot_id}/channels/{channel_id}/status",
+    scenario="runtime_read_failure_maps_channel_sync_error",
+    seed=_seed_status_sync_fails,
+    input=CaseInput(
+        path_params={"bot_id": _BOT, "channel_id": _CHANNEL_ID},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body={"status": "active"},
+    ),
+    expect=ExpectError(
+        status=502,
+        json_contains={"message": "Channel synchronization failed"},
+    ),
+)
+def update_channel_status_runtime_read_failure():
+    """An unavailable runtime read maps to the fixed 502 sync-error envelope."""
+
+
+@endpoint_test(
+    method="PATCH",
+    path="/openapi/v1/bots/{bot_id}/channels/{channel_id}",
+    scenario="device_offline_active_sync_maps_channel_sync_error",
+    seed=_seed_active_sync_fails,
+    input=CaseInput(
+        path_params={"bot_id": _BOT, "channel_id": _CHANNEL_ID},
+        query_params=_QUERY,
+        headers=_HEADERS,
+        json_body={"description": "Updated"},
+    ),
+    expect=ExpectError(
+        status=502,
+        json_contains={"message": "Channel synchronization failed"},
+    ),
+)
+def update_channel_device_offline_active_sync():
+    """A device-offline artifact sync maps to the same fixed 502 envelope."""

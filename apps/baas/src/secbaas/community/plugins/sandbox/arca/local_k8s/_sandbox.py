@@ -302,9 +302,18 @@ class LocalK8sArcaSandbox(ArcaSandbox):
             self._pod_name,
             cmd[:200],
         )
+        command = ["/bin/sh", "-c", cmd]
+        if envs:
+            if any(not key.isascii() or not key.isidentifier() for key in envs):
+                raise ValueError("invalid local_k8s command environment name")
+            command = [
+                "env",
+                *(f"{key}={value}" for key, value in envs.items()),
+                *command,
+            ]
         return self._exec_in_container(
             container_name=self._container_name,
-            command=["/bin/sh", "-c", cmd],
+            command=command,
             timeout_in_millis=timeout_in_millis,
         )
 

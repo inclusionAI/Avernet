@@ -41,6 +41,7 @@ async fn thinking_advances_sequence_without_changing_durable_output_or_blocking_
     // Duplicate each input; wait for its consumption and effect replay, not a fixed tick count.
     for (seq, text) in [(1, "working through it".to_owned()), (2, "x".repeat(256))] {
         let input = AppendAgentEvent {
+            hop: Default::default(),
             sid: session().sid,
             tid: tid.clone(),
             event: AgentEvent {

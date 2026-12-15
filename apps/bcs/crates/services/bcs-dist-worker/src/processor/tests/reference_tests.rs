@@ -109,6 +109,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
         EffectKind::AppendEvents {
             previous: None,
             events: vec![OutputEvent {
+                hop: Default::default(),
                 id: snapshot.snapshot_event_id.unwrap(),
                 tid: task().tid,
                 body: OutputBody::Artifact {

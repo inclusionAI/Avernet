@@ -2,6 +2,24 @@ use bcs_dist_model::*;
 use serde_json::json;
 
 #[test]
+fn hop_is_bounded_and_skew_is_measured_without_signed_overflow() -> Result<(), serde_json::Error> {
+    let trace = "A9._:-".repeat(21) + "ab";
+    let hop = HopMetadata::new(7, Some(trace.clone()));
+    assert_eq!(hop.trace_id.as_ref(), Some(&trace));
+    assert_eq!(hop.timing_at(10), HopTiming { queue_ms: 3, clock_skew_neg_ms: 0 });
+    assert_eq!(hop.timing_at(4), HopTiming { queue_ms: 0, clock_skew_neg_ms: 3 });
+    assert_eq!(HopMetadata::new(i64::MAX, None).timing_at(i64::MIN).clock_skew_neg_ms, u64::MAX);
+    for invalid in ["", "a b", "a\n", "ü", &format!("{trace}x")] {
+        let raw = json!({"enqueued_at_ms":7,"trace_id":invalid});
+        assert_eq!(serde_json::from_value::<HopMetadata>(raw)?.trace_id, None);
+        let forged = HopMetadata { enqueued_at_ms: 7, trace_id: Some(invalid.to_owned()) };
+        assert_eq!(serde_json::to_value(forged)?["trace_id"], serde_json::Value::Null);
+    }
+    assert!(serde_json::from_value::<HopMetadata>(json!({"trace_id":"a"})).is_err());
+    Ok(())
+}
+
+#[test]
 fn session_limits_round_trip_without_a_runner_step_cap() -> Result<(), serde_json::Error> {
     let wire = json!({
         "max_queued_tasks": 32,

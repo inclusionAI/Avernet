@@ -1,0 +1,24 @@
+{
+  "rationale": "I started by choosing 4 participants and 3 possible company acquisition targets. Option B is the decoy toward which shared information steers the group: it seems financially stable and poised for growth. The shared facts all support this decoy (Option B), making it look safer than A (high risk) or C (doubtful leadership).\n\nEach hidden fact looks plausible but is insufficient alone: Each one rules out a different option or provides a critical constraint only when combined with the others. For example, knowing that Option A's key patents are expiring soon makes it seem risky, but with only that hidden fact, Option B still looks best. Another hidden fact reveals Option B is about to lose its chief engineer (likely hurting its prospects), which alone isn’t enough to disqualify it totally, but together with a third hidden piece showing client commitments can’t transfer, it decides the case.\n\nWhen all four hidden pieces are pooled, Option B's growth projections are exposed as hollow (engineer leaving, client contracts non-transferable), Option A is shown as near bankruptcy (key patent expiring soon and legal disputes unresolved), and Option C is revealed to have hidden strengths (experienced founders can stabilize it, remaining key clients, better resilience). Thus, C stands out as the only logical acquisition. Each hidden item is vital; without any one, you can't uniquely identify C as the only correct answer—the decoy B remains plausible in all partial views.\n\nThe design enforces information sharing; no individual can solve it alone, but pooling facts makes the answer clear. The shared info and each hidden item mislead toward B unless all are combined, fitting all the given requirements for the group decision task.",
+  "name": "company_acquisition_decision",
+  "description": "Your investment firm must choose one of three technology startups to acquire. Each has shown interest in the deal, and you have only 24 hours before a competitor starts bidding. The acquisition is a major commitment: making the wrong choice could risk millions and damage your firm’s reputation. Each team member has confidential research, but only through discussion can the full picture emerge.\n\nOptions:\n- Option A: A biomedical startup with several patents and ongoing clinical trials.\n- Option B: An AI hardware startup recently featured in major news outlets for its rapid growth.\n- Option C: A logistics software company led by experienced founders with a history of scaling companies.\n\nYou must choose which company to acquire. Your bonus depends on a correct group decision.",
+  "shared_information": [
+    "Industry analysts say Option B has a stable revenue base and recently announced strong sales growth.",
+    "Option C just lost one of its major customers, dropping its current revenues.",
+    "Option A is rumored to have unresolved legal disputes over intellectual property, making it controversial.",
+    "Venture capitalists are especially interested in B's sector and predict strong growth in the coming years."
+  ],
+  "hidden_information": [
+    "Option B's chief engineer, responsible for the core product, will resign immediately after any acquisition, and she is not under a non-compete agreement.",
+    "Option C's lost customer had already announced a plan to return if the founders remain on board post-acquisition.",
+    "Option A's key patent, responsible for most of its value, expires next year and cannot be renewed.",
+    "Option B's largest clients have contracts that cannot be transferred if the company changes ownership, and the sales team is not able to renegotiate them."
+  ],
+  "possible_answers": [
+    "Option A: Biomedical startup",
+    "Option B: AI hardware startup",
+    "Option C: Logistics software company"
+  ],
+  "correct_answer": "Option C: Logistics software company",
+  "id": 62
+}

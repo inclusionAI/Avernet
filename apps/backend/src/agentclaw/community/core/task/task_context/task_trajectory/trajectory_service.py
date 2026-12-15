@@ -177,7 +177,7 @@ _RESULT_DISPLAY_RESULT = "display"
 
 
 def _is_main_event(action_type: object) -> bool:
-    """顶层主事件(S �码 ``^S\d+``,或 ``task_result_display`` 虚拟展示事件)。"""
+    r"""顶层主事件(S �码 ``^S\d+``,或 ``task_result_display`` 虚拟展示事件)。"""
     value = str(getattr(action_type, "value", action_type) or "")
     if value == _RESULT_DISPLAY_ACTION:
         return True

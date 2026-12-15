@@ -24,12 +24,12 @@ use bcs_service_api::{
     ActorDirectoryService, ActorStatus, AsyncA2aChatAccepted, AsyncA2aChatCommand,
     BotCapabilities, BotOnboardingService,
     BotRegistryCoreService, CallerContext, ChatRunCancelCommand, ChatRunQueryCommand,
-    FriendCoreService, Group, GroupCoreService, GroupKind, GroupStatus,
+    Group, GroupCoreService, GroupKind, GroupStatus,
     GroupStrategy, HumanActorService, Participant, ParticipantRole, RelationCoreService,
     ServiceResult, SessionRepoPort, Skill,
 };
 use bcs_services_container::{Services, ServicesBuilder};
-use bcs_test_support::{NoopFriendCoreService, NoopRelationCoreService};
+use bcs_test_support::{NoopEdgeGrantRepo, NoopRelationCoreService};
 use serde_json::Value;
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -48,11 +48,11 @@ fn static_auth_chain(staff_no: &str, nick_name: &str) -> Arc<AuthPluginChain> {
 
 
 #[derive(Default)]
-struct StaticFriendCoreService {
+struct StaticFriendEdges {
     friends: Vec<(String, String)>,
 }
 
-impl StaticFriendCoreService {
+impl StaticFriendEdges {
     fn new(friends: Vec<(&str, &str)>) -> Self {
         Self {
             friends: friends
@@ -60,6 +60,14 @@ impl StaticFriendCoreService {
                 .map(|(left, right)| (left.to_string(), right.to_string()))
                 .collect(),
         }
+    }
+
+    fn friend_ids(&self, actor: &str) -> Vec<String> {
+        self.friends.iter().filter_map(|(left, right)| {
+            if left == actor { Some(right.clone()) }
+            else if right == actor { Some(left.clone()) }
+            else { None }
+        }).collect()
     }
 }
 
@@ -70,23 +78,22 @@ fn noop_relation() -> Arc<dyn RelationCoreService> {
 
 
 fn services_builder_with_bot_use_cases(registry: Arc<BotCore>) -> ServicesBuilder {
-    services_builder_with_bot_use_cases_and_friend(registry, Arc::new(NoopFriendCoreService))
+    services_builder_with_bot_use_cases_and_friend(registry, Arc::new(StaticFriendEdges::default()))
 }
 
 fn services_builder_with_bot_use_cases_and_friend(
     registry: Arc<BotCore>,
-    friend: Arc<dyn FriendCoreService>,
+    friend: Arc<StaticFriendEdges>,
 ) -> ServicesBuilder {
     let registry_service: Arc<dyn BotRegistryCoreService> = registry;
     let bot_use_cases = Arc::new(
-        Bot::new_with_friend(registry_service.clone(), friend.clone())
+        Bot::new(registry_service.clone(), friend.clone())
             // 删除/配置/状态 consult the CURRENT
             // owner edges (shared_route_authority).
             .with_bot_authority(shared_route_authority()),
     );
     Services::builder()
         .registry(registry_service)
-        .friend(friend)
         .bot_query(bot_use_cases.clone())
         .bot_management(bot_use_cases.clone())
         .bot_discovery(bot_use_cases)
@@ -110,64 +117,80 @@ fn shared_route_authority(
 }
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 #[async_trait::async_trait]
-impl FriendCoreService for StaticFriendCoreService {
-    async fn list_friends(&self, bot_id: &str) -> Vec<String> {
-        self.friends
+impl bcs_service_api::port::repo::EdgeGrantRepoPort for StaticFriendEdges {
+    async fn list_active_grants(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Vec<bcs_domain::edge_permission::EdgeGrant> {
+        Vec::new()
+    }
+
+    async fn is_authorized(&self, _: &str, _: &str, _: &str) -> bool {
+        false
+    }
+
+    async fn find_friend_peers(
+        &self,
+        actor: &str,
+        _: &str,
+        peer_ids: &[String],
+    ) -> ServiceResult<std::collections::HashSet<String>> {
+        let friends = self.friend_ids(actor);
+        Ok(peer_ids
             .iter()
-            .filter_map(|(left, right)| {
-                if left == bot_id {
-                    Some(right.clone())
-                } else if right == bot_id {
-                    Some(left.clone())
-                } else {
-                    None
-                }
-            })
-            .collect()
+            .filter(|peer| friends.contains(peer))
+            .cloned()
+            .collect())
     }
 
-    async fn are_friends(&self, bot_a: &str, bot_b: &str) -> bool {
-        self.friends.iter().any(|(left, right)| {
-            (left == bot_a && right == bot_b) || (left == bot_b && right == bot_a)
-        })
+    async fn list_friends(&self, actor: &str, _: &str) -> ServiceResult<Vec<String>> {
+        Ok(self.friend_ids(actor))
     }
 
-    async fn are_all_friends(&self, bot_id: &str, others: &[String]) -> ServiceResult<()> {
-        for other in others {
-            if !self.are_friends(bot_id, other).await {
-                return Err(bcs_service_api::ServiceError::NotFriends(vec![
-                    other.clone(),
-                ]));
-            }
-        }
+    async fn list_friends_paginated(
+        &self,
+        _: &str,
+        _: &str,
+        _: bcs_service_api::port::repo::edge_grant::FriendListQuery,
+    ) -> ServiceResult<bcs_service_api::port::repo::edge_grant::FriendIdsPage> {
+        unimplemented!()
+    }
+
+    async fn insert_grant(
+        &self,
+        _: bcs_domain::edge_permission::EdgeGrant,
+    ) -> ServiceResult<u64> {
+        Ok(1)
+    }
+
+    async fn revoke_grant(&self, _: u64, _: &str) -> ServiceResult<()> {
         Ok(())
     }
 
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
-        unreachable!("add_friendship is not used by route contract tests")
-    }
-
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        unreachable!("remove_all_friendships is not used by route contract tests")
+    async fn get_default_profile_id(&self, _: &str, _: &str) -> Option<u64> {
+        None
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[path = "route_contract/bots_success.rs"]
 mod bots_success;

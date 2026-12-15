@@ -75,10 +75,6 @@ use bcs_collaboration_store::{
 use bcs_collaboration_store::MemoryCollaborationStore;
 use bcs_collaboration_template::{CollaborationTemplateServiceImpl, FileCollaborationTemplateRepo};
 use bcs_db_api::DbSqlFlavor;
-use bcs_friend::FriendCore;
-use bcs_friend_store::DbFriendStore;
-#[cfg(any(test, feature = "test-utils"))]
-use bcs_friend_store::MemoryFriendRepo;
 use bcs_invite_code_store::{DbInviteCodeStore, MemoryInviteCodeRepo};
 use bcs_fuse_client::FuseClient;
 use bcs_fusion::{FuseClientService, FuseWorkerProfileService, LocalFusionService};
@@ -130,7 +126,7 @@ use bcs_service_api::{
     ChannelBindingCleanupPort, ChannelService, CollaborationRuntimeService,
     CollaborationTemplateService, CompositeBotTerminalObserver, DirectChatClientKind,
     DirectChatRunEvent, DirectChatRunLifecycleHook, DirectChatRunReason, DirectChatRunSnapshotPort,
-    FriendCoreService, FriendService, FrontendDeliveryPort, GroupCoreService,
+    FrontendDeliveryPort, GroupCoreService,
     GroupHistoryBotRequestPort, GroupManagementService, GroupMessageHistoryService,
     GroupMetricsSnapshotPort, GroupRepoPort, GroupSessionMetricsSnapshotPort,
     HandleBotTerminalEventCommand, HumanInputReadyEvent, InteractionService, InviteService,
@@ -203,7 +199,7 @@ use wiring_common::*;
 use ws_dispatch::*;
 use ws_handlers::*;
 
-pub use resource_builders::resolve_config_secrets;
+pub use resource_builders::{outbound_url_guard_from_config, resolve_config_secrets};
 pub use state::{BcsServer, BcsServerExtensions, BcsServerState};
 
 

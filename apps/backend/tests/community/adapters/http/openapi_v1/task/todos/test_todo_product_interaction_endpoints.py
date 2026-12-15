@@ -7,6 +7,7 @@ import pytest
 
 from agentclaw.community.adapters.http.openapi_v1.task.todos.product_interaction_schemas import (
     CreateTodoProductInteractionRequest,
+    TodoProductInteractionTimelineEventSchema,
 )
 from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     cancel_todo_product_interaction,
@@ -74,6 +75,41 @@ def _interaction(
         created_at="2026-11-27T08:00:00",
         updated_at="2026-11-27T08:00:01",
     )
+
+
+def test_legacy_timeline_event_does_not_add_clarification_fields():
+    event = TodoProductInteractionTimelineEvent(
+        event_id="timeline_todo_1",
+        todo_id="todo_1",
+        event_type=TodoProductInteractionTimelineEventType.TODO_STARTED,
+        occurred_at="2026-11-27T08:00:00Z",
+        title="待办开始",
+    )
+
+    payload = TodoProductInteractionTimelineEventSchema.from_record(event).model_dump()
+
+    assert not any(key.startswith("clarification_") for key in payload)
+    assert "confirmed_at" not in payload
+
+
+def test_clarification_timeline_event_serializes_its_fields():
+    event = TodoProductInteractionTimelineEvent(
+        event_id="timeline_clarification_required_evt_1",
+        todo_id="todo_1",
+        event_type=TodoProductInteractionTimelineEventType.CLARIFICATION_REQUIRED,
+        occurred_at="2026-12-09T08:00:00Z",
+        title="需要确认需求",
+        clarification_ref="evt_1",
+        clarification_question="是否包含历史数据？",
+        clarification_context="范围需要确认。",
+    )
+
+    payload = TodoProductInteractionTimelineEventSchema.from_record(event).model_dump()
+
+    assert payload["clarification_ref"] == "evt_1"
+    assert payload["clarification_question"] == "是否包含历史数据？"
+    assert payload["clarification_context"] == "范围需要确认。"
+    assert "clarification_result" not in payload
 
 
 class _Service:

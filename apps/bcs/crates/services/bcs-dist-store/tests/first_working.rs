@@ -17,6 +17,7 @@ async fn working_after(f: &Fixture, previous: Option<EventId>) -> PublishCommitt
     snapshot.source_commit = CommitSeq(3);
     snapshot.content.status = TaskStatus::Working;
     let event = OutputEvent {
+        hop: HopMetadata::new(1100, Some("trace-a".into())),
         tid: snapshot.tid.clone(),
         id: event_id(3, 1),
         body: OutputBody::Status {
@@ -86,6 +87,7 @@ async fn working_after_a_committed_predecessor_recovers_every_interrupted_write(
         let f = Fixture::new().await;
         let feed = &f.feed;
         let previous = OutputEvent {
+            hop: Default::default(),
             tid: task().tid,
             id: event_id(2, 1),
             body: OutputBody::Status { status: TaskStatus::Submitted, interactions: vec![] },
@@ -103,7 +105,9 @@ async fn working_after_a_committed_predecessor_recovers_every_interrupted_write(
         f.storage.clear();
         f.storage.fail_write(fail_at);
         assert!(feed.publish_working(working.clone()).await.is_err());
-        assert!(matches!(f.reopen().publish_working(working.clone()).await.unwrap(),
+        let mut replay = working.clone();
+        replay.event.hop = HopMetadata::new(9000, Some("retry".into()));
+        assert!(matches!(f.reopen().publish_working(replay).await.unwrap(),
             IdempotentWrite::Applied | IdempotentWrite::AlreadyApplied));
         assert_eq!(f.feed.load_snapshot(&scope(), &working.event.tid).await.unwrap().unwrap(), working.snapshot);
         let events = f.storage.range(
@@ -111,5 +115,7 @@ async fn working_after_a_committed_predecessor_recovers_every_interrupted_write(
             Bound::Unbounded, Bound::Unbounded, NonZeroU32::new(3).unwrap(), false,
         ).await.unwrap();
         assert_eq!(events.entries.len(), 2);
+        let stored: OutputEvent = serde_json::from_slice(&events.entries[1].fields["event"]).unwrap();
+        assert_eq!(stored, working.event);
     }
 }

@@ -169,8 +169,9 @@ pub async fn run(cli: Cli, app: &BridgeApp) -> anyhow::Result<()> {
                         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")))
                     .init();
                 let config = load_start(&config_path, app, args.cwd.as_deref()).await?;
-                bcs_bridge_core::service::serve_bridge_managed(config, app.engines(),
-                    tokio_util::sync::CancellationToken::new(), None, bcs_bridge_core::status::BridgeStatus::default()).await
+                bcs_bridge_core::service::serve_bridge_managed_with_services(config, app.engines(),
+                    tokio_util::sync::CancellationToken::new(), None, bcs_bridge_core::status::BridgeStatus::default(),
+                    app.extra_services()).await
             }
         }
         Commands::Status(_) | Commands::Stop => unreachable!("handled before configuration resolution"),
@@ -203,7 +204,15 @@ pub(crate) async fn load_start(config_path: &std::path::Path, app: &BridgeApp, c
             }
         }
     }
-    bcs_bridge_core::config::BridgeConfig::new(providers.into_iter().map(|p| p.config).collect())
+    let mut bridge = bcs_bridge_core::config::BridgeConfig::new(providers.into_iter().map(|p| p.config).collect())?
+        .with_config_path(config_path.to_path_buf());
+    if let Some(a2a) = document.a2a {
+        bridge = bridge.with_extension("a2a", toml::Value::Table(a2a));
+    }
+    for service in app.extra_services() {
+        service.validate(&bridge)?;
+    }
+    Ok(bridge)
 }
 
 /// Instance runtime directory (lock, control socket, PID record, daemon log).

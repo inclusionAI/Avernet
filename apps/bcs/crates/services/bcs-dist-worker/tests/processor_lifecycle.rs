@@ -251,8 +251,11 @@ async fn state_machine_completes_beyond_the_legacy_step_limit() {
 
 #[tokio::test(start_paused = true)]
 async fn task_timeout_finalizes_without_isolation_and_allows_next_task() {
+    use bcs_dist_worker::observer::{Direction, WorkerEvent};
     let runner = Runner::new(Mode::Wait);
     let f = Fixture::new(runner.clone()).await;
+    let (sender, events) = std::sync::mpsc::channel();
+    assert!(f.runtime.install_observer(move |event| { let _ = sender.send(event); }));
     let s = session();
     let first = f.admit_for(s.clone(), "first").await;
     // Deadlines are frozen at admission; at t=61s only the first is due.
@@ -264,6 +267,25 @@ async fn task_timeout_finalizes_without_isolation_and_allows_next_task() {
     f.clock.0.store(61_000, Ordering::SeqCst);
     until_status(&f, &f.processor, &first, TaskStatus::Failed).await;
     until_status(&f, &f.processor, &second, TaskStatus::Working).await;
+    let mut steps = Vec::new();
+    let mut tasks = Vec::new();
+    for event in events.try_iter() {
+        match event {
+            WorkerEvent::Step(step) => steps.push(step),
+            WorkerEvent::Task(task) => tasks.push(task),
+            _ => {}
+        }
+    }
+    assert_eq!(steps.len(), 2, "timer and queued task activation do not consume new inputs");
+    assert_eq!(steps[0].direction, Direction::Forward);
+    assert_eq!(steps[0].did.as_ref(), Some(&dispatch_id(&first)));
+    assert!(steps[1].runner.is_none());
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].tid, first);
+    assert_eq!(tasks[0].reason, "TaskDeadlineExceeded");
+    assert_eq!(tasks[0].elapsed_ms, 61_000);
+    assert_eq!(tasks[0].dispatch_count, 1);
+    assert_eq!(tasks[0].redeliver_count, 0);
     let record = f
         .archive
         .get_final(&session().scope, &first)
@@ -296,6 +318,59 @@ async fn task_timeout_finalizes_without_isolation_and_allows_next_task() {
             .mode,
         ControlMode::Normal
     ));
+}
+
+#[tokio::test(start_paused = true)]
+async fn callback_skew_and_cancel_classification_follow_the_consumed_envelope() {
+    use bcs_dist_worker::observer::{DeliveryKind, Direction, WorkerEvent};
+    let fixture = Fixture::new(Runner::new(Mode::Wait)).await;
+    let (sender, events) = std::sync::mpsc::channel();
+    assert!(fixture.runtime.install_observer(move |event| {
+        let _ = sender.send((event, bcs_observability::current_trace_id()));
+    }));
+    let tid = fixture.admit_for(session(), "observed").await;
+    fixture.warm().await;
+    until_status(&fixture, &fixture.processor, &tid, TaskStatus::Working).await;
+    let before = fixture.checkpoint().await.consumed;
+    fixture.inbox.append_stream(AppendAgentEvent {
+        sid: session().sid,
+        tid: tid.clone(),
+        hop: HopMetadata::new(1_012, Some("callback:trace".into())),
+        event: AgentEvent {
+            did: dispatch_id(&tid), holder_epoch: HolderEpoch(2), seq: InputSeq(1),
+            kind: AgentEventKind::Delta, remote_event_id: None, payload: Payload::Inline(serde_json::json!("data")),
+        },
+    }).await.unwrap();
+    until_consumed_changes(&fixture, &fixture.processor, before).await;
+    let mut cancel = control(&tid, "cancel", InputBody::Cancel { reason: None });
+    cancel.input.hop = HopMetadata::new(1_000, Some("cancel:trace".into()));
+    fixture.inbox.admit(cancel).await.unwrap();
+    until_status(&fixture, &fixture.processor, &tid, TaskStatus::Canceled).await;
+    assert_eq!(bcs_observability::current_trace_id(), None);
+    let events = events.try_iter().map(|(event, trace)| {
+        match &event {
+            WorkerEvent::Step(step) => assert_eq!(trace, step.trace_id),
+            WorkerEvent::Task(task) => {
+                assert_eq!(trace.as_deref(), Some("cancel:trace"));
+                assert_eq!(trace, task.trace_id);
+            }
+            _ => {}
+        }
+        event
+    }).collect::<Vec<_>>();
+    let steps = events.iter().filter_map(|event| match event {
+        WorkerEvent::Step(step) => Some(step),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(steps.len(), 3);
+    assert_eq!(steps[1].direction, Direction::Callback);
+    assert_eq!(steps[1].delivery, DeliveryKind::Recovery);
+    assert_eq!(steps[1].trace_id.as_deref(), Some("callback:trace"));
+    assert_eq!(steps[1].timing, HopTiming { queue_ms: 0, clock_skew_neg_ms: 12 });
+    assert_eq!(steps[2].direction, Direction::Cancel);
+    assert!(steps[2].runner.is_none());
+    assert!(events.iter().any(|event| matches!(event,
+        WorkerEvent::Task(task) if task.status == TerminalStatus::Canceled && task.redeliver_count == 1)));
 }
 
 #[tokio::test(start_paused = true)]

@@ -49,8 +49,6 @@ pub async fn register(State(state):State<HttpAppState>,Path(provider_name):Path<
 }
 #[derive(Deserialize)]
 pub struct NamedChatRequest {
-    #[serde(alias = "test_user_ref")]
-    user_id: Option<String>,
     #[serde(flatten)]
     chat: super::bot_chat::ChatRequest,
 }
@@ -63,33 +61,13 @@ fn chat_error(status: StatusCode, message: &'static str) -> Response {
 pub async fn chat(State(state):State<HttpAppState>,Path((provider_name,provider_bot_ref)):Path<(String,String)>,
     headers:HeaderMap,uri:axum::http::Uri,Json(body):Json<NamedChatRequest>)->Response {
     let Some(service)=&state.services.a2a_bot_management else {return unavailable()};
-    let caller = match super::bot_chat::resolve_bot_caller(&state, &headers).await {
-        Ok(caller) => caller,
-        Err(failure) => return chat_error(failure.into_response().status(), "Caller authentication required"),
-    };
-    let selection = if let Some(user_id) = body.user_id {
-        let Some(admission) = &state.a2a_test_user_admission else {
-            return chat_error(StatusCode::FORBIDDEN, "A2A test user selection unavailable");
-        };
-        if admission.caller_bot_id != caller {
-            return chat_error(StatusCode::FORBIDDEN, "A2A test user selection denied");
-        }
-        let selection = match bcs_config_api::a2a_test_user::A2aTestUserSelection::new(caller, user_id) {
-            Ok(selection) if body.chat.session_id.is_none() => selection,
-            _ => return chat_error(StatusCode::BAD_REQUEST, "Invalid A2A test user selection"),
-        };
-        Some((selection, admission))
-    } else {
-        None
-    };
+    if let Err(failure) = super::bot_chat::resolve_bot_caller(&state, &headers).await {
+        return chat_error(failure.into_response().status(), "Caller authentication required");
+    }
     let target=match service.resolve_provider_ref_target(&provider_name,&provider_bot_ref).await {
         Ok(target)=>target,Err(failure)=>return error(failure),
     };
-    if selection.as_ref().is_some_and(|(_, admission)| admission.target_bot_id != target) {
-        return chat_error(StatusCode::FORBIDDEN, "A2A test user selection denied");
-    }
-    let selection = selection.map(|(selection, _)| selection);
-    match super::bot_chat::submit_async_chat(state, target, headers, uri, body.chat, selection).await {
+    match super::bot_chat::submit_async_chat(state, target, headers, uri, body.chat).await {
         Ok((status,Json(result)))=>(status,Json(json!({"provider_name":provider_name,"provider_bot_ref":provider_bot_ref,
             "run_id":result["run_id"],"session_id":result["session_id"],"status":result["status"],
             "expires_at_ms":result["expires_at_ms"]}))).into_response(),

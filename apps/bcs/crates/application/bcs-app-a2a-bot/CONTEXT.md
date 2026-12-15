@@ -122,3 +122,25 @@ V1 typed management failures now report code/field/reason to the explicit
 HTTP owns the original wire snapshot; the application never reconstructs it or
 logs raw ServiceError Debug strings or credentials. Without a transport snapshot,
 the diagnostic marks payload unavailable. No extra database/network calls occur.
+
+## BCS interfaces in stored Cards
+
+The [BCS published interface spec](../../../specs/2026-12-10-a2a-bcs-published-interface/spec.md)
+owns the rules. Bootstrap builds one `BcsInterfacePolicy` from
+`[a2a_card_bcs_interfaces]` and injects it into both the registration Core and
+`A2aBotCore`; each Core normalizes the Card in memory before its existing single
+write, so a stored Card always lists the `active` BCS interfaces first. This
+application never edits `supportedInterfaces` itself. A no-op refresh compares the
+stored Card with `normalize_card` of the fetched Card, so a business Card that
+lacks the BCS interface does not bump the revision on every refresh.
+
+`reconcile_card_bcs_interfaces` is the manual, Human-only reconcile behind
+`POST /admin/a2a/card-bcs-interfaces:reconcile`. Each call reads one keyset page
+(at most 100 Cards) and performs at most one revision-fenced write per changed
+Card. That write changes only the Card document and revision, fenced by the
+Provider binding and expected revision in one statement, so a visibility or status
+change made after the page was read is kept. Conflicts, rows that cannot be decoded
+and per-Card failures are counted, not retried. Rewrites notify the catalog queue like any other Card write.
+
+The V1 register service's `ProviderRegistrationCore` takes the same policy, and
+both Card fetchers skip BCS addresses when they select the delivery interface.

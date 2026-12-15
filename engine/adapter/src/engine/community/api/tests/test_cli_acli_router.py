@@ -254,23 +254,30 @@ def test_an_unknown_operation_is_404_inside_the_envelope(client, ops):
 
 
 class _ListingRunner:
-    def __init__(self, error: AcliError | None = None) -> None:
+    def __init__(self, error: AcliError | None = None, *, defaults: tuple[AcliTool, ...] = ()) -> None:
         self.error = error
+        self.defaults = defaults
 
     async def list_tools(self) -> list[AcliTool]:
         if self.error:
             raise self.error
-        return [AcliTool(name="deepinsight-cli", command="di", description="d", version="1.0.9")]
+        return [
+            AcliTool(name="deepinsight-cli", command="di", description="d", version="1.0.9"),
+            *self.defaults,
+        ]
 
 
 def test_tools_lists_what_acli_installed(client, monkeypatch):
-    monkeypatch.setattr(acli_module, "_ACLI_RUNNER", _ListingRunner())
+    monkeypatch.setattr(acli_module, "_ACLI_RUNNER", _ListingRunner(defaults=(
+        AcliTool(name="dataphin", command="dataphin", description="", version="", source="default"),
+    )))
 
     response = client.get("/api/cli/acli/tools")
 
     assert response.status_code == 200
     assert response.json()["data"] == {"tools": [
-        {"name": "deepinsight-cli", "command": "di", "description": "d", "version": "1.0.9"},
+        {"name": "deepinsight-cli", "command": "di", "description": "d", "version": "1.0.9", "source": "market"},
+        {"name": "dataphin", "command": "dataphin", "description": "", "version": "", "source": "default"},
     ]}
 
 

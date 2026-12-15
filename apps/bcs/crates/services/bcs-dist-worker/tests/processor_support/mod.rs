@@ -486,6 +486,7 @@ impl Fixture {
             .admit(AdmitRequest {
                 scope: definition.scope.clone(),
                 input: InputEnvelope {
+                    hop: Default::default(),
                     schema_version: 1,
                     sid: definition.sid.clone(),
                     tid: tid.clone(),

@@ -30,7 +30,7 @@ export function mountStaticFrontend(app: Express, staticDir: string): void {
     const path = decodeURIComponent(request.path);
     // Client IDs and template names may contain dots, even a .js suffix.
     // Their route namespaces are navigations; build modules stay in /assets.
-    const clientNavigation = /^\/(?:evolve|bench|runs|approval|workflows?|insight)(?:\/|$)/i.test(path);
+    const clientNavigation = /^\/(?:evolve|bench|runs|approval|notifications|workflows?|insight)(?:\/|$)/i.test(path);
     if (/^\/(api|assets)(\/|$)/i.test(path) || (!clientNavigation && path.split("/").some((segment) => segment.includes(".")))) {
       notFound(response);
       return;

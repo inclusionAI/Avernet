@@ -14,13 +14,18 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 
 - [Local rules](AGENTS.md)
 - [API contracts](api-contracts/README.md)
+- [Direct and group A2A rollout configuration and operator permissions](crates/adapters/http/bcs-http/CONTEXT.md#chat-a2a-gray-policy)
+- [Chat gateway routing, fallback and queued delivery recovery](crates/services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
 - [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
 - [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status
 - [Retained membership amendment](specs/2026-11-20-retained-membership-lease/spec.md) — CAS termination, client clocks and 30-day storage retention
 - [Runtime store plugin API](crates/plugin-api/bcs-store-api/README.md) — capability contracts and provider harnesses
+- [Monolithic A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md) — Run/Task correlation, stream recovery and structured input over a host-supplied HTTP peer.
 - [Distributed Direct A2A](crates/services/bcs-direct-a2a-runner/CONTEXT.md) — Gateway admission, typed runner and [host composition](crates/bootstrap/bcs/src/dist_direct_a2a.rs)
 - [Distributed Gateway configuration](crates/application/bcs-app-dist-gateway/src/lib.rs) — stable session IDs and optional future-cursor recovery
+- [Distributed Gateway HTTP observations](crates/adapters/http/bcs-dist-gateway-http/README.md) — optional request, routing, service, stream and forwarding callbacks
 - [Distributed Connector engine](crates/services/bcs-dist-connector/src/lib.rs) — command processing, independent membership renewal and per-call actors
+- [Connector A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector) — host-injected bindings, [registry resolution](crates/auxiliary/bcs-a2a-client-support/CONTEXT.md) and first-event classification
 - [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, isolation and bounded recovery
 - [Distributed Cell routing and supervision](crates/services/bcs-cell-runtime/README.md) — versioned routing, per-Cell write grants and scoped runtime lifecycle
 - [Dispatch supervision](crates/services/bcs-dist-worker/src/supervisor/README.md) — durable remote obligations independent of Task termination
@@ -139,8 +144,8 @@ crates/
 │   ├── bcs-session-store/  # Session persistence
 │   ├── bcs-routing/        # Message routing (broadcast / @mention)
 │   ├── bcs-fusion/         # Context fusion (multi-bot context merge)
-│   ├── bcs-friend/         # Friend relationship management
-│   ├── bcs-friend-store/   # Friend persistence
+│   ├── bcs-edge-permission/ # Edge-owned friendship (Connect), admission, edge predicates
+│   ├── bcs-edge-permission-store/ # Edge grant / profile / request persistence
 │   ├── bcs-relation/       # Actor relation graph
 │   ├── bcs-relation-store/ # Relation persistence
 │   ├── bcs-collaboration-runtime/ # State machine / collaboration orchestration
@@ -464,7 +469,8 @@ Use `python3 scripts/admin_run_callback_server.py --help` for all options.
 ## Database Migrations
 
 BCS uses one `[database]` selector for all DB-backed stores, including bots,
-providers, friendships, identities, groups, sessions, collaboration runtime,
+providers, edge-permission friendship/profile/request state, identities,
+groups, sessions, collaboration runtime,
 and persisted messages. Public builds support `database.type = "sqlite"` and
 `database.type = "mysql"` through the local SQLite and standard MySQL database
 plugins. When MySQL is selected, BCS requires an enabled `[database.mysql]`

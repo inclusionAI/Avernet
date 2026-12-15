@@ -52,6 +52,20 @@ The runtime FUSE device mount is reserved: default or request mounts cannot
 overlap its destination. Mount safety failures occur before PVC/ConfigMap or
 Deployment creation.
 
+## Command environment and CA trust
+
+Pod exec forwards the command's environment overrides to the runtime as
+separate arguments. Environment names must be ASCII shell identifiers.
+
+Set `LOCAL_K8S_TRUSTED_CA_CONFIGMAP` to the name of a ConfigMap in the sandbox
+namespace to add CA certificates to new bot runtimes. Put PEM certificates
+under OpenSSL subject-hash filenames such as `<hash>.0`. The ConfigMap is
+mounted read-only at `/etc/local-k8s/trusted-ca`. When enabled, the plugin
+defaults `SSL_CERT_DIR` to include the system directory and this mount.
+Explicit runtime environment settings still take precedence. If the ConfigMap
+is missing, Kubernetes mounts an empty directory. When this setting is enabled,
+storage and request mounts cannot overlap the CA mount.
+
 ## Provider device readback
 
 After sandbox removal, `GET /api/v1/paas/devices/{paas_device_id}/info` returns

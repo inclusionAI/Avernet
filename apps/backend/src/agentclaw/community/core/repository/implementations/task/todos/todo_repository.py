@@ -18,6 +18,9 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoSourceBindingModel,
     TodoStageInstanceModel,
 )
+from agentclaw.community.core.repository.implementations.task.todos.todo_platform_auto_stage_mixin import (
+    TodoPlatformAutoStageMixin,
+)
 from agentclaw.community.core.repository.implementations.task.todos.todo_source_binding_mixin import (
     TodoSourceBindingMixin,
 )
@@ -36,6 +39,7 @@ from agentclaw.community.core.task.todos.models import (
     AcceptanceVerdict,
     TodoPage,
     TodoRecord,
+    TodoMode,
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceInput
@@ -54,7 +58,11 @@ from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 
 
-class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
+class TodoRepository(
+    TodoPlatformAutoStageMixin,
+    TodoSourceBindingMixin,
+    TodoRepositoryProtocol,
+):
     """Persist Todo rows within the current tenant and environment."""
 
     @inject
@@ -99,6 +107,7 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
         created_by: str,
         source: TodoSourceInput | None = None,
         participant_bindings: tuple[TodoParticipantBinding, ...] = (),
+        mode: TodoMode = TodoMode.MANUAL,
     ) -> TodoRecord:
         if source is not None:
             existing_todo_id = self._find_source_todo_id(
@@ -113,6 +122,7 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
         try:
             with self._transaction() as db:
                 row = TodoModel(
+                    mode=mode.value,
                     todo_id=todo_id,
                     space_id=space_id,
                     title=title,
@@ -204,6 +214,7 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
                     status=record.status.value,
                     collab_context_id=record.collab_context_id,
                     product_collet_id=record.product_collet_id,
+                    mode=record.mode.value,
                     created_by=record.created_by,
                     env=get_current_env(),
                     avernet_tenant=get_current_avernet_tenant(),
@@ -452,6 +463,28 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
                     f"Todo status is {row.status}; expected {expected_status.value} (legacy pending compatibility state; expected pending)"
                 )
             row.status = new_status.value
+            db.flush()
+            db.refresh(row)
+            return row.to_record()
+
+    def project_product_state(
+        self,
+        *,
+        todo_id: str,
+        expected_status: TodoStatus,
+        new_status: TodoStatus,
+        pending_action_kind: str | None,
+        state_reason: str | None,
+    ) -> TodoRecord:
+        with self._transaction() as db:
+            row = self._require_todo(db, todo_id=todo_id, lock=True)
+            if row.status != expected_status.value:
+                raise TodoStateConflictError(
+                    f"Todo status is {row.status}; expected {expected_status.value}"
+                )
+            row.status = new_status.value
+            row.pending_action_kind = pending_action_kind
+            row.state_reason = state_reason
             db.flush()
             db.refresh(row)
             return row.to_record()

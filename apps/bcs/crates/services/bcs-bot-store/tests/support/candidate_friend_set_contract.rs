@@ -38,7 +38,7 @@ async fn register_bot(
                 ..Default::default()
             },
             "candidate-set-owner",
-            &format!("candidate-set-token-{bot_id}"),
+            &uuid::Uuid::new_v4().to_string(),
         )
         .await
         .expect("candidate contract registration"),
@@ -431,6 +431,18 @@ async fn verify_binding_edges(
     assert_eq!(searched.len(), 2);
 }
 
+/// Physical key constraints of the registration fixture, not of the friend-set query.
+pub struct CandidateKeys {
+    pub max_id_len: usize,
+    pub case_variants_can_coexist: bool,
+}
+
+// `bcs_bots.bot_uuid` is VARCHAR(256); case- and space-distinct IDs may coexist.
+pub const SQL_KEYS: CandidateKeys = CandidateKeys {
+    max_id_len: 256,
+    case_variants_can_coexist: true,
+};
+
 /// The shared viewer-visibility + friend-set contract. See
 /// `tests/conformance_bot_control_plane_repo.rs` for the store mounts.
 pub async fn verify(
@@ -438,7 +450,7 @@ pub async fn verify(
     bots: &dyn BotRepoPort,
     env: &str,
     prefix: &str,
-    longest_bot_id_len: usize,
+    keys: CandidateKeys,
 ) {
     let acting = format!("{prefix}-acting");
     register_bot(
@@ -489,7 +501,59 @@ pub async fn verify(
             .await;
     }
 
-    verify_binding_edges(repo, bots, env, prefix, &acting, longest_bot_id_len).await;
+    verify_binding_edges(repo, bots, env, prefix, &acting, keys.max_id_len).await;
+    verify_exact_identity_matching(repo, bots, env, prefix, &acting, keys).await;
+}
+
+/// SQL fixtures can store all three IDs. File-backed memory registers only the
+/// exact ID so case-insensitive filesystems still exercise negative lookups.
+async fn verify_exact_identity_matching(
+    repo: &dyn BotControlPlaneRepoPort,
+    bots: &dyn BotRepoPort,
+    env: &str,
+    prefix: &str,
+    acting: &str,
+    keys: CandidateKeys,
+) {
+    let exact = format!("{prefix}-identity-eXact");
+    let variants = [exact.clone(), exact.to_ascii_uppercase(), format!("{exact} ")];
+    let registered = if keys.case_variants_can_coexist { &variants[..] } else { &variants[..1] };
+    let name = format!("{prefix}-identity-marker");
+    for bot_id in registered {
+        register_bot(repo, bots, env, bot_id, &name, &name, "private", UserVisibility::Private).await;
+    }
+    let query = |friends: &HashSet<String>, offset: u64, limit: u64| {
+        list_query(
+            acting,
+            env,
+            &name,
+            BotCandidateVisibility::Collaboration,
+            ActorKind::Bot,
+            friends,
+            offset,
+            limit,
+        )
+    };
+
+    for id in &variants {
+        let (page, total) = list_page(repo, query(&HashSet::from([id.clone()]), 0, 10)).await;
+        let expected: Vec<_> = registered.iter().filter(|bot| *bot == id).cloned().collect();
+        assert_eq!(total, expected.len() as u64, "{prefix}: exact friend count for {id:?}");
+        assert_eq!(record_ids(&page), expected, "{prefix}: exact friend page for {id:?}");
+        assert!(page.iter().all(|record| record.is_friend));
+    }
+    let (beyond, total) = list_page(repo, query(&HashSet::from([exact]), 1, 10)).await;
+    assert_eq!(total, 1, "{prefix}: the exact total is stable across offsets");
+    assert!(beyond.is_empty());
+
+    let friends = variants.iter().cloned().collect();
+    let (page, total) = list_page(repo, query(&friends, 0, 10)).await;
+    assert_eq!(total, registered.len() as u64);
+    assert_eq!(page.len(), registered.len());
+    assert_eq!(
+        record_ids(&page).into_iter().collect::<HashSet<_>>(),
+        registered.iter().cloned().collect(),
+    );
 }
 
 /// Cross-viewer discovery/collaboration visibility pinned before paging.

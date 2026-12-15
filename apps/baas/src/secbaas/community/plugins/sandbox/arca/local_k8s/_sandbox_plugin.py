@@ -326,8 +326,8 @@ class LocalK8sArcaSandboxPlugin(ArcaSandboxPlugin):
             resource_spec
         )
 
-        volumes, volume_mounts = _volumes.build_volumes(
-            configmap_name, pvc_name, storage_id, mount_path, extra_mounts or []
+        volumes, volume_mounts, envs = _volumes.build_runtime_mounts(
+            configmap_name, pvc_name, storage_id, mount_path, extra_mounts or [], envs
         )
 
         def _apparmor_security_profile() -> dict:

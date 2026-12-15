@@ -4,6 +4,8 @@
 
 #[path = "../../../services/bcs-dist-gateway-store/tests/common/mod.rs"]
 mod common;
+#[path = "gateway/hops.rs"]
+mod hops;
 
 use async_trait::async_trait;
 use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig, parse_session};
@@ -351,12 +353,14 @@ async fn an_unknown_outcome_names_the_request_and_the_retry_completes() {
         }),
     );
     assert_eq!(
-        g.submit(&me(), message("msg-1", "hello")).await,
+        bcs_observability::with_trace_id(Some("first".into()), g.submit(&me(), message("msg-1", "hello"))).await,
         Err(GatewayError::OutcomeUnknown {
             request_id: RequestId("msg-1".into())
         })
     );
-    let receipt = g.submit(&me(), message("msg-1", "hello")).await.unwrap();
+    let receipt = bcs_observability::with_trace_id(Some("retry".into()),
+        gateway(&p).submit(&me(), message("msg-1", "hello"))).await.unwrap();
+    assert_eq!(hops::admitted(&p, &receipt).await.trace_id.as_deref(), Some("first"));
     assert_eq!(g.get_task(&me(), &grp(), &receipt.tid).await.unwrap().content.status, TaskStatus::Submitted);
 }
 
@@ -526,6 +530,7 @@ async fn wait_returns_the_current_view_at_its_timeout_or_when_coverage_never_com
     // bounded cover window ends and the stored view is returned.
     p.worker
         .append(&OutputEvent {
+            hop: Default::default(),
             id: eid(4, 1),
             tid: tid.clone(),
             body: OutputBody::Terminal {
@@ -556,7 +561,8 @@ async fn a_reply_is_admitted_and_its_wait_ignores_the_question_it_answers() {
     // The reply names no interaction: the single open one is answered.
     let mut answer = message("msg-2", "B");
     answer.task = Some(tid.clone());
-    let receipt = g.submit(&me(), answer.clone()).await.unwrap();
+    let receipt = bcs_observability::with_trace_id(Some("answer".into()), g.submit(&me(), answer.clone())).await.unwrap();
+    assert_eq!(hops::admitted(&p, &receipt).await.trace_id.as_deref(), Some("answer"));
     assert_eq!(receipt.tid, tid);
     assert_eq!(g.submit(&me(), answer).await.unwrap(), receipt);
 
@@ -568,6 +574,7 @@ async fn a_reply_is_admitted_and_its_wait_ignores_the_question_it_answers() {
             p.worker.append(&status_event(&tid.0, eid(8, 1), TaskStatus::Working)).await;
             p.worker
                 .append(&OutputEvent {
+                    hop: Default::default(),
                     id: eid(9, 1),
                     tid: tid.clone(),
                     body: OutputBody::Terminal {
@@ -627,7 +634,8 @@ async fn cancel_is_admitted_once_and_refused_for_a_finished_task() {
         request_id: RequestId("req-55".into()),
         reason: None,
     };
-    let receipt = g.cancel(&me(), request.clone()).await.unwrap();
+    let receipt = bcs_observability::with_trace_id(Some("stop".into()), g.cancel(&me(), request.clone())).await.unwrap();
+    assert_eq!(hops::admitted(&p, &receipt).await.trace_id.as_deref(), Some("stop"));
     assert_eq!(g.cancel(&me(), request.clone()).await.unwrap(), receipt);
     assert_eq!(g.cancel(&caller("pa-002"), request.clone()).await, Err(GatewayError::NotFound));
 

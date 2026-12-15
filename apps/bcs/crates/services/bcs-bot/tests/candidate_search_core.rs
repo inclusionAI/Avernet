@@ -4,10 +4,12 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use bcs_bot::{BotCandidateSearchCore, BotCore};
+use bcs_domain::edge_permission::EdgeGrant;
 use bcs_service_api::core::WorkerProfileCoreService;
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::{
     BotCandidateSearchCoreService, BotCandidateSearchMode, BotCandidateSearchQuery,
-    BotCandidateVisibility, BotCapabilities, BotRegistryCoreService, FriendCoreService,
+    BotCandidateVisibility, BotCapabilities, BotRegistryCoreService,
     ServiceError, ServiceResult, WorkerProfile, WorkerRecommendCommand, WorkerRecommendResult,
     WorkerRecommendation,
 };
@@ -78,45 +80,83 @@ impl WorkerProfileCoreService for RecordingWorkerProfiles {
 
 struct StaticFriends {
     friend_ids: HashSet<String>,
+    list_calls: AtomicUsize,
+    find_calls: Mutex<Vec<Vec<String>>>,
+    fail_find: bool,
 }
 
 impl StaticFriends {
     fn new(friend_ids: &[&str]) -> Self {
         Self {
             friend_ids: friend_ids.iter().map(|id| (*id).to_string()).collect(),
+            list_calls: AtomicUsize::new(0),
+            find_calls: Mutex::new(Vec::new()),
+            fail_find: false,
+        }
+    }
+
+    fn failing() -> Self {
+        Self {
+            friend_ids: HashSet::new(),
+            list_calls: AtomicUsize::new(0),
+            find_calls: Mutex::new(Vec::new()),
+            fail_find: true,
         }
     }
 }
 
+
 #[async_trait]
-impl FriendCoreService for StaticFriends {
-    async fn list_friends(&self, _bot_id: &str) -> Vec<String> {
-        self.friend_ids.iter().cloned().collect()
+impl EdgeGrantRepoPort for StaticFriends {
+    async fn list_active_grants(&self, _: &str, _: &str, _: &str) -> Vec<EdgeGrant> {
+        Vec::new()
     }
 
-    async fn are_friends(&self, _bot_a: &str, bot_b: &str) -> bool {
-        self.friend_ids.contains(bot_b)
+    async fn is_authorized(&self, _: &str, _: &str, _: &str) -> bool {
+        false
     }
 
-    async fn are_all_friends(&self, _bot_id: &str, others: &[String]) -> ServiceResult<()> {
-        let missing: Vec<String> = others
-            .iter()
-            .filter(|id| !self.friend_ids.contains(id.as_str()))
-            .cloned()
-            .collect();
-        if missing.is_empty() {
-            Ok(())
-        } else {
-            Err(ServiceError::NotFriends(missing))
+    async fn find_friend_peers(
+        &self,
+        _actor: &str,
+        _env: &str,
+        peer_ids: &[String],
+    ) -> ServiceResult<HashSet<String>> {
+        self.find_calls.lock().unwrap().push(peer_ids.to_vec());
+        if self.fail_find {
+            return Err(ServiceError::InternalError("edge candidate read failed".into()));
         }
+        Ok(peer_ids
+            .iter()
+            .filter(|peer| self.friend_ids.contains(peer.as_str()))
+            .cloned()
+            .collect())
     }
 
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
+    async fn list_friends(&self, _actor: &str, _env: &str) -> ServiceResult<Vec<String>> {
+        self.list_calls.fetch_add(1, Ordering::SeqCst);
+        Ok(self.friend_ids.iter().cloned().collect())
+    }
+
+    async fn list_friends_paginated(
+        &self,
+        _: &str,
+        _: &str,
+        _: bcs_service_api::port::repo::edge_grant::FriendListQuery,
+    ) -> ServiceResult<bcs_service_api::port::repo::edge_grant::FriendIdsPage> {
+        unreachable!("candidate search must not request a full friend page")
+    }
+
+    async fn insert_grant(&self, _: EdgeGrant) -> ServiceResult<u64> {
+        Ok(1)
+    }
+
+    async fn revoke_grant(&self, _: u64, _: &str) -> ServiceResult<()> {
         Ok(())
     }
 
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Ok(0)
+    async fn get_default_profile_id(&self, _: &str, _: &str) -> Option<u64> {
+        None
     }
 }
 
@@ -193,10 +233,12 @@ async fn empty_query_skips_recommendation_and_profile_lookup_for_both_entry_poin
 
     let result = service
         .search_candidates(query("   ", BotCandidateVisibility::Discovery, 10))
-        .await;
+        .await
+        .expect("candidate search succeeds");
     let legacy = service
         .search_candidates_for_legacy(query("", BotCandidateVisibility::Discovery, 10))
-        .await;
+        .await
+        .expect("candidate search succeeds");
 
     assert_eq!(result.mode, BotCandidateSearchMode::EmptyQuery);
     assert!(result.hits.is_empty());
@@ -255,7 +297,8 @@ async fn semantic_discovery_preserves_order_filters_actors_and_enriches_hits() {
             BotCandidateVisibility::Discovery,
             7,
         ))
-        .await;
+        .await
+        .expect("candidate search succeeds");
 
     assert_eq!(result.mode, BotCandidateSearchMode::Semantic);
     assert_eq!(
@@ -330,7 +373,8 @@ async fn semantic_collaboration_includes_public_and_non_public_friends_only() {
             BotCandidateVisibility::Collaboration,
             20,
         ))
-        .await;
+        .await
+        .expect("candidate search succeeds");
 
     assert_eq!(result.mode, BotCandidateSearchMode::Semantic);
     assert_eq!(
@@ -361,10 +405,12 @@ async fn recommendation_failure_falls_back_to_trimmed_case_insensitive_name_sear
 
     let result = service
         .search_candidates(query("  responder ", BotCandidateVisibility::Discovery, 10))
-        .await;
+        .await
+        .expect("candidate search succeeds");
     let legacy = service
         .search_candidates_for_legacy(query("  responder ", BotCandidateVisibility::Discovery, 10))
-        .await;
+        .await
+        .expect("candidate search succeeds");
 
     assert_eq!(result.mode, BotCandidateSearchMode::NameFallback);
     assert_eq!(result.hits.len(), 1);
@@ -389,7 +435,8 @@ async fn empty_recommendations_fall_back_and_preserve_raw_response_for_legacy() 
 
     let legacy = service
         .search_candidates_for_legacy(query("search", BotCandidateVisibility::Discovery, 10))
-        .await;
+        .await
+        .expect("candidate search succeeds");
 
     assert_eq!(legacy.result.mode, BotCandidateSearchMode::NameFallback);
     assert_eq!(legacy.result.hits[0].bot.bot_uuid, "match");
@@ -419,7 +466,8 @@ async fn entirely_filtered_recommendations_fall_back_and_preserve_raw_response_f
 
     let legacy = service
         .search_candidates_for_legacy(query("search", BotCandidateVisibility::Discovery, 10))
-        .await;
+        .await
+        .expect("candidate search succeeds");
 
     assert_eq!(legacy.result.mode, BotCandidateSearchMode::NameFallback);
     assert_eq!(
@@ -451,7 +499,8 @@ async fn profile_lookup_failure_keeps_semantic_hits_with_empty_tags() {
 
     let legacy = service
         .search_candidates_for_legacy(query("candidate", BotCandidateVisibility::Discovery, 10))
-        .await;
+        .await
+        .expect("candidate search succeeds");
 
     assert_eq!(legacy.result.mode, BotCandidateSearchMode::Semantic);
     assert_eq!(legacy.result.hits.len(), 1);
@@ -462,4 +511,83 @@ async fn profile_lookup_failure_keeps_semantic_hits_with_empty_tags() {
         Some("semantic profile")
     );
     assert_eq!(legacy.recommend_response, Some(raw));
+}
+
+#[tokio::test]
+async fn edge_only_semantic_recommendations_read_only_recommended_candidate_ids() {
+    let registry = Arc::new(BotCore::memory());
+    register_bot(&registry, "acting", "Acting", "public").await;
+    register_bot(&registry, "protected-peer", "Protected", "protected").await;
+    register_bot(&registry, "public-peer", "Public", "public").await;
+    let profiles = Arc::new(RecordingWorkerProfiles::new(
+        semantic_result(
+            vec![
+                recommendation("protected-peer", 0.9, None),
+                recommendation("public-peer", 0.8, None),
+            ],
+            serde_json::json!({"source": "edge-only"}),
+        ),
+        ProfileOutcome::Success(Vec::new()),
+    ));
+    let friends = Arc::new(StaticFriends::new(&["protected-peer"]));
+    let service = core(registry, friends.clone(), profiles, 0.0);
+
+    let recommend = service
+        .search_candidates_for_legacy(query("collaborate", BotCandidateVisibility::Collaboration, 10))
+        .await
+        .expect("candidate search succeeds");
+    assert!(recommend.result.hits.iter().any(|hit| {
+        hit.bot.bot_uuid == "protected-peer" && hit.is_friend
+    }));
+    assert_eq!(friends.list_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        friends.find_calls.lock().unwrap().as_slice(),
+        &[vec!["protected-peer".to_string(), "public-peer".to_string()]]
+    );
+}
+
+#[tokio::test]
+async fn edge_only_name_fallback_does_not_read_the_full_friend_list() {
+    let registry = Arc::new(BotCore::memory());
+    register_bot(&registry, "acting", "Acting", "public").await;
+    register_bot(&registry, "public-match", "Edge Match", "public").await;
+    let profiles = Arc::new(RecordingWorkerProfiles::new(
+        semantic_result(Vec::new(), serde_json::Value::Null),
+        ProfileOutcome::Success(Vec::new()),
+    ));
+    let friends = Arc::new(StaticFriends::new(&["protected-match"]));
+    let service = core(registry, friends.clone(), profiles, 0.0);
+
+    let result = service
+        .search_candidates(query("edge", BotCandidateVisibility::Collaboration, 10))
+        .await
+        .expect("candidate search succeeds");
+    assert_eq!(result.mode, BotCandidateSearchMode::NameFallback);
+    assert_eq!(result.hits.len(), 1);
+    assert_eq!(result.hits[0].bot.bot_uuid, "public-match");
+    assert_eq!(friends.list_calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn edge_only_candidate_read_failure_does_not_return_partial_recommendations() {
+    let registry = Arc::new(BotCore::memory());
+    register_bot(&registry, "acting", "Acting", "public").await;
+    register_bot(&registry, "public-peer", "Public", "public").await;
+    let profiles = Arc::new(RecordingWorkerProfiles::new(
+        semantic_result(
+            vec![recommendation("public-peer", 0.8, None)],
+            serde_json::Value::Null,
+        ),
+        ProfileOutcome::Success(Vec::new()),
+    ));
+    let service = core(registry, Arc::new(StaticFriends::failing()), profiles, 0.0);
+
+    let error = service
+        .search_candidates(query("edge", BotCandidateVisibility::Discovery, 10))
+        .await
+        .expect_err("edge read failure propagates");
+    assert!(matches!(
+        error,
+        ServiceError::InternalError(message) if message == "edge candidate read failed"
+    ));
 }

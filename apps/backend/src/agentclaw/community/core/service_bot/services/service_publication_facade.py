@@ -9,6 +9,8 @@ service.  That relation check is the IDOR boundary for publication identifiers.
 
 from __future__ import annotations
 
+from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import project_failure
+
 import copy
 import json
 from collections.abc import Iterable
@@ -269,17 +271,13 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             action, target = "restart_publish", "running"
         else:
             action, target = "publish_staging", "prestable"
+        failure = project_failure(record)
         return {
             "action": action,
             "target": target,
             "status": "failed" if status == PublishStatus.FAILED.value else "running",
-            # Raw BaaS/device failures may contain credentials, internal hosts or
-            # stack traces. Public callers get a stable message and use logs for detail.
-            "error_message": (
-                "Deployment failed; inspect Bot logs for details."
-                if status == PublishStatus.FAILED.value
-                else None
-            ),
+            "error_message": failure.message if failure else None,
+            "failure": failure.model_dump(mode="json") if failure else None,
             "started_at": record.gmt_modified,
             "finished_at": (
                 record.gmt_modified if status == PublishStatus.FAILED.value else None
@@ -794,6 +792,18 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
         if result.get("ext"):
             acknowledgement["ext"] = result["ext"]
         return acknowledgement
+
+    def retry_failed_devices(
+        self, bot_id: str, publication_id: int, *, actor_id: str,
+        owner_id: str, max_manual_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Retry the authorized publication's existing workflow, using the caller identity."""
+        _, publication, _ = self._resolve_publication(
+            bot_id, publication_id, actor_id=actor_id, owner_id=owner_id,
+        )
+        return self._flow_service.retry_failed_devices(
+            publication.id, operator=actor_id, max_manual_retries=max_manual_retries,
+        )
 
     def get_publish_progress(
         self,

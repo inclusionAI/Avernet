@@ -33,7 +33,7 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
 from agentclaw.community.core.task.todos.errors import TodoStateConflictError
-from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.notification_models import (
     TodoNotificationEvent,
     TodoNotificationPublishResult,
@@ -53,6 +53,7 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 from agentclaw.community.core.task.todos.product_state_sync_models import (
     TodoProductStateSyncResult,
 )
+from agentclaw.community.core.task.todos.stage_models import TodoPendingActionKind
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
     parse_product_rollouts,
 )
@@ -173,6 +174,8 @@ class TodoProductStateSyncService:
     ) -> tuple[int, TodoNotificationPublishStatus | None]:
         if todo.product_collet_id is None:
             return 0, None
+        if todo.mode is TodoMode.PLATFORM_AUTO:
+            return await self._sync_dsl(todo, now)
         runtime = await self._query_runtime(todo)
         runtime_stage, target_status = _runtime_fact(runtime.current.stages)
         if runtime_stage is None or target_status is None:
@@ -209,14 +212,25 @@ class TodoProductStateSyncService:
                             return await self._persist_running_after_automation(todo)
                 target_status = TodoStatus.PENDING_ACTION
 
+        pending_action_kind, state_reason = await self._projected_reason(
+            todo=todo,
+            runtime_stage=runtime_stage,
+        )
+        needs_projection = (
+            target_status is not todo.status
+            or pending_action_kind != todo.pending_action_kind
+            or state_reason != todo.state_reason
+        )
         transitioned = 0
-        if target_status is not todo.status:
+        if needs_projection:
             try:
                 await asyncio.to_thread(
-                    self._todos.transition_status,
+                    self._todos.project_product_state,
                     todo_id=todo.todo_id,
                     expected_status=todo.status,
                     new_status=target_status,
+                    pending_action_kind=pending_action_kind,
+                    state_reason=state_reason,
                 )
                 transitioned = 1
             except TodoStateConflictError:
@@ -224,7 +238,11 @@ class TodoProductStateSyncService:
                     self._todos.get_todo,
                     todo_id=todo.todo_id,
                 )
-                if current.status is not target_status:
+                if (
+                    current.status is not target_status
+                    or current.pending_action_kind != pending_action_kind
+                    or current.state_reason != state_reason
+                ):
                     return 0, None
 
         if target_status is TodoStatus.IN_PROGRESS:
@@ -241,29 +259,102 @@ class TodoProductStateSyncService:
         )
         return transitioned, delivered
 
+    async def _projected_reason(
+        self,
+        *,
+        todo: TodoRecord,
+        runtime_stage: StageRollout,
+    ) -> tuple[str | None, str | None]:
+        clarification_kind = TodoPendingActionKind.REQUIREMENT_CONFIRMATION.value
+        if runtime_stage.status is StatusEnum.REVIEWING:
+            actor_id = todo.owner_id or todo.created_by
+            with actor_context_scope(
+                ActorContext(
+                    actor=PrincipalRef("human", actor_id),
+                    source="todo_product_state_sync",
+                )
+            ):
+                clarification = (
+                    await self._product_profiles.query_open_clarification(
+                        runtime_stage.stage_rollout_id
+                    )
+                )
+            if clarification is not None:
+                return clarification_kind, "需求确认中"
+        if todo.pending_action_kind == clarification_kind:
+            return None, None
+        return todo.pending_action_kind, todo.state_reason
+
+    async def _sync_dsl(self, todo, now):
+        from agentclaw.community.core.task.todos.services.todo_dsl_projection import (
+            dsl_todo_status,
+        )
+
+        with actor_context_scope(
+            ActorContext(
+                PrincipalRef("human", todo.owner_id or todo.created_by),
+                "todo_product_state_sync",
+            )
+        ):
+            raw = await self._product_profiles.query_collet_rollout(
+                todo.product_collet_id, False
+            )
+        target = dsl_todo_status(raw)
+        if target is None:
+            return 0, None
+        transitioned = 0
+        if target is not todo.status:
+            await asyncio.to_thread(
+                self._todos.transition_status,
+                todo_id=todo.todo_id,
+                expected_status=todo.status,
+                new_status=target,
+            )
+            transitioned = 1
+        if target in {TodoStatus.IN_PROGRESS, TodoStatus.CANCELLED}:
+            return transitioned, None
+        kind = {
+            TodoStatus.COMPLETED: TodoNotificationType.TODO_COMPLETED,
+            TodoStatus.PENDING_ACTION: TodoNotificationType.HUMAN_ACTION_REQUIRED,
+            TodoStatus.INTERRUPTED: TodoNotificationType.EXECUTION_INTERRUPTED,
+        }[target]
+        revision = getattr(raw, "revision", None)
+        action = f"dsl:{target.value}"
+        event = TodoNotificationEvent(
+            build_todo_notification_delivery_key(
+                todo_id=todo.todo_id,
+                notification_type=kind,
+                rollout_revision=revision,
+                stage_rollout_id=None,
+                action_version=action,
+            ),
+            kind,
+            todo.todo_id,
+            str(todo.space_id),
+            todo.owner_id or todo.created_by,
+            todo.title,
+            f"平台代理任务状态：{target.value}",
+            None,
+            None,
+            revision,
+            action,
+            now,
+        )
+        result = await asyncio.to_thread(self._notifications.publish, event)
+        return transitioned, result.status
+
     async def _gate_failure_action(
         self, todo: TodoRecord, stage_code: str
     ) -> BotTeamGateFailureAction:
         if not todo.template_id or not todo.template_version_id:
             return BotTeamGateFailureAction.HUMAN_INTERVENTION
-        actor_id = todo.owner_id or todo.created_by
         try:
-            detail = await asyncio.to_thread(
-                self._bot_teams.get_bot_team,
+            revision = await asyncio.to_thread(
+                self._bot_teams.get_pinned_bot_team_revision,
                 bot_team_id=todo.template_id,
-                actor_id=actor_id,
+                bot_team_revision_id=todo.template_version_id,
             )
         except Exception:  # noqa: BLE001 - missing policy must fail closed
-            return BotTeamGateFailureAction.HUMAN_INTERVENTION
-        revision = next(
-            (
-                item
-                for item in detail.revisions
-                if item.bot_team_revision_id == todo.template_version_id
-            ),
-            None,
-        )
-        if revision is None:
             return BotTeamGateFailureAction.HUMAN_INTERVENTION
         node = next((item for item in revision.nodes if item.code == stage_code), None)
         return (
@@ -402,6 +493,7 @@ def _runtime_fact(
                 StatusEnum.RUN_FINISHED,
                 StatusEnum.REVIEWING,
                 StatusEnum.ACCEPTANCE_FAILED,
+                StatusEnum.RUN_BLOCKED,
             }
         ),
         None,
@@ -430,7 +522,11 @@ def _notification_type(stage: StageRollout) -> TodoNotificationType:
         return TodoNotificationType.EXECUTION_INTERRUPTED
     if stage.status is StatusEnum.ACCEPTANCE_FAILED:
         return TodoNotificationType.VERIFICATION_REQUIRED
-    if stage.status in {StatusEnum.RUN_FINISHED, StatusEnum.REVIEWING}:
+    if stage.status in {
+        StatusEnum.RUN_FINISHED,
+        StatusEnum.REVIEWING,
+        StatusEnum.RUN_BLOCKED,
+    }:
         return TodoNotificationType.HUMAN_ACTION_REQUIRED
     return TodoNotificationType.TODO_COMPLETED
 

@@ -14,6 +14,7 @@ async fn working(f: &Fixture) -> PublishCommittedWorking {
     snapshot.source_commit = CommitSeq(3);
     snapshot.content.status = TaskStatus::Working;
     let event = OutputEvent {
+        hop: HopMetadata::new(1100, Some("trace-a".into())),
         tid: snapshot.tid.clone(),
         id: event_id(3, 1),
         body: OutputBody::Status {
@@ -235,6 +236,7 @@ async fn terminal_requests(
         panic!("initial save")
     };
     let event = OutputEvent {
+        hop: Default::default(),
         id: event_id(5, 2),
         tid: snapshot.tid.clone(),
         body: OutputBody::Terminal {
@@ -249,6 +251,7 @@ async fn terminal_requests(
     let previous = Some(r.event.id);
     let events = vec![
         OutputEvent {
+            hop: Default::default(),
             id: event_id(5, 1),
             tid: r.event.tid.clone(),
             body: r.event.body.clone(),

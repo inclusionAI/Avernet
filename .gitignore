@@ -44,6 +44,8 @@ apps/bcs/logs/
 
 # Databases
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 
 # Environment and secrets

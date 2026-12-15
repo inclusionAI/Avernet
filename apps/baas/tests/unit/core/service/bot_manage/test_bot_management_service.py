@@ -4848,7 +4848,9 @@ class TestUpdateBotConfigMerges:
                 request_id="test-request-id-12345678901234567890",
             )
 
-            publish_config = mock_publish_service.create_publish.call_args.kwargs["config"]
+            publish_config = mock_publish_service.create_publish.call_args.kwargs[
+                "config"
+            ]
             assert publish_config.publish_stage == "online"
 
     @pytest.mark.asyncio

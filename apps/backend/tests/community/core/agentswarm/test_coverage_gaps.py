@@ -1017,7 +1017,12 @@ class TestSwarmHandlerEdges:
         assert stored.termination_reason == dm.TerminationReason.CANCELLED
         assert stored.ended_at is not None
 
-    def test_wait_any_mode_resumes_once_one_ref_satisfied(self, db):
+    def test_wait_any_mode_resumes_once_one_ref_satisfied(self, db, monkeypatch):
+        from agentclaw.community.core.agentswarm.runtime.handler import impl as handler_mod
+
+        # Exercise the ANY predicate, not wall-clock scheduling speed. Only
+        # the handler budget clock is frozen; the outer timeout stays real.
+        monkeypatch.setattr(handler_mod, "time", types.SimpleNamespace(monotonic=lambda: 0.0))
         script = [
             _wait_decision("a1", "ghost", mode="any"),
             _finish_decision("done via any-wait"),
@@ -1043,9 +1048,9 @@ class TestSwarmHandlerEdges:
         ))
         _spin_ref(repos, run)
 
-        outcome = asyncio.run(handler.handle_slice(
+        outcome = asyncio.run(asyncio.wait_for(handler.handle_slice(
             run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
-        ))
+        ), timeout=30.0))
         assert outcome == "complete"
         stored = repos["run"].get(run.run_id, TENANT)
         assert stored.status is dm.RunStatus.COMPLETED

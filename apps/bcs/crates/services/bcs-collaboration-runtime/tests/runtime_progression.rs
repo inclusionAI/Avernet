@@ -65,7 +65,7 @@ use bcs_session::{SessionManagementServiceImpl, SessionManagementWithRuntimeClea
 
 use bcs_session_store::MemorySessionRepo;
 
-use bcs_test_support::{NoopBotRegistryCoreService, NoopFriendCoreService};
+use bcs_test_support::{NoopBotRegistryCoreService, NoopEdgeGrantRepo};
 
 use serde_json::{Value, json};
 

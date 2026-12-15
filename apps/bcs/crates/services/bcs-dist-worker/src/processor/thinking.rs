@@ -106,6 +106,7 @@ impl WorkerProcessor {
             vec![EffectKind::AppendEvents {
                 previous: base.last_event_id,
                 events: vec![OutputEvent {
+                    hop: HopMetadata::new((self.ports.now)().0, dispatch.view.spec.hop.trace_id),
                     tid: metadata.tid.clone(),
                     id,
                     body: OutputBody::Artifact {

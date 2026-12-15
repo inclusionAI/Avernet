@@ -25,6 +25,13 @@ const failure = (status: number, code?: string) => Object.assign(new Error('priv
   status, data: { error: { code, details: ['private validation detail'] } },
 });
 const pending = () => useRsiPanelStore.getState().attempts[rsiScopeKey(scope)];
+Element.prototype.scrollIntoView ??= () => undefined;
+
+async function choose(label: string, option: string) {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: label }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
 async function openPanel() {
   const view = render(<RsiPanel scope={scope} enabled />);
   await waitFor(() => expect(screen.getByRole('button', { name: /启动RSI任务|重试同一次提交/ })
@@ -128,8 +135,8 @@ test('backend draft chooses both registered versions without offering promotion'
   jest.mocked(api.listRsiEvaluators).mockResolvedValue({ evaluators: [{ id: 'examples/e', version: '1', gene: 'persona' }] });
   jest.mocked(api.listRsiStrategies).mockResolvedValue({ strategies: [{ id: 'examples/s', version: '1', enabled: false, conformance: 'pending', needs: {}, params_schema: {} }] });
   await openPanel();
-  fireEvent.change(screen.getByLabelText('策略版本'), { target: { value: 'examples/s@1' } });
-  fireEvent.change(screen.getByLabelText('评测版本'), { target: { value: 'examples/e@1' } });
+  await choose('策略版本', 'examples/s@1');
+  await choose('评测版本', 'examples/e@1');
   fireEvent.click(screen.getByRole('button', { name: '新增手动绑定示例' }));
   const field = screen.getByLabelText('绑定配置（完整 JSON 数组）') as HTMLTextAreaElement;
   expect(JSON.parse(field.value)[1]).toMatchObject({ strategy: 'examples/s@1', evaluator: 'examples/e@1', verification_profile: 'persona-heading-smoke@1' });
@@ -141,8 +148,8 @@ test('meeting template requires an explicit spend ceiling and scopes the candida
   jest.mocked(api.listRsiEvaluators).mockResolvedValue({ evaluators: [{ id: 'examples/meeting-ifeval', version: '1.0.0', gene: 'skills' }] });
   jest.mocked(api.listRsiStrategies).mockResolvedValue({ strategies: [{ id: 'examples/meeting-llm', version: '1.0.0', enabled: false, conformance: 'pending', needs: {}, params_schema: {} }] });
   await openPanel();
-  fireEvent.change(screen.getByLabelText('策略版本'), { target: { value: 'examples/meeting-llm@1.0.0' } });
-  fireEvent.change(screen.getByLabelText('评测版本'), { target: { value: 'examples/meeting-ifeval@1.0.0' } });
+  await choose('策略版本', 'examples/meeting-llm@1.0.0');
+  await choose('评测版本', 'examples/meeting-ifeval@1.0.0');
   const add = screen.getByRole('button', { name: '新增手动绑定示例' });
   expect(add.hasAttribute('disabled')).toBe(true);
   fireEvent.change(screen.getByLabelText('本次会议策略预算上限（USD）'), { target: { value: '0.34' } });
@@ -152,5 +159,7 @@ test('meeting template requires an explicit spend ceiling and scopes the candida
   expect(drafts[1]).toMatchObject({ verification_profile: 'eval-only/meeting-ifeval-mini@1', allowed_genes: ['skills/meeting-actions-local/SKILL.md'], budget: { max_usd: 0.34, max_rollouts: 16 } });
   jest.mocked(api.putRsiBindings).mockResolvedValue({ bindings: drafts, etag: 'new', state: 'draft' });
   fireEvent.click(screen.getByRole('button', { name: '保存配置' }));
-  await waitFor(() => expect((screen.getByLabelText('运行绑定') as HTMLSelectElement).value).toBe(drafts[1].id));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '运行绑定' }).textContent).toContain(drafts[1].id));
+  await choose('运行绑定', '请选择已保存的绑定');
+  expect(screen.getByRole('button', { name: '启动RSI任务' }).hasAttribute('disabled')).toBe(true);
 });

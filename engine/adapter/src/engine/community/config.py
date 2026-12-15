@@ -44,6 +44,9 @@ DEFAULT_MAX_CONNECTIONS = 0
 #: Engine-owned market CLI runtime. The bootloader adds this bin to PATH.
 ACLI_INSTALL_DIR = "/opt/agentclaw/bin"
 ACLI_LEGACY_INSTALL_DIR = "/home/admin/.agentclaw/bin"
+ACLI_DEFAULT_BIN_DIR = os.getenv("ACLI_DEFAULT_BIN_DIR") or "/opt/agentclaw-default/bin"
+# Executable aliases from the public CLI capabilities catalog.
+ACLI_DEFAULT_CLI_ALIASES = {"di": "deepinsight-cli"}
 ACLI_BOT_DATA_ROOTS = (Path("/opt/nfs/bot-data"), Path("/home/admin/nfs/bot-data"))
 
 
@@ -601,6 +604,28 @@ def load_file_count_roots(engine: str) -> tuple[Path, tuple[Path, ...]]:
         root = workspace_root().parent
         return root, (root, root.parent / "openclawExt")
     raise FileCountError("unsupported")
+
+
+def load_file_count_local_skill_roots(engine: str) -> tuple[Path, ...]:
+    """Resolve exact local content stores and their legacy bridge from the layout owner."""
+    from engine.community.core.skills.layout_planner import (
+        LAYOUT_CONTRACT_VERSION, LayoutIdentity, RuntimeLayoutContext,
+        resolve_filesystem_skill_layout,
+    )
+    from engine.community.kernel.file_count import FileCountError
+
+    if engine == "claude_code":
+        layout = _claude_code_file_layout(Path.home())
+    elif engine == "openclaw":
+        from engine.community.plugin_api.workspace_root import workspace_root
+
+        layout = resolve_filesystem_skill_layout(
+            LayoutIdentity(engine_type=engine, layout_contract_version=LAYOUT_CONTRACT_VERSION),
+            RuntimeLayoutContext(home=Path.home(), openclaw_root=workspace_root().parent),
+        )
+    else:
+        raise FileCountError("unsupported")
+    return tuple(dict.fromkeys((layout.legacy_local, layout.pool_local, layout.local_bridge)))
 
 
 def get_local_base_url() -> str:

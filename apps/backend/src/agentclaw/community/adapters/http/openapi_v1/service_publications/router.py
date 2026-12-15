@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 from time import monotonic
 
-from fastapi import APIRouter, Path, Query, Request
+from fastapi import APIRouter, Body, Path, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
@@ -35,12 +35,16 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.adapters.http.openapi_v1.response_envelope import trace_id
 from agentclaw.community.adapters.http.openapi_v1.responses import error_response_for, mapped_error_response
 from agentclaw.community.core.service_bot.errors import ServicePublicationStaleVersionError
+from agentclaw.community.core.service_bot.baas_service_errors import BaasDeviceRetryError
+from agentclaw.community.core.service_bot.services.publish_exceptions import PublishNotFoundError
+from agentclaw.community.core.service_bot.services.publish_flow.errors import PublishFlowServiceError
 from agentclaw.community.di import Injected
 
 from .schemas import (
     EditLock,
     EditLockRelease,
     LifecycleAdvanceRequest,
+    LifecycleDeviceRetryRequest,
     LifecycleRestartRequest,
     LifecycleResetToDraftRequest,
     ServiceBotConfig,
@@ -114,6 +118,66 @@ async def upgrade_publication(
         owner_id=owner_id,
     )
     return envelope(ServicePublication.model_validate(result), request)
+
+
+@router.post(
+    "/{publication_id}/devices/retry-failed", response_model=Envelope[dict[str, Any]],
+    responses={409: {"model": Envelope[dict[str, Any]],
+                     "description": "Retry refused, or accepted by BaaS but Backend coordination failed; data retains accepted devices."}},
+)
+@envelope_errors
+async def retry_failed_publication_devices(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    body: LifecycleDeviceRetryRequest | None = Body(default=None),
+    facade: ServicePublicationFacadeProtocol = Injected(ServicePublicationFacadeProtocol),
+) -> Envelope[dict[str, Any]]:
+    """Retry failed devices of the exact publication without creating another workflow."""
+    logger = get_logger()
+    started = monotonic()
+    budget = body.max_manual_retries if body is not None else 3
+    fields = {
+        "system": "backend", "direction": "inbound", "operation": "retry_failed_devices",
+        "method": "POST", "route": "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed",
+        "trace_id": trace_id(request), "actor_id": actor_id, "bot_id": bot_id,
+        "entity_id": owner_id, "publication_id": publication_id, "max_manual_retries": budget,
+    }
+    logger.info("service_publication.device_retry.request fields=%s", fields)
+    try:
+        result = await run_in_threadpool(
+            facade.retry_failed_devices, bot_id, publication_id,
+            actor_id=actor_id, owner_id=owner_id, max_manual_retries=budget,
+        )
+    except (PublishNotFoundError, PublishFlowServiceError, BaasDeviceRetryError) as exc:
+        status = (exc.status_code if isinstance(exc, BaasDeviceRetryError)
+                  else 404 if isinstance(exc, PublishNotFoundError) else 409)
+        message = "Not found" if status == 404 else "Publish retry refused" if status == 409 else "Publish service error"
+        logger.warning(
+            "service_publication.device_retry.failed fields=%s error_type=%s status=%s error=%s elapsed_ms=%.3f",
+            fields, type(exc).__name__, status, message, (monotonic() - started) * 1000,
+        )
+        return error_response_for(status, message, request)
+    except Exception as exc:
+        response = mapped_error_response(exc, request)
+        logger.warning(
+            "service_publication.device_retry.failed fields=%s error_type=%s status=%s elapsed_ms=%.3f",
+            fields, type(exc).__name__, response.status_code if response is not None else 500,
+            (monotonic() - started) * 1000,
+        )
+        raise
+    status = 409 if result.get("coordination_status") == "failed" else 200
+    logger.info(
+        "service_publication.device_retry.response fields=%s status=%s response=%s elapsed_ms=%.3f",
+        fields, status, result, (monotonic() - started) * 1000,
+    )
+    if status == 409:
+        return error_response_for(
+            409, "BaaS accepted device retries; Backend coordination failed", request, data=result,
+        )
+    return envelope(result, request)
 
 
 @router.get(

@@ -55,6 +55,43 @@ retry/error path. Explicit `BOT_NOT_FOUND`/`DEVICE_NOT_FOUND` during UPDATE reta
 the existing recreation fallback. Issuing UPDATE does not declare publication
 success; the existing workflow progress and callback results remain authoritative.
 
+## Retry failed devices of an existing workflow
+
+`POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed`
+addresses the Backend publication ID. It uses the existing OpenAPI principal,
+MEMBER, application grant and edit-lock checks, then verifies the publication's
+Bot and environment ownership. The optional body accepts only
+`max_manual_retries` (default 3, integer 1–10); the operator comes from the
+verified actor identity and the BaaS tenant from configuration. The budget is a
+per-device total ceiling, not an extra retry count.
+
+The application service resolves the failed verify/online release or restart
+workflow and calls BaaS once. It returns `publication_id`, `baas_publish_id` and
+the BaaS requested/accepted/skipped summary. Accepted devices remain on the same
+workflow; successful devices are retained. Build failures and unidentifiable
+workflows conflict. The existing whole-flow `/retry` behavior is unchanged.
+
+Only a nonempty accepted set restores the pre-failure publication wait state and
+enqueues its existing durable poll. An attempt-scoped `device_retry` ext marker
+tracks the exact workflow, accepted devices/manual retry counts and a fixed
+24-hour deadline. BaaS can retain aggregate FAILED while those accepted devices
+are PROCESSING; that narrow window is reported as PROCESSING to the existing
+poller. Success uses the existing binding/lifecycle convergence and restores the
+matching failed operation ledger outcome; failure or expiry clears the marker.
+
+`coordination_status` is `pending`, `not_required` (zero accepted), or `failed`.
+If BaaS accepted retries but Backend CAS/enqueue failed, the response retains the
+accepted device summary and reports the coordination failure with HTTP 409 /
+OpenAPI code 409000. A coordinated request uses HTTP 200 / code 200000. The
+response does not roll back BaaS acceptance and must not trigger an automatic
+repeat POST.
+
+Boundary diagnostics use `service_publication.device_retry.request/response/
+failed`, `baas.device_retry.request/success/failure`, and
+`service_bot.device_retry.reconcile/wait`, with publication/workflow IDs, actor,
+budget, results, outcome/status and duration; headers and arbitrary upstream
+fields are excluded.
+
 ## Reset a failed publication
 
 The OpenAPI lifecycle reset resolves an explicit entity and positive integer
@@ -80,6 +117,39 @@ copy or unsupported exchange leaves the previous CLI directory in place.
 The Engine Adapter and Bootloader own the snapshot format and checksum
 validation. Verify, Online and Caller use the same versioned migration path
 for Engine-owned restoration. See the [CLI Phase 1 spec](../../../../../../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md).
+
+## Publication failure visibility
+
+Build and staging/online issuance failures, and terminal BaaS instance failures,
+write a bounded safe `ext.failure` snapshot in the existing status/ext CAS.
+Legacy internal `error_message` remains diagnostic state; it is not a safe UI
+message. `PublishFlowResult.failure` and public `ServiceDeployment.failure`
+share the publication-owned schema. `/sync` describes the stored record without
+provider I/O. Legacy lists retain the snapshot in `publish.ext.failure`.
+
+The mapper returns fixed category messages, never provider stdout/stderr or raw
+exception text. In-flight CLI installation/removal maps to
+`SERVICE_ARTIFACT_CLI_DELIVERY_IN_PROGRESS`; unrecognized typed build errors fall
+back to the contextual build/deployment category rather than failing the mapper. Per-instance `execution` distinguishes positively observed hook
+execution, records never processed after an earlier batch failed, and unknown
+execution. Synthetic negative exit codes are not presented as script exits.
+`failed_count` counts BaaS failed records, including explicitly never-processed
+records; it must not be described as the count of instances that executed.
+Instance detail is limited to twenty records without changing that total.
+
+Projection checks the failure action/stage and any workflow identifier against
+the current record. Retry and normal success transitions clear the current snapshot
+with their existing atomic update; stable restart-success reads do not delete
+a freshly read snapshot that may belong to a newer failed workflow; draft/success/historical publication states
+do not display a stale deployment failure. Historical failures without a valid
+snapshot receive contextual fixed guidance rather than raw `error_message`.
+
+Engine-owned coding restart preflight failures are a distinct existing contract:
+the serving publication remains `success`/`validating`, public `deployment` stays
+null, and `ext.aicoding.restart` carries its safe operation result. The legacy
+restart/status response additionally exposes a safe failure for that exact
+engine-owned operation, without reading the previous BaaS workflow or mutating
+its lifecycle. A later running operation no longer projects the old failure.
 
 ## Context Boundary
 
@@ -522,3 +592,30 @@ Audit change/workflow checks gate audit-marker writes only. Native retry cleanup
 always runs, and restarting cleanup retains its original dict guard only. This
 preserves the pre-audit cleanup behavior even under concurrent retries; native
 concurrency policy is outside this audit change. No ledger query or lock is added.
+
+## Filtered source file counts
+
+The existing read-only file-count operation defaults to raw counting. Its
+`count_mode=effective` option reads one build-ignore snapshot for the authorized
+Bot's engine, then sends the same paths and revision to each selected current
+instance. Runtime installation ignore settings are separate. The Engine owns
+physical layout and includes local Skills content and its aliases in `file_count`,
+with `skills_local_file_count` identifying that subset after user rules. Both
+raw and effective counts return this subset from the same scan/checkpoint,
+including on budget expiry. Backend validates the nonnegative subset range and never
+constructs engine-specific filesystem paths. Invalid or unreadable configuration
+fails before scanning, and an old Engine cannot silently supply a raw count.
+
+Filtered counts describe a live source tree, not the completed artifact: default
+build exclusions, extra source roots, generated files and build-time copies are
+not simulated. Each replica remains a separate result and failures retain null
+counts. See the [file-count interface](../../../../../specs/service-bot-file-count/004-frontend-api.md#effective-counts)
+for modes, revision metadata and compatibility.
+
+
+Both count modes accept a finite positive `timeout_seconds` budget (default 2,
+maximum 120). Every successful instance carries the matching budget and strict
+`complete`/`timed_out` booleans. A stopped, reaped scan may succeed with a partial
+count, including zero; consumers must label it partial. Transport and filesystem
+errors retain null counts. Backend grants two additional seconds for transport
+and cleanup, and rejects old Engine responses without this completion contract.

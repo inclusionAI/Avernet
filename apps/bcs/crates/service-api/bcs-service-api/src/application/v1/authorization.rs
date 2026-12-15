@@ -220,12 +220,6 @@ pub enum Action {
     CreateGroupInvitation,
     CreateSessionInvitation,
     AcceptInvitation,
-    ListBotFriendships,
-    DeleteBotFriendship,
-    CreateBotFriendRequest,
-    ListBotFriendRequests,
-    AcceptFriendRequest,
-    RejectFriendRequest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

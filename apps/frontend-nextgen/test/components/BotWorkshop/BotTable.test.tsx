@@ -123,16 +123,17 @@ describe('BotTable 表格结构', () => {
     expect(dataRow().className).toContain('transition-colors');
   });
 
-  test('行点击进入详情', () => {
+  test('点击行空白处不进入详情，只保留显式查看与编辑入口', () => {
     const onView = jest.fn();
     render(<BotTable bots={[bot]} onView={onView} />);
 
+    expect(dataRow()).not.toHaveAttribute('tabindex');
     fireEvent.click(dataRow());
 
-    expect(onView).toHaveBeenCalledWith(bot);
+    expect(onView).not.toHaveBeenCalled();
   });
 
-  test('无详情权限时行点击只触发基础查看，即使 Coding Bot 也不进入对话', () => {
+  test('无详情权限时点击行空白处也不触发基础查看或对话', () => {
     const restrictedBot = mapBotDto({
       bot_id: 'restricted-coding',
       bot_name: '受限 Coding Bot',
@@ -143,12 +144,12 @@ describe('BotTable 表格结构', () => {
     const onView = jest.fn();
     const onConversation = jest.fn();
     render(
-      <BotTable bots={[restrictedBot]} onView={onView} onConversation={onConversation} canEnterDetail={() => false} />,
+      <BotTable bots={[restrictedBot]} onView={onView} onConversation={onConversation} />,
     );
 
     fireEvent.click(dataRow());
 
-    expect(onView).toHaveBeenCalledWith(restrictedBot);
+    expect(onView).not.toHaveBeenCalled();
     expect(onConversation).not.toHaveBeenCalled();
   });
 
@@ -211,35 +212,6 @@ describe('BotTable 表格结构', () => {
     expect(screen.getAllByRole('columnheader')).toHaveLength(7);
     expect(screen.getAllByRole('row')).toHaveLength(1);
     expect(screen.queryByText('暂无 Bot')).not.toBeInTheDocument();
-  });
-});
-
-describe('BotTable health check action', () => {
-  test('健康检查入口随「三个点」气泡菜单展示并触发回调', () => {
-    const bot = mapBotDto({ bot_id: 'b1', bot_name: 'Openclaw Bot', engine: 'openclaw', status: 'ACTIVE' }).item;
-    const onHealthCheck = jest.fn();
-    renderTable(bot, {
-      onHealthCheck,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: true, enabled: true }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 Openclaw Bot' }));
-    screen.getByRole('button', { name: 'Openclaw Bot 健康检查' });
-    fireEvent.click(screen.getByRole('button', { name: 'Openclaw Bot 健康检查' }));
-    expect(onHealthCheck).toHaveBeenCalledWith(bot);
-  });
-
-  test('hides health check when availability is invisible', () => {
-    const bot = mapBotDto({ bot_id: 'b2', bot_name: 'TEClaw Bot', engine: 'teclaw', status: 'ACTIVE' }).item;
-    renderTable(bot, {
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
-      onAction: jest.fn().mockResolvedValue(undefined),
-    });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 TEClaw Bot' }));
-    expect(screen.queryByRole('button', { name: 'TEClaw Bot 健康检查' })).not.toBeInTheDocument();
   });
 });
 
@@ -944,8 +916,6 @@ describe('Agent Coding Bot row actions', () => {
     renderTable(bot, {
       onConversation: noop,
       onEdit: noop,
-      onHealthCheck: noop,
-      getHealthCheckAvailability: () => ({ action: 'health-check', visible: false, enabled: false }),
       getLogAction: () => ({ action: 'logs', visible: true, enabled: true }),
       onOpenLogs: noop,
       onOpenTaskInstances,
@@ -963,11 +933,10 @@ describe('Agent Coding Bot row actions', () => {
 
     expect(screen.getByRole('button', { name: '去使用 Agent Coding 模版 Bot' })).toBeInTheDocument();
     const primaryActions = within(screen.getByRole('group', { name: 'Agent Coding 模版 Bot 操作' }));
-    // 行内只剩「去使用」一个入口；任务实例/健康检查/管理操作在三个点气泡内。
+    // 行内只剩「去使用」一个入口；任务实例/管理操作在三个点气泡内。
     expect(primaryActions.getAllByRole('button')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 详情' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '编辑 Agent Coding 模版 Bot' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Agent Coding 模版 Bot 健康检查' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '查看 Agent Coding 模版 Bot 日志' })).not.toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: '管理 Agent Coding 模版 Bot' })).toBeInTheDocument();
@@ -1014,7 +983,7 @@ describe('Agent Coding Bot row actions', () => {
     expect(screen.queryByRole('button', { name: /重启引擎/ })).not.toBeInTheDocument();
   });
 
-  test('Coding Bot 点击整行进入对话而非详情', () => {
+  test('Coding Bot 点击行空白处也不进入对话或详情', () => {
     const bot = mapBotDto({
       bot_id: 'general-row-click',
       bot_name: 'GeneralCC 行点击 Bot',
@@ -1031,70 +1000,15 @@ describe('Agent Coding Bot row actions', () => {
 
     fireEvent.click(dataRow());
 
-    expect(onConversation).toHaveBeenCalledWith(bot);
+    expect(onConversation).not.toHaveBeenCalled();
     expect(onView).not.toHaveBeenCalled();
   });
 });
 
 describe('BotTable 管理菜单重启词表（服务卡三动词分裂）', () => {
-  const servicePrestableBot = () =>
-    mapBotDto({
-      bot_id: 'service-prestable-card',
-      bot_name: '预发服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_prestable',
-      actions: ['view', 'publish_online', 'restart_publish', 'cancel_staging'],
-    }).item;
-
-  test('服务预发行仅提供重启发布入口，不再提供容器/引擎重启', () => {
-    const bot = servicePrestableBot();
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 预发服务 Bot' }));
-
-    expect(screen.getByRole('button', { name: /重启发布/ })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: /重启 Bot/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /重启引擎/ })).not.toBeInTheDocument();
-  });
-
-  test('服务预发行点击重启发布后经确认弹窗分发 restart_publish 动作', async () => {
-    const bot = servicePrestableBot();
-    const onAction = jest.fn().mockResolvedValue(undefined);
-    renderTable(bot, { onAction });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 预发服务 Bot' }));
-    fireEvent.click(screen.getByRole('button', { name: /重启发布/ }));
-
-    const dialog = within(screen.getByRole('alertdialog'));
-    expect(dialog.getByText('重启发布')).toBeInTheDocument();
-    expect(dialog.getByText(/草稿机器与草稿数据不受影响/)).toBeInTheDocument();
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认' }));
-
-    await waitFor(() => expect(onAction).toHaveBeenCalledWith('restart_publish', bot));
-  });
-
-  test('服务上线行提供重启发布并经确认分发', async () => {
-    const bot = mapBotDto({
-      bot_id: 'service-online-card',
-      bot_name: '上线服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_online',
-      actions: ['view', 'chat', 'restart_publish', 'upgrade', 'offline'],
-    }).item;
-    const onAction = jest.fn().mockResolvedValue(undefined);
-    renderTable(bot, { onAction });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 上线服务 Bot' }));
-    expect(screen.getByRole('button', { name: /重启发布/ })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: /重启发布/ }));
-    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认' }));
-
-    await waitFor(() => expect(onAction).toHaveBeenCalledWith('restart_publish', bot));
-  });
+  // restart_publish 已迁出 BotCard 管理菜单（改由发布单 per-record 菜单承载「重新发布」，
+  // 见 useBotPublicationMenu.restartPublish.test.tsx）；本 describe 仅保留不依赖
+  // restart_publish 的入口/词表分裂断言。
 
   test('服务草稿行保留重启 Bot，不提供重启发布与重启引擎', () => {
     const bot = mapBotDto({
@@ -1178,36 +1092,6 @@ describe('BotTable 管理菜单重启词表（服务卡三动词分裂）', () =
     fireEvent.click(screen.getByRole('button', { name: '管理 禁用原因服务 Bot' }));
 
     expect(screen.getByRole('button', { name: /重启 Bot/ })).toBeDisabled();
-  });
-
-  test('仅 disabled_actions 声明重启发布时按钮禁用', () => {
-    const bot = mapBotDto({
-      bot_id: 'service-restart-publish-blocked',
-      bot_name: '审批中服务 Bot',
-      engine: 'openclaw',
-      kind: 'service',
-      bot_type: 'service',
-      display_state: 'service_online',
-      actions: ['view'],
-      disabled_actions: { restart_publish: '等待发布人授权' },
-    }).item;
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 审批中服务 Bot' }));
-
-    expect(screen.getByRole('button', { name: /重启发布/ })).toBeDisabled();
-  });
-
-  test('编辑锁被他人持有时重启发布禁用', () => {
-    const bot = {
-      ...servicePrestableBot(),
-      lock: { status: 'other' as const, holderName: '王五', lockedAt: '2026-09-07 09:30' },
-    };
-    renderTable(bot, { onAction: jest.fn().mockResolvedValue(undefined) });
-
-    fireEvent.click(screen.getByRole('button', { name: '管理 预发服务 Bot' }));
-
-    expect(screen.getByRole('button', { name: /重启发布/ })).toBeDisabled();
   });
 
   test('个人云行的重启 Bot 与重启引擎不受词表分裂影响', () => {

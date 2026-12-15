@@ -28,7 +28,7 @@ from agentclaw.community.core.acli_clis.errors import (
     CliDeliverySupersededError,
     CliMarketEntryNotFoundError,
 )
-from agentclaw.community.core.errors import DomainError
+from agentclaw.community.core.errors import DomainError, InheritedPassportScopeError
 
 ACLI_CLI_ERROR_STATUS: dict[type[DomainError], int] = {
     AcliDefaultCliError: 409,
@@ -36,6 +36,7 @@ ACLI_CLI_ERROR_STATUS: dict[type[DomainError], int] = {
     CliDeliverySupersededError: 409,
     AcliCliNameMismatchError: 422,
     AcliStageNotAllowedError: 422,
+    InheritedPassportScopeError: 403,
     AcliEngineUnsupportedError: 501,
     AcliBotNotRunningError: 409,
     AcliEngineOutdatedError: 409,

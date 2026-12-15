@@ -24,9 +24,9 @@ bcs-jwt = { workspace = true }
 bcs-bot = { workspace = true }
 bcs-bot-store = { workspace = true }
 bcs-db-api = { workspace = true }
-bcs-friend = { workspace = true }
 bcs-group = { workspace = true }
 bcs-db-local = { workspace = true }
+bcs-edge-permission-store = { workspace = true }
 bcs-group-store = { workspace = true }
 bcs-relation = { workspace = true }
 bcs-session = { workspace = true }

@@ -5,7 +5,8 @@
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { getCurrentEnv } from "@avernet/clawweb-shared/server/env";
-import type { BotDirectory, DirectoryBot } from "../services/bot-directory.js";
+import { exactText } from "../db/exact-text.js";
+import type { BotDirectory, DirectoryBot, ExactBotMembershipDirectory } from "../services/bot-directory.js";
 import type { RunViewBot, RunViewPermissions, RunViewScope } from "../services/run-view-permissions.js";
 
 export type BotWorkflowPermissionRow = {
@@ -30,6 +31,26 @@ export type BotWorkflowPermissionUpsert = {
   can_edit: number;
 };
 
+export type BotWorkflowPermissionVersionRow = BotWorkflowPermissionRow & {
+  binding_enabled: number | null;
+  version_mode: "follow" | "lock" | null;
+  primary_release_id: string | null;
+  binding_revision: string | null;
+};
+
+export type BotWorkflowPermissionVersionInput = {
+  binding_enabled: 0 | 1;
+  version_mode: "follow" | "lock";
+  primary_release_id: string | null;
+  expected_revision: string | null;
+};
+
+export class InvalidWorkflowVersionConfiguration extends Error {}
+export class WorkflowVersionConfigurationConflict extends Error {}
+export class BotPermissionAlreadyExists extends Error {}
+
+export type WorkflowReleaseValidator = (workflowId: string, releaseId: string) => Promise<boolean>;
+
 /** View scope for a user on a specific workflow. */
 export type WorkflowViewScope =
   | "all" // user can view all runs of this workflow
@@ -38,12 +59,28 @@ export type WorkflowViewScope =
 
 const SELECT_COLUMNS = "id, bot_id, bot_owner_id, workflow_id, env, can_view, can_execute, can_edit, gmt_create, gmt_modified" as const;
 
+const VERSION_CONFIG_COLUMNS = `${SELECT_COLUMNS}, binding_enabled, version_mode,
+  CAST(primary_release_id AS CHAR) AS primary_release_id, CAST(binding_revision AS CHAR) AS binding_revision`;
+
+const isExactBotPermission = (row: Pick<BotWorkflowPermissionRow, "bot_id" | "bot_owner_id">) =>
+  Boolean(row.bot_id?.trim() && row.bot_id.trim() !== "*" && row.bot_owner_id.trim() && row.bot_owner_id.trim() !== "*");
+
+const normalizeVersionConfiguration = (row: BotWorkflowPermissionVersionRow) => ({
+  ...row,
+  primary_release_id: row.primary_release_id == null ? null : String(row.primary_release_id),
+  binding_revision: row.binding_revision == null ? null : String(row.binding_revision),
+});
+
 export class BotWorkflowPermissionRepository implements RunViewPermissions {
-  constructor(private db: IDatabase, private botDirectory?: Pick<BotDirectory, "listBots">) {}
+  constructor(
+    private db: IDatabase,
+    private botDirectory?: Pick<BotDirectory, "listBots">,
+    private exactMemberships?: ExactBotMembershipDirectory,
+  ) {}
 
   /** Rebind persistence without dropping the host's permission-policy dependencies. */
   withDatabase(db: IDatabase): BotWorkflowPermissionRepository {
-    return new BotWorkflowPermissionRepository(db, this.botDirectory);
+    return new BotWorkflowPermissionRepository(db, this.botDirectory, this.exactMemberships);
   }
 
   /** Web users inherit only exact Bot grants, never the Bot owner's personal grants.
@@ -104,6 +141,131 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
        )`,
       [workflowId, workflowId],
     );
+  }
+
+  async listVersionConfigurations(workflowId: string): Promise<BotWorkflowPermissionVersionRow[]> {
+    const text = (value: string) => exactText(this.db, value);
+    // Bindings live on physical grant rows. A newer legacy upsert in another
+    // environment must not hide an older row that still holds a saved binding.
+    const rows = await this.db.query<BotWorkflowPermissionVersionRow>(
+      `SELECT ${VERSION_CONFIG_COLUMNS} FROM bot_workflow_permissions
+       WHERE workflow_id = ? AND ${text('workflow_id')} = ${text('?')} ORDER BY id DESC`, [workflowId, workflowId],
+    );
+    return rows.map(normalizeVersionConfiguration);
+  }
+
+  /** Management sees one grant per exact identity across envs. Never upsert here:
+   * even an existing grant from a different env makes this a duplicate. */
+  async createManagedPermission(data: BotWorkflowPermissionUpsert): Promise<number | null> {
+    return this.db.transaction(async tx => {
+      // Serialize competing creates on a stable parent, including owner-only
+      // grants: the composite unique index permits more than one NULL bot_id.
+      const lock = tx.dialect.driver === "mysql2" ? " FOR UPDATE" : "";
+      const text = (value: string) => exactText(tx, value);
+      const [workflow] = await tx.query<{ workflow_id: string }>(
+        `SELECT workflow_id FROM workflow_specs WHERE workflow_id = ? AND ${text('workflow_id')} = ${text('?')}${lock}`,
+        [data.workflow_id, data.workflow_id],
+      );
+      if (!workflow) return null;
+      const [existing] = await tx.query<{ id: number }>(
+        `SELECT id FROM bot_workflow_permissions WHERE workflow_id = ? AND ${text('workflow_id')} = ${text('?')}
+           AND ${text('bot_owner_id')} = ${text('?')} AND ${text("COALESCE(bot_id, '')")} = ${text('?')} LIMIT 1`,
+        [data.workflow_id, data.workflow_id, data.bot_owner_id, data.bot_id ?? ""],
+      );
+      if (existing) throw new BotPermissionAlreadyExists();
+      const now = tx.dialect.now();
+      try {
+        const result = await tx.exec(
+          `INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_view, can_execute, can_edit, gmt_create, gmt_modified)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [data.bot_id, data.bot_owner_id, data.workflow_id, getCurrentEnv(), data.can_view, data.can_execute, data.can_edit, now, now],
+        );
+        if (!result.insertId) throw new Error("Permission insert did not return an ID");
+        return result.insertId;
+      } catch (error) {
+        // A collation-equivalent key can still collide at the storage boundary.
+        const code = (error as { code?: string } | null)?.code;
+        if (code === "ER_DUP_ENTRY" || code === "SQLITE_CONSTRAINT_UNIQUE") throw new BotPermissionAlreadyExists();
+        throw error;
+      }
+    });
+  }
+
+  async deleteManagedPermission(id: number, workflowId: string): Promise<boolean> {
+    const result = await this.db.exec(
+      `DELETE FROM bot_workflow_permissions WHERE id = ? AND ${exactText(this.db, 'workflow_id')} = ${exactText(this.db, '?')}`,
+      [id, workflowId],
+    );
+    return result.affectedRows > 0;
+  }
+
+  async updateVersionConfiguration(
+    permissionId: number,
+    workflowId: string,
+    input: BotWorkflowPermissionVersionInput,
+    isSelectedRelease: WorkflowReleaseValidator,
+  ): Promise<BotWorkflowPermissionVersionRow | null> {
+    if (input.version_mode === "follow" && input.primary_release_id !== null) {
+      throw new InvalidWorkflowVersionConfiguration("Follow mode cannot lock a specific release");
+    }
+    if (input.version_mode === "lock") {
+      if (!input.primary_release_id || !/^[1-9]\d{0,18}$/.test(input.primary_release_id)) {
+        throw new InvalidWorkflowVersionConfiguration("Lock mode requires a valid release id");
+      }
+      // Published releases are immutable. Validate before taking an ACL lock or
+      // holding a second connection from the same pool.
+      if (!await isSelectedRelease(workflowId, input.primary_release_id)) {
+        throw new InvalidWorkflowVersionConfiguration("Locked release is not selectable for this workflow");
+      }
+    }
+    const updated = await this.db.transaction(async tx => {
+      const lock = tx.dbType === "mysql" || tx.dbType === "zdas" ? " FOR UPDATE" : "";
+      const rows = await tx.query<BotWorkflowPermissionVersionRow>(
+        `SELECT ${VERSION_CONFIG_COLUMNS} FROM bot_workflow_permissions WHERE id = ?${lock}`, [permissionId],
+      );
+      const row = rows[0];
+      if (!row || row.workflow_id !== workflowId) return null;
+      if (normalizeVersionConfiguration(row).binding_revision !== input.expected_revision) {
+        throw new WorkflowVersionConfigurationConflict();
+      }
+      if (!isExactBotPermission(row)) {
+        throw new InvalidWorkflowVersionConfiguration("Version configuration requires an exact Bot and owner");
+      }
+      const now = tx.dialect.now();
+      const result = await tx.exec(
+        `UPDATE bot_workflow_permissions
+         SET binding_enabled = ?, version_mode = ?, primary_release_id = ?,
+             binding_revision = COALESCE(binding_revision, 0) + 1, gmt_modified = ?
+         WHERE id = ? AND workflow_id = ?`,
+        [input.binding_enabled, input.version_mode, input.primary_release_id, now, permissionId, workflowId],
+      );
+      if (result.affectedRows !== 1) return null;
+      const updatedRows = await tx.query<BotWorkflowPermissionVersionRow>(
+        `SELECT ${VERSION_CONFIG_COLUMNS} FROM bot_workflow_permissions WHERE id = ? AND workflow_id = ?`,
+        [permissionId, workflowId],
+      );
+      return updatedRows[0] ?? null;
+    });
+    return updated ? normalizeVersionConfiguration(updated) : null;
+  }
+
+  async updateAccessById(
+    permissionId: number,
+    workflowId: string,
+    access: Pick<BotWorkflowPermissionUpsert, "can_view" | "can_execute" | "can_edit">,
+  ): Promise<boolean> {
+    return this.db.transaction(async tx => {
+      const lock = tx.dbType === "sqlite" ? "" : " FOR UPDATE";
+      const [row] = await tx.query<Pick<BotWorkflowPermissionRow, "workflow_id">>(
+        `SELECT workflow_id FROM bot_workflow_permissions WHERE id = ?${lock}`, [permissionId],
+      );
+      if (!row || row.workflow_id !== workflowId) return false;
+      await tx.exec(
+        `UPDATE bot_workflow_permissions SET can_view = ?, can_execute = ?, can_edit = ?, gmt_modified = ? WHERE id = ?`,
+        [access.can_view, access.can_execute, access.can_edit, tx.dialect.now(), permissionId],
+      );
+      return true;
+    });
   }
 
   async upsert(data: BotWorkflowPermissionUpsert): Promise<BotWorkflowPermissionRow> {
@@ -526,6 +688,41 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     if (rows.some(row => row.workflow_id === workflowId && row.can_edit === 1 && (row.bot_owner_id === userId
       || (row.bot_owner_id === '*' && (row.bot_id === null || row.bot_id === '' || row.bot_id === '*'))))) return true;
     return (await this.inheritedGrants(userId, workflowId, 'exact')).some(row => row.can_edit === 1);
+  }
+
+  /** Workflow management operations authenticated by a verified principal must
+   * not inherit MySQL's case-insensitive or trailing-space identity aliases. */
+  async hasBindingManagementEditPermission(workflowId: string, actorId: string): Promise<boolean> {
+    if (!actorId.trim() || actorId === "*") return false;
+    const text = (expression: string) => exactText(this.db, expression);
+    const direct = await this.db.query<{ id: number }>(
+      `SELECT id FROM bot_workflow_permissions WHERE workflow_id = ? AND ${text('workflow_id')} = ${text('?')}
+         AND can_edit = 1 AND ((${text('bot_owner_id')} = ${text('?')}) OR
+           (${text('bot_owner_id')} = ${text("'*'")} AND (bot_id IS NULL OR ${text('bot_id')} IN (${text("''")}, ${text("'*'")}))))
+       LIMIT 1`,
+      [workflowId, workflowId, actorId],
+    );
+    if (direct.length > 0) return true;
+    // listBots is a presentation directory: it can normalize Bot IDs or match a
+    // collation alias of the actor. Never use it as evidence of membership here.
+    if (!this.exactMemberships) return false;
+    const pairs = await this.exactMemberships.listExactMemberships(actorId);
+    const ownersByBot = new Map<string, Set<string>>();
+    for (const { botId, ownerId } of pairs) {
+      if (!botId.trim() || !ownerId.trim() || botId === "*" || ownerId === "*") continue;
+      const owners = ownersByBot.get(botId) ?? new Set<string>();
+      owners.add(ownerId);
+      ownersByBot.set(botId, owners);
+    }
+    if (!ownersByBot.size) return false;
+    const grants = await this.db.query<Pick<BotWorkflowPermissionRow, "bot_id" | "bot_owner_id">>(
+      `SELECT bot_id, bot_owner_id FROM bot_workflow_permissions WHERE workflow_id = ?
+       AND ${text('workflow_id')} = ${text('?')} AND can_edit = 1 AND bot_id IS NOT NULL`, [workflowId, workflowId],
+    );
+    return grants.some(({ bot_id, bot_owner_id }) => {
+      const owners = bot_id === null ? undefined : ownersByBot.get(bot_id);
+      return !!owners && (bot_owner_id === "*" || owners.has(bot_owner_id));
+    });
   }
 
   /** Cascade update workflow_id in permissions when a workflow is renamed */

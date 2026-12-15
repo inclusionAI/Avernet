@@ -86,9 +86,9 @@ async fn organization_scoped_a2a_rejects_disabled_organization_before_friendship
     let registry = Arc::new(MemoryRegistry::default());
     registry.insert("bot-source", "public", Some("owner-1")).await;
     registry.insert("private-friend", "private", None).await;
-    let friend = Arc::new(StaticFriendCoreService::new(vec![("bot-source", "private-friend")]));
+    let friend = friend_edge_store(vec![("bot-source", "private-friend")]).await;
     let organization = Arc::new(StaticOrganizationCoreService::new(vec!["bot-source", "private-friend"]).disabled());
-    let service = A2aChat::new(bot_delivery, run_store, 30_000, registry, friend)
+    let service = A2aChat::new(bot_delivery, run_store, 30_000, registry, friend, "dev".to_string())
         .with_organization(organization)
         .with_bot_authority_hook(Some(
             staff_authority(&[("bot-source", "owner-1"), ("private-friend", "owner-1")]),

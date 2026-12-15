@@ -12,9 +12,10 @@ from tests.community.core.bot_management.services.test_bot_service_bcn_sync impo
 from tests.community.core.bot_management.services.test_bot_service_misc import _make_service, _make_bot
 
 
+@pytest.mark.parametrize("bot_type", ["service", "personal"])
 @pytest.mark.parametrize("owner", ["old", "new", "third"])
-def test_provider_registration_keeps_address_and_uses_current_owner(service, http, owner):
-    bot = {"bot_id": "bot", "entity_id": "old", "owner_id": owner, "bot_type": "service"}
+def test_provider_registration_keeps_address_and_uses_current_owner(service, http, owner, bot_type):
+    bot = {"bot_id": "bot", "entity_id": "old", "owner_id": owner, "bot_type": bot_type}
     http.set_response("post", _ok_response(200, {"bot_uuid": "existing-bcn-uuid"}))
     with patch("agentclaw.community.core.bot_management.services.bcn_service.get_current_env", return_value="pre"):
         result = service.register_provider_bot(
@@ -27,7 +28,7 @@ def test_provider_registration_keeps_address_and_uses_current_owner(service, htt
     assert result["bot_uuid"] == "existing-bcn-uuid"
 
 
-@pytest.mark.parametrize("bot_type,bot_id", [("personal", "bot"), ("personal", "default"), ("desktop", "bot")])
+@pytest.mark.parametrize("bot_type,bot_id", [("personal", "default"), ("desktop", "bot")])
 def test_nontransferable_bots_keep_legacy_registration(service, http, bot_type, bot_id):
     bot = {"bot_id": bot_id, "entity_id": "staff_owner", "owner_id": "owner", "bot_type": bot_type}
     assert provider_address_kwargs(bot) == {}
@@ -128,7 +129,7 @@ def test_corrupt_stored_reference_does_not_fall_back_to_current_owner(ref):
 
 
 @pytest.mark.parametrize("bot_type,bot_id,entity,owner,stored,expected", [
-    ("personal", "bot", "staff_person", "person", None, "bot:person"),
+    ("personal", "bot", "staff_person", "person", None, "bot:staff_person"),
     ("personal", "default", "staff_person", "person", None, "default:person"),
     ("desktop", "bot", "staff_person", "person", None, "bot:person"),
     ("service", "bot", "original", "new", None, "bot:original"),

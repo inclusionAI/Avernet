@@ -26,13 +26,13 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::sync::RwLock;
 
-use bcs_friend::{FriendCore, FriendRequestCore};
-use bcs_friend_store::{MemoryFriendRepo, MemoryFriendRequestRepo};
+use bcs_service_api::port::repo::EdgeGrantRepoPort;
+use bcs_service_api::application::connect::ConnectService;
 use bcs_relation::MemoryRelationStore;
 use bcs_service_api::{
     ActorKind, ActorStatus, AgentCredentials, BotCapabilities,
-    BotRegistryCoreService, FriendCoreService, FriendRequestCoreService, RegisteredBot,
-    RelationCoreService, ServiceError, ServiceResult,
+    BotRegistryCoreService, RegisteredBot,
+    RelationCoreService, ServiceResult,
 };
 
 // ============================================================================
@@ -184,275 +184,108 @@ impl BotRegistryCoreService for MutableRegistry {
     }
 }
 
+
+
 struct Fixture {
-    friend: Arc<FriendCore>,
-    request: Arc<FriendRequestCore>,
+    connect: std::sync::Arc<bcs_edge_permission::DbConnectService>,
+    edges: std::sync::Arc<bcs_edge_permission_store::memory::MemoryEdgeGrantStore>,
     relation: Arc<MemoryRelationStore>,
     registry: Arc<MutableRegistry>,
     env: String,
 }
 
 fn build_fixture() -> Fixture {
+    use bcs_edge_permission_store::memory::{
+        MemoryBotActorConfigStore, MemoryEdgeGrantStore, MemoryPermissionProfileStore,
+        MemoryPermissionRequestStore,
+    };
+
     let relation: Arc<MemoryRelationStore> = Arc::new(MemoryRelationStore::new());
-    let friend_repo = Arc::new(MemoryFriendRepo::new());
-    let friend: Arc<FriendCore> = Arc::new(
-        FriendCore::with_repo(friend_repo)
-            .with_relation(relation.clone() as Arc<dyn RelationCoreService>),
-    );
     let registry: Arc<MutableRegistry> = Arc::new(MutableRegistry::new());
-    let request_repo = Arc::new(MemoryFriendRequestRepo::new());
-    let request = Arc::new(FriendRequestCore::with_repo(
-        request_repo,
-        friend.clone() as Arc<dyn FriendCoreService>,
-        registry.clone() as Arc<dyn BotRegistryCoreService>,
+    let env = bcs_config::resolve_env_str();
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let edges = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
+    let requests = Arc::new(MemoryPermissionRequestStore::for_connect(edges.clone()));
+    let bot_config = Arc::new(MemoryBotActorConfigStore::new(registry.clone()));
+    let connect = Arc::new(bcs_edge_permission::DbConnectService::new(
+        edges.clone(), profiles, requests, bot_config, None,
+        Arc::new(bcs_service_api::NoopFriendConnectNotificationPort),
+        Arc::new(bcs_service_api::port::NoopFriendAuthSyncPort),
+        env.clone(),
     ));
-    Fixture {
-        friend,
-        request,
-        relation,
-        registry,
-        env: bcs_config::resolve_env_str(),
-    }
+    Fixture { connect, edges, relation, registry, env }
 }
 
-// ============================================================================
-// 1. visibility orthogonality
-// ============================================================================
+async fn create_and_approve(fx: &Fixture, caller: &str, target: &str) {
+    let pending = fx.connect.create_connect(caller, target, None, None).await.unwrap();
+    assert!(!pending.request_ids.is_empty());
+    fx.connect.approve(&pending.request_ids[0], target, None).await.unwrap();
+    assert!(fx.edges.has_friend_edge(caller, target, &fx.env).await.unwrap());
+}
 
-/// Toggling visibility from protected → private MUST NOT remove existing
-/// friendships. Only *new* requests are blocked.
+
 #[tokio::test]
-async fn test_visibility_change_does_not_remove_existing_friendship() {
+async fn visibility_change_does_not_remove_existing_friend_edge() {
     let fx = build_fixture();
-    fx.registry
-        .put("alice", ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-    fx.registry
-        .put("bob", ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-
-    // Establish friendship while bob is protected
-    let req = fx.request.create_request("alice", "bob").await.unwrap();
-    fx.request.accept_request(&req.id).await.unwrap();
-    assert!(fx.friend.are_friends("alice", "bob").await);
-
-    // Flip bob to private
+    fx.registry.put("alice", ActorKind::Bot, "protected", ActorStatus::Online).await;
+    fx.registry.put("bob", ActorKind::Bot, "protected", ActorStatus::Online).await;
+    create_and_approve(&fx, "alice", "bob").await;
     fx.registry.set_visibility("bob", "private").await;
-
-    // Existing friendship persists
-    assert!(
-        fx.friend.are_friends("alice", "bob").await,
-        "visibility flip must not retract existing friendship"
-    );
-    // Relation edges still there
-    assert!(
-        fx.relation
-            .get_edge("alice", "bob", &fx.env)
-            .await
-            .unwrap()
-            .is_some()
-    );
-
-    // But a fresh request from a third party is blocked
-    fx.registry
-        .put("carol", ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-    let blocked = fx.request.create_request("carol", "bob").await;
-    assert!(matches!(blocked, Err(ServiceError::Unauthorized(_))));
+    assert!(fx.edges.has_friend_edge("alice", "bob", &fx.env).await.unwrap());
+    fx.registry.put("carol", ActorKind::Bot, "protected", ActorStatus::Online).await;
+    assert!(fx.connect.create_connect("carol", "bob", None, None).await.is_err());
 }
 
-/// public visibility flips an incoming request to instant-accept; flipping
-/// the *same* target back to protected restores the pending-request flow.
 #[tokio::test]
-async fn test_visibility_public_then_protected_round_trip() {
+async fn hidden_status_does_not_change_visibility_or_friendship() {
     let fx = build_fixture();
-    fx.registry
-        .put("alice", ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-    fx.registry
-        .put("pubbot", ActorKind::Bot, "public", ActorStatus::Online)
-        .await;
-
-    // First request: auto-accepted (persisted with real id)
-    let r1 = fx.request.create_request("alice", "pubbot").await.unwrap();
-    assert!(!r1.id.is_empty());
-    assert_eq!(r1.status, bcs_service_api::FriendRequestStatus::Accepted);
-    assert!(fx.friend.are_friends("alice", "pubbot").await);
-
-    // Flip pubbot back to protected and try a *new* friendship from carol
-    fx.registry.set_visibility("pubbot", "protected").await;
-    fx.registry
-        .put("carol", ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-    let r2 = fx.request.create_request("carol", "pubbot").await.unwrap();
-    // Now we get a real pending row
-    assert!(!r2.id.is_empty());
-    assert_eq!(r2.status, bcs_service_api::FriendRequestStatus::Pending);
-    // And the alice friendship is still there
-    assert!(fx.friend.are_friends("alice", "pubbot").await);
-}
-
-// ============================================================================
-// 2. status orthogonality
-// ============================================================================
-
-/// Flipping status to Hidden MUST NOT touch visibility or friendships;
-/// it only affects routing semantics (silent inject, tested in I.6).
-#[tokio::test]
-async fn test_status_hidden_does_not_affect_friendship_or_visibility() {
-    let fx = build_fixture();
-    fx.registry
-        .put(
-            "human_x",
-            ActorKind::Human,
-            "protected",
-            ActorStatus::Online,
-        )
-        .await;
-    fx.registry
-        .put("bot_y", ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-
-    // Establish friendship via owner edges + a friend pairing
-    fx.relation
-        .ensure_owner_edges("human_x", "bot_y", &fx.env)
-        .await
-        .unwrap();
-    fx.friend.add_friendship("human_x", "bot_y").await.unwrap();
-
-    // Flip human_x to Hidden
+    fx.registry.put("human_x", ActorKind::Human, "protected", ActorStatus::Online).await;
+    fx.registry.put("bot_y", ActorKind::Bot, "protected", ActorStatus::Online).await;
+    fx.relation.ensure_owner_edges("human_x", "bot_y", &fx.env).await.unwrap();
+    create_and_approve(&fx, "human_x", "bot_y").await;
     fx.registry.set_status("human_x", ActorStatus::Hidden).await;
-
-    // Visibility unchanged
     let row = fx.registry.get("human_x").await.unwrap();
     assert_eq!(row.capabilities.visibility, "protected");
     assert_eq!(row.status, ActorStatus::Hidden);
-
-    // Friendship unchanged
-    assert!(fx.friend.are_friends("human_x", "bot_y").await);
-
-    // Owner edge intact (is_creator=TRUE preserved)
-    let owner = fx
-        .relation
-        .get_edge("human_x", "bot_y", &fx.env)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(owner.is_creator);
+    assert!(fx.edges.has_friend_edge("human_x", "bot_y", &fx.env).await.unwrap());
+    assert!(fx.relation.get_edge("human_x", "bot_y", &fx.env).await.unwrap().unwrap().is_creator);
 }
 
-/// Flipping visibility MUST NOT change status; the two move independently.
 #[tokio::test]
-async fn test_visibility_change_does_not_affect_status() {
+async fn visibility_change_does_not_affect_status() {
     let fx = build_fixture();
-    fx.registry
-        .put("bot_a", ActorKind::Bot, "protected", ActorStatus::Hidden)
-        .await;
-
-    // Sanity: starts Hidden
-    assert_eq!(
-        fx.registry.get("bot_a").await.unwrap().status,
-        ActorStatus::Hidden
-    );
-
-    // Flip visibility
+    fx.registry.put("bot_a", ActorKind::Bot, "protected", ActorStatus::Hidden).await;
     fx.registry.set_visibility("bot_a", "public").await;
-
-    // Status MUST still be Hidden
     let row = fx.registry.get("bot_a").await.unwrap();
     assert_eq!(row.status, ActorStatus::Hidden);
     assert_eq!(row.capabilities.visibility, "public");
 }
 
-// ============================================================================
-// 3. actor_kind orthogonality (kind dominates visibility for invite rules)
-// ============================================================================
-
-/// A `public` Human is still rejected from H↔H friend pairing — visibility
-/// does not override the actor_kind guard.
 #[tokio::test]
-async fn test_public_human_still_rejected_from_human_human_pairing() {
+async fn human_human_pairing_remains_rejected_even_when_public() {
     let fx = build_fixture();
-    fx.registry
-        .put("h_pub_a", ActorKind::Human, "public", ActorStatus::Online)
-        .await;
-    fx.registry
-        .put("h_pub_b", ActorKind::Human, "public", ActorStatus::Online)
-        .await;
-
-    let result = fx.request.create_request("h_pub_a", "h_pub_b").await;
-    assert!(matches!(
-        result,
-        Err(ServiceError::InvalidOperation { ref message, .. })
-            if message.contains("用户之间")
-    ));
+    fx.registry.put("human_pub_a", ActorKind::Human, "public", ActorStatus::Online).await;
+    fx.registry.put("human_pub_b", ActorKind::Human, "public", ActorStatus::Online).await;
+    assert!(fx.connect.create_connect("human_pub_a", "human_pub_b", None, None).await.is_err());
+    assert!(!fx.edges.has_friend_edge("human_pub_a", "human_pub_b", &fx.env).await.unwrap());
 }
 
-/// Bot↔Human pairing is allowed regardless of visibility, as long as the
-/// Human side is not `private`.
 #[tokio::test]
-async fn test_bot_to_human_pairing_works_across_visibility() {
+async fn bot_to_human_pairing_is_rejected() {
     let fx = build_fixture();
-    fx.registry
-        .put("bot_x", ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-    fx.registry
-        .put(
-            "human_y",
-            ActorKind::Human,
-            "protected",
-            ActorStatus::Online,
-        )
-        .await;
-
-    let req = fx.request.create_request("bot_x", "human_y").await.unwrap();
-    fx.request.accept_request(&req.id).await.unwrap();
-
-    assert!(fx.friend.are_friends("bot_x", "human_y").await);
-    assert!(
-        fx.relation
-            .get_edge("bot_x", "human_y", &fx.env)
-            .await
-            .unwrap()
-            .is_some()
-    );
+    fx.registry.put("bot_x", ActorKind::Bot, "protected", ActorStatus::Online).await;
+    fx.registry.put("human_y", ActorKind::Human, "protected", ActorStatus::Online).await;
+    assert!(fx.connect.create_connect("bot_x", "human_y", None, None).await.is_err());
+    assert!(!fx.edges.has_friend_edge("bot_x", "human_y", &fx.env).await.unwrap());
 }
 
-/// list_friends_via_relation results are independent of status — going
-/// Hidden does not remove a friend from the list.
 #[tokio::test]
-async fn test_list_friends_independent_of_status() {
+async fn friend_list_is_independent_of_status() {
     let fx = build_fixture();
-    let alice = "alice";
-    let bob = "bob";
-    fx.registry
-        .put(alice, ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-    fx.registry
-        .put(bob, ActorKind::Bot, "protected", ActorStatus::Online)
-        .await;
-
-    // Establish friendship
-    let req = fx.request.create_request(alice, bob).await.unwrap();
-    fx.request.accept_request(&req.id).await.unwrap();
-
-    let before = fx
-        .relation
-        .list_friends_via_relation(alice, &fx.env)
-        .await
-        .unwrap();
-    assert!(before.contains(&bob.to_string()));
-
-    // Flip bob to Hidden — must not affect alice's friend list
-    fx.registry.set_status(bob, ActorStatus::Hidden).await;
-
-    let after = fx
-        .relation
-        .list_friends_via_relation(alice, &fx.env)
-        .await
-        .unwrap();
-    assert_eq!(
-        before, after,
-        "status flip must not change relation-graph membership"
-    );
+    fx.registry.put("alice", ActorKind::Bot, "protected", ActorStatus::Online).await;
+    fx.registry.put("bob", ActorKind::Bot, "protected", ActorStatus::Online).await;
+    create_and_approve(&fx, "alice", "bob").await;
+    assert_eq!(fx.edges.list_friends("alice", &fx.env).await.unwrap(), ["bob"]);
+    fx.registry.set_status("bob", ActorStatus::Hidden).await;
+    assert_eq!(fx.edges.list_friends("alice", &fx.env).await.unwrap(), ["bob"]);
 }

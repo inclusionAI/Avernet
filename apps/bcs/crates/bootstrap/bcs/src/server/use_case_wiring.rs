@@ -34,10 +34,12 @@ pub(super) fn build_use_case_bundle(
     organization_core: Arc<dyn OrganizationCoreService>,
     bot_connection_control: Arc<dyn bcs_service_api::BotConnectionControlPort>,
     group: Arc<dyn GroupCoreService>,
-    friend: Arc<dyn bcs_service_api::FriendCoreService>,
     relation: Arc<dyn bcs_service_api::RelationCoreService>,
     provider_control_plane: Arc<dyn BotControlPlaneCoreService>,
-    edge_grants: Option<Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>>,
+    // The SAME edge store Connect and registration use; memory and
+    // persistent compositions alike pass the one shared instance. The
+    // collaboration-admission friend predicates read ONLY through it.
+    edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
     fuse_client: Option<Arc<FuseClient>>,
     fusion: Arc<dyn bcs_service_api::FusionCoreService>,
     bot_delivery: Arc<dyn BotDeliveryPort>,
@@ -67,20 +69,19 @@ pub(super) fn build_use_case_bundle(
     let candidate_search = build_candidate_search_bindings(
         config,
         bot_registry.clone(),
-        friend.clone(),
+        edge_grants.clone(),
         fuse_client,
         Some(provider_control_plane.clone()),
     );
     let actor_directory = bcs_bot::ActorDirectory::new(
         bot_registry.clone(),
-        friend.clone(),
         relation.clone(),
         candidate_search.worker_profiles,
         candidate_search.legacy,
     )
     .with_bot_authority_hook(bot_authority_hook.clone());
 
-    let mut bot_use_cases = Bot::new_with_friend(bot_registry.clone(), friend.clone())
+    let mut bot_use_cases = Bot::new(bot_registry.clone(), edge_grants.clone())
         .with_bot_authority(bot_authority_hook.clone())
         .with_uplink_config(config.uplink.clone())
         .with_legacy_created_by_fallback(
@@ -91,9 +92,6 @@ pub(super) fn build_use_case_bundle(
         .with_organization(organization_core.clone())
         .with_relation(relation.clone())
         .with_connection_control(bot_connection_control.clone());
-    if let Some(edge_grants) = edge_grants {
-        bot_use_cases = bot_use_cases.with_edge_grants(edge_grants);
-    }
     if let Some(queries) = a2a_queries {
         bot_use_cases = bot_use_cases.with_a2a_queries(queries);
     }
@@ -132,7 +130,7 @@ pub(super) fn build_use_case_bundle(
         GroupManagement::new(
             group.clone(),
             bot_registry.clone(),
-            friend.clone(),
+            edge_grants.clone(),
             relation.clone(),
             GroupConfig {
                 max_group_members: config.max_group_members,
@@ -143,7 +141,7 @@ pub(super) fn build_use_case_bundle(
             session_management.clone(),
             system_message.clone(),
         )
-        .with_friend_connect(connect.clone())
+        .with_friend_sponsorship()
         .with_catalog_label_policy(config.catalog_label_policy.clone())
         .with_channel_binding_cleanup(channel_binding_cleanup)
         .with_participant_view_bindings(participant_view_bindings)

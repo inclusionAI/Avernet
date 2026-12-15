@@ -41,7 +41,7 @@ fn auth(principal: &str) -> RequestAuthHeaders {
     }
 }
 
-async fn fixture(strategy: &str) -> (DbConnectService, Arc<RecordingSync>) {
+async fn fixture(strategy: &str) -> (DbConnectService, Arc<RecordingSync>, Arc<bcs_db_local::LocalSqliteDbPlugin>) {
     let (edges, profiles, requests, bots, db) = support::assemble().await;
     support::seed_bot(&db, BOT, strategy).await;
     let sync = Arc::new(RecordingSync::default());
@@ -49,7 +49,7 @@ async fn fixture(strategy: &str) -> (DbConnectService, Arc<RecordingSync>) {
         edges, profiles, requests, bots, None,
         Arc::new(NoopFriendConnectNotificationPort), sync.clone(), "dev".into(),
     );
-    (service, sync)
+    (service, sync, db)
 }
 
 fn assert_command(
@@ -68,7 +68,7 @@ fn assert_command(
 
 #[tokio::test]
 async fn auto_approved_tc_friend_emits_grant_with_applicant_identity() {
-    let (service, sync) = fixture("OPEN").await;
+    let (service, sync, _) = fixture("OPEN").await;
     let result = service.create_connect(HUMAN, BOT, None, Some(auth("applicant")))
         .await.expect("auto connect");
     assert_eq!(result.status, ConnectStatus::Approved);
@@ -83,7 +83,7 @@ async fn auto_approved_tc_friend_emits_grant_with_applicant_identity() {
 
 #[tokio::test]
 async fn manual_tc_approval_emits_grant_only_after_approval_with_decider_identity() {
-    let (service, sync) = fixture("APPROVAL").await;
+    let (service, sync, _) = fixture("APPROVAL").await;
     let pending = service.create_connect(HUMAN, BOT, None, Some(auth("applicant")))
         .await.expect("pending connect");
     assert_eq!(pending.status, ConnectStatus::Pending);
@@ -105,7 +105,7 @@ async fn manual_tc_approval_emits_grant_only_after_approval_with_decider_identit
 
 #[tokio::test]
 async fn revoking_tc_friend_emits_revoke_with_current_caller_identity() {
-    let (service, sync) = fixture("OPEN").await;
+    let (service, sync, db) = fixture("OPEN").await;
     let created = service.create_connect(HUMAN, BOT, None, Some(auth("applicant")))
         .await.expect("create friendship");
     assert_eq!(created.status, ConnectStatus::Approved);
@@ -117,11 +117,18 @@ async fn revoking_tc_friend_emits_revoke_with_current_caller_identity() {
         assert_command(&commands[0], FriendAuthSyncAction::Grant, Some(&created.request_ids[0]), "applicant");
     }
 
+    // Unfriend is an edge operation, not another permission request or delivery queue.
+    use bcs_db_api::{DbPlugin, DbStatement};
+    db.execute(DbStatement::new("DROP TABLE permission_requests")).await.unwrap();
     let revoked = service.revoke_friend(HUMAN, BOT, Some(auth("unfriend-caller")))
         .await.expect("revoke friendship");
     assert_eq!(revoked, created.edge_ids);
     assert!(service.list_friends(HUMAN).await.unwrap().is_empty());
+    // Like self removal, an explicit Owner DELETE forwards its own principal,
+    // even when no local edge remains. This is not a background retry.
+    assert!(service.revoke_friend_as_owner(HUMAN, BOT, Some(auth("owner"))).await.unwrap().is_empty());
     let commands = sync.commands.lock().await;
-    assert_eq!(commands.len(), 2, "one grant followed by one revoke");
+    assert_eq!(commands.len(), 3);
+    assert_command(&commands[2], FriendAuthSyncAction::Revoke, None, "owner");
     assert_command(&commands[1], FriendAuthSyncAction::Revoke, None, "unfriend-caller");
 }

@@ -323,6 +323,7 @@ from agentclaw.community.plugin_api.passport import PassportError
 from agentclaw.community.core.errors import (
     CallbackAuthError,
     CallbackCorrelationError,
+    InheritedPassportScopeError,
 )
 from agentclaw.community.core.task.domain.errors import (
     DispatchInProgress,
@@ -964,6 +965,8 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
             request,
             headers={"Retry-After": "10"},
         )
+    if isinstance(exc, InheritedPassportScopeError):
+        return error_response_for(403, exc.detail, request)
     if isinstance(exc, CliDeliveryNotRetryableError):
         return error_response_for(409, exc.detail, request, code=409212)
     if isinstance(exc, CliDeliverySupersededError):

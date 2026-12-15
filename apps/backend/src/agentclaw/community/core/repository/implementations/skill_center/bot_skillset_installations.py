@@ -20,6 +20,10 @@ from agentclaw.community.core.models.space_skill import SkillVersion
 from agentclaw.community.core.repository.implementations.skill_center.default_skillset_projection import (
     global_default_scope,
 )
+from agentclaw.community.core.repository.implementations.skill_center.skillset_member_queries import (
+    mcp_members_by_set,
+    ordinary_skill_members_by_set,
+)
 from agentclaw.community.core.repository.implementations.skill_center.tables import (
     default_exclusions,
     mcp_installations,
@@ -112,7 +116,6 @@ def set_member_skill_ids(
     ``center://`` membership names its Skill by ``skill_uuid`` and resolves to
     the highest PUBLISHED version, everything else joins by ``skill_id``.
     """
-    env = get_current_env()
     default = scope(session.query(SkillSet), SkillSet).filter(SkillSet.id == skill_set_id).one_or_none()
     if default is not None and default.is_default:
         resolved, skipped = resolved_default_members(
@@ -127,67 +130,12 @@ def set_member_skill_ids(
             logger.info("default_member_skipped set_id=%s raw_skill_id=%s reason=%s", skill_set_id, raw_id, reason)
         return {int(row["id"]) for row in resolved.values()}
 
-    malformed_center = (
-        scope(session.query(SkillSetSkill.id), SkillSetSkill)
-        .join(Skill, SkillSetSkill.skill_id == Skill.id)
-        .filter(
-            SkillSetSkill.skill_set_id == skill_set_id,
-            SkillSetSkill.skill_id.notin_(excluded_raw_ids),
-            SkillSetSkill.env == env,
-            Skill.git_path.like("center://%"),
-            or_(
-                SkillSetSkill.skill_uuid.is_(None),
-                func.trim(SkillSetSkill.skill_uuid) == "",
-            ),
-        )
-        .first()
+    members, missing_identity = ordinary_skill_members_by_set(
+        scope, session, skill_set_ids=[skill_set_id], excluded_raw_ids=excluded_raw_ids,
     )
-    if malformed_center is not None:
-        raise SkillSetControlPlaneConflictError(
-            CENTER_MEMBERSHIP_IDENTITY_MISSING
-        )
-
-    def ids(query) -> set[int]:
-        return {int(row[0]) for row in query.all()}
-
-    non_center = ids(
-        scope(session.query(Skill.id), Skill)
-        .join(SkillSetSkill, SkillSetSkill.skill_id == Skill.id)
-        .filter(
-            SkillSetSkill.skill_set_id == skill_set_id,
-            SkillSetSkill.skill_id.notin_(excluded_raw_ids),
-            SkillSetSkill.env == env,
-            ~Skill.git_path.like("center://%"),
-        )
-    )
-    latest = (
-        scope(
-            session.query(Skill.skill_uuid, func.max(Skill.version).label("mv")),
-            Skill,
-        )
-        .filter(Skill.skill_uuid.isnot(None), Skill.status == "PUBLISHED")
-        .group_by(Skill.skill_uuid)
-        .subquery()
-    )
-    center = ids(
-        scope(session.query(Skill.id), Skill)
-        .join(SkillSetSkill, SkillSetSkill.skill_uuid == Skill.skill_uuid)
-        .join(
-            latest,
-            and_(
-                Skill.skill_uuid == latest.c.skill_uuid,
-                Skill.version == latest.c.mv,
-            ),
-        )
-        .filter(
-            SkillSetSkill.skill_set_id == skill_set_id,
-            SkillSetSkill.skill_id.notin_(excluded_raw_ids),
-            SkillSetSkill.env == env,
-            Skill.git_path.like("center://%"),
-            Skill.status == "PUBLISHED",
-        )
-    )
-    return non_center | center
+    if skill_set_id in missing_identity:
+        raise SkillSetControlPlaneConflictError(CENTER_MEMBERSHIP_IDENTITY_MISSING)
+    return members[skill_set_id]
 
 
 def set_member_mcp_codes(scope, session, *, skill_set_id: int) -> set[str]:
@@ -743,26 +691,36 @@ class BotSkillSetInstallations:
         installed_mcps = mcp_installations.installed_codes(
             session, bot_id=bot_id, owner_id=owner_id, env=env
         )
+        ordinary_skills, missing_identity = ordinary_skill_members_by_set(
+            self._scope, session, skill_set_ids=[int(row.id) for row in bot_sets if not row.is_default],
+        )
+        ordinary_mcps = mcp_members_by_set(
+            self._scope, session,
+            skill_set_ids=[int(row.id) for row in bot_sets if not row.is_default and row.is_active],
+        )
         for row in bot_sets:
-            raw_excluded = default_exclusions.excluded_skill_ids(
-                session, bot_id=bot_id, owner_id=owner_id, set_id=int(row.id)
-            ) if row.is_default else set()
-            skill_ids = set_member_skill_ids(
-                self._scope, session, skill_set_id=int(row.id),
-                excluded_raw_ids=frozenset(raw_excluded), eligibility=eligibility,
-            )
-            mcp_codes = set_member_mcp_codes(
-                self._scope, session, skill_set_id=int(row.id)
-            )
+            set_id = int(row.id)
             if not row.is_default:
+                # Handle identity conflicts in the same Set order as Default members.
+                if set_id in missing_identity:
+                    raise SkillSetControlPlaneConflictError(CENTER_MEMBERSHIP_IDENTITY_MISSING)
+                skill_ids = ordinary_skills[set_id]
                 ordinary_members |= skill_ids
                 if row.is_active:
                     ordinary_active_skills |= skill_ids
-                    ordinary_active_mcps |= mcp_codes
+                    ordinary_active_mcps |= ordinary_mcps[set_id]
                 continue
+            raw_excluded = default_exclusions.excluded_skill_ids(
+                session, bot_id=bot_id, owner_id=owner_id, set_id=set_id,
+            )
+            skill_ids = set_member_skill_ids(
+                self._scope, session, skill_set_id=set_id,
+                excluded_raw_ids=frozenset(raw_excluded), eligibility=eligibility,
+            )
+            mcp_codes = set_member_mcp_codes(self._scope, session, skill_set_id=set_id)
             excluded_mcp_codes = set(
                 default_exclusions.excluded_mcp_codes(
-                    session, bot_id=bot_id, owner_id=owner_id, set_id=int(row.id)
+                    session, bot_id=bot_id, owner_id=owner_id, set_id=set_id
                 )
             )
             raw_excluded_members = self._excluded_default_members(session, row, raw_excluded, eligibility)

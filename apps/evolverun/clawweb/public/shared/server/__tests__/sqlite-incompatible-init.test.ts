@@ -1,4 +1,5 @@
 import { seedLegacyApprovalCards } from './legacy-approval-cards-fixture.js';
+import { seedLegacyBotWorkflowPermissions } from './legacy-bot-workflow-permissions-fixture.js';
 import { seedLegacyRetryTables } from './legacy-retry-audit-fixture.js';
 import { allMigrations as currentMigrations } from '../db.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -16,6 +17,7 @@ it.each([150, 151] as const)('rejects real SQLite v%s incompatible schema and re
   const peer = new Database(path); peer.pragma('journal_mode = WAL');
   seedLegacyApprovalCards(peer);
   seedLegacyRetryTables(peer);
+  seedLegacyBotWorkflowPermissions(peer);
   peer.exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY, version INTEGER, description TEXT, gmt_modified INTEGER);
     INSERT INTO schema_version (version, description) VALUES (${version - 1}, 'old');
     CREATE TABLE flow_runs (parent_flow_id VARCHAR(255) DEFAULT NULL, root_flow_id VARCHAR(255) DEFAULT NULL, id INTEGER PRIMARY KEY, flow_id TEXT, gmt_modified INTEGER${version === 151 ? ', ordinary_run_marker INTEGER' : ''});

@@ -66,6 +66,14 @@ class TodoArtifactServiceProtocol(Protocol):
         self, *, todo_id: str, actor_id: str, env: str | None = None
     ) -> tuple[TodoArtifactRecord, ...]: ...
 
+    def list_artifacts_for_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> tuple[TodoArtifactRecord, ...]: ...
+
     def read_file(
         self,
         *,
@@ -73,4 +81,13 @@ class TodoArtifactServiceProtocol(Protocol):
         artifact_id: str,
         actor_id: str,
         env: str | None = None,
+    ) -> TodoArtifactDownload: ...
+
+    def read_file_for_execution(
+        self,
+        *,
+        todo_id: str,
+        artifact_id: str,
+        todo_execution_id: str,
+        execution_token: str,
     ) -> TodoArtifactDownload: ...

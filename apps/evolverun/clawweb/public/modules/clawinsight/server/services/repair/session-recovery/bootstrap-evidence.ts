@@ -1,5 +1,5 @@
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
-import type { RecoveryEvidence } from "./task-contracts.js";
+import type { RecoveryEvidence, RecoveryTimelineEvent } from "./task-contracts.js";
 
 export type TrajectoryIndexRead = {
   callId: string;
@@ -27,11 +27,24 @@ export function trajectoryIndexReads(calls: readonly AgentToolCall[]): Trajector
 }
 
 /** Only the model-facing projection changes; all evidence IDs and audit receipts remain intact. */
-export function bootstrapEvidence(evidence: readonly RecoveryEvidence[], reads: readonly TrajectoryIndexRead[] = []) {
+export function bootstrapEvidence(evidence: readonly RecoveryEvidence[], reads: readonly TrajectoryIndexRead[] = [],
+  timeline: readonly RecoveryTimelineEvent[] = []) {
+  // Use the complete Task audit before the model-facing timeline is bounded. A
+  // successful empty read is still timed; the worker must verify its contents
+  // before treating it as the first effective check of the diagnosed fault.
+  const readTimes = new Map(timeline.flatMap(event => {
+    const recordedAt = (event.payload.result as Record<string, unknown> | undefined)?.recorded_at_ms;
+    return event.kind === "operation" && event.payload.status === "succeeded"
+      && typeof recordedAt === "number" && Number.isSafeInteger(recordedAt) && recordedAt > 0
+      ? [[event.payload.raw_tool_call_id ?? event.payload.tool_call_id, recordedAt] as const] : [];
+  }));
   const byCall = new Map(reads.map(read => [read.callId, read]));
   const firstByContent = new Map<string, string>();
   return evidence.map(item => {
-    const projected = { ...item, excerpt: item.excerpt.slice(0, 1500) };
+    const recordedAt = ["session_read", "trajectory_read", "runtime_inspect"].includes(item.source)
+      ? readTimes.get(item.tool_call_id) : undefined;
+    const projected = { ...item, excerpt: item.excerpt.slice(0, 1500),
+      ...(recordedAt === undefined ? {} : { recorded_at_ms: recordedAt }) };
     const read = item.source === "trajectory_read" ? byCall.get(item.tool_call_id) : undefined;
     if (!read) return projected;
     // Existing AIS closeout already reduces complete JSON receipts to a few facts.

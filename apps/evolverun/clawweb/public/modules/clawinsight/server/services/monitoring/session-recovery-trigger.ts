@@ -72,6 +72,7 @@ export function createMonitoringRecoveryTrigger(input: {
           ...(event.sessionId ? { session_id: event.sessionId } : {}),
           ...(isRecoveryTraceId(event.traceId) ? { trace_id: event.traceId } : {}),
           ...(Number.isSafeInteger(faultAtMs) && faultAtMs > 0 ? { fault_at_ms: faultAtMs } : {}),
+          diagnosed_at_ms: Date.parse(event.diagnosedAt),
           delivery_key: `monitoring-${createHash("sha256").update(event.eventId).digest("hex")}`,
           diagnosis,
         });

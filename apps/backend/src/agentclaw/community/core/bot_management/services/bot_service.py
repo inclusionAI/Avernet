@@ -18,6 +18,10 @@ from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List, Literal, Tuple, TYPE_CHECKING
 
 from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+from agentclaw.community.core.bot_management.passport_lifecycle import (
+    PASSPORT_RUNTIME_STATUSES,
+    skipped_passport_target,
+)
 from agentclaw.community.core.bot_management.passport_device_update import (
     PassportDeviceUpdate,
     observe_passport_device_update,
@@ -3007,6 +3011,58 @@ class BotService(BotServiceProtocol):
         )
         return {"total": total, "items": items}
 
+    def get_bots_meta_by_ids(
+        self,
+        bot_ids: List[str],
+    ) -> Dict[str, Any]:
+        """按 botId 批量返回 Bot 展示元数据的只读投影(botName 补全等)。
+
+        直读 ac_bots(经 ``list_by_conditions(bot_ids=...)``,软删/env/租户
+        过滤与全仓一致)。解析不到的 id(不存在、已软删、跨环境租户)直接
+        缺席 items——补名场景下调用方按缺失回落裸 botId,不产错误行。
+        entity_id、engine_types、device/binding 与 ext 整包属归属/运行时
+        数据,永不返回;ext 仅按使用方裁决(2026-12-10)平铺两个展示键:
+        ``is_domain_bot`` 与 ``arch_domain``。``ac_bots`` 唯一键为
+        (bot_id, entity_id, env, tenant),同 bot_id 理论可多行,按
+        gmt_create 倒序首见保留一行。
+        """
+        unique_ids = list(dict.fromkeys(bot_ids))
+        if not unique_ids:
+            return {"total": 0, "items": []}
+        total, items = self._repository.list_by_conditions(
+            bot_ids=unique_ids,
+            page=1,
+            # Overshoot guard: 正常部署一 id 一行;乘 4 只为防历史
+            # multi-entity 重用 id 时分页静默截断同批其他 id。
+            page_size=len(unique_ids) * 4,
+        )
+        projected: List[Dict[str, Any]] = []
+        seen = set()
+        for bot in items:
+            bot_id = bot.get("bot_id")
+            if not bot_id or bot_id in seen:
+                continue
+            seen.add(bot_id)
+            ext = bot.get("ext")
+            if not isinstance(ext, dict):
+                ext = {}
+            projected.append({
+                "bot_id": bot_id,
+                "bot_name": bot.get("bot_name") or bot_id,
+                "bot_desc": bot.get("bot_desc"),
+                "bot_type": bot.get("bot_type"),
+                "template_type": bot.get("template_type"),
+                "owner_id": bot.get("owner_id"),
+                "space_id": bot.get("space_id"),
+                "is_domain_bot": ext.get("is_domain_bot") is True,
+                "arch_domain": ext.get("arch_domain"),
+                "status": bot.get("status"),
+                "owner_name": bot.get("owner_name"),
+                "active_engine": bot.get("active_engine"),
+                "gmt_create": bot.get("gmt_create"),
+            })
+        return {"total": len(projected), "items": projected}
+
     def search_bots(
         self,
         key: Optional[str] = None,
@@ -4246,7 +4302,10 @@ class BotService(BotServiceProtocol):
             from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
             resource_owner_id = (
                 stable_resource_owner_id(bot)
-                if bot.get("bot_type") == "service" and bot_id != "default"
+                if bot_id != "default" and (
+                    bot.get("bot_type") == "service"
+                    or bot.get("bot_type") == "personal" and bot.get("entity_id")
+                )
                 else user_id
             )
 
@@ -6527,8 +6586,10 @@ class BotService(BotServiceProtocol):
                 personal_result = self._hot_update_by_device_binding(
                     bot_id=bot_id, user_id=user_id, token=new_token,
                     binding_id=bot.get("binding_id"), agent_code=agent_code,
-                    **({"passport_target": bot} if self._passport_device_update_observer else {}),
+                    passport_target=bot,
                 )
+                if personal_result.get("skipped"):
+                    return {"token_prefix": token_prefix, **personal_result}
                 devices = personal_result.get("devices", [])
                 bindings = [{
                     "binding_id": personal_result.get("binding_id"),
@@ -6546,6 +6607,11 @@ class BotService(BotServiceProtocol):
                     "bindings": [],
                     "skipped": True,
                     "reason": f"unsupported bot_type: {bot_type}",
+                }
+            if not bindings:
+                return {
+                    "token_prefix": token_prefix, "bindings": [], "skipped": True,
+                    "reason": "all runtime targets are inactive",
                 }
             logger.info(
                 f"[bot_service.refresh_passport_token] Device hot-update succeeded: "
@@ -6584,6 +6650,13 @@ class BotService(BotServiceProtocol):
         3. 构造 AllocatedDevice
         4. 调用热更新接口更新设备 header
         """
+        if passport_target is not None and passport_target.get("status") not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status=passport_target.get("status", "UNKNOWN"),
+                binding_status="not_checked", reason="inactive bot status",
+            )
+
         # ========== 步骤 1: 校验 binding_id 是否存在 ==========
         if not binding_id:
             logger.warning(
@@ -6601,6 +6674,13 @@ class BotService(BotServiceProtocol):
                 f"bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}"
             )
             raise BotServiceError("设备 binding 不存在")
+
+        if binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status=passport_target.get("status", "UNKNOWN") if passport_target else "not_applicable",
+                binding_status=binding.status, reason="inactive binding status",
+            )
 
         # ========== 步骤 3: 构造 AllocatedDevice ==========
         device = AllocatedDevice(
@@ -6657,7 +6737,8 @@ class BotService(BotServiceProtocol):
 
         Returns:
             成功更新的 binding 列表，每项为
-            {"binding_id": int, "type": "draft"|"online"|"verify"|"caller"}
+            {"binding_id": int, "type": "draft"|"online"|"verify"|"caller"}。
+            所有已发现目标均非运行态时返回空列表，由公共入口返回 skipped。
 
         Raises:
             BotServiceError: 任一目标失败，或所有目标均不存在时抛出。所有
@@ -6665,6 +6746,7 @@ class BotService(BotServiceProtocol):
         """
         updated_bindings: list[dict] = []
         errors: list[str] = []
+        skipped_targets = 0
 
         # ========== 步骤 1: 更新草稿态 binding（和 personal bot 逻辑一致） ==========
         draft_binding_id = bot.get("binding_id")
@@ -6677,15 +6759,18 @@ class BotService(BotServiceProtocol):
                 draft_result = self._hot_update_by_device_binding(
                     bot_id=bot_id, user_id=user_id, token=token,
                     binding_id=draft_binding_id, agent_code=agent_code,
-                    **({"passport_target": bot} if self._passport_device_update_observer else {}),
+                    passport_target=bot,
                 )
-                devices = draft_result.get("devices", [])
-                updated_bindings.append({
-                    "binding_id": draft_binding_id,
-                    "type": "draft",
-                    "device_count": draft_result.get("device_count", len(devices)),
-                    "devices": devices,
-                })
+                if draft_result.get("skipped"):
+                    skipped_targets += 1
+                else:
+                    devices = draft_result.get("devices", [])
+                    updated_bindings.append({
+                        "binding_id": draft_binding_id,
+                        "type": "draft",
+                        "device_count": draft_result.get("device_count", len(devices)),
+                        "devices": devices,
+                    })
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] Draft binding update failed: "
@@ -6744,13 +6829,16 @@ class BotService(BotServiceProtocol):
                     bot_id=bot_id, user_id=user_id, token=token,
                     binding_id=binding_id, agent_code=agent_code,
                 )
-                devices = publish_result.get("devices", [])
-                updated_bindings.append({
-                    "binding_id": binding_id,
-                    "type": binding_key,
-                    "device_count": len(devices),
-                    "devices": devices,
-                })
+                if publish_result.get("skipped"):
+                    skipped_targets += 1
+                else:
+                    devices = publish_result.get("devices", [])
+                    updated_bindings.append({
+                        "binding_id": binding_id,
+                        "type": binding_key,
+                        "device_count": len(devices),
+                        "devices": devices,
+                    })
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
@@ -6806,7 +6894,11 @@ class BotService(BotServiceProtocol):
                     for future in as_completed(future_to_binding):
                         binding = future_to_binding[future]
                         try:
-                            updated_bindings.append(future.result())
+                            caller_result = future.result()
+                            if caller_result.get("skipped"):
+                                skipped_targets += 1
+                            else:
+                                updated_bindings.append(caller_result)
                         except Exception as e:
                             logger.warning(
                                 f"[_hot_update_service_bot_passport_token] Caller binding update failed: "
@@ -6832,7 +6924,7 @@ class BotService(BotServiceProtocol):
             error_detail = "; ".join(errors)
             raise BotServiceError(f"部分设备热更新失败: {error_detail}")
 
-        if not updated_bindings:
+        if not updated_bindings and not skipped_targets:
             raise BotServiceError("服务 Bot 没有可用的设备 binding")
 
         logger.info(
@@ -6851,6 +6943,12 @@ class BotService(BotServiceProtocol):
         agent_code: str = "",
     ) -> dict:
         """用 owner Passport token 更新一个 caller BaaS Bot 的 ACTIVE 设备。"""
+        if binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding.id,
+                bot_status="not_applicable", binding_status=binding.status,
+                reason="inactive caller binding status",
+            )
         service = self._device_service_provider()
         device = AllocatedDevice(
             device_id=binding.device_id,
@@ -6899,6 +6997,12 @@ class BotService(BotServiceProtocol):
         """
         # ========== 步骤 1: 获取 device binding 记录 ==========
         binding = self._bot_publish_provider().get_device_binding_by_id(binding_id)
+        if binding and binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status="not_applicable", binding_status=binding.status,
+                reason="inactive publish binding status",
+            )
         if not binding or not binding.device_id:
             logger.warning(
                 f"[_hot_update_by_publish_binding] Binding not found or invalid: "

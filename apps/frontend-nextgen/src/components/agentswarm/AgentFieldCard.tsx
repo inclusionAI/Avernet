@@ -105,11 +105,14 @@ export function AgentEditor({
       <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-divider px-6 py-16 text-center">
         <p className="m-0 text-sm font-medium text-foreground">还没有执行 Agent</p>
         <p className="m-0 max-w-md text-xs leading-5 text-muted-foreground">
-          用下方的「空白新建」或「添加」，从我的 Agent 库、我的 Bot 中选一个开始。
+          「添加 Agent」可选择来源：从我的 Agent 库、我的 Bot、专家市场中挑一个，或直接空白创建。
         </p>
+        {/* A shortcut for the blank path only, so it is named after what it
+            does. It used to read 添加 Agent, identical to the roster header's
+            source menu, which made two different actions look the same. */}
         <Button type="button" size="sm" onClick={onAdd}>
           <Plus className="mr-1 h-3.5 w-3.5" />
-          添加 Agent
+          空白创建
         </Button>
       </div>
     );
@@ -170,7 +173,7 @@ export function AgentEditor({
         })}
         <Button type="button" size="sm" variant="ghost" onClick={onAdd}>
           <Plus className="mr-1 h-3.5 w-3.5" />
-          空白新建
+          空白创建
         </Button>
       </nav>
 

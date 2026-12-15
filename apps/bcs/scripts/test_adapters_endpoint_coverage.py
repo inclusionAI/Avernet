@@ -100,3 +100,12 @@ def test_overlapping_router_sources_count_method_path_once_in_gate_and_reports(t
         assert ET.parse(report).find("overall").attrib == {
             "covered": str(covered), "total": "2", "uncovered": str(2 - covered), "percent": percent,
         }
+
+
+def test_default_inventory_includes_directed_edges_exactly_once():
+    from scripts.adapters_endpoint_coverage import DEFAULT_ROUTER_SOURCES
+    endpoints = [e for source in DEFAULT_ROUTER_SOURCES for e in parse_router(str(source))]
+    actual = [e.key() for e in endpoints if "/edges/directed/" in e.path]
+    path = "/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}"
+    assert len(actual) == 3
+    assert set(actual) == {("GET", path), ("PUT", path), ("POST", path + "/revoke")}

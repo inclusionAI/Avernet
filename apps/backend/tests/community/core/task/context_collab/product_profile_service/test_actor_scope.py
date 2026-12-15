@@ -27,7 +27,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 
 METHOD_PARAMETERS = {
-    "create_product_profile": ("self", "name", "stages"),
+    "create_product_profile": ("self", "name", "stages", "collaboration"),
     "update_product_profile": (
         "self",
         "profile_id",
@@ -36,7 +36,15 @@ METHOD_PARAMETERS = {
         "stages",
         "status",
     ),
-    "create_product_collet": ("self", "profile_id", "content"),
+    "create_product_collet": (
+        "self",
+        "profile_id",
+        "content",
+        "collaboration",
+        "mode",
+        "candidate_scope_binding",
+        "candidate_scope",
+    ),
     "query_collet_rollout": ("self", "collet_id", "all_rollout"),
     "interactive": (
         "self",
@@ -44,6 +52,7 @@ METHOD_PARAMETERS = {
         "interactive_uuid",
         "interactive_context",
     ),
+    "request_shutdown": ("self", "collet_id", "shutdown_uuid"),
     "query_stage_rollout_details": ("self", "stage_rollout_id", "limit"),
 }
 
@@ -53,7 +62,19 @@ METHOD_PARAMETERS = {
 )
 def test_product_service_signatures_exclude_context_and_request_id(contract):
     for method, names in METHOD_PARAMETERS.items():
-        assert tuple(inspect.signature(getattr(contract, method)).parameters) == names
+        parameters = inspect.signature(getattr(contract, method)).parameters
+        assert tuple(parameters) == names
+        if method in {"create_product_profile", "create_product_collet"}:
+            assert parameters["collaboration"].kind is inspect.Parameter.KEYWORD_ONLY
+            assert parameters["collaboration"].default is None
+        if method == "create_product_collet":
+            assert parameters["mode"].kind is inspect.Parameter.KEYWORD_ONLY
+            assert parameters["mode"].default == "manual"
+            assert (
+                parameters["candidate_scope_binding"].kind
+                is inspect.Parameter.KEYWORD_ONLY
+            )
+            assert parameters["candidate_scope_binding"].default is None
 
 
 def test_actor_scope_restores_outer_actor_and_unbound_state_even_on_error():
@@ -93,6 +114,7 @@ async def test_all_product_operations_require_a_trusted_actor_scope(created, met
             (saved.current_rollout_id, "blocked-intervention", "blocked"),
             {},
         ),
+        "request_shutdown": ((h.collet.id, "blocked-shutdown"), {}),
         "query_stage_rollout_details": (
             (saved.current().stages[0].stage_rollout_id,),
             {},

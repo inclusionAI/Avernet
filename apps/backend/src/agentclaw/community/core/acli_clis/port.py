@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from abc import abstractmethod
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from agentclaw.community.core.acli_clis.operations import (
     AcliAction,
@@ -48,7 +48,7 @@ class AcliPortError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class AcliTool:
-    """One acli market tool, as acli describes it.
+    """One market tool or active platform Default CLI.
 
     Examples, from rows of ``acli list --keyword data --json`` (acli 2.0.7)::
 
@@ -71,6 +71,7 @@ class AcliTool:
     description: str
     #: The installed or latest version, e.g. ``1.0.9``; may be empty.
     version: str
+    source: Literal["market", "default"] = "market"
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,7 +108,7 @@ class AcliPort(Protocol):
 
     @abstractmethod
     async def list_tools(self, runtime: AcliRuntime) -> list[AcliTool]:
-        """What acli has installed in the runtime's container."""
+        """Effective runtime inventory, including active Default CLI entries."""
         ...
 
 

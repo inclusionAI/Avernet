@@ -1,5 +1,5 @@
 //! Verify committed effects against durable facts, never an opaque proof string.
-use crate::{codec::decode_json, error, identity::digest_json, layout::KeyLayout};
+use crate::{codec::decode_json, error, identity::effect_digest, layout::KeyLayout};
 use bcs_service_api::port::repo::distributed::{
     common::*, control::{ControlMode, SessionControl}, session::*,
 };
@@ -22,9 +22,20 @@ impl EffectVerifier {
     /// Once an effect leaves the outbox, its provider's immutable completion
     /// evidence must authorize retries instead of this current-head lookup.
     pub async fn verify(&self, source: &EffectSource, kind: &EffectKind) -> Result<(), StoreError> {
-        self.verified_checkpoint(source, kind).await.map(drop)
+        let checkpoint = self.load_checkpoint(source, kind).await?;
+        verify_outbox(source, kind, &checkpoint)
     }
-    pub(crate) async fn verified_checkpoint(&self, source: &EffectSource, kind: &EffectKind) -> Result<Checkpoint, StoreError> {
+    pub(crate) async fn verified_checkpoint(&self, source: &EffectSource, kind: &mut EffectKind) -> Result<Checkpoint, StoreError> {
+        let checkpoint = self.load_checkpoint(source, kind).await?;
+        if let Some(effect) = checkpoint.outbox.iter().flat_map(|batch| &batch.effects)
+            .find(|effect| effect.id == source.effect_id)
+        {
+            restore_hops(kind, &effect.kind);
+        }
+        verify_outbox(source, kind, &checkpoint)?;
+        Ok(checkpoint)
+    }
+    async fn load_checkpoint(&self, source: &EffectSource, kind: &EffectKind) -> Result<Checkpoint, StoreError> {
         verify_effect_content(source, kind)?;
         let document = self
             .documents
@@ -50,16 +61,41 @@ impl EffectVerifier {
                 return Err(StoreError::NotApplied { code: "effect_control_changed".into() });
             }
         }
-        verify_outbox(source, kind, &envelope.checkpoint)?;
         Ok(envelope.checkpoint)
     }
+}
+
+pub(crate) fn restore_hops(candidate: &mut EffectKind, original: &EffectKind) {
+    match (candidate, original) {
+        (EffectKind::CreateDispatch { spec }, EffectKind::CreateDispatch { spec: saved }) => {
+            spec.hop.clone_from(&saved.hop);
+        }
+        (EffectKind::PublishWorking { event, .. }, EffectKind::PublishWorking { event: saved, .. }) => {
+            event.hop.clone_from(&saved.hop);
+        }
+        (EffectKind::AppendEvents { events, .. }, EffectKind::AppendEvents { events: saved, .. }) => {
+            for (event, stored) in events.iter_mut().zip(saved) {
+                event.hop.clone_from(&stored.hop);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn same_effect(candidate: &EffectKind, original: &EffectKind) -> bool {
+    if candidate == original {
+        return true;
+    }
+    let mut normalized = candidate.clone();
+    restore_hops(&mut normalized, original);
+    normalized == *original
 }
 
 pub(crate) fn verify_effect_content(source: &EffectSource, kind: &EffectKind) -> Result<(), StoreError> {
     validate_source(source)?;
     if source.effect_id.sid != source.commit.sid
         || source.effect_id.commit != source.commit.sequence
-        || digest_json(&serde_json::to_value(kind).map_err(|_| invalid())?)
+        || effect_digest(serde_json::to_value(kind).map_err(|_| invalid())?)
             != source.content_digest
     {
         return Err(invalid());

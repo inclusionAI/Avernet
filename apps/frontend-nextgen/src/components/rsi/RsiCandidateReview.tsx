@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button';
+import { Textarea } from '@/components/ui/Textarea';
 import { getGenomeDrift, getGenomePromotion, getGenomeRefs, reviewRsiCandidate,
   type RsiCandidate, type RsiReview, type RsiRun } from '@/services/rsi/service';
 import type { RsiScope } from '@/types/rsi';
@@ -42,7 +43,7 @@ export function RsiCandidateReview({ scope, run, candidate, ready, busy, act }: 
   </div>;
   return <div className="space-y-2 text-sm">
     <label className="block">Owner 审批理由（必填）
-      <textarea value={reason} maxLength={1000} disabled={busy} onChange={(e) => setReason(e.target.value)} />
+      <Textarea value={reason} maxLength={1000} disabled={busy} onChange={(e) => setReason(e.target.value)} />
     </label>
     <p>批准会通过平台 Apply 交付完整候选版本，可能重启 Bot；拒绝不会改变 active。决定不可更改。</p>
     <Button disabled={busy || !ready || !reason.trim() || candidate.verdict !== 'improved'}

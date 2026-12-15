@@ -1,6 +1,6 @@
 //! Shared candidate-search Core implementation.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -13,8 +13,9 @@ use bcs_service_api::core::{
 use bcs_service_api::{
     ActorKind, BotCandidateSearchCoreResult, BotCandidateSearchCoreService, BotCandidateSearchHit,
     BotCandidateSearchMode, BotCandidateSearchQuery, BotCandidateVisibility,
-    BotControlPlaneCoreService, BotRegistryCoreService, FriendCoreService,
+    BotControlPlaneCoreService, BotRegistryCoreService,
     LegacyBotCandidateSearchCoreResult, RegisteredBot, ServiceResult,
+    port::repo::EdgeGrantRepoPort,
 };
 
 #[path = "candidate_search_authorized.rs"]
@@ -46,7 +47,7 @@ impl WorkerProfileCoreService for EmptyWorkerProfileCoreService {
 /// Candidate-search policy shared by legacy and V1 application services.
 pub struct BotCandidateSearchCore {
     registry: Arc<dyn BotRegistryCoreService>,
-    friend: Arc<dyn FriendCoreService>,
+    edge_grants: Arc<dyn EdgeGrantRepoPort>,
     worker_profiles: Arc<dyn WorkerProfileCoreService>,
     recommend_min_score: f64,
     /// Authoritative viewer/edge filter used only by the authorized V1 entry.
@@ -58,13 +59,13 @@ pub struct BotCandidateSearchCore {
 impl BotCandidateSearchCore {
     pub fn new(
         registry: Arc<dyn BotRegistryCoreService>,
-        friend: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
         worker_profiles: Arc<dyn WorkerProfileCoreService>,
         recommend_min_score: f64,
     ) -> Self {
         Self {
             registry,
-            friend,
+            edge_grants,
             worker_profiles,
             recommend_min_score,
             control_plane: None,
@@ -82,19 +83,21 @@ impl BotCandidateSearchCore {
         self
     }
 
-    async fn search(&self, query: BotCandidateSearchQuery) -> LegacyBotCandidateSearchCoreResult {
+    async fn search(
+        &self,
+        query: BotCandidateSearchQuery,
+    ) -> ServiceResult<LegacyBotCandidateSearchCoreResult> {
         let normalized_query = query.query.trim();
         if normalized_query.is_empty() {
-            return LegacyBotCandidateSearchCoreResult {
+            return Ok(LegacyBotCandidateSearchCoreResult {
                 result: BotCandidateSearchCoreResult {
                     hits: Vec::new(),
                     mode: BotCandidateSearchMode::EmptyQuery,
                 },
                 recommend_response: None,
-            };
+            });
         }
 
-        let friend_ids = self.friend_set_for(&query.acting_actor_id).await;
         let recommend = self
             .worker_profiles
             .recommend_workers(WorkerRecommendCommand {
@@ -108,7 +111,7 @@ impl BotCandidateSearchCore {
         match recommend {
             Ok(recommend) => {
                 let raw_response = recommend.raw_response;
-                let mut recommended_hits = Vec::with_capacity(recommend.recommendations.len());
+                let mut recalled = Vec::with_capacity(recommend.recommendations.len());
                 for recommendation in recommend.recommendations {
                     if recommendation.worker_id == query.acting_actor_id {
                         continue;
@@ -119,31 +122,46 @@ impl BotCandidateSearchCore {
                     if bot.actor_kind == ActorKind::Human {
                         continue;
                     }
-                    let is_friend = friend_ids.contains(&bot.bot_uuid);
-                    if !is_visible(&bot, query.visibility, is_friend) {
-                        continue;
-                    }
-                    recommended_hits.push((
+                    recalled.push((
                         bot,
-                        is_friend,
-                        Some(recommendation.score),
+                        recommendation.score,
                         recommendation.short_profile,
                     ));
                 }
+                let candidate_ids: Vec<String> = recalled
+                    .iter()
+                    .map(|(bot, _, _)| bot.bot_uuid.clone())
+                    .collect();
+                let friend_ids = self
+                    .edge_grants
+                    .find_friend_peers(&query.acting_actor_id, &bcs_config::resolve_env_str(), &candidate_ids)
+                    .await?;
+                let recommended_hits: Vec<_> = recalled
+                    .into_iter()
+                    .filter_map(|(bot, score, short_profile)| {
+                        let is_friend = friend_ids.contains(&bot.bot_uuid);
+                        is_visible(&bot, query.visibility, is_friend).then_some((
+                            bot,
+                            is_friend,
+                            Some(score),
+                            short_profile,
+                        ))
+                    })
+                    .collect();
 
                 if recommended_hits.is_empty() {
                     return self
-                        .name_fallback(&query, normalized_query, &friend_ids, Some(raw_response))
+                        .name_fallback(&query, normalized_query, Some(raw_response))
                         .await;
                 }
 
-                LegacyBotCandidateSearchCoreResult {
+                Ok(LegacyBotCandidateSearchCoreResult {
                     result: BotCandidateSearchCoreResult {
                         hits: self.enrich_hits(recommended_hits).await,
                         mode: BotCandidateSearchMode::Semantic,
                     },
                     recommend_response: Some(raw_response),
-                }
+                })
             }
             Err(error) => {
                 warn!(
@@ -151,27 +169,17 @@ impl BotCandidateSearchCore {
                     error = %error,
                     "candidate search: worker recommendation failed, falling back to name search"
                 );
-                self.name_fallback(&query, normalized_query, &friend_ids, None)
-                    .await
+                self.name_fallback(&query, normalized_query, None).await
             }
         }
-    }
-
-    async fn friend_set_for(&self, actor_id: &str) -> HashSet<String> {
-        self.friend
-            .list_friends(actor_id)
-            .await
-            .into_iter()
-            .collect()
     }
 
     async fn name_fallback(
         &self,
         query: &BotCandidateSearchQuery,
         normalized_query: &str,
-        friend_ids: &HashSet<String>,
         recommend_response: Option<serde_json::Value>,
-    ) -> LegacyBotCandidateSearchCoreResult {
+    ) -> ServiceResult<LegacyBotCandidateSearchCoreResult> {
         let cooperatable_only = query.visibility == BotCandidateVisibility::Collaboration;
         let (rows, _) = self
             .registry
@@ -179,24 +187,23 @@ impl BotCandidateSearchCore {
                 normalized_query,
                 &query.acting_actor_id,
                 cooperatable_only,
-                friend_ids,
                 0,
                 query.limit,
             )
-            .await;
+            .await?;
         let rows = rows
             .into_iter()
             .filter(|(bot, _)| bot.actor_kind != ActorKind::Human)
             .map(|(bot, is_friend)| (bot, is_friend, None, None))
             .collect();
 
-        LegacyBotCandidateSearchCoreResult {
+        Ok(LegacyBotCandidateSearchCoreResult {
             result: BotCandidateSearchCoreResult {
                 hits: self.enrich_hits(rows).await,
                 mode: BotCandidateSearchMode::NameFallback,
             },
             recommend_response,
-        }
+        })
     }
 
     async fn enrich_hits(
@@ -257,14 +264,14 @@ impl BotCandidateSearchCoreService for BotCandidateSearchCore {
     async fn search_candidates(
         &self,
         query: BotCandidateSearchQuery,
-    ) -> BotCandidateSearchCoreResult {
-        self.search(query).await.result
+    ) -> ServiceResult<BotCandidateSearchCoreResult> {
+        Ok(self.search(query).await?.result)
     }
 
     async fn search_candidates_for_legacy(
         &self,
         query: BotCandidateSearchQuery,
-    ) -> LegacyBotCandidateSearchCoreResult {
+    ) -> ServiceResult<LegacyBotCandidateSearchCoreResult> {
         self.search(query).await
     }
 

@@ -290,6 +290,7 @@ async fn a_conflicting_key_event_is_surfaced_and_does_not_end_the_call() {
     // Persist a real conflicting admission in the current, scoped store.
     let view: DispatchView = serde_json::from_value(rig.doc().await).unwrap();
     let mut cursor = ReportCursor {
+        enqueued_at_ms: 3000,
         holder_epoch: HolderEpoch(1),
         last_seq: InputSeq(0),
     };

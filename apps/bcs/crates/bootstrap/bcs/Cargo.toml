@@ -22,12 +22,6 @@ path = "tests/oauth_e2e/runner.rs"
 required-features = ["test-utils"]
 
 [[bin]]
-name = "bcs-a2a-grpc-peer"
-path = "tests/a2a_grpc/runner.rs"
-required-features = ["test-utils"]
-test = false
-
-[[bin]]
 name = "bcs-worker-e2e"
 path = "tests/worker_runtime/runner.rs"
 required-features = ["worker-runtime-e2e"]
@@ -36,20 +30,19 @@ test = false
 [features]
 default = ["prometheus-metrics"]
 dist-direct-a2a = [
-    "dep:bcs-dist-encoding",
     "dep:bcs-dist-model", "dep:bcs-dist-worker", "dep:bcs-direct-a2a-runner",
     "dep:bcs-dist-store", "dep:bcs-dist-projection", "dep:bcs-dist-a2a-output",
     "dep:bcs-dist-connector", "dep:bcs-dist-connector-store", "dep:bcs-app-dist-gateway",
-    "dep:bcs-dist-gateway", "dep:bcs-dist-gateway-http", "bcs-a2a-http/dist-agent",
+    "dep:bcs-dist-gateway", "dep:bcs-dist-gateway-http",
 ]
-worker-runtime-e2e = ["dist-direct-a2a", "dep:bcs-dist-connector-store", "dep:bcs-dist-model", "dep:bcs-dist-store", "dep:bcs-dist-projection", "dep:bcs-dist-worker", "dep:bcs-app-dist-runtime", "dep:bcs-store-api", "dep:bcs-dist-test-runner", "dep:bcs-app-dist-gateway", "dep:bcs-dist-gateway", "dep:bcs-dist-gateway-http", "dep:bcs-dist-a2a-output"]
+worker-runtime-e2e = ["dist-direct-a2a", "a2a-http-e2e", "dep:bcs-a2a-client-support", "dep:bcs-dist-connector-store", "dep:bcs-dist-model", "dep:bcs-dist-store", "dep:bcs-dist-projection", "dep:bcs-dist-worker", "dep:bcs-app-dist-runtime", "dep:bcs-store-api", "dep:bcs-dist-test-runner", "dep:bcs-app-dist-gateway", "dep:bcs-dist-gateway", "dep:bcs-dist-gateway-http", "dep:bcs-dist-a2a-output"]
 metrics = ["prometheus-metrics"]
-a2a-http-e2e = []
+a2a-http-e2e = ["dep:a2a-e2e-sdk", "dep:bcs-a2a-client-support", "dep:reqwest-e2e"]
 prometheus-metrics = ["dep:metrics", "dep:metrics-exporter-prometheus"]
-test-utils = ["dep:bcs-a2a-binding-api", "dep:a2a-e2e-sdk", "dep:reqwest-e2e", "dep:a2a-pb-e2e", "dep:tonic-e2e"]
+test-utils = ["a2a-http-e2e"]
 
 [dependencies]
-bcs-dist-encoding = { workspace = true, optional = true }
+bcs-app-directed-edge = { workspace = true }
 bcs-direct-a2a-runner = { workspace = true, optional = true }
 bcs-dist-connector = { workspace = true, optional = true }
 bcs-dist-model = { workspace = true, optional = true }
@@ -65,11 +58,11 @@ bcs-dist-test-runner = { workspace = true, optional = true }
 bcs-app-dist-runtime = { workspace = true, optional = true }
 bcs-store-api = { workspace = true, optional = true }
 bcs-app-identity-api.workspace = true
-bcs-a2a-binding-api = { workspace = true, optional = true }
+bcs-a2a-binding-api.workspace = true
+bcs-a2a-client-support = { workspace = true, optional = true }
+bcs-app-a2a-delivery.workspace = true
 a2a-e2e-sdk = { package = "a2a-lf", version = "=0.4.2", optional = true }
 reqwest-e2e = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls", "json", "stream"], optional = true }
-a2a-pb-e2e = { package = "a2a-pb", version = "=0.3.2", optional = true }
-tonic-e2e = { package = "tonic", version = "0.14", features = ["transport"], optional = true }
 bcs-network-tracing.workspace = true
 bcs-tracing-api.workspace = true
 bcs-caller-identity-api = { workspace = true }
@@ -181,7 +174,6 @@ bcs-security-gateway-local = { workspace = true }
 bcs-fusion      = { workspace = true }
 bcs-fuse-client = { workspace = true }
 bcs-leader-election = { workspace = true }
-bcs-friend      = { workspace = true }
 bcs-relation    = { workspace = true }
 bcs-system-message = { workspace = true }
 bcs-secret   = { workspace = true }
@@ -204,10 +196,9 @@ bcs-app-collaboration-definition = { workspace = true }
 bcs-invite-code-store = { workspace = true }
 bcs-app-invite-code = { workspace = true }
 bcs-provider-http = { workspace = true }
-bcs-a2a-http = { workspace = true }
+bcs-a2a-card = { workspace = true }
 bcs-app-a2a-bot = { workspace = true }
 bcs-bot-store = { workspace = true }
-bcs-friend-store = { workspace = true }
 bcs-group-store = { workspace = true }
 bcs-group-context-store = { workspace = true }
 # Noop edge-permission service impls back the `connect`/`admission`
@@ -258,6 +249,8 @@ clap = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]
+bcs-dist-encoding.workspace = true
+bcs-edge-log-context = { workspace = true }
 log = "0.4"
 dirs = "5.0"
 futures-util = "0.3"

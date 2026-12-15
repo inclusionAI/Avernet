@@ -105,7 +105,9 @@ impl Fixture {
             group_repo as Arc<dyn GroupRepoPort>,
         ));
         let bots = Arc::new(BotCore::memory());
-        let friends = Arc::new(bcs_friend::FriendCore::memory());
+        let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
+            Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new()),
+        ));
         let authority_repo = Arc::new(MemoryBotRepo::new());
         let authority = authority_hook_for(authority_repo.clone());
         let launch = Arc::new(
@@ -123,7 +125,8 @@ impl Fixture {
             sessions,
             groups.clone() as Arc<dyn GroupCoreService>,
             bots.clone(),
-            friends,
+            edge_grants,
+            "dev".to_string(),
             store_as_port.clone(),
             Arc::new(NoopHistory),
             Arc::new(NoopRuntime),

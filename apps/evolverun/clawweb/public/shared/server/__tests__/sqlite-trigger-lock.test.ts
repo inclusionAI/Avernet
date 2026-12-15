@@ -1,4 +1,5 @@
 import { seedLegacyApprovalCards } from './legacy-approval-cards-fixture.js';
+import { seedLegacyBotWorkflowPermissions } from './legacy-bot-workflow-permissions-fixture.js';
 import { seedLegacyRetryTables } from './legacy-retry-audit-fixture.js';
 import { allMigrations as currentMigrations } from '../db.js';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -19,6 +20,7 @@ it.each([false, true])('handles a real writer lock with trigger already installe
   const peer = new Database(path);
   seedLegacyApprovalCards(peer);
   seedLegacyRetryTables(peer);
+  seedLegacyBotWorkflowPermissions(peer);
   peer.pragma('journal_mode = WAL');
   peer.exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY, gmt_modified INTEGER, version INTEGER, description TEXT);
     INSERT INTO schema_version (version, description) VALUES (149, 'old');
@@ -54,6 +56,7 @@ it('rejects an existing trigger with an incompatible definition instead of assum
   const raw = new Database(':memory:');
   seedLegacyApprovalCards(raw);
   seedLegacyRetryTables(raw);
+  seedLegacyBotWorkflowPermissions(raw);
   raw.exec(`CREATE TABLE schema_version (version INTEGER, description TEXT); INSERT INTO schema_version VALUES (151, 'old');
     CREATE TABLE flow_runs (id INTEGER PRIMARY KEY, gmt_modified INTEGER);
     CREATE TRIGGER trg_flow_runs_update AFTER UPDATE ON flow_runs BEGIN SELECT 1; END;`);
@@ -69,6 +72,7 @@ it('rejects locked missing triggers, closes the connection and repairs on the ne
   const peer = new Database(path);
   seedLegacyApprovalCards(peer);
   seedLegacyRetryTables(peer);
+  seedLegacyBotWorkflowPermissions(peer);
   peer.pragma('journal_mode = WAL');
   peer.exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY, gmt_modified INTEGER, version INTEGER, description TEXT);
     INSERT INTO schema_version (version, description) VALUES (149, 'old');
@@ -109,6 +113,7 @@ it.each(['metadata', 'create'] as const)('propagates trigger %s errors', async p
   const raw = new Database(':memory:');
   seedLegacyApprovalCards(raw);
   seedLegacyRetryTables(raw);
+  seedLegacyBotWorkflowPermissions(raw);
   raw.exec(`CREATE TABLE schema_version (version INTEGER, description TEXT); INSERT INTO schema_version VALUES (151, 'old');
     CREATE TABLE flow_runs (id INTEGER PRIMARY KEY, gmt_modified INTEGER);`);
   const db = new SqliteDatabase(raw);
@@ -151,6 +156,7 @@ it('detects a conflicting trigger created by a peer between inspection and creat
   const peer = new Database(path); peer.pragma('journal_mode = WAL');
   seedLegacyApprovalCards(peer);
   seedLegacyRetryTables(peer);
+  seedLegacyBotWorkflowPermissions(peer);
   peer.exec(`CREATE TABLE schema_version (version INTEGER, description TEXT); INSERT INTO schema_version VALUES (151, 'old');
     CREATE TABLE flow_runs (id INTEGER PRIMARY KEY, gmt_modified INTEGER);`);
   const db = new SqliteDatabase(new Database(path)); const original = db.exec.bind(db);
@@ -166,6 +172,7 @@ it('accepts the equivalent trigger SQLite rewrites when a table is renamed away 
   const raw = new Database(':memory:');
   seedLegacyApprovalCards(raw);
   seedLegacyRetryTables(raw);
+  seedLegacyBotWorkflowPermissions(raw);
   raw.exec(`CREATE TABLE schema_version (version INTEGER, description TEXT); INSERT INTO schema_version VALUES (151, 'old');
     CREATE TABLE flow_runs (id INTEGER PRIMARY KEY, flow_id TEXT, gmt_modified INTEGER);`);
   raw.exec(flowTrigger);
@@ -182,6 +189,7 @@ it.each(["'unixepoch()'", '"unixepoch()"'])('rejects a trigger using %s as a lit
   const raw = new Database(':memory:');
   seedLegacyApprovalCards(raw);
   seedLegacyRetryTables(raw);
+  seedLegacyBotWorkflowPermissions(raw);
   raw.exec(`CREATE TABLE schema_version (version INTEGER, description TEXT); INSERT INTO schema_version VALUES (151, 'old');
     CREATE TABLE flow_runs (id INTEGER PRIMARY KEY, gmt_modified INTEGER);
     CREATE TRIGGER trg_flow_runs_update AFTER UPDATE ON flow_runs FOR EACH ROW BEGIN
@@ -197,6 +205,7 @@ it('does not cache a ready SQLite connection after a real deferred migration and
   const peer = new Database(path); peer.pragma('journal_mode = WAL');
   seedLegacyApprovalCards(peer);
   seedLegacyRetryTables(peer);
+  seedLegacyBotWorkflowPermissions(peer);
   peer.exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY, gmt_modified INTEGER, version INTEGER, description TEXT);
     INSERT INTO schema_version (version, description) VALUES (149, 'old');
     CREATE TABLE flow_runs (parent_flow_id VARCHAR(255) DEFAULT NULL, root_flow_id VARCHAR(255) DEFAULT NULL, id INTEGER PRIMARY KEY, flow_id TEXT, gmt_modified INTEGER);

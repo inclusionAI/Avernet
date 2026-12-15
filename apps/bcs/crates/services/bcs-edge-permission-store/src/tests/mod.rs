@@ -1,6 +1,8 @@
 use super::*;
 use bcs_db_local::LocalSqliteDbPlugin;
 
+mod friend_peers;
+mod friend_mutation_exactness;
 mod human_friend_bots;
 mod mapping_branches;
 
@@ -201,14 +203,14 @@ async fn insert_grant_after_revoke_reactivates_the_same_row_in_place() {
 }
 
 #[tokio::test]
-async fn has_friend_edge_any_direction() {
+async fn human_to_bot_edge_is_visible_to_both_actors() {
     let store = sqlite_store().await;
     let ref_id = seed_default(&store, "bot_b", "dev").await;
     // a (human) → b : friend edge (ref = b's default).
     let g = default_grant("human_a", "bot_b", "dev", ref_id);
     store.insert_grant(g).await.expect("insert");
-    assert!(store.has_friend_edge("human_a", "bot_b", "dev").await);
-    assert!(store.has_friend_edge("bot_b", "human_a", "dev").await);
+    assert!(store.has_friend_edge("human_a", "bot_b", "dev").await.unwrap());
+    assert!(store.has_friend_edge("bot_b", "human_a", "dev").await.unwrap());
 }
 
 #[tokio::test]
@@ -230,7 +232,7 @@ async fn list_friends_outbound_human_actor() {
         .await
         .expect("insert wrong ref (different ref)");
 
-    let mut friends = store.list_friends("human_a", "dev").await;
+    let mut friends = store.list_friends("human_a", "dev").await.unwrap();
     friends.sort();
     assert_eq!(friends, vec!["bot_b".to_string(), "bot_c".to_string()]);
 }
@@ -242,9 +244,11 @@ async fn friend_page_conformance_filters_deduplicates_and_counts_before_paging()
     // Deliberately unsorted. Near-prefix IDs must remain Bots, not Humans.
     for peer in ["human_2002", "humanX1001", "bot-z", "Human_1001", "human_1001", "bot-A", "bot-a"] {
         store.insert_grant(default_grant(peer, "bot-main", "dev", bot_default)).await.unwrap();
+        if !peer.starts_with("human_") {
+            let peer_default = seed_default(&store, peer, "dev").await;
+            store.insert_grant(default_grant("bot-main", peer, "dev", peer_default)).await.unwrap();
+        }
     }
-    let peer_default = seed_default(&store, "bot-z", "dev").await;
-    store.insert_grant(default_grant("bot-main", "bot-z", "dev", peer_default)).await.unwrap();
     assert!(store.list_active_grants("bot-main", "human_1001", "dev").await.is_empty());
 
     let repo: &dyn EdgeGrantRepoPort = &store;
@@ -333,6 +337,7 @@ async fn friend_page_rejects_invalid_bounds_and_propagates_database_errors() {
 
 #[test]
 fn friend_page_mysql_uses_binary_identity_and_bound_pagination() {
+    // The exact actor/env residuals add one bound copy per direction.
     let statement = friend_list_statement(EdgeGrantSqlFlavor::Mysql, "bot'quote", "dev", FriendListQuery {
         target_type: Some(ActorKind::Human), offset: 40, limit: 20,
     }).unwrap();
@@ -342,6 +347,8 @@ fn friend_page_mysql_uses_binary_identity_and_bound_pagination() {
     assert!(statement.sql().contains("LIMIT ? OFFSET ?"));
     assert!(!statement.sql().contains("bot'quote"));
     assert_eq!(statement.params(), vec![
+        DbValue::from("bot'quote"), DbValue::from("dev"),
+        DbValue::from("bot'quote"), DbValue::from("dev"),
         DbValue::from("bot'quote"), DbValue::from("dev"),
         DbValue::from("bot'quote"), DbValue::from("dev"),
         DbValue::from(20_u64), DbValue::from(40_u64),

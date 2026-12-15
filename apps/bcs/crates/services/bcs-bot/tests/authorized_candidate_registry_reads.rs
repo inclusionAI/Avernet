@@ -31,7 +31,7 @@ use bcs_service_api::{
     BotControlPlaneCandidate, BotControlPlaneCoreService, BotControlPlaneDescriptor,
     BotControlPlaneOwnedQuery, BotControlPlanePatch, BotControlPlaneRecord, BotControlPlaneView,
     BotRepoPort, BotSearchCandidateQuery, FriendCheckInStrategy,
-    FriendCoreService, ServiceError, ServiceResult, UserVisibility, WorkerProfile,
+ ServiceError, ServiceResult, UserVisibility, WorkerProfile,
     WorkerRecommendCommand, WorkerRecommendResult, WorkerRecommendation,
 };
 
@@ -300,35 +300,6 @@ impl WorkerProfileCoreService for StaticRecommend {
     }
 }
 
-struct NoFriends;
-
-#[async_trait]
-impl FriendCoreService for NoFriends {
-    async fn list_friends(&self, _bot_id: &str) -> Vec<String> {
-        Vec::new()
-    }
-
-    async fn are_friends(&self, _bot_a: &str, _bot_b: &str) -> bool {
-        false
-    }
-
-    async fn are_all_friends(&self, _bot_id: &str, others: &[String]) -> ServiceResult<()> {
-        if others.is_empty() {
-            Ok(())
-        } else {
-            Err(ServiceError::NotFriends(others.to_vec()))
-        }
-    }
-
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Ok(0)
-    }
-}
-
 fn authorized_query(limit: usize) -> AuthorizedCandidateSearchQuery {
     AuthorizedCandidateSearchQuery {
         query: "batch query".to_string(),
@@ -348,7 +319,7 @@ fn service_with(
 ) -> BotCandidateSearchCore {
     BotCandidateSearchCore::new(
         Arc::new(registry),
-        Arc::new(NoFriends),
+        Arc::new(bcs_test_support::NoopEdgeGrantRepo),
         Arc::new(StaticRecommend {
             ids: provider_ids.to_vec(),
         }),

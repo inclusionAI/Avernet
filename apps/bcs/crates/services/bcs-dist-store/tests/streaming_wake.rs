@@ -70,6 +70,7 @@ async fn seed(store: &Recorder, sid: &str) {
 }
 fn delta(sid: &str, seq: u64) -> AppendAgentEvent {
     AppendAgentEvent {
+        hop: HopMetadata::new(3000, Some("callback-trace".into())),
         sid: Sid(sid.into()),
         tid: Tid(format!("{sid}.task")),
         event: AgentEvent {
@@ -91,6 +92,7 @@ fn terminal(key: KeyEvent) -> ConnectorAdmission {
     };
     ConnectorAdmission {
         input: InputEnvelope {
+            hop: chunk.hop,
             schema_version: 1,
             input_id: key_input_id(&chunk.event.did, key),
             sid: chunk.sid,
@@ -142,6 +144,7 @@ async fn delta_recovers_a_lost_append_reply_without_a_candidate_document() {
     let p = provider(&store);
     seed(&store, SID).await;
     let event = delta(SID, 1);
+    let original = event.hop.clone();
     let key = layout().inbox(&event.sid).unwrap();
     store.lose_write(1);
     let pos = p.append_stream(event).await.unwrap();
@@ -151,6 +154,7 @@ async fn delta_recovers_a_lost_append_reply_without_a_candidate_document() {
     let rows = store.model.range(&key, Bound::Unbounded, Bound::Unbounded,
         NonZeroU32::new(8).unwrap(), false).await.unwrap().entries;
     assert_eq!(rows.len(), 1);
+    assert_eq!(bcs_dist_store::codec::decode_hop(&rows[0].fields).unwrap(), original);
     assert_eq!(rows[0].id.major, 1);
     assert_eq!(pos.token.value, format!("1-{}", rows[0].id.minor));
 }
@@ -472,13 +476,20 @@ async fn retry_completing_terminal_publication_after_producer_loss_notifies_imme
     admission.abort();
     assert!(admission.await.unwrap_err().is_cancelled());
     assert!(wakes(&store).await.is_empty());
+    let mut replay = terminal(KeyEvent::Final);
+    let original = replay.input.hop.clone();
+    replay.input.hop = HopMetadata::new(4000, Some("new-holder".into()));
+    let InputBody::Agent { event } = &mut replay.input.body else { unreachable!() };
+    event.holder_epoch = HolderEpoch(2);
     assert!(matches!(
         provider(&store)
-            .admit_connector(terminal(KeyEvent::Final))
+            .admit_connector(replay.clone())
             .await
             .unwrap(),
         AdmitOutcome::Duplicate(_)
     ));
+    let stored = provider(&store).lookup(&scope(), &replay.input.input_id).await.unwrap().unwrap();
+    assert_eq!(stored.input.hop, original);
     assert_eq!(wakes(&store).await, [SID]);
     assert_eq!(
         count(

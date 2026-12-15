@@ -142,6 +142,7 @@ impl DistConnectorCoreService for DistConnectorRules {
         // Every reported event takes the next seq, key events included, so
         // seq counts all reports of this holder generation (B7).
         cursor.last_seq = InputSeq(cursor.last_seq.0.saturating_add(1));
+        let hop = HopMetadata::new(cursor.enqueued_at_ms, view.spec.hop.trace_id.clone());
         let did = &view.spec.did;
         let key = match &kind {
             AgentEventKind::Final => Some(KeyEvent::Final),
@@ -177,6 +178,7 @@ impl DistConnectorCoreService for DistConnectorRules {
         match (key, digest) {
             (Some(key), Some(business_digest)) => Report::Key(ConnectorAdmission {
                 input: InputEnvelope {
+                    hop,
                     schema_version: SCHEMA_VERSION,
                     sid: view.spec.sid.clone(),
                     tid: view.spec.tid.clone(),
@@ -187,6 +189,7 @@ impl DistConnectorCoreService for DistConnectorRules {
                 identity: ConnectorEventIdentity { round: key.round(), state },
             }),
             _ => Report::Stream(AppendAgentEvent {
+                hop,
                 sid: view.spec.sid.clone(),
                 tid: view.spec.tid.clone(),
                 event,

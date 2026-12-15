@@ -17,6 +17,11 @@ Within each package, Vitest uses the available CPU parallelism, capped at four
 isolated workers. Timeouts, missing reports and failed suites return a nonzero
 status. A package with no tests is `NO_TESTS`, not a passing test.
 
+The Workflow test subprocess has a bounded 15-minute budget, including JUnit
+and V8 coverage serialization; other test packages retain 10 minutes. A timeout
+or signal remains a failure even if all JSON assertion counts passed. Preserve
+the original subprocess error when incomplete reports also fail to parse.
+
 Passing test console logs are retained in JUnit rather than streamed to the CI
 console. Failing test logs remain visible in both places. Workflow server/shared
 suites use Node; browser suites continue to use jsdom. These reduce test-runner
@@ -35,7 +40,7 @@ GitHub runs the Workflow package in its own job, in parallel with another job
 for the remaining workspace packages. Each package still runs its entire suite
 in one Vitest invocation, so V8 coverage denominators and test counts remain
 comparable. Package check and runner self-tests run in the remaining-packages
-job. The worker and timeout limits are unchanged.
+job. Worker limits are unchanged; the package budgets above also apply to these jobs.
 
 The public-only `--ci-group` option is for these jobs; normal `test:ci` and OCB
 `--scope internal` runs are unchanged. The `ClawWeb unit tests` check requires

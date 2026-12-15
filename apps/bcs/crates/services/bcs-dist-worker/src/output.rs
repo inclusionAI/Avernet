@@ -64,6 +64,7 @@ async fn format_event(
     blobs: &dyn BlobStorePort,
     output: &dyn DistOutputAdapterPort,
     event: OutputEvent,
+    read_at_ms: Option<i64>,
 ) -> Result<FormattedOutputEvent, StoreError> {
     let body = match event.body {
         OutputBody::Status { status, interactions } => FormattedOutputBody::Status { status, interactions },
@@ -79,7 +80,7 @@ async fn format_event(
             FormattedOutputBody::Artifact { content }
         }
     };
-    Ok(FormattedOutputEvent { id: event.id, tid: event.tid, body })
+    Ok(FormattedOutputEvent { id: event.id, tid: event.tid, body, hop: event.hop, read_at_ms })
 }
 
 impl WorkerOutputReader {
@@ -124,10 +125,11 @@ impl DistTaskOutputReaderPort for WorkerOutputReader {
             async move {
                 match item? {
                     FollowItem::Gap => Ok(FormattedFollowItem::Gap),
-                    FollowItem::Events { items, next } => {
+                    FollowItem::Events { items, next, read_at_ms, replay_through } => {
                         let mut events = Vec::with_capacity(items.len());
                         for event in items {
-                            events.push(format_event(blobs.as_ref(), output.as_ref(), event).await?);
+                            let read_at = read_at_ms.filter(|_| Some(event.id) > replay_through);
+                            events.push(format_event(blobs.as_ref(), output.as_ref(), event, read_at).await?);
                         }
                         Ok(FormattedFollowItem::Events { events, next })
                     }

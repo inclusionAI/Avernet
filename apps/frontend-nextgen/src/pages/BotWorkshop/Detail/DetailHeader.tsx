@@ -3,7 +3,7 @@ import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { BotBasicInfoDialog } from '@/components/BotWorkshop/BotBasicInfoDialog';
 import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import type { BotDomain } from '@/domain/botWorkshop';
+import { serviceBotStageLabel, type BotDomain, type BotRuntimeStage } from '@/domain/botWorkshop';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
 import { cn } from '@/utils/cn';
 import { ArrowLeft, ChevronRight, Save, SlidersHorizontal, SquarePen } from 'lucide-react';
@@ -19,8 +19,14 @@ const lifecycleBadgeTone: Record<BotDomain['lifecycle'], BadgeTone> = {
   offline: 'neutral',
   unknown: 'neutral',
 };
+const runtimeStageBadgeTone: Record<BotRuntimeStage, BadgeTone> = {
+  draft: 'warning',
+  verify: 'primary',
+  online: 'success',
+};
 export function DetailHeader({
   bot,
+  runtimeStage,
   editable,
   isOwner,
   debugOpen,
@@ -31,6 +37,7 @@ export function DetailHeader({
   onReload,
 }: {
   bot: BotDomain;
+  runtimeStage?: BotRuntimeStage;
   editable: boolean;
   isOwner: boolean;
   debugOpen: boolean;
@@ -43,6 +50,13 @@ export function DetailHeader({
   const [basicInfoOpen, setBasicInfoOpen] = useState(false);
   const canEditBasic = editable && isOwner;
   const avatarUrl = bot.avatarUrl || generateBotAvatar(bot.id || bot.name);
+  const displayedRuntimeStage = bot.serviceMode === 'service' ? runtimeStage : undefined;
+  const statusTone = displayedRuntimeStage
+    ? runtimeStageBadgeTone[displayedRuntimeStage]
+    : lifecycleBadgeTone[bot.lifecycle];
+  const statusLabel = displayedRuntimeStage
+    ? serviceBotStageLabel[displayedRuntimeStage]
+    : botLifecycleLabel(bot);
   return (
     // 对话区可见(lg+)时补右描边,与下方面板区的 border-r 接成一条竖线。
     <header
@@ -67,8 +81,8 @@ export function DetailHeader({
         <BotAvatar name={bot.name} avatarUrl={avatarUrl} className="size-7 rounded-full" />
         <h1 className="m-0 truncate text-base font-semibold text-foreground">{bot.name}</h1>
         {/* 需求 2026120100121120499：名称右侧标识当前打开 Bot 的运行状态（草稿/试运行/正式运行…），文案与列表页同口径。 */}
-        <Badge tone={lifecycleBadgeTone[bot.lifecycle]} className="shrink-0">
-          {botLifecycleLabel(bot)}
+        <Badge tone={statusTone} className="shrink-0">
+          {statusLabel}
         </Badge>
         {canEditBasic ? (
           <Button

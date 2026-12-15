@@ -263,7 +263,20 @@ impl ConnectorEngine {
                     expected.map_or(0, |e| e.0)
                 )),
             };
-            match timeout(inner.config.peer_timeout, inner.ports.partitions.claim(request)).await {
+            use crate::observer::{ConnectorEvent, OwnershipAction, OwnershipResult};
+            let started = Instant::now();
+            let result = timeout(inner.config.peer_timeout, inner.ports.partitions.claim(request)).await;
+            let (outcome, epoch) = match &result {
+                Ok(Ok(LeaseClaim::Claimed(claim) | LeaseClaim::AlreadyClaimed(claim))) =>
+                    (OwnershipResult::Confirmed, Some(claim.owner.epoch.0)),
+                Ok(Ok(LeaseClaim::Conflict)) => (OwnershipResult::Conflict, previous_epoch),
+                _ => (OwnershipResult::Unknown, previous_epoch),
+            };
+            self.observe(ConnectorEvent::Ownership {
+                action: if expected.is_some() { OwnershipAction::Takeover } else { OwnershipAction::Claim },
+                partition, epoch, outcome, elapsed: started.elapsed(),
+            });
+            match result {
                 Ok(Ok(LeaseClaim::Claimed(claim) | LeaseClaim::AlreadyClaimed(claim))) => {
                     // `previous_*` names the owner this claim replaced (failover), if any.
                     tracing::info!(partition, pool = %inner.config.pool.0, epoch = claim.owner.epoch.0,
@@ -286,6 +299,7 @@ impl ConnectorEngine {
         for partition in partitions {
             let free = inner.config.max_active_calls.saturating_sub(self.live());
             let Some(limit) = u32::try_from(free).ok().and_then(NonZeroU32::new) else {
+                self.observe(crate::observer::ConnectorEvent::AtCapacity);
                 return;
             };
             let listed = inner.ports.queue.held_in(&inner.config.pool, partition, limit).await;
@@ -487,6 +501,24 @@ impl ConnectorEngine {
     /// this process when it is ready and not draining. Otherwise it only
     /// confirms a transfer already committed (a retried request).
     pub(super) async fn accept(&self, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
+        use crate::observer::{ConnectorEvent, OwnershipAction, OwnershipResult};
+        let partition = request.from.shard.0;
+        let previous = request.from.owner.epoch.0;
+        let started = Instant::now();
+        let result = self.receive_handoff(request).await;
+        let (outcome, epoch) = match &result {
+            Ok(HandoffOutcome::Accepted(record)) => (OwnershipResult::Confirmed, record.claim.owner.epoch.0),
+            Ok(HandoffOutcome::Rejected) => (OwnershipResult::Rejected, previous),
+            Ok(HandoffOutcome::Fenced) => (OwnershipResult::Conflict, previous),
+            Err(_) => (OwnershipResult::Unknown, previous),
+        };
+        self.observe(ConnectorEvent::Ownership {
+            action: OwnershipAction::Handoff, partition, epoch: Some(epoch), outcome, elapsed: started.elapsed(),
+        });
+        result
+    }
+
+    async fn receive_handoff(&self, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
         let inner = &self.inner;
         let partition = request.from.shard.0;
         let source = request.from.owner.instance.node.clone();

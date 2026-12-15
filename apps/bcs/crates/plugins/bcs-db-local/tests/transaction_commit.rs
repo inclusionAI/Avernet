@@ -20,3 +20,21 @@ async fn early_success_propagates_commit_failure_and_rolls_back() -> DbResult<()
     assert!(db.query(DbStatement::new("SELECT parent_id FROM child")).await?.is_empty());
     Ok(())
 }
+
+
+#[tokio::test]
+async fn second_row_u64_decode_failure_rolls_back_prior_writes() -> DbResult<()> {
+    let db = LocalSqliteDbPlugin::new()?;
+    db.execute(DbStatement::new("CREATE TABLE decode_ids (id TEXT)")).await?;
+    db.execute(DbStatement::new("INSERT INTO decode_ids VALUES ('1'), ('not-an-id')")).await?;
+    db.execute(DbStatement::new("CREATE TABLE audit (event TEXT)")).await?;
+    let result = db.transaction(vec![
+        DbTransactionStep::Execute(DbStatement::new("INSERT INTO audit VALUES ('before-read')")),
+        DbTransactionStep::Query(DbStatement::new("SELECT id FROM decode_ids ORDER BY rowid")
+            .with_transaction_u64_columns(["id"])),
+        DbTransactionStep::Execute(DbStatement::new("INSERT INTO audit VALUES ('after-read')")),
+    ]).await;
+    assert!(matches!(result, Err(DbError::Conversion(_))), "unexpected decode result: {result:?}");
+    assert!(db.query(DbStatement::new("SELECT event FROM audit")).await?.is_empty());
+    Ok(())
+}

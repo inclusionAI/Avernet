@@ -443,7 +443,11 @@ applicable Default and exclusions, still reads effective identity solely from
 Installation, preserves active ordinary claims on malformed historical overlap,
 and never infers a deletion from removed Default membership. Removing a global
 Default member remains an operations cleanup that must protect Direct
-Installation rows.
+Installation rows. To avoid one membership lookup per ordinary Set, the Default
+plan resolver groups scoped ordinary Skill members and active ordinary MCP
+members in batches of Set IDs. Inactive ordinary Skill members still count
+toward membership, and Center members still require a stable UUID. The same
+resolver runs in the read check and during locked write verification.
 
 `InstallationBackfillService` runs the complete flush deliberately for one named
 Bot, behind the Bearer-token

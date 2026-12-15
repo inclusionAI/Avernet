@@ -44,7 +44,6 @@ pub struct A2aChatCommand {
     pub caller_wait_mode: Option<String>,
     pub organization_code: Option<String>,
     pub provider_bypass_headers: Vec<(String, String)>,
-    pub a2a_test_user: Option<crate::a2a_test_user::A2aTestUserSelection>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,7 +73,6 @@ pub struct AsyncA2aChatCommand {
     pub caller_wait_mode: Option<String>,
     pub organization_code: Option<String>,
     pub provider_bypass_headers: Vec<(String, String)>,
-    pub a2a_test_user: Option<crate::a2a_test_user::A2aTestUserSelection>,
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -127,6 +125,10 @@ pub trait A2aChatService: Send + Sync {
 
 #[async_trait]
 pub trait A2aChatRunService: Send + Sync {
+    async fn start_bot_chat(&self, cmd: AsyncA2aChatCommand) -> ServiceResult<AsyncA2aChatAccepted> {
+        self.start_async_chat(cmd).await
+    }
+
     /// Reject a zero-length message with InvalidOperation before registering a
     /// response channel/context, creating a session/Run, queueing or delivery.
     /// This text-only use case has no attachment-only request form.

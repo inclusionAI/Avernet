@@ -13,7 +13,11 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
     TodoAutoImportRepositoryProtocol,
 )
+from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
+from agentclaw.community.core.spaces.space_service_protocol import (
+    SpaceMemberServiceProtocol,
+)
 from agentclaw.community.core.task.todos.auto_import_models import (
     DEFAULT_TODO_AUTO_IMPORT_CRON_EXPRESSION,
     DEFAULT_TODO_AUTO_IMPORT_TIMEOUT_SECONDS,
@@ -72,6 +76,10 @@ from agentclaw.community.core.task.todos.source_models import (
     MAX_TODO_SOURCE_ITEM_ID_LENGTH,
     TodoSourceInput,
 )
+from agentclaw.community.log import get_logger
+
+
+logger = get_logger()
 
 
 class TodoAutoImportService(TodoAutoImportServiceProtocol):
@@ -82,12 +90,14 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         self,
         repository: TodoAutoImportRepositoryProtocol,
         space_access: SpaceAccessServiceProtocol,
+        space_members: SpaceMemberServiceProtocol,
         bot_repository: BotRepository,
         bot_teams: TodoBotTeamServiceProtocol,
         product_creation: TodoProductCreationServiceProtocol,
     ) -> None:
         self._repository = repository
         self._space_access = space_access
+        self._space_members = space_members
         self._bot_repository = bot_repository
         self._bot_teams = bot_teams
         self._product_creation = product_creation
@@ -474,14 +484,15 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
         source: TodoSourceInput,
     ) -> TodoAutoImportProcessResult:
         source_updated_at = _source_updated_at(source)
+        imported_todo: TodoRecord | None = None
         try:
-            todo = self.create_todo_from_rule(
+            imported_todo = self.create_todo_from_rule(
                 rule_id=rule_id,
                 title=title,
                 description=description,
                 source=source,
             )
-            todo_id = todo.todo_id
+            todo_id = imported_todo.todo_id
             status = TodoAutoImportProgressStatus.IMPORTED
             detail = "created"
         except TodoSourceAlreadyImportedError as exc:
@@ -493,6 +504,15 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
             status = TodoAutoImportProgressStatus.FAILED
             detail = _process_error_detail(exc)
 
+        # Provision membership before the checkpoint so a documented retry
+        # after a checkpoint failure cannot strand a newly created Todo's owner.
+        # The helper swallows its own failures and never changes import status.
+        if imported_todo is not None:
+            self._ensure_imported_owner_space_membership_best_effort(
+                rule_id=rule_id,
+                todo=imported_todo,
+                source_item_id=source.item_id,
+            )
         progress = self.record_checkpoint(
             rule_id=rule_id,
             checkpoint=TodoAutoImportCheckpoint(
@@ -547,6 +567,49 @@ class TodoAutoImportService(TodoAutoImportServiceProtocol):
                 "Bot team must have a published revision"
             )
         return detail
+
+    def _ensure_imported_owner_space_membership_best_effort(
+        self,
+        *,
+        rule_id: str,
+        todo: TodoRecord,
+        source_item_id: str,
+    ) -> None:
+        """Add a newly imported Todo owner to its Space without blocking import.
+
+        Best-effort by contract: every failure is logged and swallowed so the
+        Todo and its scan checkpoint still succeed. Only the trusted internal
+        item-processing flow calls this; the public rule-Todo creation route is
+        deliberately excluded.
+        """
+        if not todo.owner_id.strip():
+            return
+        try:
+            if (
+                self._space_access.get_space_role(
+                    space_id=todo.space_id,
+                    user_id=todo.owner_id,
+                )
+                is not None
+            ):
+                return
+            self._space_members.add_member(
+                space_id=todo.space_id,
+                actor_id=todo.created_by,
+                user_id=todo.owner_id,
+                role=SpaceRole.MEMBER,
+            )
+        except Exception:
+            logger.warning(
+                "failed to auto-add Dima owner to target space",
+                extra={
+                    "rule_id": rule_id,
+                    "space_id": todo.space_id,
+                    "source_item_id": source_item_id,
+                    "owner_id": todo.owner_id,
+                },
+                exc_info=True,
+            )
 
 
 def _space_id(value: object) -> int:

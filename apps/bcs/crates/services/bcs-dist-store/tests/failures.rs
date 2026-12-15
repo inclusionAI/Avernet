@@ -112,6 +112,7 @@ async fn intermediate_publication_failure(failed_write: usize) {
     let p = producer(&store);
     p.admit(new_session("start", "hello")).await.unwrap();
     let request = AppendAgentEvent {
+        hop: Default::default(),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
         event: AgentEvent {

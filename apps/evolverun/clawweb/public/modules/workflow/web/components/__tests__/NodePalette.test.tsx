@@ -13,10 +13,11 @@ describe('NodePalette', () => {
   })
   afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-  it('shows six common business labels and reveals advanced types explicitly', async () => {
+  it('shows seven common business labels including notification and reveals advanced types explicitly', async () => {
     render(<NodePalette />)
     const common = within(screen.getByRole('region', { name: '常用节点' }))
-    expect(common.getAllByRole('button')).toHaveLength(6)
+    expect(common.getAllByRole('button')).toHaveLength(7)
+    expect(common.getByRole('button', { name: '添加通知' })).toBeInTheDocument()
     for (const item of NODE_CATALOG.filter((entry) => entry.group === 'common')) {
       expect(common.getByRole('button', { name: `添加${item.label}` })).toBeVisible()
     }

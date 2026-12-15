@@ -284,7 +284,7 @@ use super::*;
             .await
             .expect("owner removal succeeds");
         assert_eq!(revoked, created.edge_ids, "the friend edge transitioned");
-        assert!(!eg.has_friend_edge("human_1001", "x:managed", "dev").await);
+        assert!(!eg.has_friend_edge("human_1001", "x:managed", "dev").await.unwrap());
 
         let events = events.lock().await;
         assert_eq!(events.len(), 1, "exactly one RemovedByOwner notice");
@@ -324,7 +324,7 @@ use super::*;
             .await
             .expect("owner removal succeeds");
         assert_eq!(revoked.len(), 2, "both friend edges transitioned");
-        assert!(!eg.has_friend_edge("x:managed", "x:friend", "dev").await);
+        assert!(!eg.has_friend_edge("x:managed", "x:friend", "dev").await.unwrap());
 
         let events = events.lock().await;
         assert_eq!(events.len(), 1, "exactly one RemovedByOwner notice");
@@ -365,7 +365,7 @@ use super::*;
             .await
             .expect("removal succeeds even when the notice cannot be addressed");
         assert_eq!(revoked.len(), 2, "both friend edges still transition");
-        assert!(!eg.has_friend_edge("x:managed", "x:ghost", "dev").await);
+        assert!(!eg.has_friend_edge("x:managed", "x:ghost", "dev").await.unwrap());
         assert!(
             events.lock().await.is_empty(),
             "no resolvable friend-Bot config → the notice is skipped (WARN)"
@@ -395,7 +395,7 @@ use super::*;
             .await
             .expect("a notification failure must not fail the removal");
         assert_eq!(revoked, created.edge_ids);
-        assert!(!eg.has_friend_edge("human_1001", "x:managed", "dev").await);
+        assert!(!eg.has_friend_edge("human_1001", "x:managed", "dev").await.unwrap());
     }
 
     #[tokio::test]

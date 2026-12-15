@@ -574,7 +574,7 @@ async fn status_route_preserves_legacy_updated_false_for_missing_self_target() {
         .store_token_mapping("status-token".to_string(), "missing-bot".to_string())
         .await;
     let registry_service: Arc<dyn BotRegistryCoreService> = registry;
-    let bot_use_cases = Arc::new(Bot::new(registry_service.clone()));
+    let bot_use_cases = Arc::new(Bot::new(registry_service.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo)));
     let services = Services::builder()
         .registry(registry_service)
         .bot_management(bot_use_cases)

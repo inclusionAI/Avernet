@@ -277,17 +277,16 @@ impl Bot {
         command: SearchBotsCommand,
     ) -> Result<BotSearchResult, BotUseCaseError> {
         let viewer_actor_id = command.viewer_actor_id.as_deref();
+        let env = bcs_config::resolve_env_str();
         let friend_ids = if let Some(viewer_actor_id) = viewer_actor_id {
-            if let Some(edge_grants) = self.edge_grants.as_ref() {
-                edge_grants
-                    .list_friends(viewer_actor_id, &bcs_config::resolve_env_str())
-                    .await
-                    .into_iter()
-                    .collect::<HashSet<_>>()
+            if let Some(candidate_ids) = command.bot_uuids.as_ref() {
+                self.edge_grants
+                    .find_friend_peers(viewer_actor_id, &env, candidate_ids)
+                    .await?
             } else {
-                self.friend
-                    .list_friends(viewer_actor_id)
-                    .await
+                self.edge_grants
+                    .list_friends(viewer_actor_id, &env)
+                    .await?
                     .into_iter()
                     .collect::<HashSet<_>>()
             }
@@ -305,7 +304,7 @@ impl Bot {
 
         let query = BotSearchCandidateQuery {
             acting_bot_id: command.requester_actor_id.clone().unwrap_or_default(),
-            env: bcs_config::resolve_env_str(),
+            env,
             visibility: bcs_service_api::BotCandidateVisibility::Discovery,
             // Legacy control-plane search keeps its Bot-oriented filter and
             // the broader name/summary/Bot-ID matching semantics.
@@ -397,7 +396,7 @@ impl BotDiscoveryService for Bot {
             return self.discover_organization_bots(&code, command).await;
         }
 
-        let bots = self.discover_candidates(&command).await;
+        let mut bots = self.discover_candidates(&command).await;
 
         if let Some(collaborate_bot) = command.collaborate_bot.as_deref() {
             let collaborate_bot_is_private = self
@@ -414,17 +413,34 @@ impl BotDiscoveryService for Bot {
             }
         }
 
+        bots.retain(|candidate| {
+            let bot = &candidate.bot;
+            let visibility = bot.capabilities.visibility.as_str();
+            command.requester_bot_id.as_deref() != Some(bot.bot_uuid.as_str())
+                && is_discover_visible(visibility)
+                && command.visibility.as_deref().is_none_or(|filter| visibility == filter)
+        });
+
         let friend_uuids = if let Some(collaborate_bot) = command.collaborate_bot.as_deref() {
-            Some(self.friend.list_friends(collaborate_bot).await)
+            let candidate_ids = bots
+                .iter()
+                .map(|candidate| candidate.bot.bot_uuid.clone())
+                .collect::<Vec<_>>();
+            Some(
+                self.edge_grants
+                    .find_friend_peers(
+                        collaborate_bot,
+                        &bcs_config::resolve_env_str(),
+                        &candidate_ids,
+                    )
+                    .await?,
+            )
         } else {
             None
         };
 
         let entries = bots
             .into_iter()
-            .filter(|candidate| {
-                command.requester_bot_id.as_deref() != Some(candidate.bot.bot_uuid.as_str())
-            })
             .filter_map(|candidate| discover_entry(candidate, &command, friend_uuids.as_ref()))
             .collect::<Vec<_>>();
         let entries = self.filter_discovery_cards(entries, &command).await?;

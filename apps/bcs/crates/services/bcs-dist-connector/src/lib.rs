@@ -84,7 +84,9 @@ mod send;
 pub mod config;
 pub mod engine;
 pub mod identity;
+pub mod observer;
 pub mod rules;
 
 pub use config::{ConnectorConfig, ConnectorPorts};
 pub use engine::ConnectorEngine;
+pub use observer::{observe_outbound, observe_resolution};

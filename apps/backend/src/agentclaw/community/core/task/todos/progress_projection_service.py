@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import hashlib
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from agentclaw.community.core.repository.protocols.task.todo_progress_projection import (
@@ -25,12 +24,11 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.progress_models import (
     TodoProgressStageStatus,
 )
 from agentclaw.community.core.task.todos.progress_projection_models import (
-    TodoProgressPhase,
     current_projection_phase,
     phase_model_version,
     visible_projection_steps,
@@ -38,6 +36,11 @@ from agentclaw.community.core.task.todos.progress_projection_models import (
 from agentclaw.community.core.task.todos.progress_summary import (
     TodoProgressLLMProtocol,
     message_digest,
+)
+from agentclaw.community.core.task.todos.progress_projection_support import (
+    last_sync_message_id,
+    message_occurred_at,
+    phase_progress_step_id,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.runtime_logging import (
     runtime_error_site,
@@ -57,6 +60,7 @@ _LIVE_RUNTIME_STATUSES = {
     StatusEnum.REVIEWING,
 }
 _FINALIZABLE_RUNTIME_STATUSES = {
+    StatusEnum.RUN_BLOCKED,
     StatusEnum.RUN_FINISHED,
     StatusEnum.RUN_FAILED,
     StatusEnum.ACCEPTANCE_FAILED,
@@ -127,7 +131,9 @@ class TodoProgressProjectionService:
         now: datetime,
         message_limit: int,
     ) -> bool:
-        if todo.product_collet_id is None:
+        # DSL tasks expose their actual per-root Task facts through dsl_progress;
+        # this legacy single-current-rollout summarizer must not consume them.
+        if todo.product_collet_id is None or todo.mode is TodoMode.PLATFORM_AUTO:
             return False
         actor_id = todo.owner_id or todo.created_by
         context = ActorContext(
@@ -207,7 +213,7 @@ class TodoProgressProjectionService:
             messages=details.messages,
             now=now,
         )
-        last_message_id = _last_message_id(details.messages)
+        last_message_id = last_sync_message_id(details.messages)
         if not increment.summary:
             self._projection.touch_cursor(
                 todo_id=todo.todo_id,
@@ -221,9 +227,9 @@ class TodoProgressProjectionService:
             )
             return True
 
-        occurred_at = _occurred_at(details.messages, now)
+        occurred_at = message_occurred_at(details.messages, now)
         record = self._projection.upsert_step(
-            progress_step_id=_phase_progress_step_id(
+            progress_step_id=phase_progress_step_id(
                 todo_id=todo.todo_id,
                 stage_rollout_id=stage.stage_rollout_id,
                 phase=increment.phase,
@@ -285,42 +291,6 @@ def _select_projection_stage(stages: list[Any]) -> Any | None:
         ),
         None,
     )
-
-
-def _phase_progress_step_id(
-    *,
-    todo_id: str,
-    stage_rollout_id: int,
-    phase: TodoProgressPhase,
-) -> str:
-    digest = hashlib.sha256(
-        f"{todo_id}:{stage_rollout_id}:{phase.value}".encode()
-    ).hexdigest()[:32]
-    return f"tps_{phase.value}_{digest}"
-
-
-def _last_message_id(messages: list[Any]) -> str:
-    if not messages:
-        return "empty"
-    tail = messages[-1]
-    if not isinstance(tail, dict):
-        return f"message-{len(messages)}"
-    for key in ("message_id", "id"):
-        value = tail.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    return f"message-{len(messages)}"
-
-
-def _occurred_at(messages: list[Any], now: datetime) -> str:
-    for message in reversed(messages):
-        if not isinstance(message, dict):
-            continue
-        for key in ("created_at", "timestamp"):
-            value = message.get(key)
-            if isinstance(value, str) and value.strip():
-                return value.strip()
-    return now.astimezone(timezone.utc).isoformat(timespec="seconds")
 
 
 __all__ = ["TodoProgressProjectionService"]

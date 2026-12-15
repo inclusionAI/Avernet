@@ -3,20 +3,21 @@ mod helpers;
 
 use std::sync::Arc;
 
-use bcs_db_api::{DbPlugin, DbStatement, DbValue};
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind};
 use bcs_edge_permission_store::{DbEdgeGrantStore, DbPermissionProfileStore};
 use bcs_service_api::application::v1::{
     ApplicationError, AuthenticatedCaller, AuthenticatedUserIdentity, BotFinalDelivery,
-    ChatConfiguration, CollaborationConfiguration, CreateCollaborationGroup, CreateGroup,
-    CreateGroupSpec, CreateParticipant, GroupDeliveryPolicy, GroupDetail, GroupVisibility,
+    ChatConfiguration, CollaborationConfiguration, CreateCollaborationGroup,
+    CreateDirectMessageGroup, CreateGroup, CreateGroupSpec, CreateParticipant,
+    GroupDeliveryPolicy, GroupDetail, GroupVisibility,
 };
 use bcs_service_api::port::repo::{EdgeGrantRepoPort, PermissionProfileRepoPort};
 use bcs_service_api::{
-    ActorStatus, BotCapabilities, GroupCreateCommand, GroupCreateParticipantCommand, GroupStrategy,
-    GroupUseCaseError, ParticipantRole, ProviderAuthMode, ProviderBotConnectionMode,
-    ProviderCollaborationScope, RegisterProviderBotParams, ServiceError,
+    ActorStatus, BotCapabilities, DmCreateCommand,
+    GroupCreateCommand, GroupCreateParticipantCommand, GroupStrategy, GroupUseCaseError,
+    ParticipantRole, ProviderAuthMode, ProviderBotConnectionMode, ProviderCollaborationScope,
+    RegisterProviderBotParams, ServiceError,
 };
 
 const SIGNING_ENTRY: &str = "human-friend-group-test";
@@ -183,7 +184,7 @@ async fn ordinary_group_admission_follows_live_human_friend_edges() {
     ));
 
     let lead_edge = grant_friend(&profiles, &grants, env, HUMAN, LEAD).await;
-    grant_friend(&profiles, &grants, env, HUMAN, MEMBER).await;
+    let member_edge = grant_friend(&profiles, &grants, env, HUMAN, MEMBER).await;
     let created = service
         .create(openapi_request(GroupVisibility::Private))
         .await
@@ -312,20 +313,28 @@ async fn ordinary_group_admission_follows_live_human_friend_edges() {
     ));
 
     grants.revoke_grant(lead_edge, env).await.unwrap();
-    db.execute(DbStatement::with_params(
-        "INSERT INTO bcs_friendships (left_bot, right_bot, env) VALUES (?, ?, ?)",
-        vec![
-            DbValue::from(HUMAN),
-            DbValue::from(LEAD),
-            DbValue::from(env.as_str()),
-        ],
-    ))
-    .await
-    .unwrap();
     assert!(matches!(
         service
             .create(openapi_request(GroupVisibility::Private))
             .await,
         Err(ApplicationError::Forbidden(_)),
     ));
+
+    // The two DM entry points share the same edge store as Group creation.
+    state.services.registry.ensure_human_actor("alice", "Alice").await.unwrap();
+    let dm = || DmCreateCommand {
+        group_id: None, caller_actor_id: Some(HUMAN.into()), target_actor_id: MEMBER.into(),
+        driver_bot: None, label: None, topic: None, context: None, provisioning: false,
+    };
+    let v1_dm = || CreateGroup {
+        caller: openapi_request(GroupVisibility::Private).caller,
+        group: CreateGroupSpec::DirectMessage(CreateDirectMessageGroup {
+            catalog_labels: None, name: None, context: None, target_actor_id: MEMBER.into(),
+        }),
+    };
+    management.create_dm(dm()).await.expect("active edge admits non-V1 DM");
+    service.create(v1_dm()).await.expect("active edge admits V1 DM");
+    grants.revoke_grant(member_edge, env).await.unwrap();
+    assert!(matches!(management.create_dm(dm()).await, Err(GroupUseCaseError::Forbidden(_))));
+    assert!(matches!(service.create(v1_dm()).await, Err(ApplicationError::Forbidden(_))));
 }

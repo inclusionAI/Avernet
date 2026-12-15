@@ -928,20 +928,8 @@ impl bcs_service_api::RelationCoreService for FailOnceRelation {
     ) -> ServiceResult<bcs_service_api::EnsureOwnerEdgesResult> {
         Ok(bcs_service_api::EnsureOwnerEdgesResult { created: 0, upgraded: 0 })
     }
-    async fn add_friend_edges(&self, _: &str, _: &str, _: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-    async fn remove_friend_edges(&self, _: &str, _: &str, _: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-    async fn remove_all_friend_edges(&self, _: &str, _: &str) -> ServiceResult<()> {
-        Ok(())
-    }
     async fn add_relation_edge(&self, _: &str, _: &str, _: &str) -> ServiceResult<()> {
         Ok(())
-    }
-    async fn list_friends_via_relation(&self, _: &str, _: &str) -> ServiceResult<Vec<String>> {
-        Ok(Vec::new())
     }
 }
 

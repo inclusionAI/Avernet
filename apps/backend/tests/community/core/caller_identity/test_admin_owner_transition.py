@@ -73,7 +73,7 @@ def world(monkeypatch):
         lock_repository=lock_repository, mcp_provider=mcp_provider,
         repository=repository, mcp_sync_service=mcp_sync, passport_plugin=passport, cli_collector=cli_collector,
         cli_scope_reconciler=CliPassportScopeReconciler(
-            passport_plugin=passport, identity_repository=repository,
+            passport_plugin=passport, bot_repository=bot_repository, identity_repository=repository,
         ),
         session_validator=MagicMock(),
         bcs_caller_sync=MagicMock(),

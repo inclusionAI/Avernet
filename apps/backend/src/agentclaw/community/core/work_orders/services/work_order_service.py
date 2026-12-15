@@ -37,6 +37,7 @@ from agentclaw.community.core.work_orders.errors import (
     WorkOrderBotEditorRequestNotAllowedError,
     WorkOrderInvalidReasonError,
     WorkOrderInvalidRemarkError,
+    WorkOrderFriendRequestTerminalError,
     WorkOrderJoinNotAllowedError,
     WorkOrderNotFoundError,
     WorkOrderNoReviewerError,
@@ -46,6 +47,7 @@ from agentclaw.community.core.work_orders.errors import (
 from agentclaw.community.core.work_orders.callbacks import (
     WorkOrderCallbackCredential,
     WorkOrderDecisionCallbackDispatcher,
+    friend_request_id,
     validate_friend_approval_event,
 )
 from agentclaw.community.core.work_orders.models import (
@@ -66,6 +68,8 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderEventCreatedResult,
     WorkOrderEventStatus,
     SYSTEM_REVIEWER_USER_ID,
+    FRIEND_REQUEST_WITHDRAWN_REMARK,
+    FRIEND_REQUEST_TERMINAL_REMARK,
     skill_collaborator_applicant_display,
 )
 from agentclaw.community.core.work_orders.protocols import (
@@ -476,6 +480,19 @@ class WorkOrderService(WorkOrderServiceProtocol):
                 callback_credential=callback_credential,
             )
 
+    def withdraw_friend_request(self, *, request_id: str, actor_id: str) -> bool:
+        normalized = self._required_text(
+            request_id, limit=128, error=WorkOrderInvalidReasonError
+        )
+        result = self._repository.withdraw_friend_request_work_order(
+            request_id=normalized,
+            applicant_user_id=actor_id,
+            resolved_by_user_id=actor_id,
+            review_remark=FRIEND_REQUEST_WITHDRAWN_REMARK,
+            env=get_current_env(),
+        )
+        return result is not None
+
     def _process_approval(
         self,
         *,
@@ -549,12 +566,28 @@ class WorkOrderService(WorkOrderServiceProtocol):
             with execution_phase(
                 "manual_callback", work_order_id=work_order_id, decision=decision.value
             ):
-                self._decision_callbacks.dispatch(
-                    context=context,
-                    decision=decision,
-                    review_remark=normalized,
-                    credential=callback_credential,
-                )
+                try:
+                    self._decision_callbacks.dispatch(
+                        context=context,
+                        decision=decision,
+                        review_remark=normalized,
+                        credential=callback_credential,
+                    )
+                except WorkOrderFriendRequestTerminalError:
+                    result = self._repository.withdraw_friend_request_work_order(
+                        request_id=friend_request_id(
+                            json.loads(context.work_order.biz_data or "{}")
+                        ),
+                        applicant_user_id=context.work_order.applicant_user_id,
+                        resolved_by_user_id=actor_id,
+                        review_remark=FRIEND_REQUEST_TERMINAL_REMARK,
+                        env=get_current_env(),
+                    )
+                    if result is None:
+                        raise WorkOrderAlreadyProcessedError(
+                            "friend request work order already processed"
+                        )
+                    return result
             callback_succeeded = True
         try:
             with execution_phase(

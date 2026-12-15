@@ -9,9 +9,30 @@ export type RecoveryLevel = "debug" | "approval" | "automatic";
 export type RecoveryTaskStatus = "running" | "waiting_owner" | "waiting_effect" | "completed" | "failed" | "canceled";
 export type RecoveryPhase = "assess" | "observe" | "plan" | "apply" | "verify";
 export type RecoveryEffect = "recovered" | "not_recovered" | "unknown" | "not_intervened";
-export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailable", "owner_handoff", "mcp_permission_required", "no_recovery_needed", "owner_timeout"] as const;
+export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailable", "owner_handoff", "mcp_permission_required", "no_recovery_needed", "owner_timeout", "insufficient_evidence"] as const;
 export type RecoveryCompletionReason = typeof RECOVERY_COMPLETION_REASONS[number];
 export type RecoveryInterventionStatus = "none" | "performed" | "unknown";
+/** Reasons for a verified no-intervention outcome; absent on legacy reports. */
+export const RECOVERY_NO_RECOVERY_REASONS = {
+  policy_excluded: "故障仍存在，策略明确排除处理",
+  policy_allowed_degradation: "存在缺项，策略允许降级交付",
+  policy_allowed_nonblocking: "存在局部问题，策略允许保留",
+  diagnosis_unfounded: "诊断所指故障不成立",
+  self_recovered: "原故障已自行恢复",
+} as const;
+export type RecoveryNoRecoveryReason = keyof typeof RECOVERY_NO_RECOVERY_REASONS;
+export const RECOVERY_SELF_RECOVERY_TIMINGS = {
+  before_diagnosis: "诊断完成时已恢复",
+  after_diagnosis_before_check: "诊断后、首次核查前已恢复",
+  during_check: "核查期间恢复",
+  unknown: "恢复时间未确认",
+} as const;
+export type RecoverySelfRecoveryTiming = keyof typeof RECOVERY_SELF_RECOVERY_TIMINGS;
+export type RecoveryNoRecoveryClassification = {
+  noRecoveryReason: RecoveryNoRecoveryReason;
+  selfRecoveryTiming: RecoverySelfRecoveryTiming | null;
+};
+
 /** Owner-facing business handoff, separate from the full investigation report. */
 export type RecoveryOwnerHandoffContent = { summary: string; instructions: string; reason?: "owner_material_needed" };
 /** Owner processing receipt; neither environment approval nor proof of recovery. */
@@ -30,9 +51,12 @@ export type RecoveryOwnerRequest = RecoveryOwnerRequestInput & {
   feedback?: { userId: string; text: string; atMs: number };
 };
 export type RecoveryAssessment = {
+  assessment_review_id?: string;
   decision: "message" | "environment" | "observe" | "wait_cron" | "no_recovery_needed";
   summary: string;
   evidence_ids: string[];
+  no_recovery_reason?: RecoveryNoRecoveryReason;
+  self_recovery_timing?: RecoverySelfRecoveryTiming | null;
 };
 export type RecoveryEvidence = {
   evidence_id: string;
@@ -47,6 +71,8 @@ export type RecoveryJudgment = {
   effect: RecoveryEffect;
   summary: string;
   evidence_ids: string[];
+  no_recovery_reason?: RecoveryNoRecoveryReason;
+  self_recovery_timing?: RecoverySelfRecoveryTiming | null;
 };
 /** Approved business action; concrete transport details are optional execution references. */
 export type RecoveryPlanAction = Omit<AgentPlanAction, "type"> & { type?: AgentPlanAction["type"]; operationScope?: import("./action-scope.js").RecoveryActionScope };
@@ -103,6 +129,10 @@ export type RecoveryTaskState = {
   teamKey?: string;
   quotaPool?: import('./quota.js').RecoveryQuotaPool;
   status: RecoveryTaskStatus;
+  /** Structured explanation of a verified no-intervention outcome, independent of effect. */
+  noRecoveryReason?: RecoveryNoRecoveryReason;
+  /** Separate timing dimension; NULL for reasons other than self_recovered. */
+  selfRecoveryTiming?: RecoverySelfRecoveryTiming | null;
   /** Why assessment or recovery ended normally. The MCP reason is read-only legacy compatibility. */
   completionReason?: RecoveryCompletionReason;
   phase: RecoveryPhase;
@@ -162,6 +192,8 @@ export type RecoveryStoredTask = RecoveryTaskState & {
   trajectoryIndexReads?: import("./bootstrap-evidence.js").TrajectoryIndexRead[];
   /** Transient facts from the existing read audit; never a claim of full session coverage. */
   sessionReadCoverage?: import("./session-read-coverage.js").SessionReadCoverage[];
+  /** Transient bounds from controlled reads; excluded from config, artifacts and public projections. */
+  noRecoveryReadFacts?: import("./no-recovery-evidence.js").NoRecoveryReadFact[];
   /** Transient projection of the complete tool ledger; never persisted or supplied by the Agent. */
   interventionStatus?: RecoveryInterventionStatus;
   /** Written only at task creation; absence means historical audit coverage cannot be proven. */

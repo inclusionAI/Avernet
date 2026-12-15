@@ -87,3 +87,10 @@ def intervention_id(
         allow_nan=False,
     )
     return "product-harness-v1:" + sha256(encoded.encode()).hexdigest()
+
+
+def mode_decision_due(now: datetime, created_at: datetime) -> bool:
+    """Deferred decisions have a strict five-minute grace, independent of idle rules."""
+    if now.tzinfo is None or created_at.tzinfo is None:
+        raise Invalid("mode decision clocks must be timezone-aware")
+    return now - created_at > timedelta(minutes=5)

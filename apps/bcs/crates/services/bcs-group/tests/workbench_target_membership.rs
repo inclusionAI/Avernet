@@ -20,7 +20,7 @@ use bcs_bot::BotCore;
 use bcs_bot_store::MemoryBotRepo;
 use bcs_db_api::{DbPlugin, DbResult, DbRow, DbStatement, DbTransactionStep, DbTransactionStepResult};
 use bcs_db_local::LocalSqliteDbPlugin;
-use bcs_friend::FriendCore;
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
 use bcs_group::{GroupConfig, GroupCore, GroupManagement, MemoryGroupRepo};
 use bcs_relation::RelationCore;
 use bcs_service_api::core::SessionAuthorizationCoreService;
@@ -93,7 +93,7 @@ impl MemoryFixture {
             GroupManagement::new(
                 groups.clone(),
                 bots.clone(),
-                Arc::new(FriendCore::memory()),
+                Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))),
                 Arc::new(RelationCore::memory()),
                 GroupConfig::default(),
                 session_management,
@@ -457,7 +457,7 @@ async fn strict_reads_reject_removals_despite_a_poisoned_display_cache() {
         GroupManagement::new(
             groups,
             bots,
-            Arc::new(FriendCore::memory()),
+            Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))),
             Arc::new(RelationCore::memory()),
             GroupConfig::default(),
             session_management,
@@ -561,7 +561,7 @@ async fn a_snapshot_read_failure_fails_closed() {
         GroupManagement::new(
             Arc::new(GroupCore::with_repo(writer.clone())),
             bots,
-            Arc::new(FriendCore::memory()),
+            Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))),
             Arc::new(RelationCore::memory()),
             GroupConfig::default(),
             session_management,

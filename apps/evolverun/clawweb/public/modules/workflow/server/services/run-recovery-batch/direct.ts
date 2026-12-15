@@ -45,7 +45,7 @@ function skipReason(error: unknown, mode: RecoveryMode): string {
 /** Each send request performs one synchronous delivery. No queue, claims, writes or background processing. */
 export function createDirectRunRecoveryService({ source, actions, signingKey, now = Date.now }: {
   source: Pick<RunRecoveryBatchSource, 'candidates' | 'rangeCandidates' | 'failed' | 'failedNodes' | 'sourceFingerprint'>
-    & Partial<Pick<RunRecoveryBatchSource, 'freshMessageSource'>>;
+    & Partial<Pick<RunRecoveryBatchSource, 'freshMessageSource' | 'sourceEvidence'>>;
   actions: RunRecoveryActions;
   signingKey: KeyObject;
   now?: () => number;
@@ -53,12 +53,18 @@ export function createDirectRunRecoveryService({ source, actions, signingKey, no
   if (actions.deliveryMode !== 'openclaw-message') throw new Error('Direct recovery requires OpenClaw message delivery');
 
   const freshMessages = actions.retryInNewSession === true;
+  const sourceEvidence = actions.sourceEvidence;
+  if (source.sourceEvidence !== sourceEvidence) throw new Error('Recovery source and actions must use the same source evidence policy');
+  if (sourceEvidence !== undefined && (sourceEvidence !== 'native-run' || !freshMessages)) {
+    throw new Error('Native Run source evidence policy requires fresh-message recovery');
+  }
   if (freshMessages && !source.freshMessageSource) throw new Error('Fresh-message recovery requires a fresh-message source');
 
+  // Freeze the policy for both tickets and cursors, even if an untyped caller mutates its wiring.
+  const policy = freshMessages ? sourceEvidence === 'native-run' ? 'fresh-message:native-run:v1' : 'fresh-message:v2' : 'v1';
   function mac(purpose: 'preview' | 'cursor', payload: string) {
     // Separate delivery and pagination tokens from each other and from run-registration evidence.
     // An older fresh-message server must not accept and ignore the resolved route in a new ticket.
-    const policy = freshMessages ? 'fresh-message:v2' : 'v1';
     return createHmac('sha256', signingKey).update(`clawweb:direct-recovery-${purpose}:${policy}\0`).update(payload).digest();
   }
 

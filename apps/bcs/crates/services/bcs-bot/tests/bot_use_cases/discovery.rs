@@ -1,6 +1,30 @@
 use super::*;
 
 #[tokio::test]
+async fn discovery_only_checks_visible_nonself_candidates_for_friendship() {
+    let fixture = RegistryFixture::new();
+    let edges = Arc::new(StaticEdgeGrantRepo::new(vec![("self", "peer")]));
+    let service = Bot::new(fixture.registry.clone(), edges.clone());
+    for (id, visibility) in [("self", "public"), ("peer", "public"), ("hidden", "private")] {
+        register_bot(&fixture.registry, id, caps(Some(id), None, visibility), None).await;
+    }
+    for i in 0..998 {
+        let id = format!("protected-{i}");
+        register_bot(&fixture.registry, &id, caps(Some(&id), None, "protected"), None).await;
+    }
+    let result = service.discover_bots(BotDiscoveryCommand {
+        visibility: Some("public".into()), collaborate_bot: Some("self".into()),
+        requester_bot_id: Some("self".into()), ..Default::default()
+    }).await.unwrap();
+    assert_eq!(result.count, 1);
+    assert_eq!(result.bots[0].is_friend, Some(true));
+    let batches = edges.peer_batches.lock().unwrap();
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].len(), 1);
+    assert_eq!(batches[0][0], "peer");
+}
+
+#[tokio::test]
 async fn discover_bots_applies_visibility_and_friend_matrix() {
     let fixture = RegistryFixture::new();
     let service = fixture.service_with_friends(vec![("driver", "protected-friend")]);

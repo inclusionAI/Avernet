@@ -49,6 +49,8 @@ def status(value: str) -> StatusEnum:
 
 
 def profile_from_row(row) -> ProductProfileRecord:
+    if row.execution_engine is not None:
+        raise Invalid("legacy Profile codec cannot decode another execution engine")
     composition, stages = decode_config(row.config)
     try:
         lifecycle = ProductProfileStatus(row.status)

@@ -44,6 +44,7 @@ impl WorkerProcessor {
                 _ => None,
             }
         });
+        let next = slot.replay.as_ref().map_or(0, |progress| progress.next);
         let result = self
             .effects
             .replay(
@@ -59,7 +60,13 @@ impl WorkerProcessor {
             )
             .await;
         match result {
-            Ok(completed) => {
+            Ok((completed, publication)) => {
+                if self.runtime.observer.get().is_some()
+                    && let Some(publication) = publication
+                    && let Some(effect) = batch.effects.get(next)
+                {
+                    self.observe_effect(slot, &effect.kind, publication);
+                }
                 if completed.is_some()
                     && let Some((attempt, digest)) = legacy
                 {
@@ -143,7 +150,7 @@ impl WorkerProcessor {
             return Err(err("dispatch_creation_conflict"));
         }
         slot.blocked_dispatch_next = index + 1;
-        let _ = self.io(self.ports.dispatch.notify(&spec.pool, &spec.did)).await;
+        let _ = self.io(self.ports.dispatch.notify_after_replay(&spec.pool, &spec.did)).await;
         Ok(true)
     }
 

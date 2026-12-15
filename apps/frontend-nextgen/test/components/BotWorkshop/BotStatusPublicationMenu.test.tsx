@@ -1,12 +1,13 @@
 /** @jest-environment jsdom */
 import { BotManagementRuntimeItems } from '@/components/BotWorkshop/BotCard/BotManagementRuntimeItems';
 import { BotStatusPublicationMenu } from '@/components/BotWorkshop/BotCard/BotStatusPublicationMenu';
+import type { BotDomain } from '@/services/botWorkshop';
 import type { ServicePublication } from '@/domain/botEditor';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import { serviceBotEvalService } from '@/services/botWorkshop/serviceBotEvalService';
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { toast } from 'sonner';
 
 jest.mock('@/services/botWorkshop/botEditorService', () => ({
@@ -17,11 +18,35 @@ jest.mock('@/services/botWorkshop/botEditorService', () => ({
     upgradeLifecycle: jest.fn(),
     cancelStaging: jest.fn(),
     retryLifecycle: jest.fn(),
+    restartLifecycle: jest.fn(),
+    resetToDraft: jest.fn(),
   },
 }));
 jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock('@/services/botWorkshop/serviceBotEvalService', () => ({
   serviceBotEvalService: { precheck: jest.fn() },
+}));
+// 提交试运行预检 hook 替身（add-servicebot-trial-publish-file-check-nextgen）：
+// 默认 direct-publish → 预检弹窗打开后自动走既有提交通道，等价旧直发行为；
+// 需要拦截的用例把快照换成 checking。模块级稳定引用防 renderLoop tripwire。
+type MockTrialHookSnapshot = {
+  state: { status: 'checking' } | { status: 'resolved'; outcome: { kind: 'direct-publish'; rows: never[] } };
+  check: ReturnType<typeof jest.fn>;
+  reset: ReturnType<typeof jest.fn>;
+};
+const mockTrialDirectPublish: MockTrialHookSnapshot = {
+  state: { status: 'resolved', outcome: { kind: 'direct-publish', rows: [] } },
+  check: jest.fn(),
+  reset: jest.fn(),
+};
+const mockTrialChecking: MockTrialHookSnapshot = {
+  state: { status: 'checking' },
+  check: jest.fn(),
+  reset: jest.fn(),
+};
+let mockTrialHookSnapshot: MockTrialHookSnapshot = mockTrialDirectPublish;
+jest.mock('@/hooks/useTrialPublishFileCheck', () => ({
+  useTrialPublishFileCheck: () => mockTrialHookSnapshot,
 }));
 const bot = mapBotDto({
   bot_id: 'bot-1',
@@ -47,6 +72,7 @@ const load = botEditorService.listLifecycle as jest.Mock;
 const precheck = serviceBotEvalService.precheck as jest.Mock;
 beforeEach(() => {
   jest.clearAllMocks();
+  mockTrialHookSnapshot = mockTrialDirectPublish;
   load.mockResolvedValue([item]);
   precheck.mockResolvedValue({ gate_status: 'SKIPPED', gate_result: 'PASS', allowed: true });
 });
@@ -275,7 +301,9 @@ test('V3 草稿行仅展示 V3 的预发操作', async () => {
   expect(screen.queryByText('V3 · 草稿')).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '下线' })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: '提交试运行' }));
-  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '提交试运行' }));
+  // 无确认框：菜单点击直达预检弹窗；direct-publish 为数量合理确认弹窗，点确认才提交
+  const passDialog = await screen.findByRole('dialog');
+  fireEvent.click(within(passDialog).getByRole('button', { name: '确认提交试运行' }));
   await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
   expect(precheck).toHaveBeenCalledWith(bot.id, '3', bot.ownerId);
   expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(bot.id, 'prestable', bot.ownerId);
@@ -305,7 +333,8 @@ test('评测门禁未通过时拦截预发推进并引导评测', async () => {
   );
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
   fireEvent.click(await screen.findByRole('button', { name: '提交试运行' }));
-  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '提交试运行' }));
+  const passDialog = await screen.findByRole('dialog');
+  fireEvent.click(within(passDialog).getByRole('button', { name: '确认提交试运行' }));
   await waitFor(() => expect(precheck).toHaveBeenCalledWith(bot.id, '3', bot.ownerId));
   expect(blocked).toHaveBeenCalledWith(expect.objectContaining({ id: bot.id, publicationVersion: 3 }));
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
@@ -329,6 +358,107 @@ test('当前版本没有操作时，不展示其他版本的操作', async () =>
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
   expect(await screen.findByText('当前暂无可执行操作')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '提交试运行' })).not.toBeInTheDocument();
+});
+
+function draftBot(overrides: Partial<typeof bot> = {}) {
+  return {
+    ...bot,
+    cardId: 'bot-1:18',
+    publicationVersion: 3,
+    lifecycle: 'draft',
+    ...overrides,
+  } as typeof bot;
+}
+
+async function openDraftMenu(draftBotRow: typeof bot) {
+  load.mockResolvedValue([
+    { ...item, publicationId: 18, cardId: 'bot-1:18', version: 3, status: 'draft', availableActions: ['publish_staging'] },
+  ]);
+  const refresh = jest.fn().mockResolvedValue(undefined);
+  render(
+    <BotStatusPublicationMenu bot={draftBotRow} onPublicationChanged={refresh}>
+      草稿
+    </BotStatusPublicationMenu>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  await screen.findByRole('button', { name: '提交试运行' });
+  return { refresh };
+}
+
+test('teclaw 引擎 Bot 跳过文件数预检直接提交，不打开预检弹窗', async () => {
+  mockTrialHookSnapshot = mockTrialChecking; // 若弹窗被误开，check 会留下调用痕迹
+  const { refresh } = await openDraftMenu(draftBot({ runtime: { ...bot.runtime, engine: 'teclaw' } }));
+  fireEvent.click(screen.getByRole('button', { name: '提交试运行' }));
+  await waitFor(() => expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(bot.id, 'prestable', bot.ownerId));
+  expect(mockTrialChecking.check).not.toHaveBeenCalled();
+  expect(screen.queryByText('发布文件数检查')).not.toBeInTheDocument();
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+test('AgentCoding 引擎（aicoding）Bot 跳过文件数预检直接提交，评测门阻断时走引导回调', async () => {
+  mockTrialHookSnapshot = mockTrialChecking;
+  const blocked = jest.fn();
+  precheck.mockResolvedValue({ gate_status: 'BLOCKED', gate_result: 'FAIL', allowed: false });
+  load.mockResolvedValue([
+    { ...item, publicationId: 18, cardId: 'bot-1:18', version: 3, status: 'draft', availableActions: ['publish_staging'] },
+  ]);
+  render(
+    <BotStatusPublicationMenu
+      bot={draftBot({ runtime: { ...bot.runtime, engine: 'aicoding' } })}
+      onPublicationChanged={jest.fn().mockResolvedValue(undefined)}
+      onPublicationGateBlocked={blocked}
+    >
+      草稿
+    </BotStatusPublicationMenu>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  fireEvent.click(await screen.findByRole('button', { name: '提交试运行' }));
+  await waitFor(() => expect(precheck).toHaveBeenCalledWith(bot.id, '3', bot.ownerId));
+  expect(blocked).toHaveBeenCalledWith(expect.objectContaining({ id: bot.id }));
+  expect(botEditorService.advanceLifecycle).not.toHaveBeenCalled();
+  expect(mockTrialChecking.check).not.toHaveBeenCalled();
+});
+
+test('非 openclaw 引擎（claude_code / deepseek_harness）一律跳过文件数预检（引擎白名单拍板 2026-12-10）', async () => {
+  mockTrialHookSnapshot = mockTrialChecking;
+  const { refresh } = await openDraftMenu(draftBot({ runtime: { ...bot.runtime, engine: 'claude_code' } }));
+  fireEvent.click(screen.getByRole('button', { name: '提交试运行' }));
+  await waitFor(() => expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(bot.id, 'prestable', bot.ownerId));
+  expect(mockTrialChecking.check).not.toHaveBeenCalled();
+  expect(refresh).toHaveBeenCalledTimes(1);
+
+  cleanup();
+  const { refresh: refresh2 } = await openDraftMenu(draftBot({ runtime: { ...bot.runtime, engine: 'deepseek_harness' } }));
+  fireEvent.click(screen.getByRole('button', { name: '提交试运行' }));
+  await waitFor(() => expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(bot.id, 'prestable', bot.ownerId));
+  expect(mockTrialChecking.check).not.toHaveBeenCalled();
+  expect(refresh2).toHaveBeenCalledTimes(1);
+});
+
+test('提交试运行不经确认框直达文件数预检，预检完成前不推进生命周期', async () => {
+  // 预检停在 checking：弹窗打开后不得有任何提交侧效应（评测门/advance 均在预检终局之后）
+  mockTrialHookSnapshot = mockTrialChecking;
+  load.mockResolvedValue([
+    { ...item, publicationId: 18, cardId: 'bot-1:18', version: 3, status: 'draft', availableActions: ['publish_staging'] },
+  ]);
+  const refresh = jest.fn().mockResolvedValue(undefined);
+  render(
+    <BotStatusPublicationMenu
+      bot={{ ...bot, cardId: 'bot-1:18', publicationVersion: 3, lifecycle: 'draft' }}
+      onPublicationChanged={refresh}
+    >
+      草稿
+    </BotStatusPublicationMenu>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  fireEvent.click(await screen.findByRole('button', { name: '提交试运行' }));
+  // 无确认框：菜单点击直达预检弹窗；预检停在 checking 时不产生任何提交侧效应
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  await screen.findByText('发布文件数检查');
+  expect(mockTrialChecking.check).toHaveBeenCalled();
+  expect(botEditorService.advanceLifecycle).not.toHaveBeenCalled();
+  expect(precheck).not.toHaveBeenCalled();
+  expect(refresh).not.toHaveBeenCalled();
 });
 
 /** 失败行此前被 botManagementPolicy 整条隐藏（failed 且未声明动作 → visible:false），
@@ -372,4 +502,59 @@ test('守卫未下发 reset_to_draft 的失败行不渲染退回草稿', async (
 });
 
 /**「查看发布详情」入口与发布详情 Drawer 已整体下线；失败行菜单保障见上条测试。 */
+
+// —— 失败生命周期「查看发布单」入口（service-bot-retry-failed-devices tasks 1.1/1.2）——
+function setupWithViewProgress(currentBot: BotDomain, lifecycleItems: ServicePublication[]) {
+  const onViewPublishProgress = jest.fn();
+  const refresh = jest.fn().mockResolvedValue(undefined);
+  const rowClick = jest.fn();
+  load.mockResolvedValue(lifecycleItems);
+  render(
+    <div onClick={rowClick}>
+      <BotStatusPublicationMenu
+        bot={currentBot}
+        onPublicationChanged={refresh}
+        onViewPublishProgress={onViewPublishProgress}
+      >
+        失败
+      </BotStatusPublicationMenu>
+    </div>,
+  );
+  return { onViewPublishProgress, refresh, rowClick };
+}
+
+test('failed 生命周期：加载到 failed 发布单时露出「查看发布单」并携带精确目标', async () => {
+  const failedBot: BotDomain = { ...bot, lifecycle: 'failed' };
+  const failedItem: ServicePublication = {
+    ...item,
+    status: 'running',
+    internalStatus: 'failed',
+    availableActions: ['retry'],
+    deployment: { action: 'publish_online', target: 'online', status: 'failed', errorMessage: 'Hook failed' },
+  };
+  const { onViewPublishProgress } = setupWithViewProgress(failedBot, [failedItem]);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  const viewButton = await screen.findByRole('button', { name: '查看发布单' });
+  // 失败原因置顶：errorMessage 在 DOM 位序上先于「查看发布单」（验收反馈 2026-12-14）。
+  const failureNote = screen.getByText('Hook failed');
+  expect(failureNote.compareDocumentPosition(viewButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // 置顶渲染不改变点击行为。
+  fireEvent.click(viewButton);
+  expect(onViewPublishProgress).toHaveBeenCalledTimes(1);
+  const [passedBot, publicationId, internalStatus, version] = onViewPublishProgress.mock.calls[0];
+  expect(passedBot).toBe(failedBot);
+  expect(publicationId).toBe(17);
+  expect(internalStatus).toBe('failed');
+  expect(version).toBe(2);
+});
+
+test('failed 生命周期但 lifecycle 未返回 failed 发布单：不露「查看发布单」（升级态缺席）', async () => {
+  const failedBot: BotDomain = { ...bot, lifecycle: 'failed' };
+  setupWithViewProgress(failedBot, [
+    { ...item, status: 'draft', internalStatus: 'draft', availableActions: [] },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  // 菜单正常打开（失败行不隐藏菜单），但不出现查看发布单入口。
+  await waitFor(() => expect(screen.queryByRole('button', { name: '查看发布单' })).not.toBeInTheDocument());
+});
 

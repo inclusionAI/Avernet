@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from agentclaw.community.core.work_orders.errors import (
     WorkOrderCallbackError,
+    WorkOrderFriendRequestTerminalError,
     WorkOrderInvalidEventError,
 )
 from agentclaw.community.core.work_orders.models import (
@@ -337,6 +338,18 @@ class FriendDecisionCallbackHandler:
                     "response_body_length": len(response_body_raw),
                 },
             )
+            if (
+                response is not None
+                and response.status_code == 409
+                and response_payload is not None
+                and response_payload.get("message")
+                == "cannot accept a rejected friend request"
+                and isinstance(response_payload.get("data"), dict)
+                and response_payload["data"].get("error_code") == "conflict"
+            ):
+                raise WorkOrderFriendRequestTerminalError(
+                    "friend request is no longer pending"
+                ) from exc
             raise WorkOrderCallbackError("BCN callback failed") from exc
 
 

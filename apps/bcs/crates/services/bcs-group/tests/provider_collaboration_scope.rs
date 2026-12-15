@@ -3,7 +3,7 @@ use bcs_bot::{BotCore, ProviderCore};
 use bcs_bot_store::{MemoryBotRepo, MemoryProviderStore};
 use bcs_bot_store::provider::{MemoryBotProviderStore, ProviderBindingProjection};
 use bcs_group::{GroupConfig, GroupCore, GroupManagement, MemoryGroupRepo};
-use bcs_friend::FriendCore;
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
 use bcs_relation::RelationCore;
 use bcs_service_api::core::{GroupMutationCommand, GroupMutationKind};
 use bcs_service_api::types::{EventActor, EventActorType};
@@ -88,7 +88,7 @@ async fn human_invitation_is_restricted_only_while_the_local_bot_participates() 
     let sessions: Arc<dyn SessionRepoPort> = Arc::new(MemorySessionRepo::new());
     let session_management = Arc::new(SessionManagementServiceImpl::new(sessions.clone(), repo).with_collaboration_registry(registry.clone()));
     let workbench = GroupManagement::new(
-        groups.clone(), registry.clone(), Arc::new(FriendCore::memory()), Arc::new(RelationCore::memory()),
+        groups.clone(), registry.clone(), Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))), Arc::new(RelationCore::memory()),
         GroupConfig::default(), session_management.clone(), Arc::new(NoopSystemMessageService),
     ).with_bot_authority(bcs_test_support::authority_hook_for(bots.clone()))
         .with_session_authorization(Arc::new(bcs_session::SessionAuthorizationCoreImpl::new(sessions.clone())));

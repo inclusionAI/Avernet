@@ -316,7 +316,7 @@ async fn legacy_group_label_policy_errors_are_bad_requests_before_any_create_or_
     let service=Arc::new(RecordingGroupService::default());
     let management=GroupManagement::with_defaults(groups.clone(),
         Arc::new(bcs_test_support::NoopBotRegistryCoreService),
-        Arc::new(bcs_test_support::NoopFriendCoreService))
+        Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_catalog_label_policy(Arc::new(CatalogLabelPolicy::new([("stage".into(),CatalogLabelRule {
             allowed_values:vec!["trial".into(),"running".into()],allow_multiple:false,
         })].into()).unwrap()));

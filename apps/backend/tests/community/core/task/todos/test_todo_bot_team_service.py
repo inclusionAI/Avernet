@@ -18,6 +18,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoBotTeamArchiveForbiddenError,
     TodoBotTeamAutoImportUseError,
     TodoBotTeamEditForbiddenError,
+    TodoTemplateNotFoundError,
     TodoTemplateValidationError,
 )
 from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
@@ -227,6 +228,33 @@ class _Bots:
         ]
 
 
+class _TemplateRepository:
+    def __init__(self, version: TodoTemplateVersionRecord | None = None) -> None:
+        self.version = version
+        self.calls: list[dict[str, Any]] = []
+
+    def get_version(
+        self,
+        *,
+        template_id: str,
+        template_version_id: str,
+    ) -> TodoTemplateVersionRecord:
+        self.calls.append(
+            {
+                "template_id": template_id,
+                "template_version_id": template_version_id,
+            }
+        )
+        version = self.version
+        if (
+            version is None
+            or version.template_id != template_id
+            or version.template_version_id != template_version_id
+        ):
+            raise TodoTemplateNotFoundError("Bot team revision is not published")
+        return version
+
+
 class _Templates:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -371,6 +399,7 @@ def _service(*, available_bots: bool = True, auto_import_rules: tuple[Any, ...] 
     auto_imports = _AutoImports(auto_import_rules)
     service = TodoBotTeamService(
         templates,
+        _TemplateRepository(),
         access,
         bots,
         auto_imports,
@@ -378,6 +407,45 @@ def _service(*, available_bots: bool = True, auto_import_rules: tuple[Any, ...] 
         TodoBotTeamProductCompositionFactory(),
     )
     return service, templates, access, bots, auto_imports
+
+
+def test_get_pinned_revision_reads_repository_without_space_membership() -> None:
+    version = replace(
+        _version(
+            definition=TodoBotTeamService._to_template_definition(_bot_team_definition())
+        ),
+        product_profile_id=55,
+    )
+    templates = _Templates()
+    runtime_versions = _TemplateRepository(version)
+    access = _Access()
+    service = TodoBotTeamService(
+        templates,
+        runtime_versions,
+        access,
+        _Bots(),
+        _AutoImports(),
+        _Profiles(),
+        TodoBotTeamProductCompositionFactory(),
+    )
+
+    revision = service.get_pinned_bot_team_revision(
+        bot_team_id="todo_tpl_1",
+        bot_team_revision_id="todo_tplv_1",
+    )
+
+    assert revision.bot_team_revision_id == "todo_tplv_1"
+    assert revision.product_profile_id == 55
+    assert revision.nodes == _bot_team_definition().nodes
+    assert runtime_versions.calls == [
+        {
+            "template_id": "todo_tpl_1",
+            "template_version_id": "todo_tplv_1",
+        }
+    ]
+    # Runtime reads are independent of Human Space membership.
+    assert access.calls == []
+    assert templates.calls == []
 
 
 @pytest.mark.asyncio

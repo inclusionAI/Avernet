@@ -67,9 +67,11 @@ def _world(cli_code: str, *, explicit_caller: bool = True) -> SimpleNamespace:
     )
     cli_collector = MagicMock()
     cli_collector.collect_bot_active_clis.return_value = {cli_code, "local-cli"}
-    reconciler = CliPassportScopeReconciler(passport_plugin=passport, identity_repository=repository)
     bot_repository = MagicMock()
     bot_repository.get_by_id_and_entity.return_value = bot
+    reconciler = CliPassportScopeReconciler(
+        passport_plugin=passport, bot_repository=bot_repository, identity_repository=repository,
+    )
     lock_repository = MagicMock()
     lock_repository.get_by_key.return_value = None
     mcp_provider = MagicMock()

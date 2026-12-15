@@ -85,13 +85,38 @@ registration. Every response carries `Cache-Control: no-store`. See the
 [implementation spec](../specs/2026-09-22-bot-self-lookup/spec.md) for isolation,
 legacy nullable fields, error handling, and database cost.
 
-The current public OpenAPI contract contains 74 operations: 69
+Provider-admin directed relationship GET/PUT and POST revoke are defined in
+`v1/internal/directed-edges.yaml` under `/api/v1/collaboration/edges/directed`.
+They authenticate the Provider directly rather than requiring a Gateway Principal,
+accept no body or client env, and return the standard V1 envelope. GET returns
+only relationship effectiveness (not final admission), while PUT/revoke describe
+the current-direction mutation. Retired Bots may be queried/revoked but not
+granted/reactivated. Only the current active default relationship is managed;
+valid deleted history is ignored, while broken profile references remain errors.
+Bot Provider metadata is mandatory (no binding fallback). Missing and foreign
+endpoints share one generic 403 response. Existing runtime admission and A2A gates
+are unchanged; this API does not promise callability. These routes inherit the real ingress traceId and propagate it to
+service and DAL logs; without a tracing identity, the response omits traceId
+and request_id remains available for correlation.
+See [directed SDK model and REST mapping](edges/directed/v1/README.md).
+
+The current public OpenAPI contract contains 75 operations: 70
 collaboration operations below `/openapi/v1/collaboration/**` and 5 auth
 operations below `/openapi/v1/auth/**`. Collaboration operations span Bot,
 Group, GroupParticipant, Session, SessionParticipant, Invitation, Invite Code,
-Friendship, FriendRequest, Message Delivery, Event Subscription, Event
+Friend Connection, Message Delivery, Event Subscription, Event
 Delivery, and session-bound WebSocket resources. These are the exact endpoints
 served externally by BCN.
+
+The six legacy V1 friendship operations (`/bots/{bot_uuid}/friendships`,
+`/bots/{bot_uuid}/friend-requests`, `/friend-requests/{request_id}/accept` and
+`.../reject` plus their list/DELETE variants) were retired in the 2026-12
+edge-only friendship cutover. Their replacements are the seven
+`/openapi/v1/collaboration/friend-connections[...]` operations; callers manage
+request lifecycle, connection listing and owner-initiated removal there.
+Friendship authorization is sourced exclusively from approved edge grants;
+the removed operations' compatibility facade and its legacy friend tables no
+longer exist.
 
 The Human control-plane Bot batch contains exactly six public operations:
 
@@ -252,3 +277,9 @@ and `apps/gateway/configs/schemas/bcn.internal.openapi.json` must be regenerated
 from these contracts when Gateway consumers need updated BCN API JSON. The
 candidate YAML is reviewed before implementation;
 compatibility checks compare later revisions against an approved baseline.
+
+## Directed edge Java SDK model
+
+[`edges/directed/v1/README.md`](edges/directed/v1/README.md) defines the additive
+SDK proto and its mapping to the existing bodyless directed REST operations.
+The bcnlib facade/client consume that model; no Triple server is published.

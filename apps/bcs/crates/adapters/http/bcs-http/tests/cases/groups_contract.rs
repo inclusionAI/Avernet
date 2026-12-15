@@ -43,7 +43,7 @@ use bcs_service_api::{
 use bcs_services_container::Services;
 use bcs_session::SessionManagementServiceImpl;
 use bcs_session_store::MemorySessionRepo;
-use bcs_test_support::{NoopBotRegistryCoreService, NoopFriendCoreService};
+use bcs_test_support::{NoopBotRegistryCoreService, NoopEdgeGrantRepo};
 use serde_json::Value;
 use std::sync::Arc;
 use tempfile::TempDir;

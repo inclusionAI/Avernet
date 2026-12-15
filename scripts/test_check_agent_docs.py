@@ -22,6 +22,7 @@ class CheckAgentDocsTest(unittest.TestCase):
         )
         self.write("CLAUDE.md", "# Claude\n")
         self.write("CONTEXT-MAP.md", "# Context map\n")
+        self.write("REVIEW.md", "# Review rules\n")
         self.write(
             "docs/agents/development.md",
             "## Skills Architecture\n\n"
@@ -95,6 +96,33 @@ class CheckAgentDocsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn(
             "AGENTS.md:1: missing Markdown anchor: docs/agents/development.md#skills-architecture",
+            result.stderr,
+        )
+
+    def test_broken_link_in_root_review_rules_fails(self):
+        self.write("REVIEW.md", "[Missing](docs/missing.md)\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "REVIEW.md:1: missing relative link: docs/missing.md",
+            result.stderr,
+        )
+
+    def test_broken_link_in_app_local_review_rules_fails(self):
+        self.write("apps/backend/REVIEW.md", "[Missing](missing.md)\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/backend/REVIEW.md:1: missing relative link: missing.md",
+            result.stderr,
+        )
+
+    def test_root_review_rules_exceeding_budget_fails(self):
+        self.write("REVIEW.md", "# Review rules\n" + "x" * 8000 + "\n")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "REVIEW.md: 8016 bytes exceeds 8000-byte budget",
             result.stderr,
         )
 

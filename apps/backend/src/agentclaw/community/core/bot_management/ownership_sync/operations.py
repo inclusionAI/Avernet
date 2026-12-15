@@ -40,7 +40,7 @@ class OwnershipSyncOperations:
         bot = self._bots.get_by_pk(bot_pk)
         if bot is None or bot.get("env") != self._env or bot.get("is_delete", 0):
             raise OwnershipRepairError("BOT_NOT_FOUND")
-        if bot.get("bot_type") != "service" or bot["bot_id"] == "default":
+        if bot.get("bot_type") not in {"personal", "service"} or bot["bot_id"] == "default":
             raise OwnershipRepairError("SERVICE_BOT_REQUIRED")
         try:
             address = bcn_bot_reference(bot)

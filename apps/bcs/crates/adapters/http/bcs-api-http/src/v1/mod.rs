@@ -1,3 +1,4 @@
+pub mod directed_edges;
 pub mod a2a;
 pub mod bot_authority;
 pub mod common;
@@ -52,6 +53,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(openapi::public_router())
         .merge(internal::public_router())
         .merge(a2a::router())
+        .merge(directed_edges::router())
         .with_state(state)
         .merge(drafts)
         .route_layer(middleware::from_fn(common::with_response_trace_id))

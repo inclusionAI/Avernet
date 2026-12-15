@@ -6,6 +6,42 @@ import threading
 import urllib.request
 
 
+DEDUP = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md'
+TOOLS = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v1.md'
+
+
+def registry_yaml(url):
+    return f"""agents:
+  - provider_bot_ref: analyst-yaml
+    bearer_env: STORY_ANALYST_TOKEN
+    agent_card:
+      name: Analyst
+      description: Direct Worker story
+      version: 1.0.0
+      supportedInterfaces:
+        - protocolBinding: JSONRPC
+          protocolVersion: "1.0"
+          url: "{url}"
+      capabilities:
+        streaming: true
+        extensions:
+          - uri: {DEDUP}
+          - uri: {TOOLS}
+          - uri: https://example.org/optional
+      defaultInputModes: [text/plain]
+      defaultOutputModes: [text/plain]
+      skills: []
+      securitySchemes:
+        auth:
+          httpAuthSecurityScheme:
+            scheme: bearer
+      securityRequirements:
+        - schemes:
+            auth:
+              list: []
+"""
+
+
 class Agent(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -41,6 +77,8 @@ class Agent(BaseHTTPRequestHandler):
         context = msg['contextId']
         remote = msg.get('taskId', 'remote-' + text)
         task = self.server.tasks.setdefault(remote, {'context': context, 'cancel': threading.Event()})
+        self.server.headers_by_text[text] = (
+            self.headers.get('Authorization'), self.headers.get('A2A-Extensions'))
         self.server.calls.append((text, context, remote))
         if text == 'lost-start-reply':
             # The agent received the request, but no acceptance reaches the Connector.
@@ -126,11 +164,15 @@ def mixed_parts():
 def run(host, checks):
     agent = ThreadingHTTPServer(('127.0.0.1', 0), Agent)
     agent.tasks, agent.calls, agent.unary = {}, [], {}
+    agent.headers_by_text = {}
     agent.start_received, agent.release_reply = threading.Event(), threading.Event()
     thread = threading.Thread(target=agent.serve_forever, daemon=True)
     thread.start()
     try:
-        url = host.call('direct_listen', agent_url=f'http://127.0.0.1:{agent.server_port}/rpc')
+        agent_url = f'http://127.0.0.1:{agent.server_port}/rpc'
+        host.call('direct_listen', agent_url=agent_url, registry_yaml=registry_yaml('http://10.0.0.1/rpc'),
+                  error='agent_card interface address is not allowed')
+        url = host.call('direct_listen', agent_url=agent_url, registry_yaml=registry_yaml(agent_url))
 
         def rpc(method, params, target_url=url):
             data = json.dumps({'jsonrpc': '2.0', 'id': 'story', 'method': method, 'params': params}).encode()
@@ -159,7 +201,8 @@ def run(host, checks):
             host.until(inspect, f'{tid} never reached {state}')
             return current
 
-        missing = url.rsplit('/', 1)[0] + '/missing-agent'
+        base = url.rsplit('/', 1)[0]
+        missing = base + '/missing-agent'
         assert 'error' in send('denied', target_url=missing)
         assert not agent.calls
         first = send('hello')['result']['task']
@@ -188,6 +231,10 @@ def run(host, checks):
         mixed_tid = send('mixed', sid)['result']['task']['id']
         assert wait(mixed_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == mixed_parts()
         checks.append('direct_mixed_parts_survive_blob_and_final_status')
+        configured = base + '/analyst-yaml'
+        configured_task = send('configured', target_url=configured)['result']['task']
+        assert wait(configured_task['id'], 'TASK_STATE_COMPLETED', configured)
+        assert agent.headers_by_text['configured'] == ('Bearer dummy', f'{DEDUP},{TOOLS}')
         # Drain the Connector that owns every partition: it hands them all to
         # its peer, and the peer runs the next call.
         drained = host.call('drain_connector')
@@ -195,12 +242,16 @@ def run(host, checks):
         assert drained['peer_owns_all'], drained
         after_tid = send('after', sid)['result']['task']['id']
         assert wait(after_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'after!'}]
+        assert agent.headers_by_text['after'] == (None, DEDUP)
+        resumed = send('configured-after', configured_task['contextId'], target_url=configured)['result']['task']
+        assert wait(resumed['id'], 'TASK_STATE_COMPLETED', configured)
+        assert agent.headers_by_text['configured-after'] == agent.headers_by_text['configured']
+        checks.append('direct_yaml_registry_and_handoff_headers')
         checks.append('direct_connector_drain_hands_partitions_to_peer')
 
         # Every first result the Connector can observe, across bindings and
         # update modes. Each call opens its own session: an unresolved call
         # keeps its session busy.
-        base = url.rsplit('/', 1)[0]
         unary = base + '/analyst-unary'
         unary_task = send('unary-task', target_url=unary)['result']['task']['id']
         assert wait(unary_task, 'TASK_STATE_COMPLETED', unary)

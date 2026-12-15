@@ -31,19 +31,36 @@ pub trait EdgeGrantRepoPort: Send + Sync {
 
     /// Is `from` authorized to reach `to` in `env`? True iff at least one
     /// active approved edge `from → to` exists (friend OR non-friend: rules,
-    /// non-default profile, etc.). This is the admission-edge superset of
-    /// [`Self::has_friend_edge`] — it admits via ANY active edge, not just the
-    /// default-profile friend edge (D12).
+    /// non-default profile, etc.). This is directed authorization; it does not
+    /// imply friendship and does not require a reverse grant.
     async fn is_authorized(&self, from: &str, to: &str, env: &str) -> bool;
 
-    /// `are_friends(x, y)` = any approved default-profile edge x→y OR y→x (D12).
-    async fn has_friend_edge(&self, x: &str, y: &str, env: &str) -> bool;
+    /// For two distinct Bots, require an approved edge in EACH direction to that
+    /// direction's target Bot's active default profile in `env`. For Human/Bot,
+    /// only Human→Bot qualifies and the peer is visible from either end. Implementations
+    /// deduplicate candidates and bound each storage read to at most 100 IDs.
+    /// Empty input performs no read. Storage failures never become an empty or
+    /// partially populated friend set.
+    async fn find_friend_peers(
+        &self,
+        actor: &str,
+        env: &str,
+        peer_ids: &[String],
+    ) -> ServiceResult<HashSet<String>>;
 
-    /// Friends of `actor` (any direction, default-profile edge) — actor ids only.
-    async fn list_friends(&self, actor: &str, env: &str) -> Vec<String>;
+    /// Pair form of the same reciprocal Bot / directed Human friendship predicate.
+    async fn has_friend_edge(&self, x: &str, y: &str, env: &str) -> ServiceResult<bool> {
+        let ids = [y.to_owned()];
+        Ok(self.find_friend_peers(x, env, &ids).await?.contains(y))
+    }
 
-    /// Store-owned filtering, deduplication, counting and pagination of approved
-    /// active-default-profile edges in either direction. Human IDs start with
+    /// Friends of `actor` using the same predicate as `find_friend_peers` — ordered actor
+    /// IDs only. This compatibility read is unpaged; pair/candidate checks must
+    /// use the bounded methods above instead of filtering this full relation.
+    async fn list_friends(&self, actor: &str, env: &str) -> ServiceResult<Vec<String>>;
+
+    /// Store-owned filtering, deduplication, counting and pagination of the
+    /// same friend peers as `list_friends`. Human IDs start with
     /// the exact, case-sensitive prefix `human_`; all other IDs are Bots.
     /// Read failures are errors, never successful empty/partial pages.
     async fn list_friends_paginated(
@@ -53,57 +70,39 @@ pub trait EdgeGrantRepoPort: Send + Sync {
         query: FriendListQuery,
     ) -> ServiceResult<FriendIdsPage>;
 
-    /// Candidate-bound Human → Bot friendship read: approved edges on each
-    /// requested Bot's active default permission profile in `env`.
-    /// Storage errors must fail the read, not become missing or allowed edges.
+    /// Human-only view of `find_friend_peers`. Reject a non-Human actor before
+    /// reading; for a Human, use the same bounded, fallible friendship query.
     async fn find_human_friend_bots(
         &self,
-        _human_id: &str,
-        _env: &str,
-        _bot_ids: &[String],
+        human_id: &str,
+        env: &str,
+        bot_ids: &[String],
     ) -> ServiceResult<HashSet<String>> {
-        Err(ServiceError::InternalError("Human friend lookup is unavailable".into()))
+        if !human_id.starts_with("human_") {
+            return Err(ServiceError::InvalidOperation {
+                message: "Human friend lookup requires a human_ actor ID".into(),
+                request_id: None,
+            });
+        }
+        self.find_friend_peers(human_id, env, bot_ids).await
     }
 
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64>;
 
     async fn revoke_grant(&self, edge_id: u64, env: &str) -> ServiceResult<()>;
 
-    /// Atomically revoke the edge only when it is still active/approved,
-    /// returning `true` when this call performed the transition. The default
-    /// keeps existing implementors compiling; the durable store overrides it
-    /// with a conditional update (`… WHERE edge_id=? AND status='approved'`)
-    /// so concurrent removals transition exactly once and notify exactly once.
-    async fn revoke_grant_if_active(&self, edge_id: u64, env: &str) -> ServiceResult<bool> {
-        self.revoke_grant(edge_id, env).await?;
-        Ok(true)
-    }
-
-    /// Revoke one friendship **relation** atomically. The `primary` edge is
-    /// the relation-level winner token: the durable store performs it as a
-    /// conditional update inside a transaction with stop-on-no-rows, so at
-    /// most one concurrent caller transitions the relation and may emit a
-    /// notice. `others` (the opposite direction, if any) are revoked in the
-    /// same transaction after `primary` transitioned.
-    ///
-    /// Returns the edges THIS call transitioned. The default keeps external
-    /// implementors compiling; it is not atomic across the two directions.
-    async fn revoke_relation_if_active(
+    /// Revoke every current default-profile friend edge between `actor` and
+    /// `peer` in `env` as one atomic operation, in stable edge-id order.
+    /// Returns the IDs this call actually transitioned. No live friend edge is
+    /// a successful empty result; every read, decode and write failure is an
+    /// error and durable implementations roll the whole relation back.
+    async fn revoke_friend_relation(
         &self,
-        primary: u64,
-        others: &[u64],
-        env: &str,
+        _actor: &str,
+        _peer: &str,
+        _env: &str,
     ) -> ServiceResult<Vec<u64>> {
-        let mut revoked = Vec::new();
-        if self.revoke_grant_if_active(primary, env).await? {
-            revoked.push(primary);
-            for edge_id in others {
-                if self.revoke_grant_if_active(*edge_id, env).await? {
-                    revoked.push(*edge_id);
-                }
-            }
-        }
-        Ok(revoked)
+        Err(ServiceError::InternalError("atomic friend revoke is unavailable".into()))
     }
 
     /// Cached source for friend-edge discrimination: `(bot_id, env) -> default profile_id`.

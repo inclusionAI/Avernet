@@ -56,6 +56,28 @@ describe('mapTodoArtifactDto stage ownership contract', () => {
   });
 });
 
+describe('mapTodoDto cancellation permission contract', () => {
+  it('maps caller-specific can_cancel', () => {
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      can_cancel: true,
+    }).canCancel).toBe(true);
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      can_cancel: false,
+    }).canCancel).toBe(false);
+  });
+
+  it('keeps list payloads without can_cancel compatible', () => {
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+    }).canCancel).toBeUndefined();
+  });
+});
+
 describe('mapTodoDto Dima import mode contract', () => {
   const base = { todo_id: 'todo-1', status: 'not_started' } as const;
 
@@ -74,6 +96,24 @@ describe('mapTodoDto Dima import mode contract', () => {
       source_type: 'manual',
       source_import_mode: 'automatic',
     }).sourceImportMode).toBeUndefined();
+  });
+});
+
+describe('mapTodoDto Dima source URL contract', () => {
+  const base = { todo_id: 'todo-1', status: 'not_started' } as const;
+
+  it('maps a captured Dima source URL into the domain model', () => {
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'dima',
+      source_url: 'https://dima.example/items/work-1',
+    }).sourceUrl).toBe('https://dima.example/items/work-1');
+  });
+
+  it('omits missing, null, and blank source URLs', () => {
+    expect(mapTodoDto({ ...base, source_type: 'dima' }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: null }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: '   ' }).sourceUrl).toBeUndefined();
   });
 });
 
@@ -101,6 +141,7 @@ const stage = {
   updated_at: '2026-11-27T10:00:00Z',
   stage_rollout_id: 1001,
   session_id: 'session-1',
+  session_assignee_id: 'bot-1:owner-1',
 };
 
 describe('mapBotTeamNodeDto gate failure action contract', () => {
@@ -156,6 +197,7 @@ describe('mapTodoProgressDto contract', () => {
           detailsLoaded: true,
           stageRolloutId: 1001,
           sessionId: 'session-1',
+          sessionAssigneeId: 'bot-1:owner-1',
           messagesComplete: false,
           ignoredMessageCount: 1,
           attemptCount: 2,
@@ -302,6 +344,52 @@ describe('mapTodoProductInteractionDto contract', () => {
         ],
         errorCode: undefined,
       },
+    });
+  });
+
+  it('映射需求确认问题和配对结果事件', () => {
+    const page = mapTodoProductInteractionPageDto({
+      items: [],
+      can_send: true,
+      timeline: {
+        events: [
+          {
+            event_id: 'required-1',
+            todo_id: 'todo-1',
+            event_type: 'clarification_required',
+            occurred_at: '2026-12-09T01:00:00Z',
+            title: '需要确认需求',
+            clarification_ref: 'evt_0123456789abcdef0123456789abcdef',
+            clarification_question: '是否包含历史数据？',
+            clarification_context: '需求澄清阶段',
+          },
+          {
+            event_id: 'result-1',
+            todo_id: 'todo-1',
+            event_type: 'clarification_result',
+            occurred_at: '2026-12-09T02:00:00Z',
+            title: '需求确认完成',
+            clarification_ref: 'evt_0123456789abcdef0123456789abcdef',
+            clarification_result: 'confirmed',
+            clarification_conclusion: '包含最近三个月数据',
+            clarification_participants: ['149844'],
+            confirmed_at: '2026-12-09T10:00:00+08:00',
+          },
+        ],
+        sessions: [],
+      },
+    });
+
+    expect(page.timeline.events[0]).toMatchObject({
+      eventType: 'clarification_required',
+      clarificationQuestion: '是否包含历史数据？',
+      clarificationContext: '需求澄清阶段',
+    });
+    expect(page.timeline.events[1]).toMatchObject({
+      eventType: 'clarification_result',
+      clarificationResult: 'confirmed',
+      clarificationConclusion: '包含最近三个月数据',
+      clarificationParticipants: ['149844'],
     });
   });
 

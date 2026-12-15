@@ -113,9 +113,9 @@ def friend_connect_surface(env, base):
     sent, _, _ = req_json(http, 'GET', f'{requests}?{query}', headers=sender)
     assert any(item['request_id'] == request_id for item in items_of(sent)), sent
 
-    v1_friendship_surface(http, base, alpha, sender,
-                          delta, epsilon, gateway_headers(env, owner2_id),
-                          gateway_headers(env, stranger_id))
+    v1_friend_connection_surface(http, base, alpha, gateway_headers(env, owner1_id),
+                                 delta, epsilon, gateway_headers(env, owner2_id),
+                                 gateway_headers(env, stranger_id))
 
 
 def legacy_accept_link(browser, base, alpha, alpha_token, beta, beta_token, owner_headers):
@@ -213,74 +213,92 @@ def legacy_reject_link(browser, base, alpha, alpha_token, gamma, gamma_token, ow
                    for e in items_of(body)), body
 
 
-def v1_friendship_surface(browser, base, alpha, owner1, delta, epsilon, owner2, stranger):
-    """V1 openapi friendship surface: owner-scoped create/list/accept/reject
-    plus the connect-backed delete, settled through the decided-request
-    read-back projection."""
+def v1_friend_connection_surface(browser, base, alpha, owner1, delta, epsilon, owner2, stranger):
+    """V1 openapi friend-connection surface: owner-scoped create/list, a
+    non-receiver 403 decision, receiver-side owner accept/reject read back
+    from the decided request row, the edge-backed connection list, the
+    owner removal and a re-request that revives the same connection."""
     v1 = base + '/openapi/v1/collaboration'
 
-    # Create through the v1 surface as the owning human (authorized resource).
-    body, _, _ = req_json(browser, 'POST', v1 + f'/bots/{alpha}/friend-requests', expected=201,
-        headers=owner1, body={'to_bot_uuid': delta})
-    created = data_of(body)
-    request_id = created.get('request_id') or created.get('request_uuid')
-    assert request_id and created.get('status') == 'pending', body
-    assert created.get('from_bot_uuid') == alpha and created.get('to_bot_uuid') == delta, body
+    def create_request(headers, from_id, to_id):
+        body, _, _ = req_json(browser, 'POST', v1 + '/friend-connections/requests',
+            expected=201, headers=headers,
+            body={'from_actor': {'type': 'bot', 'id': from_id},
+                  'to_actor': {'type': 'bot', 'id': to_id}})
+        return data_of(body)
 
-    # V1 listing is owner-scoped and paginated; the sent pending row is there.
-    body, _, _ = req_json(browser, 'GET', v1 + f'/bots/{alpha}/friend-requests?direction=sent&status=pending&limit=10',
-        headers=owner1)
+    def list_requests(headers, actor_id, direction, status):
+        query = urlencode({'actor_type': 'bot', 'actor_id': actor_id,
+                           'direction': direction, 'status': status})
+        body, _, _ = req_json(browser, 'GET', v1 + f'/friend-connections/requests?{query}',
+                              headers=headers)
+        return items_of(body)
+
+    def connection_ids(headers, actor_id):
+        query = urlencode({'actor_type': 'bot', 'actor_id': actor_id})
+        body, _, _ = req_json(browser, 'GET', v1 + f'/friend-connections?{query}', headers=headers)
+        return {c.get('actor', {}).get('id') for c in items_of(body)}
+
+    # Create through the v1 surface as the owning human, acting for the Bot
+    # they manage (the authorized from-actor).
+    created = create_request(owner1, alpha, delta)
+    assert created.get('status') == 'pending' and created.get('request_ids'), created
+    request_id = created['request_ids'][0]
+    assert created.get('auto_accepted') is False, created
+
+    # The sender-side owner reads their sent pending row back (status leg).
     assert any(r.get('request_id') == request_id and r.get('status') == 'pending'
-               for r in items_of(body)), body
+               for r in list_requests(owner1, alpha, 'sent', 'pending')), request_id
 
-    # A non-owner principal may not decide the request (403, facade deny).
-    req_json(browser, 'POST', v1 + f'/friend-requests/{request_id}/accept', expected=403,
-                    headers=stranger, body={})
+    # A principal who is not the receiving actor may not decide (403), and the
+    # invalid decision attempt must leave the request pending.
+    req_json(browser, 'POST', v1 + f'/friend-connections/requests/{request_id}/accept',
+             expected=403, headers=stranger, body={})
+    assert any(r.get('request_id') == request_id and r.get('status') == 'pending'
+               for r in list_requests(owner2, delta, 'received', 'pending')), request_id
 
-    # Receiver-side owner accepts; the response is read back from the connect
-    # store decision (accepted projection carries DB-managed timestamps).
-    body, _, _ = req_json(browser, 'POST', v1 + f'/friend-requests/{request_id}/accept', expected=200,
-        headers=owner2, body={})
+    # The receiver-side owner is the valid deciding actor; the approved view
+    # is read back from the decided store row with its decision metadata.
+    body, _, _ = req_json(browser, 'POST', v1 + f'/friend-connections/requests/{request_id}/accept',
+        expected=200, headers=owner2, body={})
     decided = data_of(body)
-    assert decided.get('status') == 'accepted' and decided.get('request_id') == request_id, body
-    assert decided.get('created_at', 0) > 0 and decided.get('updated_at', 0) >= decided['created_at'], body
+    assert decided.get('status') == 'approved' and decided.get('request_id') == request_id, body
+    assert decided.get('decided_by', {}).get('id') == delta and decided.get('decided_at', 0) > 0, body
 
-    body, _, _ = req_json(browser, 'GET', v1 + f'/bots/{alpha}/friendships', headers=owner1)
-    assert any(f.get('friend_bot_uuid') == delta or f.get('bot_uuid') == delta or
-               f.get('friend_uuid') == delta for f in items_of(body)), body
+    # The edge-backed connection list now shows the peer on the approved edge.
+    assert delta in connection_ids(owner1, alpha)
 
-    # V1 reject path on a fresh request: receiver-side owner rejects.
-    body, _, _ = req_json(browser, 'POST', v1 + f'/bots/{alpha}/friend-requests', expected=201,
-        headers=owner1, body={'to_bot_uuid': epsilon})
-    reject_id = data_of(body).get('request_id') or data_of(body).get('request_uuid')
-    assert reject_id, body
-    body, _, _ = req_json(browser, 'POST', v1 + f'/friend-requests/{reject_id}/reject', expected=200,
-        headers=owner2, body={})
+    # Reject leg on a fresh request: the receiver-side owner rejects with a
+    # reason; the projection and the connection list both reflect it.
+    reject_id = create_request(owner1, alpha, epsilon)['request_ids'][0]
+    body, _, _ = req_json(browser, 'POST', v1 + f'/friend-connections/requests/{reject_id}/reject',
+        expected=200, headers=owner2, body={'reason': 'not now'})
     rejected = data_of(body)
     assert rejected.get('status') == 'rejected' and rejected.get('request_id') == reject_id, body
+    assert rejected.get('decision_reason') == 'not now', body
+    assert any(r.get('request_id') == reject_id and r.get('status') == 'rejected'
+               for r in list_requests(owner2, epsilon, 'received', 'rejected')), reject_id
+    assert epsilon not in connection_ids(owner1, alpha)
 
-    # Connect-backed delete: unfriending revokes the same edges the new
-    # surface reads.
-    body, _, _ = req_json(browser, 'DELETE', v1 + f'/bots/{alpha}/friendships/{delta}', expected=200, headers=owner1)
+    # Owner removal: the same edge the list reads is revoked through the new
+    # DELETE, on behalf of the managed Bot.
+    query = urlencode({'target_actor_type': 'bot', 'target_actor_id': delta,
+                       'actor_type': 'bot', 'actor_id': alpha})
+    body, _, _ = req_json(browser, 'DELETE', v1 + f'/friend-connections?{query}',
+                          expected=200, headers=owner1)
     assert data_of(body).get('deleted') is True, body
-    body, _, _ = req_json(browser, 'GET', v1 + f'/bots/{alpha}/friendships', headers=owner1)
-    assert not any(f.get('friend_bot_uuid') == delta or f.get('bot_uuid') == delta or
-                   f.get('friend_uuid') == delta for f in items_of(body)), body
+    assert delta not in connection_ids(owner1, alpha)
 
-    # Unfriend -> refriend -> active: the revoked friend edges must
-    # reactivate on re-add (the same (from,to,env,kind,ref) row revives in
-    # place instead of staying revoked while the API reports Approved).
-    body, _, _ = req_json(browser, 'POST', v1 + f'/bots/{alpha}/friend-requests', expected=201,
-        headers=owner1, body={'to_bot_uuid': delta})
-    refriend_id = data_of(body).get('request_id') or data_of(body).get('request_uuid')
-    assert refriend_id and data_of(body).get('status') == 'pending', body
-    body, _, _ = req_json(browser, 'POST', v1 + f'/friend-requests/{refriend_id}/accept', expected=200,
-        headers=owner2, body={})
-    assert data_of(body).get('status') == 'accepted', body
-    body, _, _ = req_json(browser, 'GET', v1 + f'/bots/{alpha}/friendships', headers=owner1)
-    assert any(f.get('friend_bot_uuid') == delta or f.get('bot_uuid') == delta or
-               f.get('friend_uuid') == delta for f in items_of(body)), \
-        're-added friendship must be visible again after the unfriend'
+    # Unfriend -> refriend -> approved: the revoked friend edges must revive
+    # on re-request (the same (from,to,env,kind,ref) row reactivates instead
+    # of staying revoked while the API reports pending/approved).
+    refriend_id = create_request(owner1, alpha, delta)['request_ids'][0]
+    body, _, _ = req_json(browser, 'POST', v1 + f'/friend-connections/requests/{refriend_id}/accept',
+        expected=200, headers=owner2, body={})
+    assert data_of(body).get('status') == 'approved', body
+    assert delta in connection_ids(owner1, alpha), \
+        're-requested connection must be visible again after the owner removal'
+
 
 
 def main():

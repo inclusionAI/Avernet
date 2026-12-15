@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, realpathSync, rena
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { main, selectWorkspacePackages, testWorkerCount } from './run-tests.mjs';
+import { main, selectWorkspacePackages, testTimeoutMs, testWorkerCount } from './run-tests.mjs';
 import { classifyResult, writeReports } from './test-reports.mjs';
 import { verifyPackageBoundaries } from './verify-package-boundaries.mjs';
 
@@ -20,6 +20,12 @@ test('uses available CPUs up to four coverage workers without oversubscribing sm
   assert.equal(testWorkerCount(2), 2);
   assert.equal(testWorkerCount(4), 4);
   assert.equal(testWorkerCount(16), 4);
+});
+
+test('reserves bounded report and coverage time for Workflow only', () => {
+  assert.equal(testTimeoutMs('@avernet/workflow'), 900_000);
+  assert.equal(testTimeoutMs('@avernet/clawinsight'), 600_000);
+  assert.equal(testTimeoutMs('@ocb/clawweb'), 600_000);
 });
 
 test('nonzero exit cannot be overridden by a passing JSON report', () => {
@@ -79,6 +85,22 @@ test('still rejects JUnit entity declarations when console logs are opaque', () 
     assert.equal(writeReports(root, root, [row], { node: process.version }), 1);
     assert.equal(row.status, 'ERROR');
     assert.match(row.error, /DTD is not allowed/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test('keeps a subprocess timeout visible when its JUnit report was truncated', () => {
+  const root = mkdtempSync(join(tmpdir(), 'clawweb-report-timeout-'));
+  try {
+    const reportDir = join(root, 'package'); mkdirSync(reportDir);
+    writeFileSync(join(reportDir, 'junit.xml'), '<testsuites><testsuite name="partial"><system-out>logs');
+    const row = { name: '@avernet/workflow', path: 'workflow', root, reportDir,
+      status: 'FAIL', total: 1, passed: 1, failed: 0, exitCode: null, signal: 'SIGKILL',
+      error: 'spawnSync node ETIMEDOUT' };
+    assert.equal(writeReports(root, root, [row], { node: process.version }), 1);
+    const summary = JSON.parse(readFileSync(join(root, 'summary.json'), 'utf8'));
+    assert.equal(summary.packages[0].error, 'spawnSync node ETIMEDOUT');
+    assert.equal(summary.status, 'FAIL');
+    assert.equal(summary.coverageComplete, false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 

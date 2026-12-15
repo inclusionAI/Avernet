@@ -94,6 +94,7 @@ class SqlColletHarnessRepository:
                 for row in repo._query(session, ColletRow, axes)
                 .filter(
                     ColletRow.product_profile_id.isnot(None),
+                    ColletRow.execution_engine.is_(None),
                     ColletRow.current_rollout_id.isnot(None),
                     ColletRow.status.in_((S.CREATE.value, S.RUNNING.value)),
                     ColletRow.id > after_id,

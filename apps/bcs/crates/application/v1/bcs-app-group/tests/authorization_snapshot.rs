@@ -18,6 +18,7 @@
     clippy::unwrap_used,
     reason = "test assertions intentionally fail fast"
 )]
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
 
 use std::sync::Arc;
 
@@ -25,7 +26,6 @@ use bcs_bot::BotCore;
 use bcs_bot_store::MemoryBotRepo;
 use bcs_db_api::DbPlugin;
 use bcs_db_local::LocalSqliteDbPlugin;
-use bcs_friend::FriendCore;
 use bcs_group::{
     GroupConfig, GroupCore, GroupManagement, MemoryGroupRepo as InMemoryGroupRepo,
 };
@@ -87,7 +87,7 @@ impl Fixture {
             Arc::new(store) as Arc<dyn GroupRepoPort>
         ));
         let bots = Arc::new(BotCore::memory());
-        let friends = Arc::new(FriendCore::memory());
+        let edge_grants = Arc::new(MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new())));
         let relation = Arc::new(RelationCore::memory());
         let sessions = Arc::new(SessionManagementServiceImpl::new(
             Arc::new(MemorySessionRepo::new()) as Arc<dyn SessionRepoPort>,
@@ -98,7 +98,7 @@ impl Fixture {
             GroupManagement::new(
                 groups.clone(),
                 bots.clone(),
-                friends.clone(),
+                edge_grants.clone(),
                 relation,
                 GroupConfig::default(),
                 sessions.clone(),
@@ -110,7 +110,8 @@ impl Fixture {
         let app = GroupServiceImpl::new(
             groups.clone(),
             bots.clone(),
-            friends,
+            edge_grants,
+            "dev".to_string(),
             sessions,
             management,
         )

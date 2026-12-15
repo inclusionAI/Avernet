@@ -80,7 +80,10 @@ preparation creates the name-idempotent one-stage Profile
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
-`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The current Product runtime rollout adds authoritative node status and blocker facts. Progress reads only that current rollout, then reads the locally persisted `ac_todo_progress_step` rows and `ac_todo_progress_cursor` for the selected current-rollout stage; it does not synchronously call `query_stage_rollout_details`. Session messages are consumed only by the asynchronous projection scheduler, which is the sole producer of those persisted summaries. Progress therefore leaves `messages_complete` null because it does not query provider completeness, and `ignored_message_count` is not used by this read path. Historical rollout summaries belong to the Product interaction timeline. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. The projection scheduler scans every `in_progress` Product Todo in one tick, using the configured batch size only for repository pagination. `pending_action` and `interrupted` Todos are not summarized because no runtime work is actively advancing. For each Todo it reads the first live runtime stage (`CREATE`, `RUNNING`, or `REVIEWING`) and falls back to a finalizable stage only when no live stage remains, so an earlier finished stage is not re-summarized after its successor starts. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
+`TodoProductProgressServiceProtocol` and `TodoProductProgressService` project the user-facing progress view. The persisted Todo stage snapshot is the product skeleton: it owns stage identity, order, Bot, and acceptance criteria. The current Product runtime rollout adds authoritative node status and blocker facts. When that rollout records a session, Progress also returns its runtime assignee as `session_assignee_id`; conversation navigation must pair `session_id` with this assignee rather than with the stage snapshot's configured executor. When the current stage is `ACCEPTANCE_FAILED`, Progress projects each failed
+runtime acceptance's `condition` and `reason` into its blocker and uses the
+stable `ACCEPTANCE_FAILED` error code. If the runtime has no structured
+acceptances, Progress falls back to `error_msg`. Progress reads only that current rollout, then reads the locally persisted `ac_todo_progress_step` rows and `ac_todo_progress_cursor` for the selected current-rollout stage; it does not synchronously call `query_stage_rollout_details`. Session messages are consumed only by the asynchronous projection scheduler, which is the sole producer of those persisted summaries. Progress therefore leaves `messages_complete` null because it does not query provider completeness, and `ignored_message_count` is not used by this read path. Historical rollout summaries belong to the Product interaction timeline. Platform-auto Todos use a dedicated dispatcher within the same progress-projection scheduler: it materializes one stable identity row in `ac_todo_stage_instance` for each concrete DSL Stage name, keeps `stage_key` equal to that runtime Stage name, and writes one phase-stable `ac_todo_progress_step` row per `stage_rollout_id`. Repeated Stage names across successors reuse the identity row but never collapse their progress rows; the unchanged interaction matcher can therefore attach all rollout history. Pending DSL Collets do not write rows. Legacy manual Product Todos are not handled by this DSL projector. Summaries are grouped into the stable work phases `analysis`, `planning`, `execution`, `verification`, and `delivery`. Within one phase the LLM writes only the latest user-visible conclusion, and a phase switch creates one new phase card; earlier cards are marked completed. The separate ongoing text still owns the current action. New summary rows keep `detail` empty because the result is already stored in `title`. All persisted summary rows for the current `stage_rollout_id` form the displayed history of that latest stage version, while `ac_todo_progress_cursor.previous_ongoing` describes the current activity and `last_seen_at` reports probe freshness even when no new material row is added. The legacy manual projector scans every `in_progress` Product Todo in one tick, using the configured batch size only for repository pagination. `pending_action` and `interrupted` Todos are not summarized because no runtime work is actively advancing. For each manual Todo it reads the first live runtime stage (`CREATE`, `RUNNING`, or `REVIEWING`) and falls back to a finalizable stage only when no live stage remains, so an earlier finished stage is not re-summarized after its successor starts. Raw session messages are not returned to clients, and runtime facts do not rename, reorder, or introduce user-visible stages.
 For a BotTeam, the visible skeleton is only the user-configured nodes. The
 compatibility approval stage is hidden from Progress and is not a top-level node.
 When an owning Product runtime stage is `RUN_FINISHED` because the node requires
@@ -100,16 +103,18 @@ reused for pagination and blocking-state projection. Progress steps for all
 visible runtime stages are loaded in one batch rather than one query per stage.
 The timeline is a Backend projection from Todo-local facts
 (Todo start and visible stage starts), persisted incremental progress steps, and
-Product stage artifact names. It also returns display `sessions`: an initial
-`待办助手` card covers the first Product rollout, and each outer Human dialog
-card covers that Human request, its protocol response, and the Product rollout
-versions triggered within that dialog until the next outer dialog begins. Events
-carry the owning `rollout_id`; grouping uses the rollout version captured before
-each request as the previous card boundary, so an artifact from an earlier
-rollout is never displayed in the later Human card. A reply in the current dialog
-stays in that card together with any rollout facts it triggers; a Human message
-from the outer composer opens the next card. A later `DO_NOTHING` reply does not
-hide rollout facts already produced within the same dialog. A visible stage fact belongs to that stage in the timeline: its start uses the persisted stage start, an artifact is anchored to stage completion when available, and the configured stage order is an internal tie-breaker, so a completed stage's artifact never appears behind its successor's start. Timeline events from
+Product stage artifact names. Runtime `ACCEPTANCE_FAILED` stages also add one
+`progress` fact titled `门禁未通过` with the failed acceptance details. It also
+returns display `sessions`: an initial
+`待办助手` card covers the first Product rollout, and every visible Human
+interaction opens an independent display card containing that request and its
+protocol response. `target_interaction_id` remains protocol metadata but does not
+merge timeline display sessions. Events carry the owning `rollout_id`; grouping
+uses the rollout version captured before each request as the previous card
+boundary, so an artifact from an earlier rollout is never displayed in the later
+Human card. Runtime events that expose `trigger_interaction_id` are assigned to
+the exact Human interaction that triggered them. A `DO_NOTHING` response keeps
+its card visible without claiming later rollout facts. A visible stage fact belongs to that stage in the timeline: its start uses the persisted stage start, an artifact is anchored to stage completion when available, and the configured stage order is an internal tie-breaker, so a completed stage's artifact never appears behind its successor's start. Timeline events from
 a successor rollout expose the `trigger_interaction_id` of the latest preceding
 `RE_DO` or `OPTIMIZE` interaction. `DO_NOTHING` and `SHUTDOWN` never replace that
 execution attribution, so delayed progress and artifacts remain rendered under
@@ -187,15 +192,17 @@ creator retained as the fallback for rows that predate owner bindings; a missing
 recipient is recorded as skipped. Inbox content and the external card render the
 bounded event facts: Todo title, notification type, current stage, state message,
 requested action, Todo ID, Space ID, rollout revision, and stage rollout ID. After
-the Inbox record succeeds, the adapter makes a best-effort external attempt through
-the BBS-owned DingTalk sender (`QUALIFIER_BBS_DIGEST`), not the task-discovery
-sender, only when the Inbox aggregate is new, its content changed, or a previously
-read aggregate was reopened; an identical still-open aggregate does not repeat the
-external card. An unavailable or unconfigured external channel does not change the
-Inbox publish result. Inbox failures do not roll back a persisted Todo fact. Product
-runtime state is synchronized by the distributed `TodoProductStateSyncScheduler`: it
-scans active Product Todos, persists terminal runtime facts to the six Todo states
-with compare-and-set semantics, and then publishes the bounded notification facts.
+the Inbox record succeeds, the adapter makes one best-effort external attempt for a
+new `delivery_key` through the BBS-owned DingTalk sender (`QUALIFIER_BBS_DIGEST`),
+not the task-discovery sender. Retrying the same delivery key, updating minor facts
+inside it, reading the Inbox notice, or reopening an identical aggregate can never
+trigger a second external card; only a genuinely new Todo action fact receives
+another card because that fact has a new delivery key. An unavailable or
+unconfigured external channel does not change the Inbox publish result. Inbox
+failures do not roll back a persisted Todo fact. Product runtime state is
+synchronized by the distributed `TodoProductStateSyncScheduler`: it scans active
+Product Todos, persists terminal runtime facts to the six Todo states with
+compare-and-set semantics, and then publishes the bounded notification facts.
 The configured batch size is only a repository page size: each tick pages through
 every active Product Todo with tick-local exclusions, so a larger active count
 cannot strand newer Todos behind the oldest page.
@@ -232,8 +239,16 @@ ordered stage instances are the product workflow:
   checks; supporting artifacts and the stable request ID are carried by the event
   wrapper. The route never applies a local Todo stage outcome for hidden approval
   stages.
-- Explicit cancel enters `cancelled`; completed and cancelled Todos cannot be
-  resumed.
+- Explicit cancel enters `cancelled` immediately; completed and cancelled Todos
+  cannot be resumed. The API never exposes an intermediate `cancelling` state. For
+  a Todo bound to a Product Collet, cancel first persists one durable whole-Todo
+  stop row with the stable id `todo_cancel:{todo_id}:v1`, then marks the local
+  Todo `cancelled` and returns. The dedicated
+  `TodoProductCancellationScheduler` later claims that row, asks
+  `ProductProfileService.request_shutdown` for the actual runtime, and retries
+  internally until a stopped Collet or protocol `SHUTDOWN` is confirmed. A
+  runtime failure therefore does not reopen an already-cancelled Todo and is
+  not user-visible state; retries remain private to the durable stop queue.
 
 `not_started` is only the never-dispatched initial state. Once the first stage
 has started, a Bot-to-Bot transition never regresses the Todo to `not_started`.
@@ -267,6 +282,32 @@ The Interactions endpoint is actor/content-centric and richer: it includes the H
 
 The Artifacts endpoint remains the runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows. Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` by default; `include_history=true` flattens every rollout instead. Public rows carry `stage_code` so clients group latest artifacts by stage without inferring ownership from execution IDs. The content route dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate stage membership against all historical rollouts before delegating to the stage-only Object-file Protocol. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
 
+The `/api/v1/collaboration/tasks/todos` list read and
+`/api/v1/collaboration/tasks/todos/{todo_id}` detail read are also callable by
+an Agent without a browser Cookie. They require the gateway-signed
+`X-Avernet-Principal` header naming the same end user as the `user_id` request
+field. They are not anonymous: signature, user identity, Todo ownership, and
+Space-membership checks still use the reused public read handlers. Other
+`/api/v1` Todo mirrors keep the browser-login requirement.
+
+The `/api/v1/collaboration/tasks/todos/{todo_id}/artifacts` inventory read and
+its `/{artifact_id}/content` file read support the active Agent execution
+credential directly. An Agent sends `todo_execution_id` as a query parameter
+and `X-Todo-Execution-Token` as a header; no browser Cookie, Gateway principal,
+or `user_id` is required. Both values are mandatory together, and the active
+execution must belong to the Todo in the URL. The `/openapi/v1` Human reads
+retain their verified-principal and named-user checks. For browser compatibility,
+the `/api/v1` routes still accept the existing logged-in `user_id` path when no
+execution credential is supplied.
+
+The `/api/v1/collaboration/tasks/todos/{todo_id}/source` read uses the same
+active execution credential and returns only the Todo's normalized source type,
+import mode, bounded source metadata, and source URL. It requires no browser
+Cookie, Gateway principal, or `user_id`, but it is not anonymous: both
+`todo_execution_id` and `X-Todo-Execution-Token` are mandatory, and the
+execution must belong to the Todo in the URL. A manually created Todo returns
+`source_type="manual"` with no import mode or source URL.
+
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a
 replyable event already visible in the same Context; the UI floor is derived
@@ -291,6 +332,24 @@ Context for a new Todo.
 While a Todo is `pending_acceptance`, posting a normal Human interaction atomically claims A as `pending_acceptance -> in_progress`, then append-only records `user_interaction.posted` in B. Rejection uses the same resume mechanism after its B-first acceptance event and A-side state projection. Status refresh keeps A `in_progress` while B is still `done` and the latest Human-work event has not yet been followed by `task.started`. The scheduler then resumes B from that event and reuses the previous executor session.
 
 Resume retries are idempotent. Once B is `in_progress` or a later `task.started` exists, no additional resume is dispatched; the ContextCollab executor uses the triggering event ID as the BCS session-chat idempotency key. A delivery failure leaves the claimed Todo `in_progress` and fails closed rather than reopening the interactive state during uncertain delivery.
+
+## Description text
+
+The bounded application limit is 1,000,000 characters. `ac_todo.description` is
+`MEDIUMTEXT` on MySQL/OceanBase; existing installations must apply
+[the column migration](sql/2026_12_14_todo_description_length.sql) before deploying
+larger Dima imports. Fresh table scripts retain the historical defining migration,
+and this later migration widens the column when all scripts are applied.
+
+Todo creation and Dima import pass `description` through the shared
+`normalize_todo_description` guard before persistence. The guard converts a JSON
+payload, Dima/Lake HTML body, Markdown text, or fenced code block into safe,
+structured Markdown. It removes raw HTML, Lake attributes, and transport wrappers
+while preserving headings, paragraphs, emphasis, links, and lists, including
+Dima/Lake list indentation and ordered-list start values. The frontend
+renders that Markdown with raw HTML disabled and the shared HTML sanitizer. Read
+projections apply the same guard to legacy rows; they do not rewrite persisted
+legacy content or reconstruct structure that an older import already flattened.
 
 ## Imported source identity
 
@@ -317,6 +376,15 @@ An automatic Dima import requires `processor_id` and `processor_name` and binds
 that source processor as the Todo owner, even when the processor is not yet a
 member of the target Space; missing processor identity fails that item instead
 of falling back to the rule creator.
+Internal runtime compensation reads the Todo's already-pinned Bot-team revision
+directly. The Product Collet and gate-failure schedulers therefore do not call the
+Human-facing Space-member Bot-team view: a Dima owner outside the target Space can
+start and advance the runtime while remaining the Human owner. After an automatic
+import creates the Todo, Backend best-effort adds that owner as a plain Space
+member through the existing Space member service, using the auto-import rule
+creator as the authorized Space administrator. An already-active member is left
+unchanged, and membership failure is logged without changing the successful Todo
+import or its checkpoint.
 
 Todo and source binding are inserted in one database transaction. A friendly
 pre-check returns the existing Todo ID for ordinary retries, while the database
@@ -483,6 +551,7 @@ provides:
   - TodoExecutionService
   - TodoScheduler
   - TodoResourceControl
+  - TodoCandidateScopeHook
   - TodoRecord
   - TodoPage
   - TodoEventRecord
@@ -503,6 +572,7 @@ provides:
   - TodoProductStateSyncServiceProtocol
   - TodoProductStateSyncService
   - TodoProductStateSyncScheduler
+  - TodoPlatformAutoProgressProjectionService
   - TodoProductInteractionServiceProtocol
   - TodoProductInteractionService
   - TodoProductInteractionScheduler
@@ -521,6 +591,7 @@ consumes:
   - TodoAutoImportRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
   - ProductProfileServiceProtocol
+  - CollaborationCandidateScopeHook
   - RolloutProgressServiceProtocol
   - WorkOrderRepositoryProtocol
   - NotifySenderPlugin
@@ -562,3 +633,79 @@ events and executor progress remain in B. Product Collet Todos do own the local
 `ac_todo_product_interaction` dialog facts because they are Product-boundary
 human actions and must remain readable when the external runtime changes; legacy
 product state and generic runtime attempt states remain in B.
+
+## Platform-auto Todo mode
+
+Creation accepts `mode=platform_auto` with a responsible Human and **without**
+`executor`/`bot_id`. Ordinary requests omit mode or use `manual` and retain the
+existing executor contract. Space membership is checked for both paths; an
+assistant's credentials never replace the caller's Space authority. The frontend
+checkbox is off by default, disables executor selection when checked and resets
+on reopening. List/detail executor labels show “平台代理”.
+
+`ac_todo.mode` is persisted independently of status. Existing installations must
+apply [the platform-auto mode migration](sql/2026_12_08_platform_auto.sql) once before
+deploying these readers/writers; old rows default to `manual`. Fresh ORM schema
+creation includes the column. Before deploying the materialized interaction
+timeline, also apply [the Stage-name width migration](sql/2026_12_12_platform_auto_stage_materialization.sql)
+once; it widens the materialized stage identity/progress columns from 64 to
+256 characters, matching the runtime Stage-name contract. Old rows remain
+readable and need no data rewrite. Inspect schema before applying DDL; no startup
+migration or automatic history rewrite is performed.
+
+TodoScheduler directly creates/binds a stable pending Product Collet with
+`profile_id=None`; it never prepares a placeholder Profile. Mode prediction and
+admission freeze the selected definition directly on that same Collet, with a
+null `product_profile_id`. Existing bound and Profile-backed pending Collets remain
+readable/recoverable; they are not rewritten. The scheduler may then mark the
+Todo in progress; binding does not mean assistant decision or execution succeeded.
+The [DSL delegation boundary](../context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
+owns `context_collab_assistants`, the `context_collab_mode_predict` response, fallback,
+precise ONLINE template requirements and five-minute harness recovery. No BotTeam
+revision or legacy workflow is manufactured for a delegated task. Progress and
+state synchronization consume all actual DSL root heads, not an invented legacy
+current rollout. Pending decisions do not count as completed execution.
+The legacy single-rollout LLM summary scheduler skips these tasks; their progress
+comes from actual DSL Task facts and bounded Stage message details instead.
+The DSL progress projector materializes the actual Stage-name skeleton and
+per-StageRollout progress rows through the same scheduler lease used by legacy
+Product Todos. It scans every bound delegated Todo across product statuses so existing
+completed history is backfilled, while digest cursors keep steady-state ticks
+bounded. This is the only interaction-timeline adaptation: the unchanged
+timeline pipeline joins those rows through runtime Stage names. It does not add
+legacy manual-stage review/cancel/resume commands or turn DSL work into a single
+current-rollout workflow.
+
+
+The Todo facade supplies `CandidateScopeBinding("todo_available_bots", todo_id)`
+when creating a delegated Collet. `TodoCandidateScopeHook` is implemented in this
+business domain and registered by Todo composition; context_collab never queries
+Todo/Space/Bot repositories or interprets Space IDs for candidate selection.
+The hook loads the persisted Todo, checks its platform-auto delegation and the
+original Human creator, and reuses live Space membership authorization. It pages
+through **all** current tenant/environment Bots assigned to that exact Space,
+including private Bots and Bots owned by other team members. The hook reuses the
+existing repository pagination API without changing its behavior; duplicate or
+incomplete pages fail closed rather than silently truncating the pool. Eligible records
+must be ACTIVE, live, unambiguous by Bot ID and have a usable owner. The existing
+Personal/Team eligibility policy still applies; legacy NULL-Space records do not
+expand this exact-Space candidate pool. Runtime reachability, product authority
+and exact skill activation remain Host responsibilities, not inferred from ACTIVE.
+
+The hook returns an abstract allowlist, including an intentional empty list when
+no Bots qualify. Failed lookups/permissions never fall back to public discovery.
+The engine re-queries this hook for later planning and final dispatch, so a Bot
+moved out, deactivated or deleted after recruitment cannot receive a new task;
+new eligible Bots may be discovered on the next query. Five-minute recovery,
+retries and successor rollouts retain the same Todo reference. Assistant choice
+from `context_collab_assistants` is independent of these execution candidates.
+
+`todo.candidates.resolve`, `.space_access` and `.list` emit entry/return/failure
+spans with the same collaboration log prefixes. `.summary` records fetched,
+eligible and rejected counts; `.excluded` groups exclusions by safe reason code
+(scope/owner/ambiguous-or-unavailable/live-state). Todo IDs and inherited
+Collet/operation IDs correlate these with the
+[Host's candidate diagnostics](../context_collab/l6_products/collaboration_host/README.md#execution-chain-logs).
+Empty allowlists are logged as a summary here and rejected explicitly at G1
+preflight; no logs include task content, membership details or credentials.
+See the [generic hook contract](../context_collab/l6_products/collaboration_runtime/README.md#candidate-scope-hooks).

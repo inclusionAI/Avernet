@@ -123,6 +123,8 @@ impl RunHandle {
 
     fn is_upstream(&self) -> bool { self.retention_mode == RetentionMode::PluginPending }
 
+    fn cancels_on_disconnect(&self) -> bool { self.retention_mode == RetentionMode::GatewayReplay }
+
     pub fn release_delivery(&self) {
         if !self.is_upstream() || !self.is_terminal() { return; }
         let mut released_at = self.delivery_released_at.lock().unwrap_or_else(|p| p.into_inner());
@@ -142,7 +144,7 @@ impl RunHandle {
     }
 
     fn cancel_if_gateway_disconnected(&self) {
-        if !self.is_upstream() && self.tx.receiver_count() == 0 {
+        if self.cancels_on_disconnect() && self.tx.receiver_count() == 0 {
             self.abort.cancel();
         }
     }
@@ -749,7 +751,7 @@ pub(crate) fn push_frame(
     if failure.is_some() {
         handle.abort.cancel();
         PushOutcome::Terminate
-    } else if sent || handle.is_upstream() {
+    } else if sent || !handle.cancels_on_disconnect() {
         PushOutcome::Ok
     } else {
         PushOutcome::Disconnect

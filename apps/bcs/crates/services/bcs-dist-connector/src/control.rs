@@ -87,6 +87,7 @@ impl Call {
             context_id: remote.context_id.clone(),
             payload,
         };
+        crate::observer::calling();
         match self.ports.agent.send_input(&target, &remote, send).await {
             SendOutcome::Accepted { remote, events } => {
                 self.confirm(input.seq, operation, remote).await?;
@@ -205,6 +206,7 @@ impl Call {
             return Ok(());
         }
         held_write!(self, "cancel intent", self.held.record_cancel(CancelObservation::Sending));
+        crate::observer::calling();
         let outcome = self.ports.agent.cancel(&target, &remote, intent.request_id.clone()).await;
         let observed = match &outcome {
             CancelOutcome::RequestAccepted => CancelObservation::RequestAccepted,

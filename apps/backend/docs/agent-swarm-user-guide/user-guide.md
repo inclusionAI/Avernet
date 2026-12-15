@@ -132,16 +132,18 @@ run's bot agents inherit it, so none of them waits for approval.
 
 ### 5.1 Submitting a run — `POST /runs`
 
-Request body (`SubmitRunDTO`, strict — unknown keys are `422`):
+Request body (`SubmitRunDTO`, strict — unknown keys are `422`). At least one
+roster field is required; the three reference forms compose, inline `agents`
+does not:
 
 | Field | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `tenant` | string | ✅ | 1–64 chars |
 | `goal` | string | ✅ | ≤ 8,000 chars; what the orchestrator decomposes |
-| `agents` | array | ✅ | 1–64 entries (table below) |
-| `agent_refs` | array | ✅ | Roster as stored-definition references |
-| `bot_refs` | array | ✅ | Roster as existing-Bot references |
-| `expert_refs` | array | ✅ | Roster as collaboration-square expert references |
+| `agents` | array | one roster form | 1–64 entries (table below); exclusive with `agent_refs` |
+| `agent_refs` | array | one roster form | Roster as stored-definition references; composes with `bot_refs` and `expert_refs` |
+| `bot_refs` | array | one roster form | Roster as existing-Bot references; composes with `expert_refs` and `agent_refs` |
+| `expert_refs` | array | one roster form | Roster as collaboration-square expert references; composes with `bot_refs` and `agent_refs` |
 | `provider` | enum | — | `default` \| `stub` \| `avernet` |
 | `model` | string | — | Run-level model override; **outranks** `options.model_name` |
 | `idempotency_key` | string | — | ≤ 190 chars; same key joins the same run |
@@ -149,10 +151,12 @@ Request body (`SubmitRunDTO`, strict — unknown keys are `422`):
 | `options` | object | — | Operational overrides (table below) |
 
 **`identity_bot_id` — the identity a run's Bot agents inherit.** A run whose
-`bot`-kind agents come from inline `agents` or `agent_refs` **must** name it: a
-bot agent cannot wait for its own approval, so it runs under an existing Bot's
-passport instead. An `llm`-only run needs none, and a value supplied there is
-ignored.
+`bot`-kind agents include any entry with no source of its own — inline `agents`,
+`agent_refs`, or `expert_refs` — **must** name it: such an agent cannot wait for
+its own approval, so it runs under an existing Bot's passport instead. An
+`llm`-only run needs none, and a value supplied there is ignored. In a mixed
+roster this applies as soon as one unsourced entry is present, even when
+`bot_refs` entries are also on the roster.
 
 An agent taken from an existing Bot (a `bot_refs` entry) needs no run-level
 value: it runs as the Bot it was exported from. A `bot_refs` entry may carry
@@ -166,7 +170,7 @@ identity from. An `expert_refs` entry never carries `identity_bot_id`.
 
 | Situation | Answer |
 | --- | --- |
-| A bot-kind run omits it and has no other source (inline or `agent_refs`) | `400` — the field is required |
+| A bot-kind run omits it and has no other source (inline, `agent_refs`, or `expert_refs`) | `400` — the field is required |
 | It names a Bot the caller does not own (including one that does not exist) | `422` — refused, and the Bot's passport is not consulted |
 | It names a Bot with no issued passport | `422` — issue a passport for it, or name another Bot |
 | The Bot's passport could not be resolved | `422` — retry; this is never a verdict on the Bot |
@@ -362,7 +366,9 @@ run keeps the version it actually used.
   signal. A definition id with no row at all answers `404`.
 
 Submit a run by reference with `agent_refs`, with `bot_refs`, with
-`expert_refs`, or inline with `agents` — exactly one of the four, never a mix:
+`expert_refs`, or inline with `agents`. The three reference forms are
+independent roster *sources* and **may be combined in one submit**; inline
+`agents` is the one form that stands alone:
 
 ```json
 {
@@ -376,6 +382,10 @@ Submit a run by reference with `agent_refs`, with `bot_refs`, with
 A reference to a definition that is missing, deleted, or owned by someone else
 refuses the **whole** submission before any run is created.
 
+A submit carrying both `agents` and `agent_refs` is refused: both are documents
+the caller authors directly, and merging them would raise a naming question this
+surface does not answer. Supplying none of the four is also refused.
+
 The inline `agents` form is unchanged, field for field.
 
 ### 5.2a Rosters from Bots and experts
@@ -384,6 +394,23 @@ The inline `agents` form is unchanged, field for field.
 and the gateway produces that agent's configuration at submit. Both are
 snapshotted onto the run, so editing the source afterwards does not change a
 run already submitted.
+
+**Sources compose.** A run may name a Bot *and* an expert *and* stored
+definitions in the same submit; every referenced entry lands in one catalog:
+
+```json
+{
+  "tenant": "teamclaw",
+  "goal": "ship the release notes",
+  "bot_refs":    [{"bot_id": "…", "owner_id": "…", "alias": "executor"}],
+  "expert_refs": [{"expert_id": "code-reviewer", "alias": "reviewer"}],
+  "agent_refs":  [{"definition_id": "7c1e4b9a…", "alias": "writer"}]
+}
+```
+
+Catalog names must be distinct **across** the whole roster, not just within one
+source: a repeated name is refused before any run is created, because the
+orchestrator resolves spawns to catalog entries by name.
 
 ```json
 { "tenant": "teamclaw", "goal": "review this PR",

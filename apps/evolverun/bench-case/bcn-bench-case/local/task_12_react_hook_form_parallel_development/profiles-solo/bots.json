@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "React Hook Form 双功能开发",
+  "entry_member": "developer",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "developer",
+      "profile": "developer",
+      "name": "React Hook Form 开发工程师",
+      "summary": "根据本人资料完成 React Hook Form 开发与验证，交付真实源码工件。",
+      "domains": "software-development",
+      "skills": "implementation,testing",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

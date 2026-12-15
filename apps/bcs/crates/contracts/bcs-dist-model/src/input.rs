@@ -47,6 +47,7 @@ pub enum InputBody {
 /// Retry identity and digest exclude holder epoch, delivery count and receive time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InputEnvelope {
+    pub hop: crate::HopMetadata,
     pub schema_version: u32,
     pub sid: Sid,
     pub tid: Tid,

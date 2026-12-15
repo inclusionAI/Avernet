@@ -54,8 +54,6 @@ def test_export_is_self_contained(api, sim_api, e2e_recorder):
     must survive as its own entry, and exporting twice must agree — the roster
     previews with the same call the submit makes.
     """
-    import json
-
     import yaml
 
     catalog = "/openapi/v1/experts"

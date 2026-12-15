@@ -28,6 +28,44 @@ pub fn digest_json(value: &Value) -> Digest {
     digest_fields(&[&canonical])
 }
 
+pub fn effect_digest(mut effect: Value) -> Digest {
+    omit_effect_hops(&mut effect);
+    digest_json(&effect)
+}
+
+pub fn checkpoint_digest(mut checkpoint: Value) -> Digest {
+    if let Some(tasks) = checkpoint.get_mut("tasks").and_then(Value::as_array_mut) {
+        for task in tasks.iter_mut().filter_map(Value::as_object_mut) {
+            task.remove("trace_id");
+        }
+    }
+    if let Some(effects) = checkpoint.pointer_mut("/outbox/effects").and_then(Value::as_array_mut) {
+        for effect in effects.iter_mut().filter_map(|effect| effect.get_mut("kind")) {
+            omit_effect_hops(effect);
+        }
+    }
+    digest_json(&checkpoint)
+}
+
+pub fn omit_effect_hops(effect: &mut Value) {
+    match effect.get("kind").and_then(Value::as_str) {
+        Some("publish_working") => omit_hop(&mut effect["event"]),
+        Some("create_dispatch") => omit_hop(&mut effect["spec"]),
+        Some("append_events") => {
+            if let Some(events) = effect.get_mut("events").and_then(Value::as_array_mut) {
+                events.iter_mut().for_each(omit_hop);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn omit_hop(value: &mut Value) {
+    if let Some(fields) = value.as_object_mut() {
+        fields.remove("hop");
+    }
+}
+
 /// Hex part of a digest, without the `sha256:` prefix, for building ids.
 pub fn hex_of(digest: &Digest) -> &str {
     digest.0.strip_prefix("sha256:").unwrap_or(&digest.0)

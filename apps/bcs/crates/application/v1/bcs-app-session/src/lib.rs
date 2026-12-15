@@ -48,13 +48,13 @@ use bcs_service_api::application::v1::{
 };
 use bcs_service_api::core::SessionAuthorizationCoreService;
 use bcs_service_api::port::bot_authority::BotAuthorityPort;
-use bcs_service_api::port::repo::SessionRepoPort;
+use bcs_service_api::port::repo::{EdgeGrantRepoPort, SessionRepoPort};
 use bcs_service_api::port::{NoopParticipantViewBindingPort, ParticipantViewBindingPort};
 use bcs_service_api::types::bot_profile::BotAvatarMap;
 use bcs_service_api::types::{HumanMessageView, MessageViewScope};
 use bcs_service_api::{
     ActorKind, ActorStatus, BotRegistryCoreService, CallerContext, CollaborationRuntimeError,
-    CollaborationRuntimeService, CreateSessionLaunch, FriendCoreService, Group as DomainGroup,
+    CollaborationRuntimeService, CreateSessionLaunch, Group as DomainGroup,
     GroupCoreService, GroupMessage, GroupMessageHistoryService, GroupStrategy, GroupUseCaseError,
     HumanActor, MessageHistoryOptions, Participant, ParticipantMode, ParticipantRole,
     RegisteredBot, RequestedSessionRole, ServiceError, Session,
@@ -79,7 +79,12 @@ pub struct SessionServiceImpl {
     sessions: Arc<dyn SessionManagementService>,
     groups: Arc<dyn GroupCoreService>,
     registry: Arc<dyn BotRegistryCoreService>,
-    friends: Arc<dyn FriendCoreService>,
+    /// The ONLY friendship predicate for add-participant sponsorship: a
+    /// live active-default-profile edge in `env`, read fallibly.
+    edge_grants: Arc<dyn EdgeGrantRepoPort>,
+    /// The environment the grants above are scoped to, fixed at
+    /// construction by the composition root.
+    env: String,
     session_repo: Arc<dyn SessionRepoPort>,
     history: Arc<dyn GroupMessageHistoryService>,
     collaboration_runtime: Arc<dyn CollaborationRuntimeService>,
@@ -104,7 +109,8 @@ impl SessionServiceImpl {
         sessions: Arc<dyn SessionManagementService>,
         groups: Arc<dyn GroupCoreService>,
         registry: Arc<dyn BotRegistryCoreService>,
-        friends: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn EdgeGrantRepoPort>,
+        env: String,
         session_repo: Arc<dyn SessionRepoPort>,
         history: Arc<dyn GroupMessageHistoryService>,
         collaboration_runtime: Arc<dyn CollaborationRuntimeService>,
@@ -115,7 +121,8 @@ impl SessionServiceImpl {
             sessions,
             groups,
             registry,
-            friends,
+            edge_grants,
+            env,
             session_repo,
             history,
             collaboration_runtime,

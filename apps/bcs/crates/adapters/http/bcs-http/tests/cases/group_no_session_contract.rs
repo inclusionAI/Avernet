@@ -166,7 +166,7 @@ impl Fixture {
         let management = Arc::new(GroupManagement::new(
             groups.clone(),
             registry.clone(),
-            services.friend.clone(),
+            Arc::new(bcs_test_support::NoopEdgeGrantRepo),
             services.relation.clone(),
             GroupConfig::default(),
             sessions.clone(),

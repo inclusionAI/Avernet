@@ -19,7 +19,6 @@ export function BotTableActionsCell({ bot, options }: BotTableActionsCellProps) 
     getCollaborationMode,
     getCopyAvailability,
     getGeneralConfigAvailability,
-    getHealthCheckAvailability,
     getInventoryActions,
     getLogAction,
     onAction,
@@ -29,7 +28,6 @@ export function BotTableActionsCell({ bot, options }: BotTableActionsCellProps) 
     onCopy,
     onEdit,
     onGeneralConfig,
-    onHealthCheck,
     onOpenLogs,
     onOpenEvalHistory,
     onOpenEvaluation,
@@ -85,8 +83,6 @@ export function BotTableActionsCell({ bot, options }: BotTableActionsCellProps) 
         onAction={onAction}
         onOpenEvaluation={onOpenEvaluation}
         onOpenEvalHistory={onOpenEvalHistory}
-        onHealthCheck={onHealthCheck}
-        healthCheckAvailability={getHealthCheckAvailability?.(bot)}
         onOpenTaskInstances={onOpenTaskInstances}
         canOpenTaskInstances={canOpenTaskInstances?.(bot)}
         onChangeSpace={onChangeSpace}

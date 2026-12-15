@@ -25,7 +25,9 @@ async fn every_create_lost_reply_preserves_the_original_identity() {
             .commit(1, vec![EffectKind::CreateDispatch { spec: spec.clone() }])
             .await
             .remove(0);
-        let request = CreateCommittedDispatch { source, spec };
+        let mut request = CreateCommittedDispatch { source, spec };
+        let expected = request.spec.hop.clone();
+        request.spec.hop = HopMetadata::new(12345, None);
         f.base.storage.lose_write(lost);
         let _ = f.board.create(request.clone()).await;
         assert!(matches!(
@@ -37,6 +39,7 @@ async fn every_create_lost_reply_preserves_the_original_identity() {
             f.reopen().create(request).await.unwrap(),
             IdempotentWrite::AlreadyApplied
         );
+        assert_eq!(f.claim().await.view().spec.hop, expected);
     }
 }
 #[tokio::test]
@@ -280,15 +283,19 @@ async fn duplicate_notifications_each_ack_their_physical_id() {
     f.create().await;
     let mut feed = f.queue.notifications(spec().pool, me()).await.unwrap();
     assign_all(feed.as_mut());
-    for _ in 0..3 {
-        f.board.notify(&spec().pool, &spec().did).await.unwrap();
-    }
+    f.base.storage.lose_write(1);
+    assert!(f.board.notify_after_create(&spec().pool, &spec().did).await.is_err());
+    f.reopen().notify_after_replay(&spec().pool, &spec().did).await.unwrap();
+    f.reopen().notify(&spec().pool, &spec().did).await.unwrap();
     let first = feed
         .receive(NonZeroU32::new(128).unwrap(), Duration::from_millis(50))
         .await
         .unwrap();
     assert_eq!(first.len(), 3);
     assert!(first.iter().all(|delivery| delivery.did == spec().did));
+    assert!(first.iter().all(|delivery| delivery.hop == spec().hop));
+    assert_eq!(first.iter().map(|delivery| (delivery.redelivered, delivery.compensation)).collect::<Vec<_>>(),
+        [(false, false), (true, false), (false, true)]);
     assert_eq!(
         first
             .iter()

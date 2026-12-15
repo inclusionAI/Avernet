@@ -3,7 +3,7 @@
 import time
 import zlib
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, List, Mapping, Optional
+from typing import Any, Callable, List, Mapping, Optional
 
 from agentclaw.community.core.devices.models import SynlinkMappingInfo
 from agentclaw.community.core.mcp.services._defaults import (
@@ -30,8 +30,6 @@ from .skill_set_context import (
     logger,
 )
 
-if TYPE_CHECKING:
-    from agentclaw.community.core.skills_pool.models import RegisteredSkillAsset
 
 class SkillSetMcpCollection:
     def synchronize_bot_installations(self, *, bot_id: str, entity_id: str) -> None:
@@ -170,32 +168,39 @@ class SkillSetMcpCollection:
             item_count=len,
         )
         active_mcps.extend(default_policy_entries)
-        active_skill_assets = self._run_effective_mcp_stage(
-            stage="active_skill_assets",
-            bot_id=bot_id,
-            engine_type=effective_engine,
-            operation=lambda: (
-                capability_snapshot.skills
-                if capability_snapshot is not None
-                else self._active_skill_assets(
+        if capability_snapshot is None:
+            standalone_snapshot = self._run_effective_mcp_stage(
+                stage="active_capabilities",
+                bot_id=bot_id,
+                engine_type=effective_engine,
+                operation=lambda: self._read_active_capabilities(
                     entity_id=entity_id, bot_id=bot_id, user_id=user_id
-                )
-            ),
-            item_count=len,
-        )
-        installed_mcp_codes = self._run_effective_mcp_stage(
-            stage="installed_mcp_codes",
-            bot_id=bot_id,
-            engine_type=effective_engine,
-            operation=lambda: (
-                capability_snapshot.installed_mcp_server_codes
-                if capability_snapshot is not None
-                else self._installed_mcp_codes(
-                    entity_id=entity_id, bot_id=bot_id, user_id=user_id
-                )
-            ),
-            item_count=len,
-        )
+                ),
+                report_has_value=True,
+            )
+            active_skill_assets = (
+                standalone_snapshot.skills if standalone_snapshot is not None else ()
+            )
+            installed_mcp_codes = (
+                standalone_snapshot.installed_mcp_server_codes
+                if standalone_snapshot is not None
+                else frozenset()
+            )
+        else:
+            active_skill_assets = self._run_effective_mcp_stage(
+                stage="active_skill_assets",
+                bot_id=bot_id,
+                engine_type=effective_engine,
+                operation=lambda: capability_snapshot.skills,
+                item_count=len,
+            )
+            installed_mcp_codes = self._run_effective_mcp_stage(
+                stage="installed_mcp_codes",
+                bot_id=bot_id,
+                engine_type=effective_engine,
+                operation=lambda: capability_snapshot.installed_mcp_server_codes,
+                item_count=len,
+            )
         effective_non_default_codes = self._run_effective_mcp_stage(
             stage="resolve_non_default_codes",
             bot_id=bot_id,
@@ -351,21 +356,18 @@ class SkillSetMcpCollection:
             entries.append(entry)
         return entries
 
-    def _installed_mcp_codes(
+    def _read_active_capabilities(
         self, *, entity_id: str, bot_id: str, user_id: str
-    ) -> frozenset:
-        """The installed half, read through the reader (which flushes first)."""
+    ) -> BotCapabilitySnapshot | None:
         try:
-            return self._reader.active_mcp_server_codes(bot_id=bot_id, owner_id=user_id)
+            return self._reader.active_capabilities(bot_id=bot_id, owner_id=user_id)
         except LocalSkillNotFoundError:
-            # Entity-keyed callers (the device-alive MCP sync, diagnostics)
-            # land here when ``user_id`` is the Bot's entity, not its owner —
-            # Installation is owner-keyed, so resolve the owner and retry
-            # before giving the installed half up.
+            # Entity-keyed callers can require a retry under the Bot's current
+            # owner. Keep the resolved row so the reader uses its stable entity.
             bot = self._bot_repo.get_by_id_and_entity(bot_id, entity_id)
             owner = str(bot.get("owner_id") or "") if bot else ""
             if bot is not None and owner and owner != user_id:
-                return self._reader.active_mcp_server_codes(
+                return self._reader.active_capabilities(
                     bot_id=bot_id, owner_id=owner, bot=bot
                 )
             logger.warning(
@@ -373,28 +375,7 @@ class SkillSetMcpCollection:
                 user_id,
                 bot_id,
             )
-            return frozenset()
-
-    def _active_skill_assets(
-        self, *, entity_id: str, bot_id: str, user_id: str
-    ) -> tuple["RegisteredSkillAsset", ...]:
-        """Installed Skill assets whose declarations supply derived MCP codes."""
-        try:
-            return self._reader.active_skill_assets(bot_id=bot_id, owner_id=user_id)
-        except LocalSkillNotFoundError:
-            bot = self._bot_repo.get_by_id_and_entity(bot_id, entity_id)
-            owner = str(bot.get("owner_id") or "") if bot else ""
-            if bot is not None and owner and owner != user_id:
-                return self._reader.active_skill_assets(
-                    bot_id=bot_id, owner_id=owner, bot=bot
-                )
-            logger.warning(
-                "[collect_bot_active_mcps] Bot not found while reading Skill "
-                "dependencies: user_id=%s, bot_id=%s",
-                user_id,
-                bot_id,
-            )
-            return ()
+            return None
 
     def _non_default_effective_mcp_entries(
         self,

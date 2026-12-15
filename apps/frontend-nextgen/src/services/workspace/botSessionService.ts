@@ -395,7 +395,10 @@ function normalizeSpaceKind(kind: string | undefined): 'personal' | 'team' | und
 }
 
 function toOwnedBotView(dto: OwnedBotDto): ChatBotView {
-  const botId = dto.bcn_bot_id || (dto.bot_id.includes(':') || !dto.owner_entity_id ? dto.bot_id : `${dto.bot_id}:${dto.owner_entity_id}`);
+  const stableEntity = dto.bot_id !== 'default' && (dto.bot_type === 'personal' || dto.bot_type === 'service')
+    ? dto.entity_id?.trim() : undefined;
+  const addressOwnerId = stableEntity || dto.owner_entity_id;
+  const botId = dto.bcn_bot_id || (dto.bot_id.includes(':') || !addressOwnerId ? dto.bot_id : `${dto.bot_id}:${addressOwnerId}`);
   const { realBotId, ownerId: legacyLocator } = splitBotId(botId);
   const ownerId = dto.entity_id || legacyLocator;
   const templateType = readTemplateType(dto);
@@ -596,15 +599,15 @@ export const botSessionService = {
       return { ok: false, error: toDomainError(e) };
     }
   },
-  async deleteSession(bot: ChatBotView, userId: string, sessionId: string): Promise<DomainResult<null>> {
+  async deleteSession(bot: ChatBotView, userId: string, sessionId: string, subjectScoped = true): Promise<DomainResult<null>> {
     try {
       await deleteBotSession(
         bot.realBotId,
         sessionId,
-        withConversationSubjectParams(bot, userId, {
+        withBotSessionScope(bot, userId, {
           user_id: resolveUserId(userId),
           owner_id: bot.ownerId,
-        }),
+        }, subjectScoped),
       );
       return { ok: true, data: null };
     } catch (e) {

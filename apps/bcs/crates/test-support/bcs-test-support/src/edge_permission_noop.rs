@@ -21,8 +21,10 @@ pub struct NoopEdgeGrantRepo;
 impl EdgeGrantRepoPort for NoopEdgeGrantRepo {
     async fn list_active_grants(&self, _: &str, _: &str, _: &str) -> Vec<EdgeGrant> { vec![] }
     async fn is_authorized(&self, _: &str, _: &str, _: &str) -> bool { false }
-    async fn has_friend_edge(&self, _: &str, _: &str, _: &str) -> bool { false }
-    async fn list_friends(&self, _: &str, _: &str) -> Vec<String> { vec![] }
+    async fn find_friend_peers(&self, _: &str, _: &str, _: &[String]) -> ServiceResult<std::collections::HashSet<String>> {
+        Ok(std::collections::HashSet::new())
+    }
+    async fn list_friends(&self, _: &str, _: &str) -> ServiceResult<Vec<String>> { Ok(vec![]) }
     async fn list_friends_paginated(&self, _: &str, _: &str, _: FriendListQuery) -> ServiceResult<FriendIdsPage> {
         Ok(FriendIdsPage { items: vec![], total: 0 })
     }
@@ -45,6 +47,7 @@ impl PermissionRequestRepoPort for NoopPermissionRequestRepo {
     async fn insert(&self, _: PermissionRequest) -> ServiceResult<()> { Ok(()) }
     async fn get(&self, _: &str, _: &str) -> Option<PermissionRequest> { None }
     async fn find_request(&self, _: &str, _: &str, _: &str, _: RequestKind, _: RequestStatus, _: &str) -> Option<PermissionRequest> { None }
+    async fn find_request_strict(&self, _: &str, _: &str, _: &str, _: RequestKind, _: RequestStatus, _: &str) -> ServiceResult<Option<PermissionRequest>> { Ok(None) }
     async fn list_inbox(&self, _: &str, _: &str, _: Option<RequestStatus>) -> ServiceResult<Vec<PermissionRequest>> { Ok(vec![]) }
     async fn list_sent(&self, _: &str, _: &str, _: Option<RequestStatus>) -> ServiceResult<Vec<PermissionRequest>> { Ok(vec![]) }
     async fn decide(&self, _: &str, _: &str, _: RequestStatus, _: &str, _: Option<&str>) -> ServiceResult<()> { Ok(()) }

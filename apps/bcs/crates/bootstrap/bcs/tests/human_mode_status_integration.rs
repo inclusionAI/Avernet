@@ -129,7 +129,7 @@ async fn test_stranger_cannot_edit_unrelated_actor() {
 
     // Friend pairing: stranger ↔ target are friends but stranger does NOT own target
     relation
-        .add_friend_edges("stranger", "target", &env)
+        .add_relation_edge("stranger", "target", &env)
         .await
         .unwrap();
 

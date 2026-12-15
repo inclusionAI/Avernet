@@ -14,6 +14,8 @@ friend of the facade.
 
 from __future__ import annotations
 
+from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import from_exception
+
 import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -313,6 +315,7 @@ class BuildStageRunner:
             ext, expected_ext = self._ext_state.get_latest_ext_snapshot(publish_id)
             ext.pop("error_code", None)
             ext.pop("error_message", None)
+            ext.pop("failure", None)
             ext.pop("source_status", None)
             ext.pop("managed_cli", None)
             ext.update(result.artifact_ext)
@@ -360,6 +363,9 @@ class BuildStageRunner:
                 # public OpenAPI facade independently sanitizes deployment
                 # failures before returning them to external callers.
                 error_message = str(e)
+            failure = from_exception(e, PublishStatus.BUILDING.value, ext)
+            ext["failure"] = failure.model_dump(mode="json")
+            logger.info("publish.failure.captured publication_id=%s code=%s stage=%s", publish_id, failure.code, failure.stage)
             ext["error_message"] = error_message
             ext["source_status"] = PublishStatus.BUILDING.value
             self._ext_state.update_status(
@@ -373,6 +379,7 @@ class BuildStageRunner:
             return PublishFlowResult(
                 publish_id=publish_id,
                 status=PublishStatus.FAILED,
-                message=f"Build failed: {error_message}",
+                message=failure.message,
+                failure=failure,
                 action="process",
             )

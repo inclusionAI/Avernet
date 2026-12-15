@@ -306,10 +306,7 @@ async fn bot_dm_propagates_caller_registry_failure_after_target_validation() {
 }
 #[tokio::test]
 async fn bot_dm_propagates_friendship_failure_after_initial_validation() {
-    let friends = Arc::new(FriendCore::with_repo(Arc::new(
-        FirstFriendCheckThenFailingRepo::default(),
-    )));
-    let fixture = Fixture::new_with_friends(friends).await;
+    let fixture = Fixture::new_with_failing_edge_grants().await;
     fixture.add_public_bot("caller").await;
     fixture.add_protected_bot("target").await;
 
@@ -328,7 +325,7 @@ async fn bot_dm_propagates_friendship_failure_after_initial_validation() {
     assert!(matches!(
         result,
         Err(ApplicationError::Internal(message))
-            if message.contains("friend store unavailable after validation")
+            if message.contains("edge store unavailable")
     ));
 }
 #[tokio::test]

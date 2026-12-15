@@ -10,33 +10,9 @@ use bcs_service_api::{
 };
 use std::time::Duration;
 use tokio::time::{Instant, sleep, timeout};
-#[async_trait]
-impl DistRuntimeControlPort for WorkerRuntime {
-    async fn snapshot(&self) -> Result<RuntimeSnapshot, RuntimeError> {
-        let quiescing = self.state()?.quiescing;
-        let alive = !quiescing && self.self_alive().await?;
-        let state = self.state()?;
-        Ok(RuntimeSnapshot {
-            instance: self.instance.clone(),
-            ready: alive && self.ready_locked(&state),
-            draining: state.draining,
-            active_work: state
-                .sessions
-                .values()
-                .filter(|s| {
-                    matches!(
-                        s.phase,
-                        Phase::Running | Phase::Unknown | Phase::Transferring
-                    )
-                })
-                .count() as u64
-                + state.acquisitions.len() as u64
-                + state.incoming.len() as u64
-                + state.claims.len() as u64,
-            pending_effects: state.sessions.values().map(|s| s.pending_effects).sum(),
-        })
-    }
-    async fn accept_handoff(
+
+impl WorkerRuntime {
+    async fn receive_handoff(
         &self,
         request: HandoffRequest,
     ) -> Result<HandoffOutcome, RuntimeError> {
@@ -83,6 +59,45 @@ impl DistRuntimeControlPort for WorkerRuntime {
             return self.confirm_handoff(&request).await;
         }
         self.finish_incoming(request).await
+    }
+}
+
+#[async_trait]
+impl DistRuntimeControlPort for WorkerRuntime {
+    async fn snapshot(&self) -> Result<RuntimeSnapshot, RuntimeError> {
+        let quiescing = self.state()?.quiescing;
+        let alive = !quiescing && self.self_alive().await?;
+        let state = self.state()?;
+        Ok(RuntimeSnapshot {
+            instance: self.instance.clone(),
+            ready: alive && self.ready_locked(&state),
+            draining: state.draining,
+            active_work: state
+                .sessions
+                .values()
+                .filter(|s| {
+                    matches!(
+                        s.phase,
+                        Phase::Running | Phase::Unknown | Phase::Transferring
+                    )
+                })
+                .count() as u64
+                + state.acquisitions.len() as u64
+                + state.incoming.len() as u64
+                + state.claims.len() as u64,
+            pending_effects: state.sessions.values().map(|s| s.pending_effects).sum(),
+        })
+    }
+    async fn accept_handoff(
+        &self,
+        request: HandoffRequest,
+    ) -> Result<HandoffOutcome, RuntimeError> {
+        let started = Instant::now();
+        let shard = request.from.shard;
+        let epoch = request.from.owner.epoch;
+        let result = self.receive_handoff(request).await;
+        self.observe_handoff(shard, epoch, result.as_ref().ok(), started.elapsed());
+        result
     }
     async fn handoff_done(
         &self,

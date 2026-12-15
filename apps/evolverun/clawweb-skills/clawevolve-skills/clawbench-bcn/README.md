@@ -6,15 +6,19 @@
 - [本地运行细节](references/local.md)
 - [独立评测 Agent 操作说明](SKILL.md)
 
+内部沙箱的 Solo、A2A、主从和对等群评测从 [Skill 的内部沙箱流程](SKILL.md#内部沙箱评测) 进入。在沙箱执行一次命令即可发题、回收会话并输出 result.json。内部连通性 Case 同时执行代码评分和 LLM Rubric；追加 `--report` 可从结果生成 Markdown 报告。
+
 ## 环境准备
 
 以下命令均从 Avernet 仓库根目录执行。准备 Python 3、Node.js 22.19 或更高版本，以及可通过 PATH 调用的 OpenClaw。每次运行默认从 `~/.openclaw/openclaw.json` 读取模型配置，为本轮成员生成各自的配置文件。可通过 `--model-config <文件>` 指定其他模型配置。
 
 ```bash
 BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
-CASES=apps/evolverun/bench-case/bcn-bench-case
+CASES=apps/evolverun/bench-case/bcn-bench-case/local
 python3 -m pip install -r apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/requirements.txt
 ```
+
+声明 `runtime.json` 的案例会先准备或复用业务依赖。准备脚本正常结束、失败、超时或被 Ctrl+C 中断后，运行器会清理本轮创建的准备进程组；只有确认组内无活动进程才报告清理成功，不按端口或进程名终止其他任务。
 
 Solo 直接运行 OpenClaw，可跳过以下服务准备。其余三种策略需要已构建的 BCN 插件、健康的 Backend 和 BCS；首次使用时准备依赖：
 

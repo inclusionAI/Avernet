@@ -4,7 +4,7 @@
 
 ```bash
 python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py run --mode local \
-  --bench-dir apps/evolverun/bench-case/bcn-bench-case/task_00_connectivity
+  --bench-dir apps/evolverun/bench-case/bcn-bench-case/local/task_00_connectivity
 ```
 
 - `--check` 只验证 Case/Profile，不读取模型配置或启动服务。
@@ -43,7 +43,7 @@ python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/be
 
 ```bash
 BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
-CASE=apps/evolverun/bench-case/bcn-bench-case/task_03_quote_selection
+CASE=apps/evolverun/bench-case/bcn-bench-case/local/task_03_quote_selection
 python3 "$BENCH" run --mode local --strategy solo --bench-dir "$CASE" --profile-dir "$CASE/profiles-solo"
 python3 "$BENCH" run --mode local --strategy manager-worker --bench-dir "$CASE"
 python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
@@ -60,4 +60,4 @@ Node 请求如遇到本机证书链错误，应配置本机信任的 CA。例如
 
 ### BCS Direct 一对一咨询
 
-仓库根目录下运行 `python3 "$BENCH" run --mode local --strategy a2a --bench-dir apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity`。基础服务与群策略相同。入口成员可使用 bench_consult 选择成员；本地工具使用调用者的 Bot 身份执行 bcs-cli chat，后续咨询复用服务端签发的会话。被测成员可以读取各自的工作区材料。入口的根 ChatRun 提交最终答复，专家回复单独留证。run.json 中的 consultation_replies_received 记录入口收到的专家答复数，consultation_count 是实际发起次数；普通业务题允许零次。
+仓库根目录下运行 `python3 "$BENCH" run --mode local --strategy a2a --bench-dir apps/evolverun/bench-case/bcn-bench-case/local/task_05_a2a_connectivity`。基础服务与群策略相同。入口成员可使用 bench_consult 选择成员；本地工具使用调用者的 Bot 身份执行 bcs-cli chat，后续咨询复用服务端签发的会话。被测成员可以读取各自的工作区材料。入口的根 ChatRun 提交最终答复，专家回复单独留证。run.json 中的 consultation_replies_received 记录入口收到的专家答复数，consultation_count 是实际发起次数；普通业务题允许零次。

@@ -1,5 +1,16 @@
 # Relational business storage — implementation boundary
 
+## Scope: retained runtime and optional DSL engine
+
+The five-table/no-persisted-attempt description below is the retained legacy
+runtime contract. Explicit `collaboration_dsl_v1` instances instead use the
+[DSL UoW and additive schema](../collaboration_runtime/README.md#persistence-and-rollout-reads),
+including the existing Task table, new dispatch/template tables and isolated
+`collaboration_dsl.*` journal. New nullable columns leave legacy rows unchanged;
+legacy readers/scanners reject or exclude DSL engines. No running instance or
+Profile is converted automatically.
+
+
 Owner: Backend context_collab L6. The ProductProfileService creation/read seam is
 now wired through [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py)
 to these five business tables. Profile/Collet creation, authorized reads, synchronous
@@ -120,6 +131,13 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   change owner/session/run on save. Historical audits without `route` retain
   their original same-owner interpretation; dispatches without a provider ID
   retain the original stage-derived run identity.
+  Requirement-clarification results reuse `RolloutExecutionPort` to resume the
+  frozen original Session. The returned same-Session/new-run route is committed
+  with the clarification close and Stage `REVIEWING → RUNNING` transition as a
+  `product_runtime.stage.resumed` audit. Route reads accept this explicit audit
+  only after an initial dispatch, keep provider/Bot/owner/lifecycle/session pinned,
+  and use its newest run for later observation and cancellation. Ordinary dispatch
+  attachment and OPTIMIZE continuation behavior are unchanged.
   Invalid/conflicting stored identities fail closed and reads do not rewrite audits.
   No DDL migration is needed; new writers require compatible readers, including
   during rollback. It marks itself as the synchronous-dispatch column: successful

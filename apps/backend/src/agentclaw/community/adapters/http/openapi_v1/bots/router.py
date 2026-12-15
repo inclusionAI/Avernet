@@ -259,6 +259,21 @@ def _reject_unowned_lifecycle(bot: dict[str, Any], *, deleting: bool = False) ->
         )
 
 
+def _memoryos_cookie(request: Request) -> str:
+    """The one credential the downstream memoryos init call needs.
+
+    This surface authenticates through the gateway's verified principal, not
+    through cookies. The browser session is forwarded for exactly one purpose:
+    to let ``/api/memoryos/init/full`` act as the user when it reaches AntCode
+    and Yuque. Only ``IAM_TOKEN`` is relevant there — forwarding the whole jar
+    would hand unrelated session credentials (``bcs_session`` and friends) to
+    aixcore for no reason. Machine callers have no such cookie and get ``""``,
+    which leaves their behaviour unchanged.
+    """
+    token = request.cookies.get("IAM_TOKEN", "").strip()
+    return f"IAM_TOKEN={token}" if token else ""
+
+
 def _bcn_auth_headers(request: Request) -> dict[str, str]:
     """The caller's bearer token, for the downstream BCN identity check.
 
@@ -426,6 +441,9 @@ async def create_bot(
     # poll that completes it is bot-scoped, so the grant has to exist by then.
     # A no-op for a human caller. See ``creation_grant.py``.
     grant_the_creating_app(caller, bot_id=bot_id)
+    # Browser only, and only for the downstream memoryos init: this surface's
+    # own auth is the verified principal. Empty for machine callers.
+    cookie = _memoryos_cookie(request)
     try:
         outcome = create_bot_with_authorization(
             user_id=owner_id,
@@ -446,6 +464,7 @@ async def create_bot(
                 space_kind=current_space.kind,
                 space_quota=True,
             ),
+            cookie=cookie,
             bot_service=bot_service,
             passport_plugin=passport_plugin,
             auth_rel_plugin=auth_rel_plugin,
@@ -791,6 +810,10 @@ def _complete_auth_status(
                 space_kind=current_space.kind,
                 space_quota=True,
             ),
+            # On the 202 flow this poll is where the bot is actually created,
+            # so the browser credential must survive it as well — otherwise
+            # the downstream memoryos init has no user credential.
+            cookie=_memoryos_cookie(request),
             bot_service=bot_service,
             passport_plugin=passport_plugin,
             auth_rel_plugin=auth_rel_plugin,

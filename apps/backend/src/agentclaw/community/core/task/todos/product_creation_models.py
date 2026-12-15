@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import yaml
 
 from agentclaw.community.core.errors import ValidationError
+from agentclaw.community.core.task.todos.models import TodoMode
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
     TodoStageStatus,
@@ -158,7 +159,7 @@ def resolve_todo_runtime_kind(
             return TodoRuntimeKind.PRODUCT_COLLET
         if todo.collab_context_id is not None:
             return TodoRuntimeKind.LEGACY_CONTEXT
-        if todo.bot_id.strip():
+        if todo.bot_id.strip() or todo.mode is TodoMode.PLATFORM_AUTO:
             return TodoRuntimeKind.PRODUCT_RUNTIME_PENDING
         return TodoRuntimeKind.INVALID_BINDING
 

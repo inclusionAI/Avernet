@@ -75,7 +75,7 @@ pub(super) fn log_terminal_commit(checkpoint: &Checkpoint, sequence: CommitSeq) 
     }
 }
 
-fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'static str {
+pub(super) fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'static str {
     if status == TerminalStatus::Completed {
         return "none";
     }

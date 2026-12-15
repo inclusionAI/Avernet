@@ -4,6 +4,7 @@ from typing import Protocol, runtime_checkable
 
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
+    RolloutEvent,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ReportContext,
@@ -12,7 +13,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 
 @runtime_checkable
 class RolloutProgressServiceProtocol(Protocol):
-    async def report_internal(self, event: ProgressEvent, request_id: str) -> dict:
+    async def report_internal(self, event: RolloutEvent, request_id: str) -> dict:
         """Accept trusted internal ingress and derive the actor from persisted state.
 
         The HTTP boundary is deployment-network trusted and does not resolve a

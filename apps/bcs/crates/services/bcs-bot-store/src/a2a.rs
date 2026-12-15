@@ -153,6 +153,28 @@ impl A2aBotRepoPort for DbA2aBotStore {
             vec![self.env.clone().into(),after.unwrap_or("").into(),i64::from(limit.clamp(1,16)).into()])).await.map_err(error)?;
         rows.iter().map(decode).collect()
     }
+    async fn cards_page(&self, after:Option<&str>, limit:u32)->ServiceResult<Vec<bcs_service_api::port::repo::a2a_bot::A2aCardPageEntry>> {
+        let rows=self.db.query(DbStatement::with_params("SELECT bot_uuid,provider_id,provider_bot_ref,agent_card,agent_card_url,agent_card_revision,catalog_labels,visibility,status,user_visibility,agent_code FROM bcs_bots WHERE env=? AND is_deleted=0 AND agent_card IS NOT NULL AND bot_uuid>? ORDER BY bot_uuid LIMIT ?",
+            vec![self.env.clone().into(),after.unwrap_or("").into(),i64::from(limit.clamp(1,100)).into()])).await.map_err(error)?;
+        // The key column is required for paging; every other column decodes per row.
+        rows.iter().map(|row| {
+            let bot_uuid=row.get_string("bot_uuid").map_err(error)?.ok_or_else(||error("missing bot_uuid"))?;
+            let record=decode(row).map_err(|failure|failure.to_string());
+            Ok(bcs_service_api::port::repo::a2a_bot::A2aCardPageEntry {bot_uuid,record})
+        }).collect()
+    }
+    async fn rewrite_card_document(&self, record:&A2aBotRecord, expected:u64)->ServiceResult<bool> {
+        let result=self.db.execute(DbStatement::with_params(
+            "UPDATE bcs_bots SET agent_card=?,agent_card_revision=agent_card_revision+1,gmt_modified=CURRENT_TIMESTAMP WHERE env=? AND bot_uuid=? AND provider_id=? AND provider_bot_ref=? AND is_deleted=0 AND connection_mode='gateway' AND agent_card_revision=? AND agent_card_revision<9223372036854775807",
+            vec![serde_json::to_string(&record.agent_card).map_err(error)?.into(),self.env.clone().into(),record.bot_uuid.clone().into(),
+                record.provider_id.clone().into(),record.provider_bot_ref.clone().into(),i64::try_from(expected).map_err(error)?.into()])).await.map_err(error)?;
+        // The revision always changes, so a matched row is always reported as affected.
+        if result.affected_rows==0 {return Ok(false);}
+        if let Some(registry)=self.registry.as_ref().and_then(std::sync::Weak::upgrade) {
+            registry.invalidate_registry_metadata(&self.env,&record.bot_uuid).await;
+        }
+        Ok(true)
+    }
 }
 fn visibility_from_storage(value:&str)->Option<bcs_service_api::types::a2a_bot::A2aRegistrationVisibility> {
     match value {

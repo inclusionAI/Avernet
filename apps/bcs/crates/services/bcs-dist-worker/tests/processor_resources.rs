@@ -547,6 +547,7 @@ async fn invalid_session_or_output_limits_never_create_a_task() {
             .admit(AdmitRequest {
                 scope: definition.scope.clone(),
                 input: InputEnvelope {
+                    hop: Default::default(),
                     schema_version: 1,
                     sid: definition.sid.clone(),
                     tid: initial.tid.clone(),
@@ -617,6 +618,7 @@ async fn output_inline_threshold_does_not_change_the_input_capacity() {
         .admit(AdmitRequest {
             scope: spec().scope,
             input: InputEnvelope {
+                hop: Default::default(),
                 schema_version: 1,
                 sid: spec().sid,
                 tid: tid.clone(),

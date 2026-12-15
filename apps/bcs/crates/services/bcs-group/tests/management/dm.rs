@@ -145,7 +145,7 @@ async fn create_dm_enforces_human_to_bot_reachability() {
     let related = Fixture::new()
         .with_human("human_bob", "Bob")
         .with_bot("private", "Private", "private", Some("owner"))
-        .with_friendship("human_bob", "private");
+        .with_friendship("human_bob", "private").await;
     let related_service = related.service_with_limits(5, 10, 10);
     let allowed = related_service
         .create_dm(DmCreateCommand {

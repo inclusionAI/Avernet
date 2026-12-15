@@ -445,7 +445,6 @@ if [[ "$no_stop" -eq 0 ]]; then
     # in-memory edge-grant store is only selected by server_construct for the
     # DB-less dev path, so its owner-removal parity impl never runs here.
     bcs-edge-permission-store/src/memory.rs
-    bcs-friend-store/src/memory.rs
     bcs-group-store/src/memory.rs
     bcs-group-store/src/memory_builder.rs
     bcs-group-store/src/memory_mutation.rs

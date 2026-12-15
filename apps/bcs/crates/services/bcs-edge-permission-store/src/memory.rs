@@ -5,7 +5,7 @@
 //! single-process server runs the same edge-permission `ConnectService` the
 //! DB-backed deployments run.
 //!
-//! Scope note: unlike `bcs-friend-store::MemoryFriendRepo`, these stores do
+//! Scope note: unlike the retired JSON persistence, these stores do
 //! **not** persist to `bots_base_dir`. They are process-local by design: the
 //! in-memory server is a dev/test convenience, and the durable
 //! `edge_grants` / `permission_profiles` / `permission_requests` tables remain
@@ -33,8 +33,8 @@ use bcs_domain::edge_permission::{
 };
 use bcs_service_api::port::repo::edge_grant::{FriendIdsPage, FriendListQuery};
 use bcs_service_api::port::repo::{
-    BotActorConfigRepoPort, EdgeGrantRepoPort, PermissionProfileRepoPort,
-    PermissionRequestRepoPort,
+    BotActorConfigRepoPort, ConnectCreationOutcome, ConnectDecisionCommand, ConnectDecisionOutcome, EdgeGrantRepoPort,
+    PermissionProfileRepoPort, PermissionRequestRepoPort,
 };
 use bcs_service_api::{ActorKind, BotRegistryCoreService, ServiceError, ServiceResult};
 use bcs_domain::ActorStatus;
@@ -107,6 +107,14 @@ impl MemoryPermissionProfileStore {
                 && profile.status == ProfileStatus::Active
         })
     }
+
+    #[cfg(test)]
+    pub(crate) async fn set_profile_status_for_test(&self, profile_id: u64, status: ProfileStatus) {
+        let mut profiles = self.profiles.write().await;
+        if let Some(profile) = profiles.iter_mut().find(|profile| profile.permission_profile_id == profile_id) {
+            profile.status = status;
+        }
+    }
 }
 
 #[async_trait]
@@ -171,21 +179,23 @@ impl PermissionProfileRepoPort for MemoryPermissionProfileStore {
 
 /// In-process [`EdgeGrantRepoPort`].
 ///
-/// Holds [`MemoryPermissionProfileStore`] because the friend-edge predicate is
-/// defined against the peer's default profile id — the same join the SQL
+/// Holds the shared [`PermissionProfileRepoPort`] because the friend-edge predicate
+/// is defined against the peer's default profile id — the same join the SQL
 /// implementation performs.
 pub struct MemoryEdgeGrantStore {
-    profiles: Arc<MemoryPermissionProfileStore>,
+    profiles: Arc<dyn PermissionProfileRepoPort>,
     grants: RwLock<Vec<EdgeGrant>>,
     next_edge_id: AtomicU64,
+    lifecycle: Arc<RwLock<()>>,
 }
 
 impl MemoryEdgeGrantStore {
-    pub fn new(profiles: Arc<MemoryPermissionProfileStore>) -> Self {
+    pub fn new(profiles: Arc<dyn PermissionProfileRepoPort>) -> Self {
         Self {
             profiles,
             grants: RwLock::new(Vec::new()),
             next_edge_id: AtomicU64::new(0),
+            lifecycle: Arc::new(RwLock::new(())),
         }
     }
 
@@ -196,34 +206,19 @@ impl MemoryEdgeGrantStore {
             .map(|profile| profile.permission_profile_id)
     }
 
-    /// Approved default-profile edge `from → to` with `grant_ref_id == default_ref`.
-    async fn has_default_edge(
-        &self,
-        from: &str,
-        to: &str,
-        env: &str,
-        default_ref: Option<u64>,
-    ) -> bool {
-        let Some(default_ref) = default_ref else {
-            return false;
-        };
-        self.grants.read().await.iter().any(|grant| {
-            grant.from_id == from
-                && grant.to_id == to
-                && grant.env == env
-                && grant.status == EdgeStatus::Approved
-                && grant.grant_kind == GrantKind::PermissionProfile
-                && grant.grant_ref_id == default_ref
-        })
-    }
-
     /// Per-direction `(peer_id, grant_ref_id)` candidates, read under one lock.
-    async fn friend_edge_candidates(&self, actor: &str, env: &str) -> (Vec<(String, u64)>, Vec<(String, u64)>) {
+    async fn friend_edge_candidates(
+        &self,
+        actor: &str,
+        env: &str,
+        peer_ids: Option<&HashSet<String>>,
+    ) -> (Vec<(String, u64)>, Vec<(String, u64)>) {
         let grants = self.grants.read().await;
         let outbound = grants
             .iter()
             .filter(|grant| {
                 grant.from_id == actor
+                    && peer_ids.is_none_or(|ids| ids.contains(&grant.to_id))
                     && grant.env == env
                     && grant.status == EdgeStatus::Approved
                     && grant.grant_kind == GrantKind::PermissionProfile
@@ -234,6 +229,7 @@ impl MemoryEdgeGrantStore {
             .iter()
             .filter(|grant| {
                 grant.to_id == actor
+                    && peer_ids.is_none_or(|ids| ids.contains(&grant.from_id))
                     && grant.env == env
                     && grant.status == EdgeStatus::Approved
                     && grant.grant_kind == GrantKind::PermissionProfile
@@ -244,12 +240,19 @@ impl MemoryEdgeGrantStore {
     }
 
     /// Distinct friend actor ids (`list_friends` / paginated base set).
-    async fn friend_ids(&self, actor: &str, env: &str) -> Vec<String> {
-        let (outbound, inbound) = self.friend_edge_candidates(actor, env).await;
+    async fn friend_ids(
+        &self,
+        actor: &str,
+        env: &str,
+        peer_ids: Option<&HashSet<String>>,
+    ) -> Vec<String> {
+        let (outbound, inbound) = self.friend_edge_candidates(actor, env, peer_ids).await;
         let mut cache: HashMap<String, Option<u64>> = HashMap::new();
-        let mut friends: HashSet<String> = HashSet::new();
-
+        let mut outbound_bots = HashSet::new();
         for (peer, grant_ref_id) in outbound {
+            if peer == actor || peer.starts_with("human_") {
+                continue;
+            }
             let default = match cache.get(&peer) {
                 Some(default) => *default,
                 None => {
@@ -259,23 +262,43 @@ impl MemoryEdgeGrantStore {
                 }
             };
             if default == Some(grant_ref_id) {
-                friends.insert(peer);
+                outbound_bots.insert(peer);
             }
         }
 
-        // Inbound friend edges are keyed on the actor's own default profile:
-        // a peer can only be a friend of a bot that has a default profile.
-        if let Some(actor_default) = self.default_profile_id(actor, env).await {
-            for (peer, grant_ref_id) in inbound {
-                if grant_ref_id == actor_default {
-                    friends.insert(peer);
-                }
-            }
-        }
-
+        let friends = if actor.starts_with("human_") {
+            outbound_bots
+        } else if let Some(actor_default) = self.default_profile_id(actor, env).await {
+            inbound.into_iter().filter_map(|(peer, grant_ref_id)| {
+                (grant_ref_id == actor_default && (peer.starts_with("human_") || outbound_bots.contains(&peer)))
+                    .then_some(peer)
+            }).collect()
+        } else {
+            HashSet::new()
+        };
         let mut out: Vec<String> = friends.into_iter().collect();
         out.sort();
         out
+    }
+
+    fn upsert_grant_locked(&self, grants: &mut Vec<EdgeGrant>, grant: EdgeGrant) -> u64 {
+        if let Some(existing) = grants.iter_mut().find(|existing| {
+            existing.from_id == grant.from_id
+                && existing.to_id == grant.to_id
+                && existing.env == grant.env
+                && existing.grant_kind == grant.grant_kind
+                && existing.grant_ref_id == grant.grant_ref_id
+        }) {
+            let edge_id = existing.edge_id;
+            existing.rules = grant.rules;
+            existing.status = grant.status;
+            existing.originator_policy_type = grant.originator_policy_type;
+            existing.originator_policy_data = grant.originator_policy_data;
+            return edge_id;
+        }
+        let edge_id = next_id(&self.next_edge_id);
+        grants.push(EdgeGrant { edge_id, ..grant });
+        edge_id
     }
 }
 
@@ -306,18 +329,21 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
         !self.list_active_grants(from, to, env).await.is_empty()
     }
 
-    async fn has_friend_edge(&self, x: &str, y: &str, env: &str) -> bool {
-        // D12: either direction being a default-profile edge counts.
-        let dy = self.default_profile_id(y, env).await;
-        if self.has_default_edge(x, y, env, dy).await {
-            return true;
+    async fn find_friend_peers(
+        &self,
+        actor: &str,
+        env: &str,
+        peer_ids: &[String],
+    ) -> ServiceResult<HashSet<String>> {
+        if peer_ids.is_empty() {
+            return Ok(HashSet::new());
         }
-        let dx = self.default_profile_id(x, env).await;
-        self.has_default_edge(y, x, env, dx).await
+        let requested: HashSet<String> = peer_ids.iter().cloned().collect();
+        Ok(self.friend_ids(actor, env, Some(&requested)).await.into_iter().collect())
     }
 
-    async fn list_friends(&self, actor: &str, env: &str) -> Vec<String> {
-        self.friend_ids(actor, env).await
+    async fn list_friends(&self, actor: &str, env: &str) -> ServiceResult<Vec<String>> {
+        Ok(self.friend_ids(actor, env, None).await)
     }
 
     async fn list_friends_paginated(
@@ -334,7 +360,7 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
         }
         // Human IDs start with the exact, case-sensitive prefix `human_`.
         let filtered: Vec<String> = self
-            .friend_ids(actor, env)
+            .friend_ids(actor, env, None)
             .await
             .into_iter()
             .filter(|peer| match query.target_type {
@@ -354,54 +380,9 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
         Ok(FriendIdsPage { items, total })
     }
 
-    async fn find_human_friend_bots(
-        &self,
-        human_id: &str,
-        env: &str,
-        bot_ids: &[String],
-    ) -> ServiceResult<HashSet<String>> {
-        if bot_ids.is_empty() {
-            return Ok(HashSet::new());
-        }
-        let requested: HashSet<_> = bot_ids.iter().map(String::as_str).collect();
-        let defaults: HashMap<_, _> = self.profiles.profiles.read().await.iter()
-            .filter(|profile| profile.env == env && profile.is_default
-                && profile.status == ProfileStatus::Active
-                && requested.contains(profile.bot_id.as_str()))
-            .map(|profile| (profile.bot_id.clone(), profile.permission_profile_id))
-            .collect();
-        Ok(self.grants.read().await.iter().filter(|grant| {
-            grant.from_id == human_id && grant.env == env
-                && grant.status == EdgeStatus::Approved
-                && grant.grant_kind == GrantKind::PermissionProfile
-                && defaults.get(&grant.to_id) == Some(&grant.grant_ref_id)
-        }).map(|grant| grant.to_id.clone()).collect())
-    }
-
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
         let mut grants = self.grants.write().await;
-        let existing = grants.iter_mut().find(|existing| {
-            existing.from_id == grant.from_id
-                && existing.to_id == grant.to_id
-                && existing.env == grant.env
-                && existing.grant_kind == grant.grant_kind
-                && existing.grant_ref_id == grant.grant_ref_id
-        });
-        if let Some(existing) = existing {
-            // Upsert parity with the SQL store: the conflicting row is
-            // refreshed in place and keeps its id, so a re-add after a
-            // revoke reactivates the revoked edge (unfriend → refriend →
-            // active) instead of returning the stale revoked row id.
-            let edge_id = existing.edge_id;
-            existing.rules = grant.rules;
-            existing.status = grant.status;
-            existing.originator_policy_type = grant.originator_policy_type;
-            existing.originator_policy_data = grant.originator_policy_data;
-            return Ok(edge_id);
-        }
-        let edge_id = next_id(&self.next_edge_id);
-        grants.push(EdgeGrant { edge_id, ..grant });
-        Ok(edge_id)
+        Ok(self.upsert_grant_locked(&mut grants, grant))
     }
 
     async fn revoke_grant(&self, edge_id: u64, env: &str) -> ServiceResult<()> {
@@ -415,21 +396,35 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
         Ok(())
     }
 
-    async fn revoke_grant_if_active(&self, edge_id: u64, env: &str) -> ServiceResult<bool> {
-        // Conditional transition parity with the SQL store: report whether
-        // this call performed the approved → revoked flip.
+
+    async fn revoke_friend_relation(
+        &self,
+        actor: &str,
+        peer: &str,
+        env: &str,
+    ) -> ServiceResult<Vec<u64>> {
+        let _lifecycle = self.lifecycle.write().await;
+        let actor_default = self.default_profile_id(actor, env).await;
+        let peer_default = self.default_profile_id(peer, env).await;
         let mut grants = self.grants.write().await;
-        let Some(grant) = grants
-            .iter_mut()
-            .find(|grant| grant.edge_id == edge_id && grant.env == env)
-        else {
-            return Ok(false);
-        };
-        if grant.status != EdgeStatus::Approved {
-            return Ok(false);
+        let mut candidates: Vec<usize> = grants
+            .iter()
+            .enumerate()
+            .filter(|(_, grant)| {
+                grant.env == env
+                    && grant.status == EdgeStatus::Approved
+                    && grant.grant_kind == GrantKind::PermissionProfile
+                    && ((grant.from_id == actor && grant.to_id == peer && Some(grant.grant_ref_id) == peer_default)
+                        || (grant.from_id == peer && grant.to_id == actor && Some(grant.grant_ref_id) == actor_default))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        candidates.sort_by_key(|index| grants[*index].edge_id);
+        let revoked = candidates.iter().map(|index| grants[*index].edge_id).collect();
+        for index in candidates {
+            grants[index].status = EdgeStatus::Revoked;
         }
-        grant.status = EdgeStatus::Revoked;
-        Ok(true)
+        Ok(revoked)
     }
 
     async fn get_default_profile_id(&self, bot_id: &str, env: &str) -> Option<u64> {
@@ -446,11 +441,23 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
 pub struct MemoryPermissionRequestStore {
     requests: RwLock<Vec<PermissionRequest>>,
     clock: MonotonicClock,
+    lifecycle: Arc<RwLock<()>>,
+    edge_grants: Option<Arc<MemoryEdgeGrantStore>>,
 }
 
 impl MemoryPermissionRequestStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Bind Connect requests to the same lifecycle and grant state as the
+    /// supplied edge store. Standalone request-only tests may keep `new()`.
+    pub fn for_connect(edge_grants: Arc<MemoryEdgeGrantStore>) -> Self {
+        Self {
+            lifecycle: edge_grants.lifecycle.clone(),
+            edge_grants: Some(edge_grants),
+            ..Self::default()
+        }
     }
 
     async fn list(
@@ -502,6 +509,68 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
         Ok(())
     }
 
+    async fn create_connect_requests(
+        &self,
+        requests: Vec<PermissionRequest>,
+        approval_edges: Vec<EdgeGrant>,
+    ) -> ServiceResult<ConnectCreationOutcome> {
+        if requests.is_empty() || requests.len() > 2
+            || requests.iter().any(|request| request.request_kind != RequestKind::Connect)
+        {
+            return Err(ServiceError::InternalError("atomic Connect creation requires one or two Connect requests".into()));
+        }
+        let status = requests[0].status;
+        let approved = status == RequestStatus::Approved;
+        if requests.iter().any(|request| request.status != status)
+            || (approved && approval_edges.len() != requests.len())
+            || (!approved && (status != RequestStatus::Pending || !approval_edges.is_empty()))
+        {
+            return Err(ServiceError::InternalError("atomic Connect creation needs pending rows without edges or approved rows with matching edges".into()));
+        }
+        let _lifecycle = self.lifecycle.write().await;
+        let mut stored = self.requests.write().await;
+        let first = &requests[0];
+        if let Some(edges) = &self.edge_grants {
+            if edges.has_friend_edge(&first.from_id, &first.to_id, &first.env).await? {
+                return Ok(ConnectCreationOutcome::AlreadyFriends);
+            }
+        }
+        if let Some(existing) = stored.iter().find(|r| {
+            r.env == first.env && r.status == RequestStatus::Pending && r.request_kind == RequestKind::Connect
+                && r.created_by == r.from_id && ((r.from_id == first.from_id && r.to_id == first.to_id)
+                    || (r.from_id == first.to_id && r.to_id == first.from_id))
+        }) {
+            return Ok(ConnectCreationOutcome::ExistingPending(existing.request_id.clone()));
+        }
+        let mut unique = HashSet::new();
+        if requests.iter().any(|request| !unique.insert(request.request_id.clone())
+            || stored.iter().any(|existing| existing.request_id == request.request_id))
+        {
+            return Err(ServiceError::InternalError("atomic Connect creation request id already exists".into()));
+        }
+
+        let edge_ids = if approved {
+            let edge_grants = self.edge_grants.as_ref().ok_or_else(|| {
+                ServiceError::InternalError("memory Connect creation is not bound to edge grants".into())
+            })?;
+            let mut grants = edge_grants.grants.write().await;
+            approval_edges.into_iter().map(|edge| edge_grants.upsert_grant_locked(&mut grants, edge)).collect()
+        } else {
+            Vec::new()
+        };
+        for (index, mut request) in requests.into_iter().enumerate() {
+            let timestamp = self.clock.next();
+            request.edge_id = edge_ids.get(index).copied();
+            request.created_at = timestamp;
+            request.updated_at = timestamp;
+            if approved {
+                request.decided_at = Some(timestamp);
+            }
+            stored.push(request);
+        }
+        Ok(ConnectCreationOutcome::Created(edge_ids))
+    }
+
     async fn get(&self, request_id: &str, env: &str) -> Option<PermissionRequest> {
         self.requests
             .read()
@@ -509,6 +578,92 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
             .iter()
             .find(|request| request.request_id == request_id && request.env == env)
             .cloned()
+    }
+
+    async fn get_strict(&self, request_id: &str, env: &str) -> ServiceResult<Option<PermissionRequest>> {
+        Ok(self.get(request_id, env).await)
+    }
+
+    async fn decide_connect(&self, command: ConnectDecisionCommand) -> ServiceResult<ConnectDecisionOutcome> {
+        super::connect_write::validate_decision(&command)?;
+        let approving = command.status == RequestStatus::Approved;
+        let _lifecycle = self.lifecycle.write().await;
+        let mut requests = self.requests.write().await;
+        let Some(forward_index) = requests.iter().position(|request| {
+            request.request_id == command.request_id
+                && request.env == command.env
+                && request.request_kind == RequestKind::Connect
+                && request.status == RequestStatus::Pending
+        }) else {
+            return Ok(ConnectDecisionOutcome::NotPending);
+        };
+        let reverse_index = match &command.reverse_request_id {
+            Some(reverse_id) => {
+                let index = requests.iter().position(|request| {
+                    request.request_id == *reverse_id
+                        && request.env == command.env
+                        && request.request_kind == RequestKind::Connect
+                        && request.created_by != request.from_id
+                }).ok_or_else(|| ServiceError::InternalError("missing generated reverse Connect request".into()))?;
+                match requests[index].status {
+                    RequestStatus::Pending => Some(index),
+                    RequestStatus::Rejected | RequestStatus::Cancelled if !approving => None,
+                    _ => return Err(ServiceError::InternalError("incompatible terminal Connect mirror".into())),
+                }
+            }
+            None => None,
+        };
+
+        let timestamp = self.clock.next();
+        let edge_ids = if approving {
+            let edge_grants = self.edge_grants.as_ref().ok_or_else(|| {
+                ServiceError::InternalError("memory Connect approval is not bound to edge grants".into())
+            })?;
+            let mut grants = edge_grants.grants.write().await;
+            command.approval_edges.into_iter()
+                .map(|edge| edge_grants.upsert_grant_locked(&mut grants, edge))
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+
+        {
+            let forward = &mut requests[forward_index];
+            forward.status = command.status;
+            forward.decided_by = Some(command.decided_by.clone());
+            forward.decision_reason = command.decision_reason.clone();
+            forward.decided_at = Some(timestamp);
+            forward.updated_at = timestamp;
+            forward.edge_id = edge_ids.first().copied();
+        }
+        if let Some(reverse_index) = reverse_index {
+            let reverse = &mut requests[reverse_index];
+            reverse.status = command.status;
+            reverse.decided_by = Some(command.decided_by);
+            reverse.decision_reason = command.decision_reason;
+            reverse.decided_at = Some(timestamp);
+            reverse.updated_at = timestamp;
+            reverse.edge_id = edge_ids.get(1).copied();
+        }
+        Ok(ConnectDecisionOutcome::Applied { edge_ids })
+    }
+
+    async fn find_generated_reverse_connect(
+        &self,
+        from_id: &str,
+        to_id: &str,
+        env: &str,
+    ) -> ServiceResult<Option<PermissionRequest>> {
+        let rows = self.requests.read().await;
+        let pending = |r: &&PermissionRequest| r.request_kind == RequestKind::Connect
+            && r.env == env && r.status == RequestStatus::Pending && r.created_by == to_id;
+        let mut mirrors = rows.iter().filter(pending).filter(|r| r.from_id == from_id && r.to_id == to_id
+            && !(r.request_id.len() == 32 && r.request_id.as_bytes()[12] == b'8'));
+        let Some(mirror) = mirrors.next() else { return Ok(None); };
+        if mirrors.next().is_some() || rows.iter().filter(pending).filter(|r| r.from_id == to_id && r.to_id == from_id).nth(1).is_some() {
+            return Err(ServiceError::InternalError("ambiguous historical pending Connect mirror".into()));
+        }
+        Ok(Some(mirror.clone()))
     }
 
     async fn find_request(
@@ -543,6 +698,18 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
                 .then_with(|| right.request_id.cmp(&left.request_id))
         });
         matches.into_iter().next()
+    }
+
+    async fn find_request_strict(
+        &self,
+        from_id: &str,
+        to_id: &str,
+        env: &str,
+        request_kind: RequestKind,
+        status: RequestStatus,
+        created_by: &str,
+    ) -> ServiceResult<Option<PermissionRequest>> {
+        Ok(self.find_request(from_id, to_id, env, request_kind, status, created_by).await)
     }
 
     async fn list_inbox(

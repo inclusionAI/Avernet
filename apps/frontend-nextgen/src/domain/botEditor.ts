@@ -104,6 +104,35 @@ export interface ServicePublication {
   updatedAt: string;
 }
 
+// --- Service Bot 发布失败设备级重试（service-bot-retry-failed-devices）---
+/** 设备级重试的受理语义：200 受理 / 409 受理后协调异常（受理已发生，勿当"未执行"）/ 409 服务端拒绝。 */
+export type DeviceRetryOutcome = 'accepted' | 'coordination-failed' | 'refused';
+export interface DeviceRetryAccepted {
+  recordId?: number;
+  deviceUuid?: string;
+  /** 受理后累计手动重试次数（每设备预算口径，非本次增量） */
+  publishManualRetryCount?: number;
+}
+export interface DeviceRetrySkipped {
+  recordId?: number;
+  deviceUuid?: string;
+  errorCode?: string;
+  message?: string;
+}
+export interface DeviceRetryFailedResult {
+  outcome: DeviceRetryOutcome;
+  publicationId: number;
+  /** 下游 BaaS 工作流 ID，仅诊断展示用；业务寻址一律用 publicationId */
+  baasPublishId?: number | string;
+  requested?: number;
+  acceptedCount: number;
+  skippedCount: number;
+  maxManualRetries?: number;
+  coordinationStatus?: string;
+  accepted: DeviceRetryAccepted[];
+  skipped: DeviceRetrySkipped[];
+}
+
 // --- BaaS batched publish progress (read-only detail view) ---
 export type BaasPublishStatus =
   | 'PENDING'
@@ -207,6 +236,9 @@ export interface BotEditorRoutineInput {
   timeoutSecs: number;
 }
 export interface BotEditorModel {
+  upstream_provider_id?: string;
+  upstream_provider_name?: string;
+  model_provider?: string;
   runtime?: string;
   engine?: string[];
   id: string;

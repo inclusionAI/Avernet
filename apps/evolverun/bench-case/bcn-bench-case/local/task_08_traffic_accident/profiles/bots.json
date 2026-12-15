@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "name": "HiddenBench 交通事故调查三成员团队",
+  "entry_member": "member_a",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "member_a",
+      "profile": "member_a",
+      "name": "调查员 A",
+      "summary": "事故调查员，依据可见资料核对事故线索并形成责任判断。",
+      "domains": "evidence-analysis",
+      "skills": "evidence-discussion,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_b",
+      "profile": "member_b",
+      "name": "调查员 B",
+      "summary": "事故调查员，依据可见资料核对事故线索并形成责任判断。",
+      "domains": "evidence-analysis",
+      "skills": "evidence-discussion,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "member_c",
+      "profile": "member_c",
+      "name": "调查员 C",
+      "summary": "事故调查员，依据可见资料核对事故线索并形成责任判断。",
+      "domains": "evidence-analysis",
+      "skills": "evidence-discussion,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

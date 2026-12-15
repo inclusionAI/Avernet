@@ -99,3 +99,32 @@ it.each([
   ] }, true);
   expect(receipt.url_argument_comparisons).toEqual([{ status: "match", source_line: 1, call_line: 2, call_index: 0 }]);
 });
+
+
+it("projects assistant reasoning without shifting evidence positions or editing business payloads", () => {
+  const business = { thinking: "business field", reasoning: "business value" };
+  const records = [
+    { line_no: 1, record: { id: "user", message: { role: "user", content: [{ type: "text", text: original.href }] } } },
+    { line_no: 2, record: { uuid: "assistant", message: { role: "assistant", content: [
+      { type: "thinking", thinking: "private fixture", thinkingSignature: "dummy" },
+      { type: "tool_use", id: "call", name: "fetch", input: { url: original.href, payload: business } },
+      { type: "reasoning", text: "private fixture" }, { type: "redacted_thinking", data: "dummy" },
+      { type: "text", text: "visible output" },
+    ] } } },
+    { line_no: 3, record: { id: "result", message: { role: "user", content: [{ type: "tool_result", content: business }] } } },
+  ];
+  const evidence = { messages: records, failure_context: [records[1]], next_line: 4,
+    historical_boundary: { message_id: "result", end_line: 3, cutoff_at_ms: 100 } };
+  const result = redactSessionReadEvidence(evidence, true) as typeof evidence & { url_argument_comparisons: unknown };
+  expect(result.messages[1].record.message.content).toEqual([
+    { type: "thinking" }, { ...records[1].record.message.content[1], input: { url: "[REDACTED_SECRET_TEXT]", payload: business } }, { type: "reasoning" },
+    { type: "redacted_thinking" }, { type: "text", text: "visible output" },
+  ]);
+  expect(result.failure_context[0]).toEqual(result.messages[1]);
+  expect(result.messages[2]).toEqual(records[2]);
+  expect(result.next_line).toBe(4);
+  expect(result.historical_boundary).toEqual(evidence.historical_boundary);
+  expect(result.url_argument_comparisons).toEqual([{ call_line: 2, call_index: 1, source_line: 1, status: "match" }]);
+  expect(JSON.stringify(result)).not.toContain("private fixture");
+  expect(records[1].record.message.content[0]).toHaveProperty("thinking", "private fixture");
+});

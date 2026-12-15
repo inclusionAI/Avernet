@@ -1,5 +1,8 @@
 //! Synthetic credentials for local A2A HTTP peers in the Singlebox story.
 
+#[path = "loopback_peer.rs"]
+pub mod loopback_peer;
+
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -41,4 +44,16 @@ fn build(config: &OutboundAppIdentityConfig) -> Result<Arc<dyn OutboundAppIdenti
 
 inventory::submit! {
     OutboundAppIdentityFactory { name: "e2e-loopback-identity", build }
+}
+
+/// Only the explicit HTTP story binary installs its listening-fixture peer.
+pub async fn run(config_dir: Option<&std::path::PathBuf>) -> bcs::Result<()> {
+    let config = bcs::BcsConfig::load_with_env(config_dir);
+    let extensions = bcs::BcsServerExtensions {
+        a2a_http: Some(Arc::new(loopback_peer::LoopbackHttpPeer(
+            bcs::server::outbound_url_guard_from_config(&config),
+        ))),
+        ..Default::default()
+    };
+    bcs::run_with_config_and_extensions(config, extensions).await
 }

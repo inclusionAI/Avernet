@@ -44,6 +44,7 @@ function renderStage(
     isCurrent = true,
     canViewSession = false,
     ownerBotUserIdMap = {},
+    botNameMap = {},
     onExpandStage = jest.fn(),
   } = {},
 ) {
@@ -52,6 +53,7 @@ function renderStage(
       stage={nextStage}
       canViewSession={canViewSession}
       ownerBotUserIdMap={ownerBotUserIdMap}
+      botNameMap={botNameMap}
       isCurrent={isCurrent}
       isLast
       onExpandStage={onExpandStage}
@@ -60,6 +62,7 @@ function renderStage(
   const result = render(item(currentStage));
   return {
     onExpandStage,
+    container: result.container,
     rerenderStage: (nextStage: TodoStageProgress) => result.rerender(item(nextStage)),
   };
 }
@@ -109,6 +112,32 @@ test('查看会话在新页面打开且不离开待办详情', () => {
   expect(link).toHaveAttribute('href', '/workspace/chat?bot=bot-1%3Aowner-1&session=session-1');
   expect(link).toHaveAttribute('target', '_blank');
   expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+});
+
+test('查看会话优先进度接口返回的运行时 assignee，避免旧占位 executor 混配 session', () => {
+  renderStage(
+    stage({
+      executorSubjectId: 'bot-1',
+      executorSubjectName: 'Bot One',
+      sessionId: 'session-3',
+      sessionAssigneeId: 'bot-3:owner-3',
+    }),
+    { canViewSession: true, botNameMap: { 'bot-3': 'Bot Three' } },
+  );
+
+  expect(screen.getByText('Bot Three')).toBeInTheDocument();
+  const link = screen.getByRole('link', { name: '查看会话' });
+  expect(link).toHaveAttribute(
+    'href',
+    '/workspace/chat?bot=bot-3%3Aowner-3&session=session-3',
+  );
+});
+
+test('空 blocker 不渲染黄色提示框', () => {
+  const { container } = renderStage(stage({ blocker: {} }));
+
+  expect(container.querySelector('.bg-warning\\/10')).not.toBeInTheDocument();
+  expect(screen.queryByText(/下一步：/)).not.toBeInTheDocument();
 });
 
 test('当前阶段详情暂不可用时不展示手动加载按钮', () => {

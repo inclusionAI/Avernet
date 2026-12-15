@@ -299,7 +299,6 @@ impl ApiChainFixture {
             Arc::new(api_state_noops::NoopMessageService),
             Arc::new(api_state_noops::NoopInvitationService),
             Arc::new(api_state_noops::NoopRegisterService),
-            Arc::new(api_state_noops::NoopFriendshipService),
             verifier,
         )
         .with_auth_service(facade.clone(), format!("{TRUSTED_ORIGIN}/openapi/v1/auth"))

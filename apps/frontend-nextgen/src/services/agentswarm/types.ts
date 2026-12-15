@@ -449,6 +449,19 @@ export interface AgentCatalogSpecDTO {
   /** The source Bot's owner, beside the id because a bot_id is not unique. */
   source_bot_owner_id?: string | null;
   /**
+   * The source Bot's display name, resolved when the detail is read. The
+   * snapshot keeps the id pair, so this is the Bot's name *now* — a rename
+   * after submit changes it. Null when the Bot was deleted; fall back to
+   * `source_bot_id`.
+   */
+  source_bot_name?: string | null;
+  /**
+   * The stored definition's name, resolved when the detail is read for the same
+   * reason as `source_bot_name`. Null when it was deleted; fall back to
+   * `definition_id`.
+   */
+  definition_name?: string | null;
+  /**
    * The collaboration-square expert this entry came from; null unless the run
    * was submitted with `expert_refs`. Reported per catalog entry like the Bot
    * and definition fields, so all three roster sources are distinguishable.

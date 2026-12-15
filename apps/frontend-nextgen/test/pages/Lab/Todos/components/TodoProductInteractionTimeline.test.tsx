@@ -3,6 +3,7 @@ import type {
   TodoArtifact,
   TodoProductInteraction,
   TodoProductInteractionTimeline,
+  TodoStageProgress,
 } from '@/domain/todos/models';
 import { TodoProductInteractionTimelineView } from '@/pages/Lab/Todos/components/product-interaction/TodoProductInteractionTimeline';
 import '@testing-library/jest-dom';
@@ -43,6 +44,14 @@ const timeline: TodoProductInteractionTimeline = {
       description: '阶段内部说明',
     },
     {
+      eventId: 'chart-progress',
+      todoId: 'todo-1',
+      eventType: 'progress',
+      occurredAt: '2026-11-30T05:58:00Z',
+      title: '已生成数据图表',
+      stageName: '图表生成',
+    },
+    {
       eventId: 'artifact-created',
       todoId: 'todo-1',
       eventType: 'artifact',
@@ -59,7 +68,7 @@ const timeline: TodoProductInteractionTimeline = {
       speaker: 'todo_assistant',
       startedAt: '2026-11-30T05:54:00Z',
       interactionIds: [],
-      eventIds: ['todo-started', 'stage-started'],
+      eventIds: ['todo-started', 'stage-started', 'chart-progress'],
     },
     {
       sessionId: 'human-session',
@@ -92,10 +101,7 @@ function renderTimeline(
   currentTimeline = timeline,
   options: {
     artifacts?: TodoArtifact[];
-    onReadArtifact?: (
-      artifactId: string,
-      disposition: 'inline' | 'attachment',
-    ) => Promise<Blob>;
+    onReadArtifact?: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
   } = {},
 ) {
   return (
@@ -109,8 +115,8 @@ function renderTimeline(
   );
 }
 
-function executionButtons() {
-  return screen.getAllByRole('button', { name: /执行情况/ });
+function stageButtons() {
+  return screen.getAllByRole('button', { name: /阶段执行详情/ });
 }
 
 describe('TodoProductInteractionTimelineView', () => {
@@ -123,9 +129,7 @@ describe('TodoProductInteractionTimelineView', () => {
     const timelineWithoutName = {
       ...timeline,
       sessions: timeline.sessions.map((session) =>
-        session.speaker === 'human'
-          ? { ...session, actorId: '149844', actorName: undefined }
-          : session,
+        session.speaker === 'human' ? { ...session, actorId: '149844', actorName: undefined } : session,
       ),
     };
 
@@ -141,21 +145,37 @@ describe('TodoProductInteractionTimelineView', () => {
     expect(screen.queryByText('当前查看者')).not.toBeInTheDocument();
   });
 
-  it('对话始终展示，执行情况分版本折叠并在刷新后保留人工展开状态', () => {
-    const view = render(renderTimeline());
-    const [initialExecution, latestExecution] = executionButtons();
+  it('执行轨迹与产物在 session 卡内按 stage 分组，不再外挂执行情况块', () => {
+    render(renderTimeline());
 
     expect(screen.getAllByText('开始处理待办「事件分析任务」')).toHaveLength(1);
-    expect(initialExecution).toHaveAttribute('aria-expanded', 'false');
-    expect(latestExecution).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
-    expect(screen.getByText('已收到，正在重新分析。')).toBeInTheDocument();
-    expect(screen.queryByText('开始事件分析')).not.toBeInTheDocument();
+    expect(screen.queryByText('执行情况')).not.toBeInTheDocument();
 
-    fireEvent.click(initialExecution);
-    expect(initialExecution).toHaveAttribute('aria-expanded', 'true');
+    const buttons = stageButtons();
+    expect(buttons).toHaveLength(3);
+    expect(screen.getAllByText('事件分析').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('图表生成')).toBeInTheDocument();
+
+    const analysisButton = stageButtons()[0];
+    expect(analysisButton).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(analysisButton);
+    expect(analysisButton).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('开始事件分析')).toBeInTheDocument();
-    expect(screen.queryByText('阶段内部说明')).not.toBeInTheDocument();
+
+    const artifactMessage = screen.getByText('产出产物「事件分析报告」');
+    const stageSection = artifactMessage.closest('section');
+    expect(stageSection).not.toBeNull();
+    expect(stageSection).toHaveAttribute('aria-label', '事件分析 阶段执行情况');
+  });
+
+  it('stage 分组折叠状态在刷新后保留人工展开状态', () => {
+    const view = render(renderTimeline());
+    const analysisButton = stageButtons()[0];
+
+    expect(analysisButton).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(analysisButton);
+    expect(analysisButton).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('开始事件分析')).toBeInTheDocument();
 
     const refreshedTimeline: TodoProductInteractionTimeline = {
       ...timeline,
@@ -165,25 +185,28 @@ describe('TodoProductInteractionTimelineView', () => {
           eventId: 'progress-updated',
           todoId: 'todo-1',
           eventType: 'progress',
-          occurredAt: '2026-11-30T05:58:00Z',
+          occurredAt: '2026-11-30T05:59:00Z',
           title: '已完成信息收集',
           stageName: '事件分析',
         },
       ],
       sessions: timeline.sessions.map((session) =>
         session.sessionId === 'assistant-session'
-          ? { ...session, eventIds: [...session.eventIds, 'progress-updated'] }
+          ? {
+              ...session,
+              eventIds: [...session.eventIds, 'progress-updated'],
+            }
           : { ...session },
       ),
     };
 
     view.rerender(renderTimeline(refreshedTimeline));
 
-    expect(executionButtons()[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(stageButtons()[0]).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('进度：已完成信息收集')).toBeInTheDocument();
   });
 
-  it('互动保持 Human 与待办助手对话，运行事件只在执行情况内展示', () => {
+  it('互动保持 Human 与待办助手对话，stage 产物在对应分组内展示', () => {
     render(renderTimeline());
 
     expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
@@ -192,24 +215,17 @@ describe('TodoProductInteractionTimelineView', () => {
 
     const artifactMessage = screen.getByText('产出产物「事件分析报告」').closest('li');
     expect(artifactMessage).not.toBeNull();
-    expect(
-      within(artifactMessage as HTMLElement).queryByText('待办助手'),
-    ).not.toBeInTheDocument();
-    expect(artifactMessage?.querySelector('time')).toHaveAttribute(
-      'datetime',
-      '2026-11-30T06:05:00Z',
-    );
+    expect(within(artifactMessage as HTMLElement).queryByText('待办助手')).not.toBeInTheDocument();
+    expect(artifactMessage?.querySelector('time')).toHaveAttribute('datetime', '2026-11-30T06:05:00Z');
     expect(screen.queryByText('file')).not.toBeInTheDocument();
   });
 
-  it('历史文件产物可以从执行情况中打开预览', async () => {
+  it('历史文件产物可以从 stage 分组中打开预览', async () => {
     const onReadArtifact = jest.fn().mockResolvedValue(new Blob(['# 分析报告']));
     const timelineWithArtifactId: TodoProductInteractionTimeline = {
       ...timeline,
       events: timeline.events.map((event) =>
-        event.eventId === 'artifact-created'
-          ? { ...event, artifactId: fileArtifact.artifactId }
-          : event,
+        event.eventId === 'artifact-created' ? { ...event, artifactId: fileArtifact.artifactId } : event,
       ),
     };
 
@@ -217,9 +233,7 @@ describe('TodoProductInteractionTimelineView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '预览' }));
 
-    await waitFor(() =>
-      expect(onReadArtifact).toHaveBeenCalledWith(fileArtifact.artifactId, 'inline'),
-    );
+    await waitFor(() => expect(onReadArtifact).toHaveBeenCalledWith(fileArtifact.artifactId, 'inline'));
   });
 
   it('自动门禁调整以待办助手会话合并展示并承接新一轮执行', () => {
@@ -296,24 +310,20 @@ describe('TodoProductInteractionTimelineView', () => {
       />,
     );
 
-    expect(
-      screen.getByText(/代码开发门禁未通过。我收到以下反馈/),
-    ).toHaveTextContent('因此我调整了执行方案');
+    expect(screen.getByText(/代码开发门禁未通过。我收到以下反馈/)).toHaveTextContent('因此我调整了执行方案');
     expect(screen.getAllByText('待办助手')).toHaveLength(2);
     expect(screen.queryByText('风太')).not.toBeInTheDocument();
-    expect(executionButtons()).toHaveLength(1);
-    expect(executionButtons()[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(stageButtons()).toHaveLength(1);
+    expect(stageButtons()[0]).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByText('进度：已开始修复空值问题')).toBeInTheDocument();
-    expect(
-      screen.queryAllByText(/代码开发门禁未通过。我收到以下反馈/),
-    ).toHaveLength(1);
+    expect(screen.queryAllByText(/代码开发门禁未通过。我收到以下反馈/)).toHaveLength(1);
     expect(screen.queryByText('原始门禁失败协议消息不应展示')).not.toBeInTheDocument();
     expect(screen.queryByText('原始规划决策协议消息不应展示')).not.toBeInTheDocument();
     expect(screen.queryByText('失败的原始门禁协议消息也不应展示')).not.toBeInTheDocument();
     expect(screen.queryByText('失败码：gate_failure_not_replanned')).not.toBeInTheDocument();
   });
 
-  it('同框多轮互动各自跟随执行版本，DO_NOTHING 不创建执行情况', () => {
+  it('targetInteractionId 链在 fallback 中仍拆成独立 Human session', () => {
     const secondInteraction: TodoProductInteraction = {
       ...interaction,
       interactionId: 'interaction-2',
@@ -354,66 +364,198 @@ describe('TodoProductInteractionTimelineView', () => {
           triggerInteractionId: secondInteraction.interactionId,
         },
       ],
-      sessions: [
-        timeline.sessions[0],
+      sessions: [],
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={groupedTimeline}
+        interactions={[interaction, secondInteraction, thirdInteraction, outerInteraction]}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(stageButtons()).toHaveLength(4);
+    const requestMessages = [
+      '请补充最近一周的数据',
+      '再补充同类产品的价格变化',
+      '不用回复，我测试下',
+      '开启另一项分析',
+    ].map((message) => screen.getByText(message));
+    expect(screen.getByText('不用调整方案')).toBeInTheDocument();
+
+    const sessionList = screen.getByRole('list', { name: '待办助手互动会话' });
+    expect(sessionList.querySelectorAll(':scope > li')).toHaveLength(5);
+    expect(new Set(requestMessages.map((message) => message.closest('li'))).size).toBe(4);
+  });
+
+  it('互动 footer 紧跟在该条助手回复之后渲染', () => {
+    const doNothingInteraction: TodoProductInteraction = {
+      ...interaction,
+      clientRequestId: 'client-do-nothing',
+      response: { type: 'DO_NOTHING', message: '保持当前方案。' },
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={timeline}
+        interactions={[doNothingInteraction]}
+        onCancel={jest.fn()}
+        renderInteractionFooter={(item) =>
+          item.clientRequestId === 'client-do-nothing' ? <div>继续人工介入</div> : undefined
+        }
+      />,
+    );
+
+    const content = document.body.textContent ?? '';
+    expect(content.indexOf('保持当前方案。')).toBeLessThan(content.indexOf('继续人工介入'));
+  });
+
+  it('同名 stage 按 rollout 分开展示，人工介入挂在最新一轮而不是被旧轮次合并', () => {
+    const repeatedStageTimeline: TodoProductInteractionTimeline = {
+      events: [
         {
-          ...timeline.sessions[1],
-          interactionIds: [
-            interaction.interactionId,
-            secondInteraction.interactionId,
-            thirdInteraction.interactionId,
-          ],
-          eventIds: ['artifact-created', 'supplement-progress'],
+          eventId: 'develop-rollout-10',
+          todoId: 'todo-1',
+          eventType: 'stage_started',
+          occurredAt: '2026-12-12T06:29:40Z',
+          title: '阶段开始',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 10,
         },
         {
-          sessionId: 'outer-human-session',
+          eventId: 'develop-progress-10',
+          todoId: 'todo-1',
+          eventType: 'progress',
+          occurredAt: '2026-12-12T06:49:10Z',
+          title: '第一轮开发完成',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 10,
+        },
+        {
+          eventId: 'develop-rollout-11',
+          todoId: 'todo-1',
+          eventType: 'stage_started',
+          occurredAt: '2026-12-12T09:52:35Z',
+          title: '阶段开始',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 11,
+        },
+        {
+          eventId: 'develop-progress-11',
+          todoId: 'todo-1',
+          eventType: 'progress',
+          occurredAt: '2026-12-12T10:11:06Z',
+          title: '第二轮开发完成',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 11,
+        },
+      ],
+      sessions: [
+        {
+          sessionId: 'assistant-session',
+          speaker: 'todo_assistant',
+          startedAt: '2026-12-12T06:29:40Z',
+          interactionIds: [],
+          eventIds: ['develop-rollout-10', 'develop-progress-10', 'develop-rollout-11', 'develop-progress-11'],
+        },
+      ],
+    };
+    const activeStage: TodoStageProgress = {
+      stageInstanceId: 'develop-stage-instance',
+      code: 'develop',
+      name: '代码开发',
+      order: 2,
+      kind: 'bot',
+      status: 'pending_action',
+      ownerUserId: 'human-1',
+      ownerUserName: '风太',
+      executorSubjectId: 'bot-1',
+      executorSubjectName: '开发助手',
+      summary: '等待人工介入',
+      steps: [],
+      outputs: [],
+      attemptCount: 2,
+      detailsLoaded: true,
+      ignoredMessageCount: 0,
+      stageRolloutId: 999,
+      reviewRequired: true,
+      reviewStageInstanceId: 'review-stage-instance',
+    };
+
+    render(
+      <TodoProductInteractionTimelineView
+        timeline={repeatedStageTimeline}
+        interactions={[]}
+        activeStage={activeStage}
+        renderActiveStageFooter={<div>当前轮次人工介入</div>}
+        onCancel={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByText('已收到当前任务，开始处理。')).not.toBeInTheDocument();
+    const sections = screen.getAllByRole('region', { name: '代码开发 阶段执行情况' });
+    expect(sections).toHaveLength(2);
+    expect(within(sections[0]).queryByText('当前轮次人工介入')).not.toBeInTheDocument();
+    expect(within(sections[1]).getByText('当前轮次人工介入')).toBeInTheDocument();
+
+    fireEvent.click(within(sections[0]).getByRole('button', { name: '代码开发阶段执行详情' }));
+    expect(within(sections[0]).getByText('进度：第一轮开发完成')).toBeInTheDocument();
+    expect(within(sections[0]).queryByText('进度：第二轮开发完成')).not.toBeInTheDocument();
+    expect(within(sections[1]).getByText('进度：第二轮开发完成')).toBeInTheDocument();
+  });
+
+  it('Human session 始终先展示触发消息及助手响应，再展示该消息触发的重跑 stage', () => {
+    const reworkInteraction: TodoProductInteraction = {
+      ...interaction,
+      interactionId: 'rework-interaction',
+      requestMessage: '请按新口径重跑代码开发',
+      response: { type: 'RE_DO', message: '已接受补充要求，正在重跑。' },
+      createdAt: '2026-12-12T10:00:00Z',
+      updatedAt: '2026-12-12T10:00:01Z',
+    };
+    const reworkTimeline: TodoProductInteractionTimeline = {
+      events: [
+        {
+          eventId: 'rerun-stage-started',
+          todoId: 'todo-1',
+          eventType: 'stage_started',
+          // Deliberately older to reproduce runtime timestamps arriving out of causal order.
+          occurredAt: '2026-12-12T09:59:59Z',
+          title: '阶段开始',
+          stageCode: 'develop',
+          stageName: '代码开发',
+          rolloutId: 22,
+          triggerInteractionId: reworkInteraction.interactionId,
+        },
+      ],
+      sessions: [
+        {
+          sessionId: 'rework-session',
           speaker: 'human',
-          startedAt: outerInteraction.createdAt,
-          actorId: outerInteraction.actorId,
-          actorName: outerInteraction.actorName,
-          interactionIds: [outerInteraction.interactionId],
-          eventIds: [],
+          startedAt: reworkInteraction.createdAt,
+          actorId: reworkInteraction.actorId,
+          actorName: reworkInteraction.actorName,
+          interactionIds: [reworkInteraction.interactionId],
+          eventIds: ['rerun-stage-started'],
         },
       ],
     };
 
     render(
       <TodoProductInteractionTimelineView
-        timeline={groupedTimeline}
-        interactions={[
-          interaction,
-          secondInteraction,
-          thirdInteraction,
-          outerInteraction,
-        ]}
+        timeline={reworkTimeline}
+        interactions={[reworkInteraction]}
         onCancel={jest.fn()}
       />,
     );
 
-    expect(screen.getAllByRole('region', { name: '执行情况' })).toHaveLength(3);
-    expect(screen.getByText('请补充最近一周的数据')).toBeInTheDocument();
-    expect(screen.getByText('再补充同类产品的价格变化')).toBeInTheDocument();
-    expect(screen.getByText('不用回复，我测试下')).toBeInTheDocument();
-    expect(screen.getByText('不用调整方案')).toBeInTheDocument();
-    expect(screen.getByText('开启另一项分析')).toBeInTheDocument();
-
-    const buttons = executionButtons();
-    expect(buttons[1]).toHaveAttribute('aria-expanded', 'false');
-    expect(buttons[2]).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.click(buttons[1]);
-
     const content = document.body.textContent ?? '';
-    expect(content.indexOf('请补充最近一周的数据')).toBeLessThan(
-      content.indexOf('产出产物「事件分析报告」'),
-    );
-    expect(content.indexOf('产出产物「事件分析报告」')).toBeLessThan(
-      content.indexOf('再补充同类产品的价格变化'),
-    );
-    expect(content.indexOf('再补充同类产品的价格变化')).toBeLessThan(
-      content.indexOf('进度：已完成补充维度'),
-    );
-    expect(content.indexOf('进度：已完成补充维度')).toBeLessThan(
-      content.indexOf('不用回复，我测试下'),
-    );
+    expect(content.indexOf('请按新口径重跑代码开发')).toBeLessThan(content.indexOf('已接受补充要求，正在重跑。'));
+    expect(content.indexOf('已接受补充要求，正在重跑。')).toBeLessThan(content.indexOf('开始代码开发'));
   });
 });

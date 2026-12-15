@@ -79,7 +79,7 @@ class _World:
         self.market = Market()
         identities = identities or Identities()
         reconciler = CliPassportScopeReconciler(
-            passport_plugin=self.agentpass, identity_repository=identities,
+            passport_plugin=self.agentpass, bot_repository=self.bots, identity_repository=identities,
         )
         self.service = AcliCliService(
             bot_repository=self.bots,  # type: ignore[arg-type]

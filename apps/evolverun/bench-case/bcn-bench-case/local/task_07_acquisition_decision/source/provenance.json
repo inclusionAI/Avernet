@@ -1,0 +1,14 @@
+{
+  "title": "Systematic Failures in Collective Reasoning under Distributed Information in Multi-Agent LLMs",
+  "paper": "https://proceedings.mlr.press/v306/li26ej.html",
+  "repository": "https://github.com/Yassellee/HiddenBench_ICML",
+  "commit": "3be6ca16973e4fb751ffc0dfb7eb11f2d28335d1",
+  "file": "data/benchmark.json",
+  "task_id": 62,
+  "task_name": "company_acquisition_decision",
+  "license": "MIT",
+  "source_record_sha256": "60ba14704a92d527058178448532c5ca09ea1e70e9fa2cc84c533c2a0449884f",
+  "adaptation": "Avernet solo / manager-worker / peer-to-peer; one of the four participants coordinates; final individual votes only; no pre-discussion vote or fixed 15-round simulation; remove experimental bonus sentence; preserve original business context and facts",
+  "benchmark_file_sha256": "2815afffca4e470d1dfbc81e625160447df1109ce371968181c9e1e6b90443a3",
+  "input_policy": "Minimal role/access rules and required delivery schema; no added information-relay strategy. Original business facts are preserved; solo receives their union."
+}

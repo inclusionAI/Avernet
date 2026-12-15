@@ -40,6 +40,8 @@ def test_collet_columns_match_ddl(engine):
         "status",
         "product_profile_id",
         "current_rollout_id",
+        "execution_engine",
+        "execution_snapshot",
         "gmt_create",
         "gmt_modified",
     }
@@ -127,6 +129,11 @@ def test_task_columns_match_ddl(engine):
         "parent_task_ref",
         "task_version",
         "task_data",
+        "execution_engine",
+        "collet_id",
+        "collet_rollout_id",
+        "stage_rollout_id",
+        "predecessor_task_id",
         "gmt_create",
         "gmt_modified",
     }
@@ -158,3 +165,18 @@ def test_models_registered_in_tenant_guard():
     assert ContextCollabColletModel in _GUARDED_MODELS
     assert ContextCollabEventModel in _GUARDED_MODELS
     assert ContextCollabTaskModel in _GUARDED_MODELS
+
+
+def test_dsl_additive_columns_are_nullable_for_legacy_rows(engine):
+    for table, names in {
+        "ac_context_collab_collet": {"execution_engine", "execution_snapshot"},
+        "ac_context_collab_task": {
+            "execution_engine",
+            "collet_id",
+            "collet_rollout_id",
+            "stage_rollout_id",
+            "predecessor_task_id",
+        },
+    }.items():
+        columns = {c["name"]: c for c in inspect(engine).get_columns(table)}
+        assert all(columns[name]["nullable"] for name in names)

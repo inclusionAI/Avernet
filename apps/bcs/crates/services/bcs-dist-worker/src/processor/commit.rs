@@ -1,5 +1,5 @@
 use super::encoding::encoded_size;
-use bcs_dist_encoding::digest_json;
+use bcs_dist_encoding::{checkpoint_digest, effect_digest};
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::*, session::*};
 use std::num::NonZeroU32;
@@ -45,15 +45,14 @@ pub(super) fn seal_candidate(
             index: NonZeroU32::new(index as u32 + 1)
                 .ok_or_else(|| invalid("candidate_effect_index"))?,
         };
-        effect.content_digest = digest_json(
-            &serde_json::to_value(&effect.kind).map_err(|_| invalid("candidate_encoding"))?,
+        effect.content_digest = effect_digest(
+            serde_json::to_value(&effect.kind).map_err(|_| invalid("candidate_encoding"))?,
         );
     }
     // The self-referential field has the fixed empty-string representation in
-    // the hash input. Everything else, including consumed and complete effects,
-    // participates in the digest.
+    // the hash input. The digest covers business state and excludes hop metadata.
     let content_digest =
-        digest_json(&serde_json::to_value(&candidate).map_err(|_| invalid("candidate_encoding"))?);
+        checkpoint_digest(serde_json::to_value(&candidate).map_err(|_| invalid("candidate_encoding"))?);
     candidate
         .outbox
         .as_mut()
@@ -114,7 +113,7 @@ pub(super) fn verify_checkpoint(
     }
     let mut value = serde_json::to_value(checkpoint).map_err(|_| invalid("checkpoint_encoding"))?;
     value["outbox"]["content_digest"] = serde_json::Value::String(String::new());
-    if digest_json(&value) != receipt.content_digest {
+    if checkpoint_digest(value) != receipt.content_digest {
         return Err(invalid("checkpoint_digest"));
     }
     Ok(())

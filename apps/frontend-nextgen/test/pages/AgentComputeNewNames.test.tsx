@@ -69,6 +69,16 @@ async function waitForNameField(): Promise<HTMLInputElement> {
   return document.querySelector<HTMLInputElement>('input[id^="compute-name-"]')!;
 }
 
+/**
+ * A new run opens with an empty roster, so the name field only exists after an
+ * agent is added. Adding one is the operator's first action now: the empty
+ * state's 空白创建 shortcut appends a blank entry without opening the source
+ * menu, which is the shortest path a test can take.
+ */
+async function addAgent() {
+  fireEvent.click(await screen.findByRole('button', { name: /空白创建/ }));
+}
+
 async function typeName(value: string) {
   const input = await waitForNameField();
   fireEvent.change(input, { target: { value } });
@@ -78,6 +88,7 @@ async function typeName(value: string) {
 describe('新建计算任务的名称查重', () => {
   test('离开名称输入框就向网关查询', async () => {
     render(<AgentComputeNewPage />);
+    await addAgent();
     await typeName('hello_writer');
 
     await waitFor(() =>
@@ -95,6 +106,7 @@ describe('新建计算任务的名称查重', () => {
     );
 
     render(<AgentComputeNewPage />);
+    await addAgent();
     await typeName('hello_writer');
 
     await waitFor(() => expect(screen.getByText(/定义库中已有同名定义/)).toBeInTheDocument());
@@ -111,6 +123,7 @@ describe('新建计算任务的名称查重', () => {
     );
 
     render(<AgentComputeNewPage />);
+    await addAgent();
     await typeName('writer');
 
     await waitFor(() =>

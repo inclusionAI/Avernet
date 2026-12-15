@@ -42,6 +42,7 @@ test('阶段子步骤加载失败时展示可重试提示', () => {
     <TodoProgressPanel
       progress={{ ...progress, runtimeErrorCode: 'product_stage_details_unavailable' }}
       ownerBotUserIdMap={{}}
+      botNameMap={{}}
       loading={false}
       error={null}
       onRetry={jest.fn()}

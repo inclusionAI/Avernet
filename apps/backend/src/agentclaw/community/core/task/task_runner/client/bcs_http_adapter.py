@@ -303,6 +303,31 @@ class BcsHttpAdapter:  # pragma: no cover — live BCS HTTP client (HMAC signing
             raise BcsClientError("delivery status response is not an object list")
         return data
 
+    async def cancel_message_delivery(
+        self,
+        session_id: str,
+        *,
+        message_id: str,
+        delivery_id: str,
+        caller_bearer: str,
+    ) -> list[dict[str, Any]]:
+        from urllib.parse import quote
+
+        if not all((session_id, message_id, delivery_id, caller_bearer)):
+            raise ValueError(
+                "managed cancellation requires original scope and participant"
+            )
+        response = await self._req(
+            "POST",
+            f"/openapi/v1/collaboration/messages/{quote(message_id, safe='')}/deliveries/{quote(delivery_id, safe='')}/cancel",
+            json={"session_id": session_id},
+            extra_headers={"Authorization": f"Bearer {caller_bearer}"},
+        )
+        data = response.json()
+        if not isinstance(data, list) or any(not isinstance(row, dict) for row in data):
+            raise BcsClientError("delivery cancellation response is not an object list")
+        return data
+
     async def start_state_machine_run(self, group_id, *, definition_yaml, definition_ref,
                                       session_id, input) -> str:
         body: dict[str, Any] = {"input": input}

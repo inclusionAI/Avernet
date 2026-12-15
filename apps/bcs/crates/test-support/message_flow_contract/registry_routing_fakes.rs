@@ -588,6 +588,28 @@ impl BotRegistryCoreService for FakeRegistryService {
         })
     }
 
+    async fn resolve_chat_target(
+        &self, bot_id: &str, route: &bcs_service_api::types::a2a::ChatRoute, _run_id: &str,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        use bcs_service_api::types::a2a::{A2aBinding, A2aInterface, A2aUpdateMode, ChatRoute};
+        let (interface, card_revision) = match route {
+            ChatRoute::Legacy => return match self.resolve_delivery_target(bot_id).await? {
+                BotDeliveryTarget::A2a { .. } => Ok(BotDeliveryTarget::WebSocket { bot_id: bot_id.into() }),
+                target => Ok(target),
+            },
+            ChatRoute::Gateway { url } => (A2aInterface {
+                url: url.clone(), binding: A2aBinding::JsonRpc, protocol_version: "1.0".into(),
+                tenant: None, update_mode: A2aUpdateMode::Stream,
+            }, 1),
+            ChatRoute::FrozenGateway(frozen) => (frozen.interface.clone(), frozen.card_revision),
+        };
+        Ok(BotDeliveryTarget::A2a {
+            bot_id: bot_id.into(), provider_id: "provider".into(), provider_bot_ref: "agent".into(),
+            credential_kind: bcs_service_api::types::a2a_auth::CHAT_GATEWAY.into(),
+            bearer: RedactedToken::new("fixture-token"), interface, card_revision, extensions: Vec::new(),
+        })
+    }
+
     async fn resolve_coordination_surface(
         &self,
         bot_id: &str,

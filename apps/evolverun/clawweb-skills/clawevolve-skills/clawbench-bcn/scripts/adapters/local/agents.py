@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import sys
 import yaml
 from urllib.parse import urlsplit
 from core.profile_loader import validate_profile, profile_digest
@@ -113,14 +114,22 @@ class LocalTeam:
                 skill_names.append(name)
             data['agents']['list'][0]['skills'] = skill_names
         if self.strategy == 'a2a':
-            # Limit this experiment to workspace materials and tracked consultations.
+            # Dynamic Cases explicitly grant capabilities for their existing local business tools.
             entry = alias == self.manifest['entry_member']
-            data['tools'] = {'allow': ['read'] + (['bench_consult'] if entry else []),
+            business = self.config.get('a2a_business_tools', ())
+            if set(business) - {'write', 'edit', 'exec'}:
+                raise ValueError('Unsupported A2A business tool capability')
+            consultations = ['bench_consult'] if entry else []
+            data['tools'] = {'allow': ['read', *business, *consultations],
                              'fs': {'workspaceOnly': True}}
             if entry:
                 extension = Path(__file__).with_name('direct-tool')
                 data['plugins']['load']['paths'].append(str(extension))
-                data['plugins']['entries']['bench-direct'] = {'enabled': True}
+                data['plugins']['entries']['bench-direct'] = {'enabled': True, 'config': {
+                    'directory': str(self.run_dir.resolve() / 'direct'), 'python': sys.executable,
+                    'helper': str(extension.with_name('direct_chat.py').resolve()),
+                    'profile': str(profile.resolve()),
+                }}
             members = ', '.join(b['profile'] + ' (' + b['name'] + ')' for b in self.manifest['bots'] if b['profile'] != alias)
             instruction = ('You may consult a teammate with bench_consult using their alias. '
                            'Available peers: ' + members if entry else 'Answer the direct request using your own materials.')
@@ -138,9 +147,6 @@ class LocalTeam:
             for key in list(env):
                 if key.startswith(('BCS_', 'BCN_')):
                     env.pop(key)
-        if self.strategy == 'a2a':
-            import sys
-            env.update(BENCH_DIRECT_DIR=str(self.run_dir / 'direct'), BENCH_PYTHON=sys.executable)
         return profile, env
 
     def command(self, action):
