@@ -126,7 +126,10 @@ async fn verify_generated_card_storage(db:Arc<dyn DbPlugin>) {
     let row=&rows[0];
     assert_eq!(row.get_i64("agent_card_revision").unwrap(),Some(2));
     assert_eq!(row.get_string("bot_info").unwrap(),original);
-    assert_eq!(row.get_string("catalog_labels").unwrap().as_deref(),Some("{\"keep\":1}"));
+    // Native MySQL JSON is returned as bytes and normalizes JSON whitespace.
+    // Use the same DB conversion boundary as the production catalog reader.
+    let labels = bcs_db_api::db_get_column_opt::<String>(row,"catalog_labels").unwrap().unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&labels).unwrap(),json!({"keep":1}));
     assert_eq!(row.get_string("connection_mode").unwrap().as_deref(),Some("plugin"));
     assert_eq!(row.get_string("name").unwrap().as_deref(),Some("Current"));
     assert_eq!(row.get_string("agent_card").unwrap().as_deref(),Some("{\"description\":\"\"}"));

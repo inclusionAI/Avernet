@@ -1,6 +1,8 @@
 # Implementation and verification record
 
-Status: in progress. No PR or remote-check result is claimed by this record.
+Status: implementation submitted as PR #5251; final-head checks and private-host
+release integration remain in progress. Evidence below is point-in-time, not a
+claim that the current PR is green or deployed.
 
 ## Sources and scope
 
@@ -21,17 +23,17 @@ This records the dispatch configuration, not an independently exposed provider
 runtime identity.
 
 - Empty-description validation/projection patch integrated from the isolated
-  validator worktree. Agent-reported focused tests passed; parent integration
-  suite still pending.
+  validator worktree. Agent-reported focused tests and subsequent parent integration
+  regressions passed; full-gate results are recorded below.
 - Card-only storage patch integrated: exact source snapshot, guarded update,
-  SQLite conformance and MySQL test additions. Real MySQL verification pending.
-- Fuse defaults/config validation and projection tests integrated. Parent is
-  removing legacy bootstrap v1 runtime choices rather than relying only on a
-  client-constructor rejection.
-- Normal create/profile generation and its atomic storage integration ongoing.
+  SQLite conformance and MySQL test additions. Real MySQL execution is tracked in the public PR verification below.
+- Fuse defaults/config validation and projection tests integrated. Parent also removed legacy bootstrap v1 runtime choices rather than relying only
+  on a client-constructor rejection.
+- Normal create/profile generation and atomic storage integration are implemented.
 - Parent added template parsing/building, generation core, sequential backfill
   application, V1 HTTP action and environment-selected configuration.
-- Real HTTP/app/store/Fuse backfill tests and live E2E stories ongoing.
+- Real HTTP/app/store/Fuse backfill tests and live E2E stories are implemented;
+  executed results and remaining gates are recorded below.
 
 ## Evidence so far
 
@@ -47,7 +49,7 @@ runtime identity.
 
 ## Outstanding delivery gates
 
-- Finish implementation and requirement-by-requirement review.
+- Complete final-head CI and reconcile requirement-by-requirement release evidence.
 - Run affected Rust contracts, architecture gates, real database conformance
   and Singlebox/coverage gates; retain exact commands/results.
 - Update private host dependency/configuration and validate host assembly.
@@ -137,3 +139,33 @@ runtime identity.
   public SHA as `not our ref`. The host checkout can test the public commit
   locally, but its gitlink must not be pushed as an integrated release until
   mirror/ref requirements are met. Private PR reviewer remains required.
+
+## CI and host follow-up (2026-12-16)
+
+- On public HEAD `a73d1d448e0ab7b7d8eeba49f56c997b4e5612dd`, the remote
+  instrumented unit-test step passed. The subsequent real MySQL full-chain
+  step reached the new generated-Card contract and failed in its test assertion:
+  native MySQL JSON `catalog_labels` arrived as `DbValue::Bytes`, not String.
+  The production catalog reader already uses `db_get_column_opt`; the test now
+  uses that same conversion and compares JSON values, not MySQL's formatting.
+  A successful final-head MySQL rerun is still required.
+- Local full Singlebox reruns exposed an inherited `LOG_FORMAT=json` override
+  incompatible with BCSFuse's Python formatter; removing it only for the test
+  process allowed startup to reach the next dependency. Qdrant server was not
+  running at local ports 6333/6334, and no Docker daemon/profile was available.
+  The local full gate therefore remains unverified. The GitHub workflow supplies
+  Qdrant explicitly; no provider substitution or coverage threshold was used.
+- Private host architecture checks passed after fetching its missing SDK.
+  The new host configuration test passed (1/1), including PRE/PROD endpoint
+  configuration and deployment-wide v2/shared-queue selection. The expanded
+  host suite reported 78 passed and one failed child-process startup assertion.
+  A temporary diagnostic confirmed SIGKILL with empty stdout/stderr; the cause
+  is unconfirmed, and that diagnostic edit was reverted. No host full-suite
+  success, mirror integration or deployment is claimed.
+- The first remote Singlebox run passed 1,115 shared-story assertions (zero
+  failures), with 100% endpoint coverage and 75.53% changed-line coverage. Its
+  companion launch was blocked by the checked-in default-config fixture still
+  containing v1 and lacking the new template field. The fixture is regenerated
+  from the built caller binary, not hand-edited. Because companions did not run,
+  total line/method coverage remained below the unchanged 60%/56% thresholds;
+  the repaired full run must pass before this gate is accepted.
