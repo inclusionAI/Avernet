@@ -1,11 +1,13 @@
 """Exercise direct chat routing through a live BCS and local HTTPS endpoints."""
 import json
+import sqlite3
 import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from a2a_server_env import bcs_server, fixture_config, peer_tls
+from native_task_caller_story import NativeBotSocket
 
 
 class DeliveryPeer(BaseHTTPRequestHandler):
@@ -67,7 +69,7 @@ class DeliveryPeer(BaseHTTPRequestHandler):
         self.reply("application/json", json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}))
 
 
-def exercise_routes(story, peer, origin):
+def exercise_routes(story, peer, origin, database):
     story.request("POST", "/me/ensure-human", {})
     provider = story.request("POST", "/providers", {
         "slug": "gateway-story", "name": "Chat gateway story", "webhook_url": origin + "/webhook",
@@ -164,6 +166,65 @@ def exercise_routes(story, peer, origin):
     assert peer.messages[-1][1]["metadata"]["tags"] == ["first", "second"]
     assert len(peer.webhooks) == 3
 
+    registration = register("plugin")
+    target = registration["bot_id"]
+    peer.gateway_path = f"/a2a/agents/{target}"
+    chat = f"/bots/{target}/chat-async"
+    plugin_card = registration["agent_card"]
+    with sqlite3.connect(database) as fixture:
+        changed = fixture.execute(
+            "UPDATE bcs_bots SET connection_mode='plugin' WHERE bot_uuid=? AND agent_card IS NOT NULL",
+            (target,),
+        )
+        removed = fixture.execute("DELETE FROM bcs_provider_bot_bindings WHERE bot_uuid=?", (target,))
+        assert changed.rowcount == removed.rowcount == 1
+
+    plugin = NativeBotSocket(story.base, story.owner)
+
+    def websocket_chat(text):
+        run = submit(chat, text)
+        plugin.final(plugin.wait_send(text), "websocket")
+        completed(run, "websocket")
+
+    try:
+        connected = plugin.request("bot.connect", {
+            "protocol_version": 2, "client_kind": "plugin", "token": registration["bot_runtime_token"],
+        })
+        assert connected.get("ok") and connected["payload"]["bot_uuid"] == target
+        assert plugin.request("bot.status", {"status": "idle"}).get("ok")
+        before = len(peer.messages)
+        allow(target)
+        websocket_chat("unmatched plugin card")
+        plugin_card["supportedInterfaces"].append({
+            "url": origin + peer.gateway_path, "protocolBinding": "JSONRPC", "protocolVersion": "1.0",
+        })
+        with sqlite3.connect(database) as fixture:
+            fixture.execute("UPDATE bcs_bots SET agent_card=?, agent_card_revision=agent_card_revision+1 WHERE bot_uuid=?",
+                            (json.dumps(plugin_card), target))
+        completed(submit(chat, "plugin"), "gateway")
+        set_queue_paused(True)
+        pending = submit(chat, "queued plugin")
+        allow()
+        assert len(peer.messages) == before + 1
+        set_queue_paused(False)
+        completed(pending, "gateway")
+
+        websocket_chat("removed from allowlist")
+        allow(target)
+        with sqlite3.connect(database) as fixture:
+            fixture.execute("UPDATE bcs_bots SET connection_mode='gateway' WHERE bot_uuid=?", (target,))
+        story.request("POST", chat, {"message": "missing gateway binding"}, token=token, status=400)
+        with sqlite3.connect(database) as fixture:
+            fixture.execute("UPDATE bcs_bots SET connection_mode='plugin', agent_card=NULL WHERE bot_uuid=?", (target,))
+        websocket_chat("no plugin card")
+        assert len(plugin.sends) == 3
+    finally:
+        plugin.close()
+    assert [(route, message["parts"][0]["text"]) for route, message in peer.messages[before:]] == [
+        ("gateway", "plugin"), ("gateway", "queued plugin"),
+    ]
+    assert len(peer.webhooks) == 3
+
 
 def run_gateway_story(binary, root):
     story, config, env = fixture_config(binary, root, "gatewayowner")
@@ -183,7 +244,7 @@ def run_gateway_story(binary, root):
         thread.start()
         try:
             with bcs_server(binary, story, root, config, env):
-                exercise_routes(story, peer, origin)
+                exercise_routes(story, peer, origin, root / "bcs.db")
         finally:
             peer.shutdown()
             thread.join()
