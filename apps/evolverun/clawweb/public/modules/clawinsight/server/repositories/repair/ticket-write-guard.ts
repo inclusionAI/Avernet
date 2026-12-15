@@ -20,7 +20,10 @@ export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, 
   const same: string[] = [];
   const bindings: (string | number)[] = [];
   if (event) {
-    same.push(extract(ticket ? "request.event_id" : "request.ticket.diagnosisEventId") + " = ?");
+    // A ticket's event_id is a synthetic delivery identity. Compare original diagnoses on both sides.
+    const originalEvent = "CASE WHEN JSON_EXTRACT(config_json, '$.request.ticket') IS NULL THEN " +
+      extract("request.event_id") + " ELSE " + extract("request.ticket.diagnosisEventId") + " END";
+    same.push("(" + originalEvent + ") = ?");
     bindings.push(event);
   }
   if (request.trace_id && request.fault_at_ms) {

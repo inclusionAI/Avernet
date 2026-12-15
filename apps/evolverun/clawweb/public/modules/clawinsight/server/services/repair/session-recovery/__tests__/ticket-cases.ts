@@ -18,12 +18,13 @@ export function registerTicketTests(fixture: () => {
   plan: RecoveryPlan;
   submissions: unknown[];
   callbacks: unknown[];
+  ticketUpdates: RecoveryStoredTask[];
   create: () => Promise<RecoveryStoredTask>;
   db: IDatabase;
   request: { session_key: string; event_id: string; target: unknown };
 }) {
   it("runs a sessionless V2 environment repair with real storage and the existing approval and action gates", async () => {
-    const { service, agent, current, inspect, now, notifier, actor, runtime, plan, submissions, callbacks, request } = fixture();
+    const { service, agent, current, inspect, now, notifier, actor, runtime, plan, submissions, callbacks, ticketUpdates, request } = fixture();
     const ticket = parseTicket({ source: "logs", ticketId: "test-1", target: request.target, description: "启动故障", occurredAt: now }, "host");
     const signal = new AbortController().signal;
     const { task_id: id } = await service.submitTicket(ticket, signal);
@@ -64,6 +65,11 @@ export function registerTicketTests(fixture: () => {
       effect: "recovered", summary: "原启动入口运行正常", evidence_ids: [after.evidenceId] } });
     expect(ticketView(await current(id), "https://host.invalid").outcome).toBe("resolved");
     expect(runtime.sendMessage).not.toHaveBeenCalled();
+    const review = { layer: "effect" as const, correct: false, reason: "进程仍然定期退出", evidence_ids: [after.evidenceId] };
+    await service.annotate(id, actor, review);
+    const view = ticketView(await current(id), "https://host.invalid");
+    expect(view.ownerReview).toMatchObject({ correct: false, reason: review.reason, evidenceIds: review.evidence_ids });
+    expect(ticketView(ticketUpdates.at(-1)!, "https://host.invalid")).toEqual(view);
     expect(callbacks).toEqual([]);
   });
 
@@ -87,6 +93,31 @@ export function registerTicketTests(fixture: () => {
     await agent.report(task, { ...blocked, evidence_ids: [record.evidenceId] });
     expect(ticketView(await current(id), "https://host.invalid")).toMatchObject({ outcome: "code_defect", nextActor: "upstream" });
     expect(runtime.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("guards two V2 tickets for one diagnosis without a trace or matching timestamps", async () => {
+    const { service, current, now, db, request, agent } = fixture();
+    const submit = async (ticketId: string, occurredAt: number) => {
+      const ticket = parseTicket({ source: "feedback", ticketId, target: request.target, occurredAt,
+        sessionKey: request.session_key, diagnosisEventId: "diag-1", description: "同一故障" }, "host");
+      const { task_id } = await service.submitTicket(ticket, new AbortController().signal);
+      await vi.waitFor(async () => expect((await current(task_id)).execution?.jobId).toBeTruthy());
+      return current(task_id);
+    };
+    const earlier = await submit("a", now);
+    const later = await submit("b", now + 1);
+    await guardTicketWrite(db, earlier, "retry_message");
+    await expect(guardTicketWrite(db, later, "retry_message")).rejects.toMatchObject({ code: "related_repair" });
+    await expect(guardTicketWrite(db, later, "apply_action")).rejects.toMatchObject({ code: "related_repair" });
+    const sent = await agent.retryMessage(earlier, { clientRequestId: "m", message: "继续查询", purpose: "恢复查询" });
+    await agent.report(await current(earlier.taskId), { kind: "assessment", phase: "assess", decision: "message",
+      summary: "先恢复查询", evidence_ids: [sent.evidenceId] });
+    const read = await agent.sessionRead(await current(earlier.taskId), { clientRequestId: "read", purpose: "核实验效" });
+    await agent.report(await current(earlier.taskId), { kind: "observation", phase: "observe", judgment: {
+      delivery: "confirmed", response: "acted", effect: "recovered", summary: "任务已恢复", evidence_ids: [read.evidenceId] } });
+    expect((await current(earlier.taskId)).status).toBe("completed");
+    await expect(guardTicketWrite(db, later, "retry_message")).rejects.toMatchObject({ code: "related_repair" });
+    await guardTicketWrite(db, later, "apply_action");
   });
 
   it("blocks duplicate V2 intervention for an active diagnosis on the exact runtime", async () => {

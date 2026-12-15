@@ -118,7 +118,8 @@ export function ticketView(task: RecoveryStoredTask, publicBaseUrl: string) {
     : task.completionReason === "insufficient_evidence" ? "need_more_info" : "unresolved";
   return { ticketId: ticket.ticketId, taskId: task.taskId, version: task.version, status: task.status,
     phase: task.phase, outcome, detailUrl: url.href,
-    ...(review && { ownerReview: { correct: review.payload.correct, reason: redactPersistableText(review.summary, 4000) } }),
+    ...(review && { ownerReview: { correct: review.payload.correct, reason: redactPersistableText(review.payload.reason, 16000),
+      evidenceIds: review.payload.evidence_ids ?? [] } }),
     summary: waiting ? task.ownerRequest?.summary ?? task.plan?.summary
       : task.final_summary ?? task.judgment?.summary ?? last?.summary,
     evidenceIds: task.judgment?.evidence_ids ?? [], nextActor: waiting || outcome === "owner_handoff" ? "owner"
