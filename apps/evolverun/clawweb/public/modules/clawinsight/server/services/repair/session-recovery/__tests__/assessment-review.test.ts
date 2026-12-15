@@ -156,6 +156,28 @@ describe("assessment review provenance and freshness", () => {
     expect(currentAssessmentReviews(task)).toEqual([]);
     expect(() => validateAssessmentReviewReference(task, { decision: "no_recovery_needed", evidence_ids: ["evidence-read"], assessment_review_id: "review" })).toThrow();
   });
+  it("rejects an older conclusion when another source registers a conflicting finding at the same watermark", async () => {
+    const f = fixture();
+    f.task.execution!.ccSessionId = "review-session";
+    f.task.evidence.push({ ...f.task.evidence[0], evidence_id: "evidence-second", tool_call_id: "second" });
+    f.task.timeline.push({ ...f.task.timeline[0], event_id: "second", payload: { tool_call_id: "second", status: "succeeded" } });
+    const get = async (id: string) => ({ ...f.call, callId: id });
+    f.body.evidenceToolCallIds.push("second");
+    f.body.assessmentReview.checks[0].evidenceToolCallIds.push("second");
+    const first = await bindAssessmentReview(f.task, structuredClone(f.body), get);
+    f.task.timeline.push({ event_id: "first", kind: "observation", actor: "agent", at_ms: 2, summary: "supported", payload: first });
+    f.body.sourceToolCallId = "second";
+    f.body.assessmentReview.checks[0].status = "contradicted";
+    Object.assign(f.body.assessmentReview, { basis: "non_intervention",
+      policy: { condition: "permitted", evidenceToolCallIds: ["second"] } });
+    const last = await bindAssessmentReview(f.task, f.body, get);
+    expect(last.reviewWatermark).toEqual(first.reviewWatermark);
+    f.task.timeline.push({ event_id: "last", kind: "observation", actor: "agent", at_ms: 2, summary: "policy", payload: last });
+    expect(currentAssessmentReviews(f.task).map(review => review.reviewId)).toEqual(["last"]);
+    expect(() => validateAssessmentReviewReference(f.task, { decision: "no_recovery_needed", no_recovery_reason: "diagnosis_unfounded",
+      evidence_ids: ["evidence-read", "evidence-second"], assessment_review_id: "first" })).toThrow();
+  });
+
   it("does not expire on unrelated timeline activity", async () => {
     const { task } = await recorded();
     task.timeline.push({ event_id: "heartbeat", at_ms: 3, actor: "service", kind: "execution", summary: "heartbeat", payload: {} });

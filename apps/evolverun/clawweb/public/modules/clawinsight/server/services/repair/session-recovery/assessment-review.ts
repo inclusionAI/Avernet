@@ -205,11 +205,20 @@ export async function bindAssessmentReview(task: RecoveryStoredTask, body: Recor
 export function currentAssessmentReviews(task: RecoveryStoredTask): Array<{ reviewId: string; basis: string; sourceEvidenceId: string; canConcludeNoRecovery: boolean; evidenceIds: string[] }> {
   if (task.requiresFreshObservation) return [];
   const watermark = assessmentReviewWatermark(task);
-  return task.timeline.flatMap(event => {
+  // Two reads can contain the same object at the same watermark. Select
+  // the latest finding before evaluating its eligibility, never after.
+  const latest = new Map<string, RecoveryStoredTask["timeline"][number]>();
+  for (const event of task.timeline) {
     const payload = event.payload;
-    if (event.kind !== "observation" || payload.reviewExecutionId !== task.execution?.executionId || payload.reviewWatermark !== watermark) return [];
-    const review = payload.assessmentReview as AssessmentReview | undefined;
-    if (!review || review.partial) return [];
+    if (event.kind !== "observation" || payload.reviewExecutionId !== task.execution?.executionId
+      || payload.reviewWatermark !== watermark || !payload.assessmentReview) continue;
+    const { messageId, traceId, observationId } = (payload.assessmentReview as AssessmentReview).object;
+    latest.set(JSON.stringify([payload.reviewSessionId, messageId, traceId, observationId]), event);
+  }
+  return [...latest.values()].flatMap(event => {
+    const payload = event.payload;
+    const review = payload.assessmentReview as AssessmentReview;
+    if (review.partial) return [];
     const ids = new Set(payload.evidenceToolCallIds as string[]);
     return [{ reviewId: event.event_id, basis: review.basis, canConcludeNoRecovery: review.basis === "non_intervention"
       || review.checks.every(item => item.status === "supported") && !(review.corrections ?? []).some(item => item.disposition === "unresolved"),
