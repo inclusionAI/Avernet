@@ -1,4 +1,6 @@
 import { registerNotificationPersistenceTests } from './notification-persistence-cases.js';
+import { createHash } from "node:crypto";
+import { comparableRequestPayload } from "../../../../repositories/repair/agent-tool-call-record.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, appendFile, rm } from "node:fs/promises";
@@ -632,7 +634,14 @@ it("allows an approved business action without a prewritten command, and audits 
   expect(second.status).toBe("succeeded");
   const firstAudit = await agent.toolGet(await current(task.taskId), first.toolCallId);
   const secondAudit = await agent.toolGet(await current(task.taskId), second.toolCallId);
-  expect(firstAudit.request).toMatchObject({ actionId: "fix", command: "printf first-step" });
+  expect(firstAudit.request).toMatchObject({ actionId: "fix", command: "printf first-step", approvedScope: actionPlan.actions[0].operationScope });
+  // Restore a pre-upgrade receipt. Repeating the original operation must only return that receipt.
+  const { approvedScope: _scope, ...legacy } = firstAudit.request as Record<string, unknown>;
+  expect(legacy.requestDigest).toBe(createHash("sha256").update(comparableRequestPayload(operation)).digest("hex"));
+  const beforeRetry = vi.mocked(runtime.executeShell).mock.calls.length;
+  await db.exec("UPDATE ce_repair_tool_calls SET request_json = ? WHERE call_id = ?", [JSON.stringify(legacy), first.toolCallId]);
+  expect((await agent.apply(await current(task.taskId), operation)).toolCallId).toBe(first.toolCallId);
+  expect(runtime.executeShell).toHaveBeenCalledTimes(beforeRetry);
   expect(secondAudit.request).toMatchObject({ actionId: "fix", command: "printf corrected-step" });
   expect((await current(task.taskId)).plan).toEqual(frozen);
   await expect(agent.apply(await current(task.taskId), { ...operation, actionId: "outside-plan", clientRequestId: "outside" })).rejects.toMatchObject({ status: 422 });
