@@ -58,11 +58,15 @@ from agentclaw.community.core.task_queue.types import (
     Reschedule,
     Retry,
     TaskOutcome,
+    TaskRecord,
 )
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
+    from sqlalchemy.orm import Session
     from agentclaw.community.core.bot_knowledge.protocols import BotKnowledgePublicationSelectionProtocol
     from agentclaw.community.core.service_bot.services.publish_approval_service import (
         PublishApprovalService,
@@ -97,6 +101,8 @@ _DRAFT_RESTORE_POLL_DELAY_SECONDS = 2.0
 # minute so a final handler run can persist operation=FAILED before the task
 # queue retires the row at its own deadline.
 _DRAFT_RESTORE_DEADLINE_SECONDS = 1860
+
+_EVAL_ENV_ZONE_KEY = "eval_env_zone"
 
 # Eval environments are ephemeral: this is the TTL safety-net horizon after which
 # an orphaned eval bot (its quality task never reached to_env_released) is torn
@@ -263,6 +269,53 @@ def _eval_teardown_idempotency_key(publish_id: int, bot_uuid: str) -> str:
     return f"eval_teardown:{publish_id}:{bot_uuid}"
 
 
+def _eval_teardown_deadline(delay_seconds: int) -> int:
+    return max(_EVAL_TEARDOWN_DEADLINE_SECONDS, delay_seconds + _STAGE_TASK_DEADLINE_SECONDS)
+
+
+def _retime_eval_teardown(
+    queue: TaskQueueService, publish_id: int, bot_uuid: str, delay_seconds: int,
+    matches: Callable[[TaskRecord], bool], *, session: Session | None = None,
+) -> bool:
+    def same_target(row: TaskRecord) -> bool:
+        identity = row.payload.get("publish_id"), row.payload.get("bot_uuid")
+        return identity == (publish_id, bot_uuid) and matches(row)
+
+    return queue.retime_pending_timer(
+        EVAL_TEARDOWN_TASK, idempotency_key=_eval_teardown_idempotency_key(publish_id, bot_uuid),
+        matches=same_target, delay_seconds=delay_seconds,
+        deadline_seconds=_eval_teardown_deadline(delay_seconds), session=session,
+    )
+
+
+def expedite_eval_teardown(queue: TaskQueueService, *, publish_id: int, bot_uuid: str, task_id: int) -> bool:
+    """Make this exact timer due; never create another task if a worker already won."""
+    return _retime_eval_teardown(queue, publish_id, bot_uuid, 0, lambda row: row.id == task_id)
+
+
+def postpone_eval_teardown(
+    task_queue_service: TaskQueueService, *, publish_id: int, bot_uuid: str, delay_seconds: int,
+    binding_created_at: datetime | None = None, session: Session | None = None,
+) -> bool:
+    """Slide the original default-zone CREATE timer; never enqueue a replacement."""
+    if delay_seconds <= 0:
+        raise ValueError("renewal delay must be positive")
+
+    def original(task: TaskRecord) -> bool:
+        payload = task.payload
+        if _EVAL_ENV_ZONE_KEY in payload:
+            return payload[_EVAL_ENV_ZONE_KEY] == "default"
+        # CREATE enqueues before the binding is persisted. Don't adopt an
+        # unmarked timer without this evidence, or a legacy renewal duplicate.
+        return (
+            binding_created_at is not None and task.gmt_create is not None
+            and task.gmt_create <= binding_created_at
+            and bool(payload.get("operator")) and payload["operator"] != "eval_ttl_renewal"
+        )
+
+    return _retime_eval_teardown(task_queue_service, publish_id, bot_uuid, delay_seconds, original, session=session)
+
+
 def enqueue_eval_teardown(
     task_queue_service: TaskQueueService,
     *,
@@ -270,29 +323,26 @@ def enqueue_eval_teardown(
     bot_uuid: str,
     operator: str,
     delay_seconds: int = 0,
+    default_tag: str = "",
 ) -> None:
-    """Enqueue the durable eval teardown. ``delay_seconds`` = the TTL safety net
-    at publish time; ``0`` for an explicit (post-eval) early teardown.
-
-    An ``idempotency_key`` derived from ``(publish_id, bot_uuid)`` ensures
-    at most one **live** teardown task per environment+app — duplicate
-    enqueues (e.g. from a renewal loop) join the existing live task
-    instead of inserting new rows. The deadline retains the existing floor but
-    extends for longer TTLs so the task has at least one hour to execute after
-    it becomes eligible.
-    """
-    task_queue_service.enqueue(
-        EVAL_TEARDOWN_TASK,
-        build_eval_teardown_payload(
-            publish_id=publish_id, bot_uuid=bot_uuid, operator=operator
-        ),
-        deadline_seconds=max(
-            _EVAL_TEARDOWN_DEADLINE_SECONDS,
-            delay_seconds + _STAGE_TASK_DEADLINE_SECONDS,
-        ),
-        delay_seconds=delay_seconds,
-        idempotency_key=_eval_teardown_idempotency_key(publish_id, bot_uuid),
+    """Queue the TTL or explicit teardown. Both share the same durable task and runner op."""
+    key = _eval_teardown_idempotency_key(publish_id, bot_uuid)
+    payload = build_eval_teardown_payload(publish_id=publish_id, bot_uuid=bot_uuid, operator=operator)
+    if delay_seconds > 0 and default_tag:
+        payload[_EVAL_ENV_ZONE_KEY] = default_tag
+    deadline = _eval_teardown_deadline(delay_seconds)
+    result = task_queue_service.enqueue(
+        EVAL_TEARDOWN_TASK, payload, delay_seconds=delay_seconds, deadline_seconds=deadline, idempotency_key=key,
     )
+    if delay_seconds == 0 and not result.created:
+        # An explicit release must win over renewal, even if it joins the existing
+        # timer. A due, claimed or retried task already owns the handoff. Unmarked
+        # rows predate eval_env_zone, so honour an explicit release during rollout.
+        zone = result.record.payload.get(_EVAL_ENV_ZONE_KEY, default_tag)
+        if zone in ("", "default"):
+            expedite_eval_teardown(
+                task_queue_service, publish_id=publish_id, bot_uuid=bot_uuid, task_id=result.record.id,
+            )
 
 
 class _PublishTaskBase:

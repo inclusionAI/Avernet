@@ -10,7 +10,7 @@ site. Domain imports are ``TYPE_CHECKING``-only — see the module docstring in
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import Any, List, Optional, Protocol, Sequence, TYPE_CHECKING, runtime_checkable
+from typing import Any, Callable, List, Optional, Protocol, Sequence, TYPE_CHECKING, runtime_checkable
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -41,6 +41,17 @@ class TaskQueueRepositoryProtocol(Protocol):
 
     @abstractmethod
     def complete_if_current(self, *, task_id: int, worker_id: str, payload: dict) -> bool: ...
+
+    @abstractmethod
+    def retime_pending_timer(
+        self, *, task_type: str, idempotency_key: str, env: str, app: str,
+        delay_seconds: int, deadline_seconds: int, matches: Callable[[TaskRecord], bool],
+        session: Session | None = None,
+    ) -> bool:
+        """Move a scoped, unclaimed future timer in place. Zero makes it due now;
+        positive delays only extend it. Check immutable identity with `matches` and pin
+        its id in the UPDATE. Join `session` if provided; never commit it."""
+        ...
 
     @abstractmethod
     def enqueue(

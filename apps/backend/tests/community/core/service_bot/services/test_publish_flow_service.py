@@ -3543,7 +3543,9 @@ async def test_eval_publish_success():
     task_queue_service.enqueue.assert_called_once()
     call = task_queue_service.enqueue.call_args
     assert call.args[0] == EVAL_TEARDOWN_TASK
-    assert call.args[1] == {"publish_id": 301, "bot_uuid": "BOT-EVAL-1", "operator": "u1"}
+    assert call.args[1] == {
+        "publish_id": 301, "bot_uuid": "BOT-EVAL-1", "operator": "u1", "eval_env_zone": "eval",
+    }
     assert call.kwargs["delay_seconds"] == _EVAL_TEARDOWN_TTL_SECONDS
 
 

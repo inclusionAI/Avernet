@@ -138,6 +138,82 @@ def test_enqueue_payload_round_trips_as_json(repo):
     assert repo.get_by_id(rec.id).payload == {"publish_id": 42, "nested": [1, 2, 3]}
 
 
+@pytest.fixture
+def timer_queue(repo, monkeypatch):
+    from agentclaw.community.core.task_queue.services import task_queue_service as queue_module
+
+    monkeypatch.setattr(queue_module, "get_current_env", lambda: ENV)
+    return TaskQueueService(repo, HandlerRegistry(), WorkerWakeup(), TaskQueueConfig(app=APP), NoopTracer())
+
+
+def test_eval_timer_renewal_moves_only_the_original_then_manual_release_wins(repo, timer_queue):
+    from agentclaw.community.core.service_bot.services.publish_flow import tasks
+
+    queue = timer_queue
+    origin = dict(publish_id=42, bot_uuid="bot-uuid")
+    tasks.enqueue_eval_teardown(queue, **origin, operator="create", delay_seconds=30, default_tag="default")
+    [original] = repo.list_by_status(status=TaskStatus.PENDING, env=ENV, app=APP)
+    assert not tasks.postpone_eval_teardown(queue, **{**origin, "publish_id": 43}, delay_seconds=86400)
+    assert tasks.postpone_eval_teardown(queue, **origin, delay_seconds=172800)
+    [renewed] = repo.list_by_status(status=TaskStatus.PENDING, env=ENV, app=APP)
+    assert renewed.id == original.id and renewed.payload == original.payload
+    assert renewed.run_at > original.run_at and renewed.deadline_at > original.deadline_at
+    assert (renewed.deadline_at - renewed.run_at).total_seconds() >= 3600
+    assert not tasks.postpone_eval_teardown(queue, **origin, delay_seconds=60)  # never shorten
+    assert not _claim(repo, "worker")
+
+    tasks.enqueue_eval_teardown(queue, **origin, operator="offline", delay_seconds=0)
+    assert not tasks.postpone_eval_teardown(queue, **origin, delay_seconds=172800)
+    [claimed] = _claim(repo, "worker")
+    assert claimed.id == original.id
+    assert not tasks.postpone_eval_teardown(queue, **origin, delay_seconds=172800)
+    assert repo.reschedule(task_id=claimed.id, worker_id="worker", delay_seconds=60)
+    assert not tasks.postpone_eval_teardown(queue, **origin, delay_seconds=172800)  # pending retry
+
+
+@pytest.mark.parametrize("zone,operator,age", [("eval", "owner", 0), ("", "eval_ttl_renewal", 0), ("", "owner", -1)])
+def test_eval_timer_rejects_short_zone_and_unproven_legacy_timer(repo, timer_queue, zone, operator, age):
+    from datetime import timedelta
+    from agentclaw.community.core.service_bot.services.publish_flow import tasks
+
+    queue = timer_queue
+    origin = dict(publish_id=42, bot_uuid="bot-uuid")
+    tasks.enqueue_eval_teardown(queue, **origin, operator=operator, delay_seconds=60, default_tag=zone)
+    [task] = repo.list_by_status(status=TaskStatus.PENDING, env=ENV, app=APP)
+    assert not tasks.postpone_eval_teardown(
+        queue, **origin, delay_seconds=7200, binding_created_at=task.gmt_create + timedelta(seconds=age),
+    )
+    assert repo.get_by_id(task.id).run_at == task.run_at
+
+
+@pytest.mark.parametrize("scope", [{"app": OTHER_APP}, {"env": "pre"}, {"task_type": "other"}])
+def test_timer_cannot_be_changed_across_scope(repo, scope):
+    task = _enqueue(repo, delay_seconds=60, idempotency_key="timer")
+    target = {"env": ENV, "app": APP, "task_type": "demo", **scope}
+    assert not repo.retime_pending_timer(
+        **target, idempotency_key="timer", matches=lambda _: True, delay_seconds=86400, deadline_seconds=90000,
+    )
+    assert repo.get_by_id(task.id) == task
+
+
+def test_due_worker_claim_wins_even_after_timer_lookup(repo):
+    # Interleave a worker between the timer SELECT and UPDATE without a sleep.
+    task = _enqueue(repo, idempotency_key="test-timer", delay_seconds=10)
+
+    def worker_wins(record):
+        assert record.id == task.id
+        with repo._db.orm_session() as db:
+            db.query(TaskQueueModel).filter_by(id=task.id).update({TaskQueueModel.run_at: func.now()})
+        assert [t.id for t in _claim(repo, "worker")] == [task.id]
+        return True
+
+    assert not repo.retime_pending_timer(
+        task_type="demo", idempotency_key="test-timer", env=ENV, app=APP,
+        delay_seconds=100, deadline_seconds=3600, matches=worker_wins,
+    )
+    assert repo.get_by_id(task.id).status == TaskStatus.RUNNING
+
+
 # ── claim: due / not-due / scoping ──────────────────────────────────────────
 
 

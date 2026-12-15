@@ -453,7 +453,7 @@ async def test_eval_publish_schedules_teardown_after_effective_ttl(
     assert result["success"] is True
     svc._task_queue_service.enqueue.assert_called_once_with(
         "service_bot.publish.eval_teardown",
-        {"publish_id": 42, "bot_uuid": "eval-uuid", "operator": "tester"},
+        {"publish_id": 42, "bot_uuid": "eval-uuid", "operator": "tester", "eval_env_zone": "eval"},
         delay_seconds=expected_delay,
         deadline_seconds=expected_deadline,
         idempotency_key="eval_teardown:42:eval-uuid",

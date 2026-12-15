@@ -85,14 +85,16 @@ default + ``ON UPDATE CURRENT_TIMESTAMP``); this body never sets them.
 from __future__ import annotations
 
 import json
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from injector import inject
 from sqlalchemy import and_, func, literal, or_, select, text, union_all
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from .task_queue_coalescing import CoalescingTaskQueueCommands
+from .task_queue_timers import retime_pending_timer
 
 from agentclaw.community.core.task_queue.repository.models import TaskQueueModel
 from agentclaw.community.core.task_queue.types import (
@@ -522,6 +524,20 @@ class TaskQueueRepository(
                 .first()
             )
             return row[0] if row else None
+
+    def retime_pending_timer(
+        self, *, task_type: str, idempotency_key: str, env: str, app: str, delay_seconds: int,
+        deadline_seconds: int, matches: Callable[[TaskRecord], bool], session: Session | None = None,
+    ) -> bool:
+        if delay_seconds < 0 or deadline_seconds <= delay_seconds:
+            raise ValueError("timer deadline must outlast its non-negative delay")
+        _validate_idempotency_key(idempotency_key)
+        _validate_keyed_task_type(task_type)
+        return retime_pending_timer(
+            self.Model, self._db.orm_session, self._now_plus, session=session, env=env, app=app,
+            task_type=task_type, idempotency_key=idempotency_key, delay_seconds=delay_seconds,
+            deadline_seconds=deadline_seconds, matches=matches,
+        )
 
     def enqueue(
         self,

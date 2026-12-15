@@ -22,6 +22,14 @@ a handler that reschedules itself until done, bounded by a wall-clock deadline.
 - `services/worker.py` — `TaskWorker`, the Lifecycle that polls, claims, runs handlers, and applies outcomes. It also re-establishes each task's enqueuing trace around its execution (see "Request correlation").
 - `examples.py` — `NoopTaskHandler` + `PollUntilTerminalExampleHandler` (not wired in prod).
 
+## Changing a keyed timer
+
+`enqueue` deduplicates; it does not renew. `TaskQueueService.retime_pending_timer` changes an existing,
+future, never-claimed timer in the current `(env, app, task_type)` only. Positive delay extends `run_at`;
+zero makes it due now. The DB clock and a conditional update of the validated row ID arbitrate against claim
+and explicit release. `deadline_at` never shrinks. A miss returns false, never inserts a replacement.
+With a caller-owned ORM session, success is durable only after the caller commits.
+
 ## Durable batch progress
 
 A short-batch handler may return

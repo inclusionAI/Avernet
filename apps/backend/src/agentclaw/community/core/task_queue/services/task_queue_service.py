@@ -192,6 +192,17 @@ class TaskQueueService:
             trace_id = trace_id[:MAX_TRACE_ID_LEN]
         return trace_id or None, carrier or None
 
+    def retime_pending_timer(
+        self, task_type: str, *, idempotency_key: str, matches: Callable[[TaskRecord], bool],
+        delay_seconds: int, deadline_seconds: int, session: Session | None = None,
+    ) -> bool:
+        """Update only the specified original timer, scoped like enqueue and claim."""
+        return self._repo.retime_pending_timer(
+            task_type=task_type, idempotency_key=idempotency_key, matches=matches, session=session,
+            env=get_current_env(), app=self._config.app,
+            delay_seconds=delay_seconds, deadline_seconds=deadline_seconds,
+        )
+
     def find_by_idempotency_key(
         self, task_type: str, idempotency_key: str
     ) -> Optional[TaskRecord]:

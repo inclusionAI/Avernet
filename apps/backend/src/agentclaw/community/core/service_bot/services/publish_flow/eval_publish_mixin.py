@@ -232,6 +232,7 @@ class EvalPublishMixin:
             bot_uuid=bot_uuid,
             operator=operator,
             delay_seconds=effective_ttl,
+            default_tag=default_tag,
         )
 
         # All-auto approval (#197): the eval CREATE workflow is auto-approved
@@ -292,6 +293,7 @@ class EvalPublishMixin:
             publish_id=publish_id,
             bot_uuid=bot_uuid,
             operator=operator,
+            default_tag=default_tag,
         )
         result = {
             "success": True,
