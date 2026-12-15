@@ -290,7 +290,10 @@ class TestReleaseLock:
         result = lock_service.release_lock("mylock")
 
         assert result is True
-        repository.delete_lock.assert_called_once_with("mylock")
+        # R2（本修复）：释放按 expected_holder 守卫，只删除本持有者名下的行。
+        repository.delete_lock.assert_called_once_with(
+            "mylock", expected_holder="h1"
+        )
 
     def test_release_reentrant_decrements(self, lock_service, repository):
         import datetime
@@ -329,7 +332,9 @@ class TestReleaseLock:
 
         assert result is True
         assert "mylock" not in lock_service._lock_contexts
-        repository.delete_lock.assert_called_once_with("mylock")
+        repository.delete_lock.assert_called_once_with(
+            "mylock", expected_holder="h1"
+        )
 
     def test_release_lock_delete_lock_returns_false(self, lock_service, repository):
         import datetime
@@ -414,6 +419,104 @@ class TestReleaseLock:
 
         assert result is False
         assert "mylock" not in lock_service._lock_contexts
+
+
+# ── release path 1205 contention tests (CDO: bot_run_timeout_scan_lock) ──
+
+
+def _make_lock_wait_timeout():
+    """Fabricate a genuine SQLAlchemy DatabaseError wrapping MySQL errno 1205."""
+    from sqlalchemy.exc import DatabaseError as SADatabaseError
+
+    orig = MagicMock()
+    orig.errno = 1205
+    orig.__str__.return_value = (
+        "1205 (HY000): Lock wait timeout exceeded; try restarting transaction"
+    )
+    return SADatabaseError("DELETE ...", {}, orig)
+
+
+class TestReleaseLockWaitContention:
+    """本修复：释放路径撞上 OceanBase/MySQL 1205 行锁竞争的行为。"""
+
+    def _ctx_in_context(self, lock_service):
+        import datetime
+
+        ctx = LockContext(
+            lock_name="mylock",
+            lock_holder="h1",
+            expire_time=datetime.datetime.now(),
+            reentrant_count=1,
+        )
+        with lock_service._local_lock:
+            lock_service._lock_contexts["mylock"] = ctx
+        return ctx
+
+    def test_release_retries_lock_wait_timeout_then_succeeds(
+        self, lock_service, repository
+    ):
+        """R3：1205 视为瞬时竞争 → 有界重试，第二次成功即正常释放。"""
+        lock_service.RELEASE_LOCK_WAIT_RETRY_BACKOFF_SECONDS = 0
+        self._ctx_in_context(lock_service)
+
+        repository.delete_lock.side_effect = [
+            _make_lock_wait_timeout(),
+            True,
+        ]
+
+        result = lock_service.release_lock("mylock", lock_holder="h1")
+
+        assert result is True
+        assert "mylock" not in lock_service._lock_contexts
+        assert repository.delete_lock.call_count == 2
+        repository.delete_lock.assert_called_with("mylock", expected_holder="h1")
+
+    def test_release_lock_wait_timeout_exhausted_keeps_bookkeeping(
+        self, lock_service, repository, caplog
+    ):
+        """R3：1205 重试耗尽 → 行由 expire_time TTL 自愈；簿记保留供
+        watchdog 回收；以 WARNING 结束，不以 ERROR 放大（CDO 观察的
+        `_release_lock_internal` 1205 即此类瞬时竞争）。"""
+        import logging
+
+        lock_service.RELEASE_LOCK_WAIT_RETRY_BACKOFF_SECONDS = 0
+        self._ctx_in_context(lock_service)
+
+        repository.delete_lock.side_effect = _make_lock_wait_timeout()
+
+        with caplog.at_level(logging.WARNING):
+            result = lock_service.release_lock("mylock", lock_holder="h1")
+
+        assert result is False
+        assert "mylock" in lock_service._lock_contexts
+        assert repository.delete_lock.call_count == (
+            lock_service.RELEASE_LOCK_WAIT_RETRY_ATTEMPTS
+        )
+        assert any("release deferred" in r.message for r in caplog.records), (
+            caplog.text
+        )
+        assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+    def test_release_non_timeout_db_error_keeps_error_semantics(
+        self, lock_service, repository, caplog
+    ):
+        """R3：非 1205 的 DB 异常不走重试，维持既有 ERROR + 保留簿记。"""
+        import logging
+
+        lock_service.RELEASE_LOCK_WAIT_RETRY_BACKOFF_SECONDS = 0
+        self._ctx_in_context(lock_service)
+
+        repository.delete_lock.side_effect = Exception("db error")
+
+        with caplog.at_level(logging.WARNING):
+            result = lock_service.release_lock("mylock", lock_holder="h1")
+
+        assert result is False
+        assert "mylock" in lock_service._lock_contexts
+        assert repository.delete_lock.call_count == 1
+        assert [
+            r for r in caplog.records if r.levelname == "ERROR"
+        ], "non-1205 DB errors must stay error-level"
 
 
 # ── try_lock context manager tests ───────────────────────────────

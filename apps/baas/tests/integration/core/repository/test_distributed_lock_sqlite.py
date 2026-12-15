@@ -142,6 +142,57 @@ class TestDistributedLockSqliteOrmEquivalence:
         repo = get_container().repository.distributed_lock_repository()
         assert repo.delete_lock(f"nonexistent_{_generate_uuid()}") is False
 
+    def test_delete_lock_holder_guard_deletes_own_row(self):
+        """R2（本修复）：expected_holder 命中时删除自己的行。"""
+        repo = get_container().repository.distributed_lock_repository()
+        lock_name = f"guard_{_generate_uuid()[:12]}"
+        holder = _generate_uuid()
+
+        repo.try_acquire_lock(
+            lock_name=lock_name,
+            lock_holder=holder,
+            expire_time=datetime.now() + timedelta(minutes=5),
+        )
+
+        deleted = repo.delete_lock(lock_name, expected_holder=holder)
+
+        assert deleted is True
+        assert repo.get_by_lock_name(lock_name) is None
+
+    def test_delete_lock_holder_guard_noop_on_taken_over_row(self):
+        """R2（本修复）：行已被其他持有者 takeover 时，守卫删除为 no-op ——
+        旧持有者的释放不得偷删新持有者的锁行。"""
+        repo = get_container().repository.distributed_lock_repository()
+        lock_name = f"takeover_{_generate_uuid()[:12]}"
+        old_holder = _generate_uuid()
+        new_holder = _generate_uuid()
+
+        # old_holder 先持锁；行过期后被 new_holder takeover。
+        repo.try_acquire_lock(
+            lock_name=lock_name,
+            lock_holder=old_holder,
+            expire_time=datetime.now() - timedelta(minutes=1),
+        )
+        acquired_new = repo.try_acquire_lock(
+            lock_name=lock_name,
+            lock_holder=new_holder,
+            expire_time=datetime.now() + timedelta(minutes=5),
+        )
+        assert acquired_new is True
+
+        # old_holder 迟到的释放：守卫命不中 → no-op，new_holder 的行保留。
+        deleted = repo.delete_lock(lock_name, expected_holder=old_holder)
+
+        assert deleted is False
+        record = repo.get_by_lock_name(lock_name)
+        assert record is not None
+        assert record.lock_holder == new_holder
+
+        # holder-blind 删除（force_unlock 语义）保持既有行为：按名删除。
+        deleted_blind = repo.delete_lock(lock_name)
+        assert deleted_blind is True
+        assert repo.get_by_lock_name(lock_name) is None
+
     def test_try_acquire_failfast_leaves_holder_untouched_when_held_unexpired(self):
         """A second caller against an unexpired held lock returns False; the
         fail-fast precheck short-circuits before the upsert so the existing

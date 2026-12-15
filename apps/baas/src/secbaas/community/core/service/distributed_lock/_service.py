@@ -36,6 +36,7 @@ from typing import Any
 
 from secbaas.community.core.repository.distributed_lock import (
     DistributedLockRepository,
+    is_lock_wait_timeout,
 )
 from secbaas.community.logger import get_logger
 
@@ -74,6 +75,13 @@ class DistributedLockService:
     3. 防死锁：通过 expire_time 防止锁永久持有
     4. 持有者验证：只有锁持有者才能释放锁
     """
+
+    # 释放路径撞上并发行锁（OceanBase/MySQL 1205）时的有界重试参数：
+    # 与加锁路径的竞争语义对齐 —— 瞬时竞争 → 有界重试 → TTL 自愈，
+    # 不把正常的锁竞争放大成 ERROR 告警（如 bot_run_timeout_scan_lock
+    # 释放撞上并发 takeover upsert / 续期 UPDATE 的行 X-lock）。
+    RELEASE_LOCK_WAIT_RETRY_ATTEMPTS = 3
+    RELEASE_LOCK_WAIT_RETRY_BACKOFF_SECONDS = 0.5
 
     def __init__(
         self,
@@ -369,10 +377,20 @@ class DistributedLockService:
 
         注意：此方法应该在已持有 _local_lock 的情况下调用。
 
-        DB 真值优先：先删 DB 锁行，DB 成功后再清本地簿记。若 DB 删除抛异常
-        或返回 False（行已不存在），本地 ``LockContext`` 保留，便于上层重试或
-        由 watchdog（``BotRunRecoveryTask`` 的过期 session 锁对账）回收，
+        DB 真值优先：先删 DB 锁行，DB 成功后再清本地簿记。删除按
+        ``expected_holder`` 守卫，只删除本持有者名下的行：若行已被其他
+        进程 takeover（如续期线程停摆导致过期后被抢占），删除为 no-op，
+        不偷删新持有者的锁行；DB 删除抛异常或行已不存在时，本地
+        ``LockContext`` 保留，便于上层重试或由 watchdog
+        （``BotRunRecoveryTask`` 的过期 session 锁对账）回收，
         避免出现"本地簿记已删但 DB 锁行残留"导致的孤儿锁。
+
+        OceanBase/MySQL ``1205``（Lock wait timeout exceeded）在此路径上
+        与加锁路径同义，是瞬时行锁竞争（并发 takeover upsert / 续期
+        UPDATE 持有同一行的 X-lock）：按 ``RELEASE_LOCK_WAIT_RETRY_*``
+        有界重试；耗尽后以 WARNING 结束并保留本地簿记 —— 续期线程已停，
+        DB 行会在 expire_time 后自然过期自愈，无需把正常的锁竞争以
+        ERROR 打点放大（CDO 观察到的释放路径 1205 即此类竞争）。
 
         Args:
             lock_name: 锁名称
@@ -389,24 +407,55 @@ class DistributedLockService:
             if context is not None:
                 self._stop_renew_thread(context)
 
-            # 先删除数据库中的锁记录：DB 是真值，删除成功才认为锁被释放。
-            deleted = self._repository.delete_lock(lock_name)
-            if deleted:
-                # DB 删除成功后再清理本地簿记，避免提前清除导致重试失据。
-                if context is not None:
-                    del self._lock_contexts[lock_name]
-                logger.info(
-                    f"[_release_lock_internal] Lock '{lock_name}' released by '{lock_holder}'"
-                )
-            else:
-                # DB 行不存在：本地簿记已与 DB 不一致，清理簿记避免重试时误判持有。
-                if context is not None:
-                    del self._lock_contexts[lock_name]
-                logger.warning(
-                    f"[_release_lock_internal] Lock '{lock_name}' not found in database"
-                )
+            attempts = self.RELEASE_LOCK_WAIT_RETRY_ATTEMPTS
+            for attempt in range(1, attempts + 1):
+                try:
+                    # 先删除数据库中的锁记录：DB 是真值，删除成功才认为锁被释放。
+                    # expected_holder 守卫：行已被其他持有者 takeover 时此删除
+                    # 为 no-op（返回 False），不会删掉新持有者的锁行。
+                    deleted = self._repository.delete_lock(
+                        lock_name, expected_holder=lock_holder
+                    )
+                except Exception as e:
+                    if not is_lock_wait_timeout(e):
+                        # 非 1205 的 DB 异常：维持既有语义 —— ERROR 打点并
+                        # 保留本地 LockContext，便于上层重试或 watchdog 回收。
+                        raise
+                    if attempt == attempts:
+                        # 1205 重试耗尽：行由 expire_time TTL 自愈，保留本地
+                        # 簿记（不偷删、不误清），以 WARNING 结束。
+                        logger.warning(
+                            f"[_release_lock_internal] Lock '{lock_name}' "
+                            f"release deferred: lock wait timeout after "
+                            f"{attempts} attempts; DB row self-heals via "
+                            "expire_time"
+                        )
+                        return False
+                    logger.warning(
+                        f"[_release_lock_internal] Lock '{lock_name}' release "
+                        f"hit lock wait timeout, retrying "
+                        f"({attempt}/{attempts - 1})"
+                    )
+                    time.sleep(self.RELEASE_LOCK_WAIT_RETRY_BACKOFF_SECONDS)
+                    continue
 
-            return deleted
+                if deleted:
+                    # DB 删除成功后再清理本地簿记，避免提前清除导致重试失据。
+                    if context is not None:
+                        del self._lock_contexts[lock_name]
+                    logger.info(
+                        f"[_release_lock_internal] Lock '{lock_name}' released by '{lock_holder}'"
+                    )
+                else:
+                    # 行不存在，或已被其他持有者 takeover（守卫未命中）：
+                    # 本地簿记已与 DB 不一致，清理簿记避免重试时误判持有。
+                    if context is not None:
+                        del self._lock_contexts[lock_name]
+                    logger.warning(
+                        f"[_release_lock_internal] Lock '{lock_name}' not found in database or taken over by another holder"
+                    )
+
+                return deleted
 
         except Exception as e:
             # DB 删除抛异常：保留本地 LockContext，便于上层重试或 watchdog 回收，
@@ -415,6 +464,7 @@ class DistributedLockService:
                 f"[_release_lock_internal] Error releasing lock '{lock_name}': {e}"
             )
             return False
+        return False
 
     def is_lock_held(self, lock_name: str, lock_holder: str | None = None) -> bool:
         """检查锁是否被持有。
