@@ -125,7 +125,7 @@ async def get_todo_notification_http(
     This is the Agent-side, cookieless mirror of a Todo notification link; the
     caller must be the recipient identified by the gateway principal.
     """
-    detail = service.get_detail(
+    detail = service.get_todo_notification(
         notification_id=notification_id,
         actor_id=caller.user_id,
     )

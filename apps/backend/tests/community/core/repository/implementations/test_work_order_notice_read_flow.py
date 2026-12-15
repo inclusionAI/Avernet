@@ -178,6 +178,39 @@ def test_read_all_preserves_pending_approval_and_isolates_recipients_and_env(
     assert inbox(client, "PROCESSED_BY_ME")["total"] == 1
 
 
+def test_todo_notification_agent_lookup_is_read_only(world):
+    with world.db.orm_session() as session:
+        notice = WorkOrderNotificationModel(
+            recipient_user_id="owner-1",
+            notification_category="NOTICE",
+            event_type=WorkOrderEventType.TODO_HUMAN_ACTION_REQUIRED.value,
+            biz_type=WorkOrderBizType.TODO.value,
+            biz_id="todo-agent-lookup-1",
+            title="待办需要人工处理",
+            content="{}",
+            env="dev",
+        )
+        session.add(notice)
+        session.flush()
+        notice_id = notice.id
+
+    service = WorkOrderNotificationService(world.repo)
+    detail = service.get_todo_notification(
+        notification_id=notice_id,
+        actor_id="owner-1",
+    )
+
+    assert detail.notification.id == notice_id
+    assert detail.notification.biz_id == "todo-agent-lookup-1"
+    assert detail.notification.is_read is False
+    assert detail.notification.read_at is None
+
+    with world.db.orm_session() as session:
+        stored = session.get(WorkOrderNotificationModel, notice_id)
+        assert stored.is_read is False
+        assert stored.read_at is None
+
+
 def test_todo_notification_open_records_fact_and_marks_read(world, client):
     with world.db.orm_session() as session:
         notice = WorkOrderNotificationModel(

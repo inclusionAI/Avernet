@@ -179,6 +179,11 @@ class WorkOrderNotificationServiceProtocol(Protocol):
     ) -> WorkOrderNotificationDetail: ...
 
     @abstractmethod
+    def get_todo_notification(
+        self, *, notification_id: int, actor_id: str
+    ) -> WorkOrderNotificationDetail: ...
+
+    @abstractmethod
     def unread_count(self, *, actor_id: str) -> int: ...
 
     @abstractmethod

@@ -465,7 +465,7 @@ def test_agent_gets_todo_id_from_notification_without_a_browser_cookie(
     client: TestClient,
     notification_service: MagicMock,
 ) -> None:
-    notification_service.get_detail.return_value = _notification_detail(
+    notification_service.get_todo_notification.return_value = _notification_detail(
         biz_type=WorkOrderBizType.TODO
     )
 
@@ -480,7 +480,7 @@ def test_agent_gets_todo_id_from_notification_without_a_browser_cookie(
         "is_read": False,
         "read_at": None,
     }
-    kwargs = notification_service.get_detail.call_args.kwargs
+    kwargs = notification_service.get_todo_notification.call_args.kwargs
     assert kwargs == {"notification_id": 21, "actor_id": _USER_ID}
 
 
@@ -488,7 +488,7 @@ def test_agent_todo_resolution_rejects_non_todo_notifications(
     client: TestClient,
     notification_service: MagicMock,
 ) -> None:
-    notification_service.get_detail.return_value = _notification_detail(
+    notification_service.get_todo_notification.return_value = _notification_detail(
         biz_type=WorkOrderBizType.BBS
     )
 
@@ -555,7 +555,7 @@ def test_agent_todo_resolution_requires_a_verified_user_principal(
     )
 
     assert response.status_code == 401
-    notification_service.get_detail.assert_not_called()
+    notification_service.get_todo_notification.assert_not_called()
 
 
 _LIST_PATH = "/api/v1/work-orders/todos/{todo_id}/notifications"

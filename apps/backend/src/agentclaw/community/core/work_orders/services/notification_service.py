@@ -116,6 +116,17 @@ class WorkOrderNotificationService(WorkOrderNotificationServiceProtocol):
             raise WorkOrderNotificationNotFoundError("notification not found")
         return result
 
+    def get_todo_notification(self, *, notification_id: int, actor_id: str):
+        result = self._repository.get_notification(
+            notification_id=notification_id,
+            recipient_user_id=actor_id,
+            env=get_current_env(),
+            mark_read=False,
+        )
+        if result is None:
+            raise WorkOrderNotificationNotFoundError("notification not found")
+        return result
+
     def unread_count(self, *, actor_id: str) -> int:
         return self._repository.count_unread(
             recipient_user_id=actor_id, env=get_current_env()
