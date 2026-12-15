@@ -75,6 +75,8 @@ apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/tests/test_cla
   },
   "trace_turns": {
     "t_567a0cc843c55c": 20,
-    "t_633e436f7d54c1": 20
+    "t_633e436f7d54c1": 20,
+    "t_ed0acb6bc7e128": 20,
+    "t_f04808af61994b": 20
   }
 }
