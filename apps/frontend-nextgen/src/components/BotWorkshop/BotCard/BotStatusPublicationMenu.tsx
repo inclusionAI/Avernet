@@ -59,11 +59,16 @@ export function BotStatusPublicationMenu({
       (item.internalStatus === 'failed' && item.version >= 1),
   );
   // 发布流部署中(草稿→试运行 VALIDATE_PUB / 试运行→正式运行 ONLINE_PUB)、试运行(prestable)
-  // 或已正式运行的 service bot 展示「查看发布单」。升级草稿的部署(BUILDING/BUILT)不展示——
+  // 已正式运行的 service bot 展示「查看发布单」。失败生命周期同样展示(须菜单加载到
+  // internalStatus=failed 的目标发布单)——失败设备明细、设备级重试与失败回滚都宿主在该
+  // 弹窗里(service-bot-retry-failed-devices)。升级草稿的部署(BUILDING/BUILT)不展示——
   // 那是草稿实例构建,没有发布单,按原行为 disable。
   const showViewPublishProgress =
     bot.serviceMode === 'service' &&
-    (isPublishDeploying(bot) || bot.lifecycle === 'running' || bot.lifecycle === 'prestable') &&
+    (isPublishDeploying(bot) ||
+      bot.lifecycle === 'running' ||
+      bot.lifecycle === 'prestable' ||
+      (bot.lifecycle === 'failed' && menu.items[0]?.internalStatus === 'failed')) &&
     Boolean(onViewPublishProgress) &&
     !menu.loading;
   const targetPublicationId = menu.items[0]?.publicationId;
@@ -109,6 +114,12 @@ export function BotStatusPublicationMenu({
           }}
           onClick={(event) => event.stopPropagation()}
         >
+          {/* 失败原因置顶（service-bot-retry-failed-devices 验收反馈 2026-12-14）：失败行的
+              deployment.errorMessage 先于「查看发布单」与动作列表露出，用户打开菜单第一眼
+              即见失败原因，不随动作列表下沉。 */}
+          {menu.items[0]?.deployment?.status === 'failed' && menu.items[0].deployment?.errorMessage ? (
+            <p className="m-0 px-2 py-2 text-xs text-destructive">{menu.items[0].deployment?.errorMessage}</p>
+          ) : null}
           {showViewPublishProgress && targetPublicationId ? (
             <Button
               variant="ghost"
@@ -146,9 +157,8 @@ export function BotStatusPublicationMenu({
           ) : (
             actionable.map((item) => (
               <div key={item.cardId} className="py-1">
-                {item.deployment?.errorMessage ? (
-                  <p className="m-0 px-2 py-1 text-xs text-destructive">{item.deployment.errorMessage}</p>
-                ) : null}
+                {/* deployment.errorMessage 已置顶统一渲染（见 PopoverContent 首块），
+                    此处不再重复，避免同一原因在菜单里出现两遍。 */}
                 {item.approval?.required ? (
                   <p className="m-0 px-2 py-1 text-xs text-muted-foreground">
                     审批状态：{item.approval.status || '等待提交'}
