@@ -26,6 +26,7 @@ from collections.abc import Awaitable, Callable, Generator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from secbaas.community.core.repository.bot_run import (
     TERMINAL_STATUSES,
@@ -138,9 +139,8 @@ class BotRequestWorker(BotRunCancellation):
         self._stop_event: asyncio.Event | None = None
         self._loop_task: asyncio.Task[None] | None = None
         self._timeout_task: asyncio.Task[None] | None = None
-        # run_id -> 正在执行的 _run_one task，用于超时扫描/abort 时 cancel 本机任务
         self._running_tasks: dict[str, asyncio.Task[None]] = {}
-        self._aborting_runs: set[str] = set()
+        self._abort_locks = WeakValueDictionary()
 
     @property
     def worker_id(self) -> str:

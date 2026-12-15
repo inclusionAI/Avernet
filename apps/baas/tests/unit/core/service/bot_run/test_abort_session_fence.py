@@ -84,15 +84,18 @@ async def test_queue_abort_keeps_session_locked_until_engine_dispatch(
         abort = asyncio.create_task(worker._abort_poll_loop(record, task))
     try:
         await asyncio.wait_for(notifying.wait(), 2)
+        repeat = None
         if entrypoint == "exact":
-            await asyncio.wait_for(worker.abort_run(target), 2)
+            repeat = asyncio.create_task(worker.abort_run(target))
         elif entrypoint == "session":
-            await asyncio.wait_for(worker.abort_runs_by_session("shared", "bot"), 2)
+            repeat = asyncio.create_task(worker.abort_runs_by_session("shared", "bot"))
         await asyncio.sleep(0)  # Give any premature cancellation its turn.
         with pytest.raises(RequeuedToPendingError):
             await executor.execute(queue.get_by_run_id(successor))
         dispatched.set()
         await asyncio.wait_for(abort, 2)
+        if repeat is not None:
+            await asyncio.wait_for(repeat, 2)
         with pytest.raises(asyncio.CancelledError):
             await task
         await executor.execute(queue.get_by_run_id(successor))
@@ -145,7 +148,7 @@ async def test_dispatcher_poll_waits_for_engine_abort_before_releasing_session(
         await asyncio.wait_for(notifying.wait(), 2)
         # Force a cross-instance polling turn while the engine notifier is blocked.
         # A repeated API request must not publish completion of the first abort.
-        await service.abort_run("target")
+        repeat = asyncio.create_task(service.abort_run("target"))
         poll = asyncio.create_task(dispatcher._watch_abort("target", task))
         await asyncio.sleep(0)
         await asyncio.sleep(0)
@@ -153,6 +156,7 @@ async def test_dispatcher_poll_waits_for_engine_abort_before_releasing_session(
         assert not task.done()
         dispatched.set()
         await asyncio.wait_for(abort, 2)
+        await asyncio.wait_for(repeat, 2)
         with pytest.raises(asyncio.CancelledError):
             await task
         assert not reservation.locked()
@@ -244,9 +248,13 @@ async def test_exact_abort_retry_recovers_interrupted_signalling(
         assert repo.get_by_run_id(target).result_extra["abort_dispatched"] is True
         assert queue.is_abort_requested(target)
         assert queue.get_by_run_id(target).status == "DONE"
-        assert notifier.await_count == int(running)
+        assert notifier.await_count == int(running) * (
+            2 if failure == "mark_abort_dispatched" else 1
+        )
         await worker.abort_run(target)
-        assert notifier.await_count == int(running)
+        assert notifier.await_count == int(running) * (
+            2 if failure == "mark_abort_dispatched" else 1
+        )
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
@@ -286,7 +294,7 @@ async def test_dispatcher_abort_retry_recovers_missing_dispatch_marker(
         with pytest.raises(asyncio.CancelledError):
             await task
         assert repo.get_by_run_id("retry").result_extra["abort_dispatched"] is True
-        assert notifier.await_count == 1
+        assert notifier.await_count == 2
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)

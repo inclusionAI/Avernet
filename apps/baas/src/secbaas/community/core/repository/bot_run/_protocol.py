@@ -98,6 +98,15 @@ class BotRunRepository(Protocol):
         """
         ...
 
+    def begin_abort(self, run_id: str, reason: str) -> None:
+        """Mark ABORTED and atomically capture ownership for owner cancellation.
+
+        Store prior result RUNNING as ``abort_requires_engine`` in result_extra.
+        Terminal runs are unchanged. Engine-reported cancellation uses
+        ``update_aborted`` instead, because it needs no engine notification.
+        """
+        ...
+
     def mark_abort_dispatched(self, run_id: str) -> None:
         """Mark an ABORTED run safe for owner cancellation after engine dispatch.
 

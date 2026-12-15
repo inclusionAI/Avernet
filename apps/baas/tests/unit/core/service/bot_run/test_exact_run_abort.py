@@ -132,7 +132,7 @@ async def test_nonqueue_abort_cancels_exact_task(repo, queue, request_type, remo
 async def test_exact_abort_propagates_persistence_failure(repo, queue):
     target = _insert_with_session(repo, queue, "bot", "session")
     worker = _worker(queue, repo, _CompletingExecutor(repo))
-    repo.update_aborted = MagicMock(side_effect=RuntimeError("write failed"))
+    repo.begin_abort = MagicMock(side_effect=RuntimeError("write failed"))
     with pytest.raises(RuntimeError, match="write failed"):
         await worker.abort_run(target)
     assert queue.get_by_run_id(target).status == "PENDING"

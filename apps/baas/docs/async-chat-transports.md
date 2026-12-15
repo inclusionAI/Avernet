@@ -166,12 +166,19 @@ one-second durable-state poll both require this marker for ABORTED runs. A queue
 owner receiving an unhandled abort signal dispatches before cancelling; an owner
 seeing the marker must not dispatch again. The marker records a completed dispatch
 attempt, including best-effort failure, and does not prove engine termination.
-Persistence failures propagate to the API. A retry of an ABORTED run resumes
-unfinished marker, queue signalling and local cleanup without replaying the
-session-scoped engine notification. Concurrent exact-run abort calls on the same
-worker leave the active notification in charge until it finishes. The existing
-auto-renewing distributed lock service fences exact-run aborts across workers;
-both guards are released even when persistence fails, allowing a later retry.
+Persistence failures propagate to the API. The owner's `begin_abort` transition
+atomically records `result_extra.abort_requires_engine` from the result's prior RUNNING
+status, which is published after session serialization. Queue RUNNING means
+claimed and does not establish execution ownership. A retry without
+`abort_dispatched` repeats the engine notification only if this persisted
+ownership flag is true; an interrupted notification must finish before cleanup.
+A completed dispatch marker skips notification on subsequent retries.
+Engine-reported cancellation uses `update_aborted` without this intent flag, so
+retrying an already stopped run cannot notify a newer session execution.
+Session-level and exact-run aborts use the same per-run async fence and the
+existing auto-renewing distributed lock across workers. Local overlapping calls
+wait for the active notification before retrying cleanup. Both guards are
+released even when persistence fails, allowing a later retry.
 Repeated cancellation is safe, and late status/result writes cannot replace a
 terminal result. Pending work does not notify the engine because another run may
 currently own the same session.
