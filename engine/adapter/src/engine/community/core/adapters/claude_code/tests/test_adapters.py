@@ -37,6 +37,7 @@ from engine.community.core.mcp.models import (
     TransportType,
 )
 from engine.community.core.session.models import (
+    SessionBatchDeleteRequest,
     SessionClearRequest,
     SessionCreateRequest,
     SessionDeleteRequest,
@@ -120,6 +121,10 @@ class _FakeSessionPort:
     async def session_clear(self, key, token=None) -> dict:
         self.calls.append({"method": "session_clear", "key": key, "token": token})
         return {"success": True, "payload": {}}
+
+    async def sessions_batch_delete(self, **kwargs) -> dict:
+        self.calls.append({"method": "sessions_batch_delete", **kwargs})
+        return {"ok": True, "dryRun": kwargs.get("dry_run", True), "deleted": 0}
 
 
 def _make_raw_session(
@@ -223,6 +228,69 @@ class TestSessionAdapter:
         assert port.calls[0]["source"] == "all_but_others"
         assert port.calls[0]["user_id"] == "u1"
         assert port.calls[0]["limit"] == 10
+
+    async def test_list_forwards_fuzzy_query_only_when_present(self):
+        port = _FakeSessionPort()
+        port._sessions = [_make_raw_session(key="agent:b1:session:temp-1:user:u1")]
+        adapter = ClaudeCodeSessionAdapter(port)
+
+        await adapter.list(SessionListRequest(user_id="u1", agent_id="b1"))
+        assert port.calls[0]["q"] is None
+
+        await adapter.list(
+            SessionListRequest(user_id="u1", agent_id="b1", q="  temp ", match_mode="prefix"),
+        )
+        assert port.calls[1]["q"] == "temp"
+        assert port.calls[1]["match_mode"] == "prefix"
+
+    async def test_list_works_with_legacy_port_without_fuzzy_kwargs(self):
+        class _LegacyPort:
+            def __init__(self) -> None:
+                self.calls: list[dict[str, Any]] = []
+
+            async def sessions_list(
+                self, token=None, offset=0, limit=50, agent_id=None,
+                session_key=None, source=None, user_id=None,
+            ) -> list[dict]:
+                self.calls.append({"agent_id": agent_id})
+                return [_make_raw_session(key="agent:b1:session:s1:user:u1")]
+
+        port = _LegacyPort()
+        adapter = ClaudeCodeSessionAdapter(port)
+
+        sessions = await adapter.list(SessionListRequest(user_id="u1", agent_id="b1"))
+
+        assert [s.id for s in sessions] == ["agent:b1:session:s1:user:u1"]
+        assert port.calls == [{"agent_id": "b1"}]
+
+    async def test_batch_delete_forwards_scope_token_and_flags(self):
+        port = _FakeSessionPort()
+        adapter = ClaudeCodeSessionAdapter(port)
+
+        result = await adapter.batch_delete(
+            SessionBatchDeleteRequest(
+                user_id="u1",
+                agent_id="b1",
+                query="temp",
+                match_mode="suffix",
+                keys=["agent:b1:session:temp-1:user:u1"],
+                dry_run=False,
+                max_deletes=7,
+            ),
+            auth=_auth("tok-2"),
+        )
+
+        assert result["ok"] is True
+        call = port.calls[0]
+        assert call["method"] == "sessions_batch_delete"
+        assert call["token"] == "tok-2"
+        assert call["user_id"] == "u1"
+        assert call["agent_id"] == "b1"
+        assert call["query"] == "temp"
+        assert call["match_mode"] == "suffix"
+        assert call["keys"] == ["agent:b1:session:temp-1:user:u1"]
+        assert call["dry_run"] is False
+        assert call["max_deletes"] == 7
 
     async def test_list_forwards_session_key_to_port(self):
         port = _FakeSessionPort()

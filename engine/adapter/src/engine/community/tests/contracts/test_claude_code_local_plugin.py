@@ -383,3 +383,159 @@ async def test_local_cleanup_rejects_active_link_directory():
     with pytest.raises(ValueError):
         await plugin.skills_clean_symlinks({"directories": ["/active/retro"]})
     assert plugin._skill_links == {"/active/retro": "/source"}
+
+
+async def test_local_claude_code_fuzzy_name_list_filters_label_and_key():
+    plugin = LocalClaudeCodePluginImpl()
+    await plugin.session_create("agent:g1:session:temp-alpha:user:u1", label="Temp Alpha")
+    await plugin.session_create("agent:g1:session:other:user:u1", label="keep me")
+    await plugin.session_create("agent:g1:session:beta-temp:user:u1", label="Beta Temp")
+
+    # substring over label + key (case-insensitive)
+    keys = [s["key"] for s in await plugin.sessions_list(q="TEMP")]
+    assert keys == [
+        "agent:g1:session:temp-alpha:user:u1",
+        "agent:g1:session:beta-temp:user:u1",
+    ]
+
+    assert [s["key"] for s in await plugin.sessions_list(q="temp", match_mode="prefix")] == [
+        "agent:g1:session:temp-alpha:user:u1",
+    ]
+    assert [s["key"] for s in await plugin.sessions_list(q="temp", match_mode="suffix")] == [
+        "agent:g1:session:beta-temp:user:u1",
+    ]
+    # blank query is a no-op
+    assert len(await plugin.sessions_list(q="   ")) == 3
+
+
+async def test_local_claude_code_batch_delete_enforces_scope_and_dry_run():
+    plugin = LocalClaudeCodePluginImpl()
+    mine = "agent:g1:session:temp-mine:user:u1"
+    legacy = "user:u1:session:temp-legacy:agent:g1"
+    foreign_user = "agent:g1:session:temp-other:user:u2"
+    foreign_agent = "agent:g2:session:temp-other:user:u1"
+    short_key = "session:temp-short"
+    for key in (mine, legacy, foreign_user, foreign_agent, short_key):
+        await plugin.session_create(key, label=key)
+
+    preview = await plugin.sessions_batch_delete(
+        user_id="u1", agent_id="g1", query="temp", dry_run=True,
+    )
+    assert preview["dryRun"] is True
+    assert preview["deleted"] == 0
+    assert preview["matched"] == 2
+    assert preview["candidates"] == 2
+    assert preview["skippedOutOfScope"] == 3
+    assert preview["userId"] == "u1"
+    assert preview["agentId"] == "g1"
+    assert await plugin.sessions_list()  # nothing removed by a preview
+
+    executed = await plugin.sessions_batch_delete(
+        user_id="u1", agent_id="g1", query="temp", dry_run=False, max_deletes=1,
+    )
+    assert executed["deleted"] == 1
+    assert executed["limitReached"] is True
+    assert executed["candidates"] == 1
+    remaining = {s["key"] for s in await plugin.sessions_list()}
+    assert foreign_user in remaining
+    assert foreign_agent in remaining
+    assert short_key in remaining
+    assert len({mine, legacy} & remaining) == 1
+
+
+async def test_local_claude_code_batch_delete_skips_system_and_honours_keys():
+    plugin = LocalClaudeCodePluginImpl()
+    temp = "agent:g1:session:temp-1:user:u1"
+    keep = "agent:g1:session:keep:user:u1"
+    await plugin.session_create(temp, label="temp-1")
+    await plugin.session_create(keep, label="keep")
+    await plugin.session_create("agent:g1:main", label="temp-main")
+
+    result = await plugin.sessions_batch_delete(
+        user_id="u1",
+        agent_id="g1",
+        query="temp",
+        keys=[temp, keep],
+        dry_run=False,
+    )
+    assert result["matched"] == 1
+    assert result["deleted"] == 1
+    assert result["skippedOutOfScope"] == 1  # the system session key has no user
+    remaining = {s["key"] for s in await plugin.sessions_list()}
+    assert temp not in remaining
+    assert keep in remaining
+    assert "agent:g1:main" in remaining
+
+
+async def test_local_claude_code_batch_delete_rejects_invalid_arguments():
+    plugin = LocalClaudeCodePluginImpl()
+
+    with pytest.raises(ValueError, match="user_id and agent_id are required"):
+        await plugin.sessions_batch_delete(user_id="", agent_id="g1", query="temp")
+
+    with pytest.raises(ValueError, match="dry_run must be a boolean"):
+        await plugin.sessions_batch_delete(
+            user_id="u1", agent_id="g1", query="temp", dry_run="false",  # type: ignore[arg-type]
+        )
+
+
+async def test_local_claude_code_fuzzy_list_ignores_non_string_labels():
+    plugin = LocalClaudeCodePluginImpl()
+    await plugin.session_create("agent:g1:session:x1:user:u1", label=123)  # type: ignore[arg-type]
+
+    # Non-string labels never match, but the key is still searched.
+    assert await plugin.sessions_list(q="temp") == []
+    assert [s["key"] for s in await plugin.sessions_list(q="x1")] == [
+        "agent:g1:session:x1:user:u1",
+    ]
+
+
+async def test_local_claude_code_batch_delete_supports_all_match_modes():
+    plugin = LocalClaudeCodePluginImpl()
+    await plugin.session_create("agent:g1:session:temp-alpha:user:u1", label="Temp Alpha")
+    await plugin.session_create("agent:g1:session:beta-temp:user:u1", label="Beta Temp")
+    await plugin.session_create("agent:g1:session:unrelated:user:u1", label="Unrelated")
+
+    async def matched(mode: str, q: str) -> int:
+        return (
+            await plugin.sessions_batch_delete(
+                user_id="u1", agent_id="g1", query=q, match_mode=mode, dry_run=True,
+            )
+        )["matched"]
+
+    assert await matched("prefix", "temp") == 1
+    assert await matched("suffix", "temp") == 1
+    assert await matched("substring", "temp") == 2
+
+
+async def test_local_claude_code_batch_delete_skips_in_scope_non_matches():
+    plugin = LocalClaudeCodePluginImpl()
+    await plugin.session_create("agent:g1:session:keep:user:u1", label="keep")
+
+    result = await plugin.sessions_batch_delete(
+        user_id="u1", agent_id="g1", query="no-such-name", dry_run=False,
+    )
+
+    assert result["matched"] == 0
+    assert result["deleted"] == 0
+    assert [s["key"] for s in await plugin.sessions_list()] == [
+        "agent:g1:session:keep:user:u1",
+    ]
+
+
+async def test_local_claude_code_batch_delete_intersects_keys_with_query():
+    plugin = LocalClaudeCodePluginImpl()
+    first = "agent:g1:session:temp-1:user:u1"
+    second = "agent:g1:session:temp-2:user:u1"
+    await plugin.session_create(first, label="temp-1")
+    await plugin.session_create(second, label="temp-2")
+
+    result = await plugin.sessions_batch_delete(
+        user_id="u1", agent_id="g1", query="temp", keys=[first], dry_run=False,
+    )
+
+    assert result["matched"] == 1
+    assert result["deleted"] == 1
+    remaining = {s["key"] for s in await plugin.sessions_list()}
+    assert first not in remaining
+    assert second in remaining

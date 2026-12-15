@@ -171,3 +171,96 @@ async def test_fuzzy_search_tolerates_sessions_without_the_attribute(monkeypatch
 
     assert response.status_code == 200
     assert "has_active_run" not in response.json()["data"][0]
+
+
+class _NoBatchApi:
+    """Engine that does not implement bulk cleanup at all."""
+
+
+class _NonDictApi:
+    async def batch_delete(self, request):
+        return ["not", "a", "dict"]
+
+
+class _HttpErrorApi:
+    async def batch_delete(self, request):
+        from fastapi import HTTPException
+
+        raise HTTPException(status_code=409, detail="conflict from engine")
+
+
+class _RaisingApi:
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    async def batch_delete(self, request):
+        raise self.exc
+
+
+async def test_engine_without_batch_delete_returns_501(monkeypatch):
+    app = _app(_NoBatchApi(), monkeypatch)
+
+    response = await _post(app, _valid_body())
+
+    assert response.status_code == 501
+    assert response.json()["detail"] == "Session engine does not support bulk cleanup"
+
+
+async def test_non_dict_result_returns_501(monkeypatch):
+    app = _app(_NonDictApi(), monkeypatch)
+
+    response = await _post(app, _valid_body())
+
+    assert response.status_code == 501
+
+
+async def test_missing_criteria_returns_400(monkeypatch):
+    app = _app(_FakeSessionApi(), monkeypatch)
+
+    response = await _post(
+        app,
+        {"user_id": "user-1", "agent_id": "agent-1", "dry_run": True},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "query or keys is required for batch delete"
+
+
+@pytest.mark.parametrize("max_deletes", [0, -1, 1001])
+async def test_out_of_range_max_deletes_returns_400(monkeypatch, max_deletes):
+    api = _FakeSessionApi()
+    app = _app(api, monkeypatch)
+
+    response = await _post(app, _valid_body(max_deletes=max_deletes))
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "max_deletes must be between 1 and 1000"
+    assert api.requests == []
+
+
+@pytest.mark.parametrize("exc", [ConnectionError("down"), TimeoutError("slow")])
+async def test_gateway_unavailable_returns_503(monkeypatch, exc):
+    app = _app(_RaisingApi(exc), monkeypatch)
+
+    response = await _post(app, _valid_body())
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Session gateway unavailable"
+
+
+async def test_unexpected_engine_error_returns_500(monkeypatch):
+    app = _app(_RaisingApi(RuntimeError("boom")), monkeypatch)
+
+    response = await _post(app, _valid_body())
+
+    assert response.status_code == 500
+    assert "boom" in response.json()["detail"]
+
+
+async def test_engine_http_exception_is_passed_through(monkeypatch):
+    app = _app(_HttpErrorApi(), monkeypatch)
+
+    response = await _post(app, _valid_body())
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "conflict from engine"
