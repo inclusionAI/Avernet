@@ -15,7 +15,6 @@ import type { BotRuntime, BotTargetResolver, BotSessionTrajectoryReader } from "
 import { SessionRecoveryTaskService } from "./task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "./agent-service.js";
 import { guardTicketWrite } from "../../../repositories/repair/ticket-write-guard.js";
-import { createRepairRouter } from "../../../routes/repair-v2.js";
 import { stoppedWriteReconciler } from "../repair-v2/stopped-write.js";
 import { resolveRepair, type RepairSessionLookup } from "../repair-v2/intake.js";
 import { MonitoringRepository } from "../../../repositories/monitoring-repository.js";
@@ -33,7 +32,7 @@ export const SESSION_RECOVERY_MAINTENANCE_INTERVAL_MS = 120_000;
 export function createSessionRecoveryRuntime(options: {
   db: IDatabase; repo: EvolveRepository; runtime: BotRuntime; targets: BotTargetResolver; ais: AisExecutor;
   publicBaseUrl: string; snapshotId: number; artifactStore: RecoveryArtifactStore;
-  repair?: { principal: Parameters<typeof createRepairRouter>[0]["principal"]; lookup: RepairSessionLookup };
+  repair?: { lookup: RepairSessionLookup };
   notificationSender?: RecoveryNotificationSender | null; logs?: AgentLogTool; runtimeTool?: AgentRuntimeTool;
   bcsSessionLookup?: import("./bcs-session.js").BcsSessionLookup;
   resolveSessionUrl?: ConstructorParameters<typeof SessionRecoveryNotifier>[5];
@@ -111,10 +110,10 @@ export function createSessionRecoveryRuntime(options: {
   };
   return { service: tasks, tasks, agent, maintenance,
     ...(repair && { reconcileStoppedWrite: stoppedWriteReconciler(options.db, controlPlaneEnvironment, options.targets, tasks),
-      repairRouter: createRepairRouter({ principal: repair.principal, plane: controlPlaneEnvironment, publicBaseUrl: options.publicBaseUrl,
+      repair: { plane: controlPlaneEnvironment, publicBaseUrl: options.publicBaseUrl,
         find: id => store.find(id), submit: async (input, signal) => {
           const { request, fingerprint } = await resolveRepair(input, options.targets, monitoring, repair.lookup);
           return tasks.submitTicket(request, signal, fingerprint);
-        } }) }),
+        } } }),
     dispose: () => tasks.dispose() };
 }

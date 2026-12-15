@@ -26,7 +26,7 @@ function text(input: unknown, field: string, limit: number) {
   return input.trim();
 }
 
-export function parseRepair(raw: unknown, plane: string, caller: string) {
+export function parseRepair(raw: unknown, plane: string) {
   const body = record(raw, ["event_id", "target", "description", "diagnosis", "fault_at_ms", "trace_id", "session_id"]);
   const target = record(body.target, ["bot_id", "entity_id", "env", "runtime_identity"]);
   const eventId = text(body.event_id, "event_id", 128);
@@ -47,7 +47,7 @@ export function parseRepair(raw: unknown, plane: string, caller: string) {
   const digest = (values: unknown[]) => createHash("sha256").update(JSON.stringify(values)).digest("hex");
   const inputDigest = digest([logical, description, diagnosis, traceId, sessionId, faultAt]);
   const key = "rv2-" + digest([plane, eventId]);
-  return { eventId, caller, logical, traceId, sessionId, faultAt, key, inputDigest,
+  return { eventId, logical, traceId, sessionId, faultAt, key, inputDigest,
     description: redactPersistableText(description, 4000), diagnosis: diagnosis && redactPersistableText(diagnosis, 2000) };
 }
 
@@ -90,7 +90,7 @@ export async function resolveRepair(input: ReturnType<typeof parseRepair>, targe
     target: { bot_id: botId, entity_id: ownerId, env: environment, engine, runtime_identity: identity },
     session_key: session?.sessionKey, session_id: session?.sessionId, trace_id: traceId,
     fault_at_ms: input.faultAt ?? incident?.faultAt, execution_level: "approval" }, { allowMissingSession: true });
-  const resolved: TicketRequest = { ...request, ticket: { ticketId: eventId, caller: input.caller, inputDigest, description, diagnosis,
+  const resolved: TicketRequest = { ...request, ticket: { ticketId: eventId, inputDigest, description, diagnosis,
     diagnosisEventId: eventId } };
   return { request: resolved, fingerprint: recoveryTargetFingerprint(live) };
 }
