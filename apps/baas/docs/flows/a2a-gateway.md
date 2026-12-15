@@ -32,8 +32,8 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
 ## Outbound worker flow
 
 1. `A2aRunExecutor` reloads the queued run and emits `A2A_STATUS=WORKING`.
-2. `BotWssA2aTargetResolver` reuses the bot binding, engine adapter, and WSS
-   connection resolver to derive a downstream `A2aTarget`.
+2. `BotHttpA2aTargetResolver` reuses the bot binding and
+   `DefaultBotHttpConnInfoDispatcher` to derive the downstream A2A agent root.
 3. `A2aGatewayService` asks the selected `A2aGatewayPlugin` for an
    `A2aRemoteClient`.
 4. The selected plugin sends the task and returns a text projection; the
@@ -52,7 +52,7 @@ update through its task store.
 
 - Plugin API: `src/secbaas/community/spi/a2a/_protocols.py`
 - Domain services: `src/secbaas/community/core/service/a2a/`
-- Service assembly: `src/secbaas/community/bootstrap/_a2a_services.py`
+- Service assembly: `src/secbaas/community/bootstrap/_core_services.py`
 - Enterprise SDK plugin (OCB): `apps/baas/src/secbaas/enterprise/plugins/a2a/`
 - Community tests: `tests/unit/plugins/a2a/`,
   `tests/unit/bootstrap/test_a2a_assembly.py`

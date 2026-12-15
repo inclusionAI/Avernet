@@ -12,7 +12,7 @@ from secbaas.community.core.service.a2a import (
     A2aRunDispatcher,
     A2aRunExecutor,
     A2aTaskEngine,
-    BotWssA2aTargetResolver,
+    BotHttpA2aTargetResolver,
     RequestExecutorRouter,
 )
 from secbaas.community.core.service.api_gateway import (
@@ -789,10 +789,9 @@ class CoreServiceContainer(containers.DeclarativeContainer):
     # ── Generic A2A gateway providers ──────────────────────────────────────
 
     a2a_target_resolver = providers.Singleton(
-        BotWssA2aTargetResolver,
+        BotHttpA2aTargetResolver,
         binding_resolver=bot_binding_resolver,
-        wss_resolver=bot_wss_dispatcher,
-        engine_adapter_registry=engine_adapter_registry,
+        http_resolver=bot_http_conn_info_dispatcher,
         config=baas_bot_service_config,
     )
 

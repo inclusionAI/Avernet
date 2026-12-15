@@ -68,7 +68,7 @@ the externally reachable service root, not an `/a2a`-suffixed URL.
 - Plugin API: `src/secbaas/community/spi/a2a/_protocols.py`
 - Community stub: `src/secbaas/community/plugins/a2a/stub.py`
 - Plugin selector: `src/secbaas/community/bootstrap/plugins/_plugin_core.py`
-- Service assembly: `src/secbaas/community/bootstrap/_a2a_services.py`
+- Service assembly: `src/secbaas/community/bootstrap/_core_services.py`
 - enterprise: `src/secbaas/enterprise/plugins/a2a/`
 - enterprise: `src/secbaas/enterprise/bootstrap/_register.py`
 - Unit tests: `tests/unit/plugins/a2a/test_stub_plugin.py`,
