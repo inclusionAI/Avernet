@@ -1,0 +1,39 @@
+apps/backend/tests/corp/plugins/prod/test_bounded_mcp_transport.py
+  s_b7f94a3bd241d6::t_f73a5d05618aae 3,123,157,208
+  s_b7f94a3bd241d6::t_147ef3f8728364 1,4-16,18-35,37-38,40-53,55-58,60-73,75-77,79,86-90
+  s_b7f94a3bd241d6::t_9a3c23941991d8 2,17,36,39,54,59,74,78,80-85,95,104,109,111-114,125,130,137-141,143-146,150,159,173-175,180,192,210,212,222,225,233,253,258-262,266,269,275-277
+  s_b7f94a3bd241d6::t_075421ddfc4939 203-207,209,211,213-221,223-224,226-232,234-242
+  s_b7f94a3bd241d6::t_a205a40eca24bd 243-252,254-257,263-265,267-268,270-274,278-285
+  s_b7f94a3bd241d6::t_32891c4b0b7553 91-94,96-103,105-108,110,115-122,124,126-129,131-136,142,147-149
+  s_b7f94a3bd241d6::t_d9939dcc58f79f 151-156,158,160-172,176-179,181-191,193-202
+apps/backend/src/agentclaw/corp/plugins/prod/bounded_mcp_transport.py
+  s_b7f94a3bd241d6::t_63b19d8f647c42 95
+  s_b7f94a3bd241d6::t_c138d1abfc6c76 1-6,8-17,19-21,34-52,56-94,97,101-118
+  s_b7f94a3bd241d6::t_9a3c23941991d8 7,22-33,53-55,96,98-100
+  s_b7f94a3bd241d6::t_f73a5d05618aae 18
+apps/backend/tests/corp/plugins/prod/test_mcp_server_permission.py
+  s_b7f94a3bd241d6::t_9a3c23941991d8 22-25,34-44,52-54,77-80,85-88,101-106
+  s_b7f94a3bd241d6::t_5ddc0164a8c7bd 19-20,28-31,47-48,57-58,65,74-75,91-92
+  s_b7f94a3bd241d6::t_f73a5d05618aae 3,7
+  s_b7f94a3bd241d6::t_03cec92953c7a4 97-100,107-109
+  s_b7f94a3bd241d6::t_685e47f8be8321 32-33
+apps/backend/src/agentclaw/corp/plugins/prod/mcp_auth.py
+  s_b7f94a3bd241d6::t_9a3c23941991d8 115-117
+  s_b7f94a3bd241d6::t_65ad10fae3607e 111-114,118-135,142,335,338,351,354
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d7b9497c4636f84625e2ea11db3563fd2286c4ca",
+  "prompts": {},
+  "sessions": {
+    "s_b7f94a3bd241d6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bc8-03e3-7f13-8458-ae13b209eb0e",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

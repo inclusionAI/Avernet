@@ -1,0 +1,14 @@
+docs/design/bcs-mcp-direct-assign/plan.md
+  h_10f6235a5d078a 277
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3761b9356d20685029460e90c91d9e0cb0b98a19",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

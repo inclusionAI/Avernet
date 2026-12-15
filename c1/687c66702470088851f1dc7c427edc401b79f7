@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_e23b1aff6b7ee5::t_46168f59bd5e6f 641-650
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_e23b1aff6b7ee5::t_81ede2d42c4fc0 647-656
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c1687c66702470088851f1dc7c427edc401b79f7",
+  "prompts": {},
+  "sessions": {
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "glink/Kimi-K3.1-Pro:glink_domestic"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  }
+}

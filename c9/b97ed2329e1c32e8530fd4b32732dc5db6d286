@@ -1,0 +1,53 @@
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_support/mod.rs
+  s_5acef21790c935::t_8592512f73e71d 201-203
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/stream_io_probe.rs
+  s_5acef21790c935::t_b1d367765d4d0d 54,186-189,196-201,221
+  s_5acef21790c935::t_5b8f2649a66fd9 207-220
+apps/bcs/crates/services/bcs-dist-worker/src/processor_runtime.rs
+  s_5acef21790c935::t_8592512f73e71d 143-158
+  s_5acef21790c935::t_bc3f203024bbf7 5
+apps/bcs/crates/services/bcs-dist-worker/tests/processor_support/feed.rs
+  s_5acef21790c935::t_8592512f73e71d 25-32
+apps/bcs/crates/services/bcs-dist-store/src/inbox/consumer.rs
+  s_5acef21790c935::t_32b42eb91c42f9 271-274,283-294,682-683
+  s_5acef21790c935::t_8592512f73e71d 270,275-282,295-299,303,306,311-313,316-348,365-374,376-380,382,684-685
+  s_5acef21790c935::t_f288fb74d2e271 314-315,364,381
+apps/bcs/crates/services/bcs-dist-worker/src/runtime.rs
+  s_5acef21790c935::t_8592512f73e71d 569-573,585-600,611
+apps/bcs/crates/services/bcs-dist-worker/src/processor/drive.rs
+  s_5acef21790c935::t_8592512f73e71d 53-54,64,98-101,166-177,251-268
+  s_5acef21790c935::t_e4413518ee9a41 55-57
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/session.rs
+  s_5acef21790c935::t_8592512f73e71d 298-300
+apps/bcs/crates/services/bcs-dist-store/src/coordination/session.rs
+  s_5acef21790c935::t_8592512f73e71d 298-299,301-306
+  s_5acef21790c935::t_3e0685af8d00ac 2,297,300
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/inbox.rs
+  s_5acef21790c935::t_8592512f73e71d 126-132
+apps/bcs/crates/services/bcs-dist-store/tests/inbox_reader.rs
+  s_5acef21790c935::t_b1d367765d4d0d 259-282
+  s_5acef21790c935::t_70f173ed3c3557 258
+apps/bcs/crates/services/bcs-dist-store/tests/coordination.rs
+  s_5acef21790c935::t_e9ab081236a96e 173-192
+  s_5acef21790c935::t_ccdd1af2458192 172
+apps/bcs/crates/services/bcs-dist-worker/src/rebuilding_feed.rs
+  s_5acef21790c935::t_8592512f73e71d 31-37
+apps/bcs/crates/services/bcs-dist-store/src/inbox/README.md
+  s_5acef21790c935::t_9bd7ce9fc1be8c 120-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c9b97ed2329e1c32e8530fd4b32732dc5db6d286",
+  "prompts": {},
+  "sessions": {
+    "s_5acef21790c935": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22d41-7dc0-7da2-9188-cd5935391447",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

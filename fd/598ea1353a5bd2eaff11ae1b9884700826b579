@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/adapters/http/evolution_publisher.py
+  s_7aff2db6fe4e83::t_814315bcf51c53 66-67
+apps/backend/tests/community/factories/evolution_release.py
+  s_7aff2db6fe4e83::t_48bb7670ea243f 5,17,21
+apps/evolution/tests/contracts/test_arca_host.py
+  s_7aff2db6fe4e83::t_4e6490aaa70299 6,40,49,134
+apps/evolution/tests/contracts/test_image_strategy.py
+  s_7aff2db6fe4e83::t_a8d7098585ff98 87-88,91,93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd598ea1353a5bd2eaff11ae1b9884700826b579",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

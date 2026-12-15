@@ -1,0 +1,23 @@
+apps/bcs-internal/Cargo.lock
+  s_5b44cec08841c4::t_a50346e37aa15d 756,780
+apps/bcs-internal/docs/sofa-tracer.md
+  s_5b44cec08841c4::t_0863dca065d521 462-476
+submodules/avernet
+  s_5b44cec08841c4::t_8c79f86998baf5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "7e9141e11da5cf436781e0aede90b76898e17c43",
+  "prompts": {},
+  "sessions": {
+    "s_5b44cec08841c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bc3-1a1a-7d92-9cc9-503e72584124",
+        "model": "GLM-5.3"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+apps/frontend-nextgen/test/services/workspace/botSkillService.test.ts
+  s_a8df2c256cb1c9::t_0591321cc0253b 56-57
+apps/frontend-nextgen/src/services/backendApi/bots/botSkillController.ts
+  s_a8df2c256cb1c9::t_0591321cc0253b 1,37-41,45
+apps/frontend-nextgen/test/services/workspace/botSkillService.notifications.test.ts
+  s_a8df2c256cb1c9::t_0591321cc0253b 1-51
+apps/frontend-nextgen/src/services/workspace/botSkillService.ts
+  s_a8df2c256cb1c9::t_0591321cc0253b 2,68,76,110-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "46cfb0cd9c74499117d573e8e61c79a9edc521ad",
+  "prompts": {},
+  "sessions": {
+    "s_a8df2c256cb1c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23617-8107-7523-91a0-b2a02a14c82b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

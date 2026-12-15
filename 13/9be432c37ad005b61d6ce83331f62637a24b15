@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 19
+apps/evolverun/clawweb/public/modules/workflow/docs/http-callback-notifications.md
+  h_bb3ca6fb13c5df 1-88
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/http-callback-configs.test.ts
+  h_bb3ca6fb13c5df 1-152
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflows.ts
+  h_bb3ca6fb13c5df 896
+apps/evolverun/clawweb/public/modules/workflow/web/components/HttpCallbackPanel.tsx
+  h_bb3ca6fb13c5df 13,278,417
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/HttpCallbackPanel.test.tsx
+  h_bb3ca6fb13c5df 1-184
+apps/evolverun/clawweb/public/shared/web/types-workflow-support.ts
+  h_bb3ca6fb13c5df 461
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "139be432c37ad005b61d6ce83331f62637a24b15",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

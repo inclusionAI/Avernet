@@ -1,0 +1,17 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  h_109ba21d0fda5e 6,10,15,18,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "794b775f494cbbcca1c7f61c965d85839099bc9a",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c9822ff806e2b5": 1
+  }
+}

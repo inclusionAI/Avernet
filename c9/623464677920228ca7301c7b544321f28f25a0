@@ -1,0 +1,26 @@
+apps/baas/scripts/lib/app-lifecycle.sh
+  h_8cf115709f234f 47,49
+apps/baas/scripts/lib/test-stages.sh
+  h_8cf115709f234f 121
+apps/backend/scripts/ci_mobile_contract.sh
+  h_8cf115709f234f 44-45,51-54
+apps/gateway/src/gateway/enterprise/plugins/rate_limiter/tbase/_plugin.py
+  h_8cf115709f234f 222-224
+apps/gateway/tests/unit/plugins/rate_limiter/tbase/test_tbase_rate_limiter.py
+  h_8cf115709f234f 89,372
+apps/gateway/tests/unit/scripts/test_bcn_trace_id.py
+  h_8cf115709f234f 8,12-16
+simulator/scripts/bcs-e2e-run.sh
+  h_8cf115709f234f 177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c9623464677920228ca7301c7b544321f28f25a0",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

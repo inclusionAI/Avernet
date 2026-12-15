@@ -1,0 +1,35 @@
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/source.ts
+  s_d7ab770ee6918c::t_21d387161f06e7 41
+  s_d7ab770ee6918c::t_94048a3edb1365 32-34,37-40,42,140-142
+apps/evolverun/clawweb/public/modules/workflow/docs/run-recovery.md
+  s_d7ab770ee6918c::t_5da5cc7730f7af 166-211,442-445,449-452
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/run-recovery-native-evidence.test.ts
+  s_d7ab770ee6918c::t_d591bb08d2ed8a 1-60,63-74,77,79-228,231-235,237-240,244-267,269-270,313-314
+  s_d7ab770ee6918c::t_21d387161f06e7 61-62,75-76,78,229-230,236,241-243,268,271-312
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-action.ts
+  s_d7ab770ee6918c::t_21d387161f06e7 304
+  s_d7ab770ee6918c::t_dc67dc21d1c5cb 60,67,69-72,86-87,139-144,154-155,167
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/direct.ts
+  s_d7ab770ee6918c::t_cf0d1e8d782db4 48,56-60,63-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0607b75b40a501a5b5ec636439797a3451d4fbb5",
+  "prompts": {},
+  "sessions": {
+    "s_d7ab770ee6918c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26447-429c-71f2-a6fe-16fe3cb9eb3f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_21d387161f06e7": 3,
+    "t_5da5cc7730f7af": 3,
+    "t_d591bb08d2ed8a": 2
+  }
+}

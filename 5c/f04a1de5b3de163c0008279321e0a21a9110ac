@@ -1,0 +1,65 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/scheduler.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-41
+apps/backend/tests/community/repository/task/context_collab/product_relational/conftest.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 4,6,9,11,14-18,26-30,35-40,50-76,170-204
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_long_running_budgets.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1,3,45,49-51,71-89,95-98,105,112,115,117-118,121,123,127-129,134,139
+apps/backend/README.md
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 130
+apps/backend/tests/community/architecture/test_module_boundaries.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 118
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_interaction_activity.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 14
+apps/backend/specs/2026-12-04-context-collab-g2-harness/spec.md
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-86
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/__init__.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/policy.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-89
+apps/backend/tests/community/architecture/test_context_collab_harness_boundaries.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-58
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 15-16,19-22
+apps/backend/tests/community/core/task/context_collab/test_harness_policy.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-154
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_collet_harness.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 5,15,19-22,25-26,31-32,45-51,182,184,593
+apps/backend/specs/README.md
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 15-16
+apps/backend/src/agentclaw/community/di/modules/task/collet_harness.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 5,8,11-13
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/service.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-210
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 18-23
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/contracts.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-86
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/README.md
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-24
+apps/backend/tests/community/repository/task/context_collab/collet_harness_support.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-109
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-411
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/collet_harness.py
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1,8,12-14,16,22,24,109,113-114,125-127,190-197,201-208,211-214,218-220,250-269,277-286,303-310
+apps/backend/src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md
+  s_7aff2db6fe4e83::t_c8f4b3ba9c9c3b 1-240
+apps/backend/docs/arch/generated/dependents.md
+  s_7aff2db6fe4e83::t_391124889347f0 388
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5cf04a1de5b3de163c0008279321e0a21a9110ac",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

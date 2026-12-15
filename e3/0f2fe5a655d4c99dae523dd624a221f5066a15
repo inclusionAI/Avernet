@@ -1,0 +1,34 @@
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  s_405f6041118eb1::t_c26d29faa04313 17,121-158
+  s_405f6041118eb1::t_991efb1b77bc64 159
+apps/bcs-internal/scripts/fetch-bcn-oneid-sdk.sh
+  s_405f6041118eb1::t_2f7027faa2bdad 14-15
+  s_405f6041118eb1::t_ca85df3da924ee 1-13,16-31
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/CONTEXT.md
+  s_405f6041118eb1::t_200ca664960146 44-52
+apps/agentclawscs/docker/bcn/Dockerfile.oneid-sdk
+  s_405f6041118eb1::t_2f7027faa2bdad 5-6
+  s_405f6041118eb1::t_ca85df3da924ee 1-4
+.aci/bcn/bcn-oneid-sdk-build.aci.yml
+  s_405f6041118eb1::t_ca85df3da924ee 1-35,38,41-66
+  s_405f6041118eb1::t_2f7027faa2bdad 36-37,39-40,67-68
+apps/bcs-internal/.aci/bcs-pre-deploy.aci.yml
+  s_405f6041118eb1::t_200ca664960146 9,56-65,68-69,108-113,151-155,158
+  s_405f6041118eb1::t_2f7027faa2bdad 66-67,156-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e30f2fe5a655d4c99dae523dd624a221f5066a15",
+  "prompts": {},
+  "sessions": {
+    "s_405f6041118eb1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e4a4-3df3-7910-8f9f-0ef7f4920a3e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

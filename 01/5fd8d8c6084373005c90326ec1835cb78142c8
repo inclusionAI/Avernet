@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  s_a6cf0b4901b3a8::t_153e16b4a82d3f 11-12,18,26,28,30-32
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/insight-management-mount.test.ts
+  s_a6cf0b4901b3a8::t_f3e335b6e7e16f 12,15,18,61-95
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/insight-management-mount.ts
+  s_a6cf0b4901b3a8::t_153e16b4a82d3f 5,8-17
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_a6cf0b4901b3a8::t_153e16b4a82d3f 147,753-754,763,770,773
+  s_a6cf0b4901b3a8::t_f3e335b6e7e16f 37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "015fd8d8c6084373005c90326ec1835cb78142c8",
+  "prompts": {},
+  "sessions": {
+    "s_a6cf0b4901b3a8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a211d3-b312-7363-b8f8-a812788340a7",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
