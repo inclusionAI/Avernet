@@ -51,6 +51,7 @@ from agentclaw.community.core.resources.dependencies.resource import (
 )
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from agentclaw.community.api.channel_service import ChannelServiceProtocol
+from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
@@ -647,19 +648,27 @@ async def delete_resource(
     logger.info(f"[resources.delete_resource] user_id={effective_user_id}, resource_id={resource_id}")
 
     eid, ebid, eeng, eetype = _get_path_params(ctx, entity_id, entity_type, bot_id, engine_type, bot_repo=bot_repo)
+    try:
+        storage = await resolve_legacy_storage(
+            ebid, eid, bot_repo, resolver, device_fs_dispatcher, require_binding=True
+        )
+    except DeviceNotBoundError as exc:
+        # A mismatched workspace can also lack a binding. Preserve its 404.
+        storage = exc
+
     legacy_svc = get_legacy_resource_service(resource_repo, bot_repo, path_factory=path_factory, entity_id=eid, bot_id=ebid, engine_type=eeng, entity_type=eetype)
     resource = legacy_svc.get_resource(resource_id)
     if not resource:
         raise HTTPException(status_code=404, detail="Resource not found")
+    if isinstance(storage, DeviceNotBoundError):
+        raise storage
+    device_provider, sandbox_id, device_fs = storage
 
     is_yuque_link = (
         hasattr(resource, "is_link") and resource.is_link
         and hasattr(resource, "link_type") and resource.link_type == "yuque"
     )
 
-    device_provider, sandbox_id, device_fs = await resolve_legacy_storage(
-        ebid, eid, bot_repo, resolver, device_fs_dispatcher, require_binding=True
-    )
     success = legacy_svc.delete_resource(
         resource_id,
         device_provider=device_provider,
