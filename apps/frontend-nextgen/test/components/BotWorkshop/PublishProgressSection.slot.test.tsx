@@ -3,6 +3,8 @@
  * PublishProgressSection 插槽门控（service-bot-retry-failed-devices 回归锁）：
  * rollbackSlot 承载 重试失败设备/失败回滚（FAILED 终态）与 成功回滚/重新发布（SUCCESS 终态），
  * 中间态一律不渲染。此前 slot 被 status==='SUCCESS' 单态门控，FAILED 下按钮根本不出现。
+ * 2026-12-15 增补：失败实例列表数据源为 lifecycle deployment.failure.devices（逐台
+ * code+message），progress.failed_devices 仅作兜底。
  */
 import { PublishProgressSection } from '@/components/BotWorkshop/PublishProgressSection';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -11,6 +13,7 @@ import '@testing-library/jest-dom';
 jest.mock('@/services/botWorkshop/botEditorService', () => ({
   botEditorService: {
     getPublishProgress: jest.fn(),
+    listLifecycle: jest.fn(),
   },
 }));
 jest.mock('@/services/botWorkshop/botContainerService', () => ({
@@ -36,13 +39,17 @@ const progressOf = (status: string) => ({
   stages: [],
   timeline: { gmt_create: 't', gmt_modified: 't' },
   device_details: [],
-  failed_devices: [],
+  failed_devices: status === 'FAILED'
+    ? [{ device_uuid: 'DEVICE-a', result_status: 'FAILED', result_message: 'deploy error' }]
+    : [],
 });
 
 const SLOT = <button type="button">SLOT-ACTION</button>;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // 默认无 lifecycle 明细（无 failure 卡），失败列表兜底走 progress；具体用例按需覆写。
+  svc.listLifecycle.mockResolvedValue([]);
 });
 
 test('FAILED 终态渲染 rollbackSlot（重试失败设备/失败回滚宿主）', async () => {
@@ -86,4 +93,101 @@ test('中间态不渲染 rollbackSlot', async () => {
   );
   await waitFor(() => expect(screen.getByText(/批次 /)).toBeInTheDocument());
   expect(screen.queryByRole('button', { name: 'SLOT-ACTION' })).not.toBeInTheDocument();
+});
+
+// —— 失败实例列表数据源（2026-12-15）：lifecycle failure.devices 优先，progress 兜底 ——
+test('FAILED 时失败实例列表优先渲染 lifecycle failure.devices 的 code+message', async () => {
+  svc.getPublishProgress.mockResolvedValue(progressOf('FAILED'));
+  svc.listLifecycle.mockResolvedValue([
+    {
+      publicationId: 17,
+      deployment: {
+        status: 'failed',
+        failure: {
+          devices: [
+            { instanceId: 'DEVICE-a', code: 'HOOK_FAILED', message: 'The instance startup hook failed.' },
+          ],
+        },
+      },
+    },
+  ]);
+  render(
+    <PublishProgressSection
+      botId="bot-1"
+      ownerId="owner-1"
+      userId="u1"
+      publicationId={17}
+    />,
+  );
+  expect(
+    await screen.findByText('DEVICE-a · HOOK_FAILED：The instance startup hook failed.'),
+  ).toBeInTheDocument();
+  // lifecycle 明细命中后不重复渲染 progress 兜底文本。
+  expect(screen.queryByText(/deploy error/)).not.toBeInTheDocument();
+});
+
+test('lifecycle 无设备级明细时兜底渲染 progress.failed_devices', async () => {
+  svc.getPublishProgress.mockResolvedValue(progressOf('FAILED'));
+  // 老失败单：failure.devices 为空数组（failed_count 归零的笼统失败），或整卡无 failure。
+  svc.listLifecycle.mockResolvedValue([
+    { publicationId: 17, deployment: { status: 'failed', failure: { devices: [] } } },
+  ]);
+  render(
+    <PublishProgressSection
+      botId="bot-1"
+      ownerId="owner-1"
+      userId="u1"
+      publicationId={17}
+    />,
+  );
+  expect(await screen.findByText(/DEVICE-a · deploy error/)).toBeInTheDocument();
+});
+
+test('lifecycle 拉取失败静默降级，不阻塞失败实例兜底展示', async () => {
+  svc.getPublishProgress.mockResolvedValue(progressOf('FAILED'));
+  svc.listLifecycle.mockRejectedValue(new Error('network'));
+  render(
+    <PublishProgressSection
+      botId="bot-1"
+      ownerId="owner-1"
+      userId="u1"
+      publicationId={17}
+    />,
+  );
+  expect(await screen.findByText(/DEVICE-a · deploy error/)).toBeInTheDocument();
+});
+
+test('progress 409（陈年失败单无工作流）时仍展示 lifecycle 逐台 code+message', async () => {
+  // 真实场景：lifecycle status 仍为 deploying 的老失败单，BaaS workflow 已不可读
+  //（progress 409），此时 lifecycle failure.devices 是失败明细唯一数据源
+  //（spec：进度 409 不清失败信息）。
+  svc.getPublishProgress.mockRejectedValue(new Error('发布单创建中，请稍后重试'));
+  svc.listLifecycle.mockResolvedValue([
+    {
+      publicationId: 3276,
+      deployment: {
+        status: 'failed',
+        failure: {
+          code: 'HOOK_FAILED',
+          message: 'The instance startup hook failed.',
+          failedCount: 1,
+          devices: [
+            { instanceId: 'DEVICE-f496ebb80d7e41aa9a2b2eab8cccadd2', code: 'HOOK_FAILED', message: 'The instance startup hook failed.' },
+          ],
+        },
+      },
+    },
+  ]);
+  render(
+    <PublishProgressSection
+      botId="bot-1"
+      ownerId="owner-1"
+      userId="u1"
+      publicationId={3276}
+    />,
+  );
+  expect(await screen.findByText('发布单创建中，请稍后重试')).toBeInTheDocument();
+  expect(
+    await screen.findByText('DEVICE-f496ebb80d7e41aa9a2b2eab8cccadd2 · HOOK_FAILED：The instance startup hook failed.'),
+  ).toBeInTheDocument();
 });

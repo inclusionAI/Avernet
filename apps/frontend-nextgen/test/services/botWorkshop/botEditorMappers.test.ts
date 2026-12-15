@@ -41,4 +41,52 @@ describe('mapPublication 失败详情字段', () => {
     expect(item.deployment?.startedAt).toBeUndefined();
     expect(item.deployment?.finishedAt).toBeUndefined();
   });
+
+  // 2026-12-15「查看发布单」失败实例列表数据源：failure.devices 逐台 code+message 持久贯通。
+  test('映射 deployment.failure 的结构与逐台设备明细', () => {
+    const item = mapPublication({
+      ...failedDto,
+      deployment: {
+        action: 'publish_online',
+        target: 'running',
+        status: 'failed',
+        failure: {
+          code: 'HOOK_FAILED',
+          message: 'The instance startup hook failed.',
+          failed_count: 1,
+          devices: [
+            {
+              instance_id: 'DEVICE-a',
+              code: 'HOOK_FAILED',
+              message: 'The instance startup hook failed.',
+              execution: 'executed',
+              exit_code: 1,
+            },
+          ],
+        },
+      },
+    } as ServicePublicationDto);
+    expect(item.deployment?.failure?.code).toBe('HOOK_FAILED');
+    expect(item.deployment?.failure?.devices).toEqual([
+      {
+        instanceId: 'DEVICE-a',
+        code: 'HOOK_FAILED',
+        message: 'The instance startup hook failed.',
+      },
+    ]);
+  });
+
+  test('failure 缺失时收敛为 undefined；failure.devices 非数组时收敛为空列表', () => {
+    expect(mapPublication(failedDto).deployment?.failure).toBeUndefined();
+    const broken = mapPublication({
+      ...failedDto,
+      deployment: {
+        action: 'publish_online',
+        target: 'running',
+        status: 'failed',
+        failure: { code: 'X', devices: null },
+      },
+    } as ServicePublicationDto);
+    expect(broken.deployment?.failure?.devices).toEqual([]);
+  });
 });

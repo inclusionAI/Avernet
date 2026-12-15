@@ -55,6 +55,19 @@ export const mapPublication = (item: ServicePublicationDto): ServicePublication 
         errorMessage: typeof item.deployment.error_message === 'string' ? item.deployment.error_message : undefined,
         startedAt: typeof item.deployment.started_at === 'string' ? item.deployment.started_at : undefined,
         finishedAt: typeof item.deployment.finished_at === 'string' ? item.deployment.finished_at : undefined,
+        failure: item.deployment.failure
+          ? {
+              code: typeof item.deployment.failure.code === 'string' ? item.deployment.failure.code : undefined,
+              message: typeof item.deployment.failure.message === 'string' ? item.deployment.failure.message : undefined,
+              devices: (Array.isArray(item.deployment.failure.devices) ? item.deployment.failure.devices : []).map(
+                (device) => ({
+                  instanceId: typeof device.instance_id === 'string' ? device.instance_id : undefined,
+                  code: typeof device.code === 'string' ? device.code : undefined,
+                  message: typeof device.message === 'string' ? device.message : undefined,
+                }),
+              ),
+            }
+          : undefined,
       }
     : undefined,
   approval: item.approval
