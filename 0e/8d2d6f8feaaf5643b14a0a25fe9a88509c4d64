@@ -1,0 +1,18 @@
+apps/bcs-internal/Cargo.lock
+  h_45bbed694cc8b0 719,742,910,970,1028,1126,1183,1282,1335,1384,1450,1537,1558,1653,1678,1759,1795,1816,1977,2131,2152,2333,2427,2462,2637,2719,2771,2788,2910,2948,3051,3114,3141,3201,3232,3263,3320
+apps/bcs-internal/Cargo.toml
+  h_45bbed694cc8b0 58
+apps/bcs-internal/crates/tools/bcs-bridge/README.md
+  h_45bbed694cc8b0 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0e8d2d6f8feaaf5643b14a0a25fe9a88509c4d64",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,27 @@
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  s_1187ec23c8f965::t_5d951e579a6443 524,527,530-531,538-539,543
+  s_1187ec23c8f965::t_8bfd36316a2027 39,47,50,55,515-516,519-520,547,554-555
+apps/frontend-nextgen/scripts/public-tests.list
+  s_1187ec23c8f965::t_bfb526302ba8fe 525-527
+apps/frontend-nextgen/test/internal/agentCoding/botManagementRestart.test.ts
+  s_1187ec23c8f965::t_0843aa11ad2f65 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ada6a8edeb8b6c62f4008b56e6f90404d21342f8",
+  "prompts": {},
+  "sessions": {
+    "s_1187ec23c8f965": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ab07-7858-7893-8fa6-18f2f2a372bf",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5d951e579a6443": 15
+  }
+}

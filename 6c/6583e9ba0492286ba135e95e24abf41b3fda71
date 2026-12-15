@@ -1,0 +1,16 @@
+simulator/docs/bcs-e2e.md
+  h_61281d7158529e 57-59
+simulator/scripts/bcs_e2e_cohort.json
+  h_61281d7158529e 3,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6c6583e9ba0492286ba135e95e24abf41b3fda71",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

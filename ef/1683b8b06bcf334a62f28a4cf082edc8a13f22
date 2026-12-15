@@ -1,0 +1,38 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotHealthCheckDrawer/HealthCheckView.tsx
+  s_41ea21e8b6f781::t_38c52651ca7eb4 25,37,103
+apps/frontend-nextgen/src/pages/BotWorkshop/HealthCheck/index.tsx
+  s_41ea21e8b6f781::t_38c52651ca7eb4 154
+apps/frontend-nextgen/src/components/BotWorkshop/BotHealthCheckDrawer/components/PatchPreviewModal.tsx
+  s_41ea21e8b6f781::t_7b2a3d4355c10e 38,47,50,62,95,98-102
+apps/frontend-nextgen/src/components/BotWorkshop/BotHealthCheckDrawer/components/EnvironmentPanel.tsx
+  s_41ea21e8b6f781::t_38c52651ca7eb4 23,36,108-113
+apps/frontend-nextgen/src/hooks/useBotHealthPatchFix.ts
+  s_41ea21e8b6f781::t_7b2a3d4355c10e 46-50,55
+apps/frontend-nextgen/src/components/BotWorkshop/BotHealthCheckDrawer/components/OptimizationPanel.tsx
+  s_41ea21e8b6f781::t_38c52651ca7eb4 11,13,18,84-85
+  s_41ea21e8b6f781::t_7b2a3d4355c10e 86-88
+apps/frontend-nextgen/test/pages/BotWorkshop/HealthCheckRepair.test.tsx
+  s_41ea21e8b6f781::t_2575f13ecb105f 99-107,111-121,128-131
+  s_41ea21e8b6f781::t_7b2a3d4355c10e 108-110,122-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ef1683b8b06bcf334a62f28a4cf082edc8a13f22",
+  "prompts": {},
+  "sessions": {
+    "s_41ea21e8b6f781": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1f286-bcfb-7520-8165-940d34756015",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2575f13ecb105f": 8,
+    "t_38c52651ca7eb4": 8,
+    "t_7b2a3d4355c10e": 8
+  }
+}
