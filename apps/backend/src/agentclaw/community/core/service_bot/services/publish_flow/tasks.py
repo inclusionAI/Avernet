@@ -344,7 +344,7 @@ def enqueue_eval_teardown(
         # timer. A due, claimed or retried task already owns the handoff. Unmarked
         # rows predate eval_env_zone, so honour an explicit release during rollout.
         zone = result.record.payload.get(_EVAL_ENV_ZONE_KEY, default_tag)
-        if zone in ("", "default"):
+        if zone in ("", "default", "eval"):
             expedite_eval_teardown(
                 task_queue_service, publish_id=publish_id, bot_uuid=bot_uuid,
                 task_id=result.record.id, operator=operator,

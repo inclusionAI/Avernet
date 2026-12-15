@@ -174,7 +174,7 @@ def test_eval_teardown_does_not_complete_on_transport_failure(ledger, baas):
     assert op.state == PublishOperationState.PENDING.value
 
 
-@pytest.mark.parametrize("zone", ["default", ""])  # includes pre-zone timers
+@pytest.mark.parametrize("zone", ["eval", "default", ""])  # includes pre-zone timers
 @pytest.mark.parametrize("ttl_already_due", [False, True])
 def test_eval_destroy_uses_operator_of_winning_teardown(database, ledger, baas, zone, ttl_already_due):
     from sqlalchemy import func

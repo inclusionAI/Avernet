@@ -398,8 +398,9 @@ persisted **before** the BaaS call; the returned workflow id is persisted after.
 in-flight teardown only for the same `publish_id` **and** target `bot_uuid`.
 Two targets get separate destroy workflows even when both calls omit the
 publication ID (`0`). Attempt numbers still come from the existing shared
-`(publish_id, operation_kind, stage)` sequence. If an explicit release brings a
-pending TTL timer forward, that same task sends the release operator to BaaS.
+`(publish_id, operation_kind, stage)` sequence. In both `eval` and `default`
+zones, an explicit release makes the matching, not-yet-due TTL timer eligible
+immediately. The same task sends the release operator to BaaS.
 Renewal leaves the original operator intact; once the timer is due or claimed,
 a later release cannot change its attribution.
 
