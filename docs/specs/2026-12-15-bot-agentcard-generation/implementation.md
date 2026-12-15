@@ -169,3 +169,13 @@ runtime identity.
   from the built caller binary, not hand-edited. Because companions did not run,
   total line/method coverage remained below the unchanged 60%/56% thresholds;
   the repaired full run must pass before this gate is accepted.
+- On `9acff099d01d1758c76d2e5c938181ac74d3ee85`, remote BCS unit/coverage and
+  all configured MySQL contract steps passed. Singlebox then passed its line
+  (62.54%), method (56.53%), changed-line (65.55%), HTTP endpoint (100%) and CLI
+  (100%) thresholds, but the OAuth companion's recommendation stub still spoke
+  v1 and caused an unexpected name fallback. The stub now implements v2 search
+  and Card acknowledgements, rejects legacy requests, and preserves real
+  semantic search, authorization, ordering, friendship and failure-fallback
+  assertions. Its helpers pass 3 tests / 6 subtests. The full local OAuth story
+  passes 16 scenario groups, 1,885 HTTP checks and 85 startup-rejection checks.
+  These results do not substitute for a successful final-head Singlebox rerun.

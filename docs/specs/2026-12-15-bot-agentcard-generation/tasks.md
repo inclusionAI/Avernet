@@ -49,8 +49,8 @@
 - [x] D6 name、状态、模式、Provider 绑定、URL、凭据、所有权等禁止字段全部不变。
 - [x] D7 按 A1 决议验证 revision 初次写入、递增／冲突与自动时间戳边界。
 - [x] D8 回刷与原生 Card 更新、资料更新、软删除、Provider 转移竞争时不覆盖新状态。
-- [ ] D9 MySQL 内容相同的生成也因 revision 递增发生写入；changed_rows=0 必须检测并发／生命周期条件，不伪装成功。
-- [ ] D10 实际 MySQL／SQLite／Memory 存储 conformance；缓存读不返回旧 Card。
+- [x] D9 MySQL 内容相同的生成也因 revision 递增发生写入；changed_rows=0 必须检测并发／生命周期条件，不伪装成功。
+- [x] D10 实际 MySQL／SQLite／Memory 存储 conformance；缓存读不返回旧 Card。
 - [x] D11 覆盖无 Card、旧模板／非模板／URL／损坏旧 Card 均直接生成写入；不变更 agent_card_url；URL refresh 竞争受 CAS 保护。
 
 ## E. 回刷 REST、压力与错误
