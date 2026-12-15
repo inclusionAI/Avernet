@@ -3,7 +3,8 @@
 The handlers delegate to ProductProfileServiceProtocol through DI. Sharing them
 retains strict schemas, redaction and error mapping. The rollout GET aliases and
 the original stage-message GET use deployment-network trust instead of
-browser-login identity.
+browser-login identity; the original interactive feedback now uses that same
+deployment-network trust, while this context-collab alias remains authenticated.
 """
 
 from fastapi import APIRouter, Depends

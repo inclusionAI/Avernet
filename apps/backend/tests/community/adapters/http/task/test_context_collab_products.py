@@ -810,21 +810,67 @@ def test_rollout_query_forwards_the_view_flag(delivery, all_rollout):
     delivery.service.query_collet_rollout.assert_awaited_once_with(23, all_rollout)
 
 
-@pytest.mark.parametrize("base", [BASE, LEGACY])
-def test_interactive_delegates_with_authenticated_actor(delivery, base):
+@pytest.mark.parametrize(
+    ("path", "expected_actor"),
+    [
+        (
+            BASE,
+            ActorContext(PrincipalRef("human", "authenticated-staff"), "api"),
+        ),
+        (
+            LEGACY,
+            ActorContext(
+                PrincipalRef("human", "product-runtime-ingress"), "product_interactive"
+            ),
+        ),
+    ],
+)
+def test_interactive_delegates_with_route_specific_actor(delivery, path, expected_actor):
     ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
     with actor_context_scope(ambient):
         response = delivery.client.post(
-            base + "/rollouts/9/interactive",
+            path + "/rollouts/9/interactive",
             json={"interactive_uuid": "uuid-1", "interactive_context": "redo it"},
         )
         assert current_actor_context() == ambient
     assert response.status_code == 200, response.text
     assert response.json()["data"] == {"type": "RE_DO", "message": "feedback accepted"}
     delivery.service.interactive.assert_awaited_once_with(9, "uuid-1", "redo it")
+    assert delivery.actors == [expected_actor]
+
+
+@pytest.mark.parametrize("auth_status", [302, 401])
+@pytest.mark.parametrize("supplied_cookie", [False, True])
+def test_original_product_interactive_never_resolves_a_login(
+    delivery, auth_status, supplied_cookie
+):
+    auth_calls = []
+
+    def require_login():
+        auth_calls.append(True)
+        raise HTTPException(auth_status, "login required")
+
+    delivery.client.app.dependency_overrides[get_current_user] = require_login
+    ambient = ActorContext(PrincipalRef("human", "untrusted-ambient"), "test")
+    headers = {"X-User-Id": "spoofed", "X-Avernet-Principal": "spoofed"}
+    if supplied_cookie:
+        headers["Cookie"] = "session=untrusted"
+    with actor_context_scope(ambient):
+        response = delivery.client.post(
+            LEGACY + "/rollouts/9/interactive",
+            json={"interactive_uuid": "uuid-1", "interactive_context": "redo it"},
+            headers=headers,
+            follow_redirects=False,
+        )
+        assert current_actor_context() == ambient
+    assert response.status_code == 200, response.text
+    assert auth_calls == []
     assert delivery.actors == [
-        ActorContext(PrincipalRef("human", "authenticated-staff"), "api")
+        ActorContext(
+            PrincipalRef("human", "product-runtime-ingress"), "product_interactive"
+        )
     ]
+    delivery.service.interactive.assert_awaited_once_with(9, "uuid-1", "redo it")
 
 
 def test_interactive_rejects_unknown_fields_before_service(delivery):

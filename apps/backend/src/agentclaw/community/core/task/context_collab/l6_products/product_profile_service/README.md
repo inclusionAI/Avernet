@@ -373,11 +373,14 @@ also exposes `POST /api/v1/collaboration/task/context_collab/product_profiles`,
 These aliases retain the authenticated actor scope, creation body limits and
 bounded message `limit`. The same adapter also exposes the rollout query and
 interactive feedback. Both rollout GET paths bind the fixed internal reader rather
-than resolving login, and feedback remains login-protected. On the original
-`/products` surface, `POST /collets` binds the fixed trusted create actor, and
-the two read routes (`GET /collets/{id}/rollouts` and `GET /stages/{id}/messages`)
-bind the fixed internal reader; management and interactive routes retain login
-authentication. These aliases and route-specific identity
+than resolving login; the context-collab interactive suffix remains login-protected.
+On the original `/products` surface, `POST /collets`, both read routes
+(`GET /collets/{id}/rollouts` and `GET /stages/{id}/messages`) and the original
+`POST /rollouts/{rollout_id}/interactive` use fixed deployment-network actors:
+`system:product-runtime-ingress/product_create`,
+`system:product-runtime-ingress/product_query`, and
+`human:product-runtime-ingress/product_interactive`, respectively. Profile
+management remains authenticated. These aliases and route-specific identity
 bindings do not change service bindings, storage or worker scheduling.
 
 ### Stage-level manual review
