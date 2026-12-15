@@ -186,7 +186,7 @@ class GenomeRegistryService(GenomeRegistryProtocol):
 
     def _ctx(self, bot: BotRef, actor: str) -> SpecCheckContext:
         return SpecCheckContext(
-            engine_type=bot.engine_type, bot_type=bot.bot_type, owner_id=bot.owner_id, actor_id=actor
+            engine_type=bot.engine_type, bot_type=bot.bot_type, owner_id=bot.mcp_owner_id, actor_id=actor
         )
 
     def _resolve(self, bot: BotRef, rev: str) -> GenomeRevisionRow:

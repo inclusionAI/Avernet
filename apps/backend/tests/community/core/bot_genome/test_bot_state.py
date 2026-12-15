@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from agentclaw.community.core.bot_genome.capture import CapturedMcpServer, CapturedPersonaFile
@@ -233,7 +234,11 @@ async def test_resources_are_the_bots_file_rows_read_from_the_device() -> None:
         SimpleNamespace(path="kb/notes.md", is_directory=False),
     ]
     files = FakeResourceFiles({"faq.csv": b"q,a\n", "kb/notes.md": b"# n\n"})
-    resources = await _reader(resource_services=FakeResourceServices(rows), resource_files=files).resources(BOT)
+    services = MagicMock()
+    service = services.create.return_value
+    service.list_resources.return_value = rows
+    resources = await _reader(resource_services=services, resource_files=files).resources(BOT)
+    service.list_resources.assert_called_once_with(user_id=BOT.entity_id)
     # A row's path is workspace-relative, as the Open API records it and the apply writes it; it is read there.
     assert [(r.path, r.files) for r in resources] == [
         ("faq.csv", (("faq.csv", b"q,a\n"),)),
@@ -264,11 +269,12 @@ async def test_mcp_servers_exclude_what_skill_sets_supply_and_carry_the_bot_over
         activation=activation,
         mcp_config=FakeMcpConfig({"mcp.a": {"url": "https://a.example.com/mcp"}, "mcp.b": {}}),
     )
-    assert await reader.mcp_servers(BOT) == (
+    transferred = replace(BOT, owner_id=BOT.entity_id, current_owner_id="new-owner")
+    assert await reader.mcp_servers(transferred) == (
         CapturedMcpServer("mcp.a", {"url": "https://a.example.com/mcp"}),
         CapturedMcpServer("mcp.b", None),
     )
-    assert activation.asked_for == ("u1", "u1"), "MCP activation is the owner's"
+    assert activation.asked_for == ("staff_u1", "new-owner")
 
 
 @pytest.mark.asyncio

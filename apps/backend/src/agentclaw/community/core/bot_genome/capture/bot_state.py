@@ -106,14 +106,14 @@ class PlatformBotStateReader(BotStateReader):
 
     async def persona_files(self, bot: BotRef) -> tuple[CapturedPersonaFile, ...]:
         listed = await self._identity.list_bot_files(
-            bot.entity_type, bot.entity_id, bot.bot_id, bot.owner_id, engine_type=bot.engine_type
+            bot.entity_type, bot.entity_id, bot.bot_id, bot.mcp_owner_id, engine_type=bot.engine_type
         )
         out: list[CapturedPersonaFile] = []
         for file_type, exists in listed:
             if not exists:
                 continue
             text = await self._identity.read_identity_file(
-                bot.entity_type, bot.entity_id, bot.bot_id, file_type, bot.owner_id, engine_type=bot.engine_type
+                bot.entity_type, bot.entity_id, bot.bot_id, file_type, bot.mcp_owner_id, engine_type=bot.engine_type
             )
             out.append(CapturedPersonaFile(file_type, text))
         return tuple(out)
@@ -121,7 +121,7 @@ class PlatformBotStateReader(BotStateReader):
     async def skills(self, bot: BotRef) -> tuple[CapturedSkill, ...]:
         captured: list[CapturedSkill] = []
         supplied, _codes = self._activation.set_supplied_capabilities(
-            bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=bot.owner_id
+            bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=bot.mcp_owner_id
         )
         for asset in self._capabilities.active_skill_assets(
             bot_id=bot.bot_id, owner_id=bot.owner_id
@@ -134,7 +134,7 @@ class PlatformBotStateReader(BotStateReader):
                     storage = (
                         self._skill_factory.local_skill_package_storage_for_locator(
                             entity_id=bot.entity_id,
-                            owner_id=bot.owner_id,
+                            owner_id=bot.mcp_owner_id,
                             bot_id=bot.bot_id,
                             engine_type=bot.engine_type,
                             entity_type=bot.entity_type,
@@ -173,7 +173,7 @@ class PlatformBotStateReader(BotStateReader):
     async def resources(self, bot: BotRef) -> tuple[CapturedResource, ...]:
         service = self._resource_services.create(bot_id=bot.bot_id)
         captured: list[CapturedResource] = []
-        for resource in service.list_resources(user_id=bot.owner_id):
+        for resource in service.list_resources(user_id=bot.entity_id):
             if not resource.path or resource.is_directory:
                 continue  # URL, link and node resources are not workspace files; a folder row has no bytes
             # A row's path is workspace-relative, as the Open API records it and the apply writes it.
@@ -202,7 +202,7 @@ class PlatformBotStateReader(BotStateReader):
         )
 
     async def mcp_servers(self, bot: BotRef) -> tuple[CapturedMcpServer, ...]:
-        who = dict(bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=bot.owner_id)
+        who = dict(bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=bot.mcp_owner_id)
         _names, supplied = self._activation.set_supplied_capabilities(**who)
         codes = set(self._activation.list_installed_mcps(**who)) - set(supplied)
         servers = []

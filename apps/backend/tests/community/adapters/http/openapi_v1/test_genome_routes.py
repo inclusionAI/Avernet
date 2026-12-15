@@ -588,9 +588,10 @@ def test_bot_ref_reads_the_record_and_defaults() -> None:
     ref = genome.bot_ref(
         {"entity_id": "e", "owner_id": "o", "active_engine": "claude_code", "bot_type": "service"}, owner_id="previous", bot_id="b"
     )
+    assert ref.mcp_owner_id == "o"
     assert (ref.entity_id, ref.owner_id, ref.engine_type, ref.bot_type, ref.entity_type) == (
         "e",
-        "o",
+        "previous",
         "claude_code",
         "service",
         "staff",

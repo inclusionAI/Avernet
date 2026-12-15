@@ -170,7 +170,7 @@ class GenomePromotionService(GenomePromotionServiceProtocol):
 
     def _start(self, bot: BotRef, row: GenomePromotionRow, *, actor: Provenance, now: datetime) -> Promotion:
         # An automated actor's apply runs with the bot owner as its principal; the record names the actor.
-        principal = actor.checked_as if actor.kind is ProvenanceKind.USER else bot.owner_id
+        principal = actor.checked_as if actor.kind is ProvenanceKind.USER else bot.mcp_owner_id
         try:
             apply_id = self._applier.start(
                 bot, promotion_id=row.promotion_id, principal_id=principal, audit_actor=actor.audit

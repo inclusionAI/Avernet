@@ -905,9 +905,9 @@ def test_skill_auth_uses_team_bot_owner_for_check_and_apply(skill_auth_rollout, 
 
 def test_skill_auth_rejects_missing_bot(skill_auth_rollout):
     service, auth = skill_auth_rollout
-    with pytest.raises(ValueError, match="Bot not found"):
+    with pytest.raises(ValueError, match="No skill_set found for bot: missing-bot"):
         service.check_bot_permission("005678", "missing-bot")
-    with pytest.raises(ValueError, match="Bot not found"):
+    with pytest.raises(ValueError, match="No skill_set found for bot: missing-bot"):
         service.apply_bot_permission("005678", "missing-bot")
     auth.check_mcp_permission_detail.assert_not_called()
     auth.apply_permission.assert_not_called()
