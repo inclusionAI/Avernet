@@ -45,18 +45,12 @@ class LocalBotWorkflowService(LocalBotWorkflowServiceProtocol):
         business_space: BusinessSpaceContextProtocol,
         passport_plugin: PassportPlugin,
         auth_relationship_plugin: AuthRelationshipPlugin,
-        owner_relationship_repairer: OwnerRelationshipRepairer | None = None,
+        owner_relationship_repairer: OwnerRelationshipRepairer,
     ) -> None:
         self._desktop = desktop_service
         self._business_space = business_space
         self._passport = passport_plugin
-        self._owner_relationship_repairer = (
-            owner_relationship_repairer
-            or OwnerRelationshipRepairer(
-                desktop_service=desktop_service,
-                auth_relationship_plugin=auth_relationship_plugin,
-            )
-        )
+        self._owner_relationship_repairer = owner_relationship_repairer
 
     def require_personal_space(self, *, owner_id: str, header_space_id: str | None):
         space = self._business_space.resolve_current(

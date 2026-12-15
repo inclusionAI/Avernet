@@ -47,6 +47,9 @@ from agentclaw.community.core.bot_inventory.services.lifecycle_view import (
 from agentclaw.community.core.bot_inventory.services.local_bot_workflow import (
     LocalBotWorkflowService,
 )
+from agentclaw.community.core.bot_inventory.services.owner_relationship_repair import (
+    OwnerRelationshipRepairer,
+)
 from agentclaw.community.core.bot_management.services.bot_service import BotService
 from agentclaw.community.core.bot_management.services.template_service import (
     TemplateService,
@@ -178,6 +181,10 @@ class BotInventoryModule(Module):
             business_space=business_space,
             passport_plugin=passport_plugin,
             auth_relationship_plugin=auth_relationship_plugin,
+            owner_relationship_repairer=OwnerRelationshipRepairer(
+                desktop_service=desktop_service,
+                auth_relationship_plugin=auth_relationship_plugin,
+            ),
         )
 
     @singleton
