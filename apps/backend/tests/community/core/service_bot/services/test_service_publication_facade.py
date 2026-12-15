@@ -27,6 +27,7 @@ from agentclaw.community.core.service_bot.errors import (
     ServicePublicationNotFoundError,
     ServicePublicationStaleVersionError,
     ServicePublicationUnsupportedError,
+    ServicePublishUpstreamError,
 )
 from agentclaw.community.core.devices.errors import (
     DeviceServiceError,
@@ -1388,6 +1389,39 @@ async def test_approve_publication_proxies_the_current_online_workflow(deps, mon
         operator="owner",
         gate_key="2:321:GRAY:1",
     )
+    # A gate can sit past the previous poll's 24h deadline; the successful
+    # approval must re-arm the durable observer so the batch still auto-closes.
+    deps.flow_service.rearm_progress_poll.assert_called_once_with(2)
+
+
+@pytest.mark.asyncio
+async def test_approve_publication_does_not_rearm_the_poll_when_upstream_fails(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(
+        2,
+        PublishStatus.ONLINE_PUB,
+        ext={"publish_mode": "manual", "publish": {"online": 321}},
+    )
+    deps.flow_service.get_baas_publish_progress.return_value = {
+        "status": "APPROVING",
+        "current_stage": "GRAY",
+        "overall_progress": {"completed_batches": 1},
+    }
+    deps.flow_service.approve_baas_publish.side_effect = ServicePublishUpstreamError(
+        "publish provider failed"
+    )
+
+    with pytest.raises(ServicePublishUpstreamError):
+        await deps.facade.approve_publication(
+            "bot-1", 2, actor_id="owner", owner_id="owner"
+        )
+
+    deps.flow_service.rearm_progress_poll.assert_not_called()
 
 
 @pytest.mark.asyncio
