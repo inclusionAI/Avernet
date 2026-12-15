@@ -6,7 +6,8 @@ import { parseAgentExecutionTicket } from "../services/repair/common/agent-execu
 import { AgentToolError } from "../services/repair/common/agent-tools/errors.js";
 import type { RecoveryActor, RecoveryRequest } from "../services/repair/session-recovery/contracts.js";
 import { MonitoringError, type DiagnosisItem } from "../services/monitoring/contracts.js";
-import { Router, json, type Request } from "express";
+import { createHash } from "node:crypto";
+import { Router, json, type Request, type Response } from "express";
 import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { SessionRecoveryError } from "../services/repair/session-recovery/errors.js";
 import { parseRequest } from "../services/repair/session-recovery/validation.js";
@@ -134,10 +135,42 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
   const workerPath = "/internal/monitoring/session-recoveries/:taskId/executions/:executionId";
   const worker = () => { if (!supplied?.agent) throw new SessionRecoveryError(503, "recovery_not_ready", "自愈执行服务未配置"); return supplied.agent; };
   const verifyWorker = (req: Request, control = false, forBootstrap = false) => worker().verify(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), control, forBootstrap);
-  // Shared proxies carry unrelated workers. Isolate each execution's control reads.
-  // Missing credentials or malformed execution IDs share a peer quota. Authentication still runs below.
-  const bootstrapRateLimit = rateLimit({
+  // A source-wide cap bounds verification work even when the caller changes execution IDs.
+  // A previously verified worker can finish behind a busy proxy. This only selects a quota:
+  // every request still needs its own execution limit and current ticket verification.
+  const recentWorkers = new Map<string, number>();
+  const quota = {
     windowMs: 60_000,
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (_req: Request, res: Response) => ![401, 403, 404].includes(res.statusCode),
+    standardHeaders: "draft-7" as const,
+    legacyHeaders: false,
+    handler: (_req: Request, res: Response) => {
+      res.set("Cache-Control", "private, no-store");
+      res.status(429).json({ error: "recovery_bootstrap_rate_limited", message: "自愈上下文请求过于频繁，请稍后重试" });
+    },
+  };
+  const bootstrapPeerLimit = rateLimit({
+    ...quota,
+    limit: 600,
+    keyGenerator: req => ipKeyGenerator(req.socket.remoteAddress ?? "unknown"),
+    skip: (req, res) => {
+      if (!req.headers.authorization) return false;
+      const key = createHash("sha256").update(JSON.stringify([
+        req.params.taskId, req.params.executionId, req.headers.authorization,
+      ])).digest("hex");
+      res.once("finish", () => {
+        if (res.statusCode === 200) {
+          recentWorkers.delete(key);
+          if (recentWorkers.size >= 4096) recentWorkers.delete(recentWorkers.keys().next().value!);
+          recentWorkers.set(key, Date.now() + 60 * 60_000);
+        } else if ([401, 403, 404].includes(res.statusCode)) recentWorkers.delete(key);
+      });
+      return (recentWorkers.get(key) ?? 0) > Date.now();
+    },
+  });
+  const bootstrapRateLimit = rateLimit({
+    ...quota,
     limit: 120,
     keyGenerator: req => {
       const peer = ipKeyGenerator(req.socket.remoteAddress ?? "unknown");
@@ -145,16 +178,8 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
       return req.headers.authorization && /^exec-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(executionId)
         ? `${peer}:${executionId}` : peer;
     },
-    skipSuccessfulRequests: true,
-    requestWasSuccessful: (_req, res) => ![401, 403, 404].includes(res.statusCode),
-    standardHeaders: "draft-7",
-    legacyHeaders: false,
-    handler: (_req, res) => {
-      res.set("Cache-Control", "private, no-store");
-      res.status(429).json({ error: "recovery_bootstrap_rate_limited", message: "自愈上下文请求过于频繁，请稍后重试" });
-    },
   });
-  router.get(`${workerPath}/bootstrap`, bootstrapRateLimit, async (req, res, next) => {
+  router.get(`${workerPath}/bootstrap`, bootstrapPeerLimit, bootstrapRateLimit, async (req, res, next) => {
     try { res.set("Cache-Control", "no-store").json(await worker().bootstrap(await verifyWorker(req, true, true), req.query.assessment_hint === "1")); } catch (error) { next(error); }
   });
   router.post(`${workerPath}/heartbeat`, json({ limit: "8kb", inflate: false }), async (req, res, next) => {
