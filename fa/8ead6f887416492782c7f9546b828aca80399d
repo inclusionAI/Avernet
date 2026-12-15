@@ -1,0 +1,18 @@
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProductInteractionComposer.tsx
+  h_7d0b9a8bece088 62-64
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/InteractionMessage.tsx
+  h_7d0b9a8bece088 25-26,57-59,62-65,68-69,72-90
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  h_7d0b9a8bece088 974-997
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fa8ead6f887416492782c7f9546b828aca80399d",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

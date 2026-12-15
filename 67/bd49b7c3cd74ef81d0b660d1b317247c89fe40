@@ -1,0 +1,30 @@
+apps/bcs-internal/.aci/bcnconn-dev-deploy.aci.yml
+  h_17d626b26a0ddc 38
+apps/bcs-internal/.aci/bcnconn-pre-deploy.aci.yml
+  h_17d626b26a0ddc 38
+apps/bcs-internal/.aci/bcnconn-prod-deploy.aci.yml
+  h_17d626b26a0ddc 41
+apps/bcs-internal/.aci/bcngateway-dev-deploy.aci.yml
+  h_17d626b26a0ddc 38
+apps/bcs-internal/.aci/bcngateway-pre-deploy.aci.yml
+  h_17d626b26a0ddc 38
+apps/bcs-internal/.aci/bcngateway-prod-deploy.aci.yml
+  h_17d626b26a0ddc 41
+apps/bcs-internal/.aci/ocbcn-dev-deploy.aci.yml
+  h_17d626b26a0ddc 38
+apps/bcs-internal/.aci/ocbcn-pre-deploy.aci.yml
+  h_17d626b26a0ddc 38
+apps/bcs-internal/.aci/ocbcn-prod-deploy.aci.yml
+  h_17d626b26a0ddc 41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "67bd49b7c3cd74ef81d0b660d1b317247c89fe40",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

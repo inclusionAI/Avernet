@@ -1,0 +1,60 @@
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_45bbed694cc8b0 16-17,662-798
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  h_45bbed694cc8b0 251-259,629,636-721
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  h_45bbed694cc8b0 4-5,34
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  h_45bbed694cc8b0 32,71-72
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/bin/dev_driver.rs
+  h_45bbed694cc8b0 374-387,389-395
+apps/bcs-internal/docs/flows/bcn-cell-failover.md
+  h_45bbed694cc8b0 28-29,31-34
+apps/bcs-internal/specs/2026-12-09-unify-dist-config/spec.md
+  h_45bbed694cc8b0 55,453,480-481,493
+simulator/build-inputs.json
+  h_45bbed694cc8b0 133
+simulator/modules/bcs-distributed/acceptance.py
+  h_45bbed694cc8b0 75,77-84,91,113-114
+simulator/modules/bcs-distributed/acceptance_agent.py
+  h_45bbed694cc8b0 15-17,36
+simulator/modules/bcs-distributed/cells.py
+  h_45bbed694cc8b0 113,123-125,155
+simulator/modules/bcs-distributed/docker/Dockerfile
+  h_45bbed694cc8b0 34,36
+simulator/modules/bcs-distributed/single_cell.py
+  h_45bbed694cc8b0 39-46
+simulator/modules/bcs-distributed/test_profile.py
+  h_45bbed694cc8b0 286-321,364-384
+simulator/reliability/manifests/bcs-dist-probe-agent-outage-config.yaml
+  h_45bbed694cc8b0 95-100
+simulator/reliability/manifests/bcs-dist-probe-agent-outage.yaml
+  h_45bbed694cc8b0 26-31
+simulator/reliability/manifests/bcs-dist-probe-config.yaml
+  h_45bbed694cc8b0 108-113
+simulator/reliability/manifests/bcs-dist-probe-dispatch.yaml
+  h_45bbed694cc8b0 107-112
+simulator/reliability/manifests/bcs-dist-probe-hold.yaml
+  h_45bbed694cc8b0 107-112
+simulator/reliability/manifests/bcs-dist-probe-starvation.yaml
+  h_45bbed694cc8b0 110-115
+simulator/reliability/manifests/bcs-dist-probe-tbase-partition.yaml
+  h_45bbed694cc8b0 110-115
+simulator/reliability/manifests/bcs-dist-probe-tbase.yaml
+  h_45bbed694cc8b0 110-115
+simulator/reliability/manifests/bcs-dist-probe-traffic.yaml
+  h_45bbed694cc8b0 107-112
+simulator/scripts/bcs-distributed.sh
+  h_45bbed694cc8b0 60-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "55abaed1ad7cd9ea6a6a2252b0d6f67bee391585",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

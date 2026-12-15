@@ -1,0 +1,25 @@
+autocoding/skills/teamclaw-workflow/SKILL.md
+  s_d9fc2a57df03dc::t_2f8181e4a0470c 27
+  s_d9fc2a57df03dc::t_1929fe412ff8e9 26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0eade34799ba85613c1ad8e94ecef017a9fc4561",
+  "prompts": {},
+  "sessions": {
+    "s_d9fc2a57df03dc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25071-2eb0-71d3-a92f-d0cbfedd9868",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2f8181e4a0470c": 3,
+    "t_877fbe27e8611a": 1,
+    "t_fff0035eed4497": 1
+  }
+}

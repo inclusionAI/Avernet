@@ -1,0 +1,21 @@
+singlebox/ci/tests/test_singlebox_companion_coverage.py
+  s_7ef6c139b0c611::t_cdfdb128d1610c 176-177,194
+apps/bcs/scripts/caller_e2e_coverage.sh
+  s_7ef6c139b0c611::t_25f961e5e5c851 6-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2cfc7646fa91a24b7c7d25386b8e623dd6a1d402",
+  "prompts": {},
+  "sessions": {
+    "s_7ef6c139b0c611": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c6d-0d0f-7c52-9ee3-a5b63cdb3040",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+apps/backend/src/agentclaw/corp/configs/application-sim.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 3
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 18
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 12
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 12
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_e2bdbdaac94f51::t_cfd767d44e4650 22
+apps/backend/tests/corp/di/test_managed_cli_integration.py
+  s_e2bdbdaac94f51::t_498562fca84e3b 26
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  h_109ba21d0fda5e 6,35-38
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_109ba21d0fda5e 13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dff06416ba3b7edfb385d9bd953017e1a7a193c9",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_e2bdbdaac94f51": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25374-b6bd-7891-b873-cb4a0554f319",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cfd767d44e4650": 1
+  }
+}

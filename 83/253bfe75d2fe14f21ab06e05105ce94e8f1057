@@ -1,0 +1,26 @@
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/start.sh
+  s_64a7c1d7255982::t_3b1a5e50c370b5 5
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_64a7c1d7255982::t_b3e65ad0770873 99
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_64a7c1d7255982::t_b3e65ad0770873 33,37,56,140
+  s_64a7c1d7255982::t_3b1a5e50c370b5 29-30
+apps/bcs-internal/Cargo.lock
+  s_64a7c1d7255982::t_a4a099c9bbb7d1 758,782
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "83253bfe75d2fe14f21ab06e05105ce94e8f1057",
+  "prompts": {},
+  "sessions": {
+    "s_64a7c1d7255982": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21302-a515-7f10-8bae-1a51fe8e47d1",
+        "model": "gpt-6-astra"
+      },
+      "human_author": null
+    }
+  }
+}

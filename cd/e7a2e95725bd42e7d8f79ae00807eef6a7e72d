@@ -1,0 +1,28 @@
+apps/bcs-internal/docs/sofa-tracer.md
+  s_9e83bd17a84cd4::t_b138c1470da009 136-138
+  s_9e83bd17a84cd4::t_6ec06b8199c0fb 133-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "cde7a2e95725bd42e7d8f79ae00807eef6a7e72d",
+  "prompts": {},
+  "sessions": {
+    "s_5f690c377038eb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22b13-e77b-7462-a64f-bc971dcb48a1",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    },
+    "s_9e83bd17a84cd4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22ba9-ac63-7c13-964a-a0300946fb00",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

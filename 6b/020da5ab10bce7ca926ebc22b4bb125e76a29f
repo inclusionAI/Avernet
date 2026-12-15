@@ -1,0 +1,60 @@
+apps/bcs-internal/crates/plugins/bcs-chat-a2a-gray/Cargo.toml
+  s_20af8616485672::t_99d85c2f79760c 1-34
+apps/bcs-internal/crates/plugins/bcs-chat-a2a-gray/src/test_user.rs
+  s_20af8616485672::t_99d85c2f79760c 1-69
+apps/bcs-internal/crates/plugins/bcs-chat-a2a-gray/src/filter.rs
+  s_20af8616485672::t_99d85c2f79760c 1-224
+apps/bcs-internal/scripts/check-p4.sh
+  s_20af8616485672::t_99d85c2f79760c 21
+apps/bcs-internal/crates/bootstrap/bcs-internal/Cargo.toml
+  s_20af8616485672::t_99d85c2f79760c 30
+apps/bcs-internal/crates/plugins/bcs-chat-a2a-gray/src/config.rs
+  s_20af8616485672::t_99d85c2f79760c 2-93,100-247
+  s_20af8616485672::t_e940a59bbaae95 94-99
+  s_20af8616485672::t_0dd6d5609acf14 1
+apps/bcs-internal/Cargo.toml
+  s_20af8616485672::t_99d85c2f79760c 34,159
+apps/bcs-internal/crates/plugins/bcs-auth-cookie/src/lib.rs
+  s_20af8616485672::t_e940a59bbaae95 156-159
+apps/bcs-internal/configs/bcs-config.toml
+  s_20af8616485672::t_99d85c2f79760c 49-50,58,60
+apps/bcs-internal/crates/plugins/bcs-chat-a2a-gray/src/invoker_delivery_tests.rs
+  s_20af8616485672::t_99d85c2f79760c 1-224
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/main.rs
+  s_20af8616485672::t_99d85c2f79760c 172-173,175,179,183,186,198,216
+  s_20af8616485672::t_e940a59bbaae95 227
+apps/bcs-internal/configs/chat-a2a-gray.toml
+  s_20af8616485672::t_99d85c2f79760c 1-8
+apps/bcs-internal/crates/plugins/bcs-chat-a2a-gray/src/invoker_security_tests.rs
+  s_20af8616485672::t_99d85c2f79760c 1-310
+apps/bcs-internal/crates/plugins/bcs-chat-a2a-gray/src/lib.rs
+  s_20af8616485672::t_99d85c2f79760c 2-21
+  s_20af8616485672::t_1490797aa70834 1
+apps/bcs-internal/README.md
+  s_20af8616485672::t_99d85c2f79760c 13
+apps/bcs-internal/crates/plugins/bcs-chat-a2a-gray/src/invoker.rs
+  s_20af8616485672::t_99d85c2f79760c 1-30,32-861
+  s_20af8616485672::t_4e1605e69ece31 31
+apps/bcs-internal/Cargo.lock
+  s_20af8616485672::t_95dddd215ea114 1566,2404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6b020da5ab10bce7ca926ebc22b4bb125e76a29f",
+  "prompts": {},
+  "sessions": {
+    "s_20af8616485672": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fe-c281-72c0-b92f-7515dd1c6ccb",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_99d85c2f79760c": 31,
+    "t_e940a59bbaae95": 31
+  }
+}

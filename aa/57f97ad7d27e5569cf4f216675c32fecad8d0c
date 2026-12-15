@@ -1,0 +1,27 @@
+apps/baas/tests/unit/plugins/sandbox/arca/test_arca_sdk.py
+  s_5e34621039f136::t_10146db0da79eb 1802-1805
+apps/backend/src/agentclaw/corp/plugins/prod/passport_recovery_runtime.py
+  s_5e34621039f136::t_97dc26da983c68 12,15
+apps/frontend-nextgen/src/internal/conversationInstance/instanceScopeService.ts
+  s_5e34621039f136::t_4817152311bf1e 5,31-33,66,76-78
+apps/frontend-nextgen/test/components/BotWorkshop/BotEngineVersionDialogs.test.tsx
+  s_5e34621039f136::t_d4440eca08bcdc 48,59-60,62
+apps/frontend-nextgen/test/components/BotWorkshop/ContainerInstancesModal.test.tsx
+  s_5e34621039f136::t_df2eeba9c47d20 62-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "aa57f97ad7d27e5569cf4f216675c32fecad8d0c",
+  "prompts": {},
+  "sessions": {
+    "s_5e34621039f136": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c69-875d-77f1-8f91-201506dc02c1",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+autocoding/skills/teamclaw-workflow/SKILL.md
+  s_d9fc2a57df03dc::t_d40d9cd21e189c 26
+autocoding/skills/teamclaw-goal/SKILL.md
+  s_d9fc2a57df03dc::t_d40d9cd21e189c 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "af52c58fcb54a7367e42ce3650a4d90b3aeb8daa",
+  "prompts": {},
+  "sessions": {
+    "s_d9fc2a57df03dc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25071-2eb0-71d3-a92f-d0cbfedd9868",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d40d9cd21e189c": 5
+  }
+}

@@ -1,0 +1,30 @@
+apps/backend/tests/community/core/bot_management/test_owner_handoff_transactions.py
+  s_37d6ad4db88361::t_c0a9cdc79b58c9 1-9,16-21,25-83,87-105,110-128
+  s_37d6ad4db88361::t_e563558ce49e6c 10-15,22-24,84-86,106-109
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/owner_handoff.py
+  s_37d6ad4db88361::t_50d090ac435809 148-150
+apps/backend/src/agentclaw/community/core/bot_management/owner_handoff/README.md
+  s_37d6ad4db88361::t_e563558ce49e6c 84-87
+  s_37d6ad4db88361::t_50d090ac435809 81-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dafcae9e082a3d4d1842352496c4b287ae40d182",
+  "prompts": {},
+  "sessions": {
+    "s_37d6ad4db88361": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e63-6971-7f01-8343-f7d967e660d1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_50d090ac435809": 1,
+    "t_c0a9cdc79b58c9": 1,
+    "t_e563558ce49e6c": 1
+  }
+}

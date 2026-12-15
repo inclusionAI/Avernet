@@ -1,0 +1,29 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/tool_validation.py
+  s_5305c047a9b192::t_3e609df81f726f 152-153
+apps/evolverun/clawweb/scripts/ci/mcp-schema-command.integration.mjs
+  s_5673fc016076b9::t_c4b5604eabc92a 37-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c0a5ad3674d29c0e86492468fdcbf04fc74e5b5b",
+  "prompts": {},
+  "sessions": {
+    "s_5305c047a9b192": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27296-8598-7c82-a47e-f7632b329711",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_5673fc016076b9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272a9-ee75-7e71-9243-6ae3ef91e37d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

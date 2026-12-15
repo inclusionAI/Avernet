@@ -1,0 +1,58 @@
+apps/frontend-nextgen/test/services/botWorkshop/botContainerService.formatInstanceName.test.ts
+  s_12bcf055c969c6::t_f5336a12d56102 1-10,12-23
+  s_12bcf055c969c6::t_ef8a9e983e6a79 11
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/RoutineList.tsx
+  s_12bcf055c969c6::t_28c1492465dee4 7
+  s_12bcf055c969c6::t_cd2579180355fa 55-58,60-61
+  s_12bcf055c969c6::t_79eef4c069ca73 142-143
+apps/frontend-nextgen/src/services/botWorkshop/botContainerService.ts
+  s_12bcf055c969c6::t_01df41da2a827a 30-42
+apps/frontend-nextgen/src/components/ScheduledTasks/RoutineRunConversation.tsx
+  s_12bcf055c969c6::t_fd62142f9fce41 6
+  s_12bcf055c969c6::t_9ed232949e7580 47
+apps/frontend-nextgen/src/components/BotWorkshop/BotEngineVersionDialogs.tsx
+  s_12bcf055c969c6::t_6d93efe8ca5a70 10
+  s_12bcf055c969c6::t_763c00acd7d3a4 151
+apps/frontend-nextgen/src/components/BotWorkshop/ContainerInstancesModal.tsx
+  s_12bcf055c969c6::t_0c1abdd72d3dfa 6-11
+  s_12bcf055c969c6::t_5cbd9abd31c854 137
+  s_12bcf055c969c6::t_343ea88515063b 67
+apps/frontend-nextgen/test/components/BotWorkshop/BotEngineVersionDialogs.test.tsx
+  s_12bcf055c969c6::t_256e135537b80b 48,52-53,59,63
+  s_12bcf055c969c6::t_1f49c9b1a7435a 60,62
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/RoutineDetail.tsx
+  s_12bcf055c969c6::t_4e5bd61f628c76 16
+  s_12bcf055c969c6::t_5bd592a90716bd 132
+  s_12bcf055c969c6::t_0f53eadfef4b87 217-219
+apps/frontend-nextgen/src/pages/BotWorkshop/ScheduledTasks/RoutineInstanceMultiSelect.tsx
+  s_12bcf055c969c6::t_dabaf9a064314b 4
+  s_12bcf055c969c6::t_739ada27eb7952 60
+  s_12bcf055c969c6::t_947d6da128e8f5 81
+apps/frontend-nextgen/test/pages/BotWorkshop/RoutineRunConversation.test.tsx
+  s_12bcf055c969c6::t_1532b3a3163a8c 22
+  s_12bcf055c969c6::t_61c8e62fb83ae0 8
+  s_12bcf055c969c6::t_651b2af68f9242 104
+  s_12bcf055c969c6::t_c8f57677e2ea43 49
+  s_12bcf055c969c6::t_7e7c8f3a48fb96 54
+apps/frontend-nextgen/test/components/BotWorkshop/ContainerInstancesModal.test.tsx
+  s_12bcf055c969c6::t_9253041d9337ca 10
+  s_12bcf055c969c6::t_c6f56675b7cead 34-42
+  s_12bcf055c969c6::t_65dcd3f8df308e 62-63,65-67
+  s_12bcf055c969c6::t_40b0721b694f6e 64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5fe57c4ef9358a087ce6643c8495bc687e0e781a",
+  "prompts": {},
+  "sessions": {
+    "s_12bcf055c969c6": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "28787d1a-caf5-4d7e-9a61-13335435c114",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

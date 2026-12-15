@@ -1,0 +1,46 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/managed_cli_visibility.py
+  s_e2bdbdaac94f51::t_1287f6f6ca9a8d 21,27-29,36-37,44
+apps/backend/tests/community/di/test_managed_cli_config_provider.py
+  s_e2bdbdaac94f51::t_1287f6f6ca9a8d 10,12-14,17,19
+apps/backend/src/agentclaw/community/di/managed_cli_config.py
+  s_e2bdbdaac94f51::t_1287f6f6ca9a8d 3
+apps/baas/tests/unit/adapters/web/test_device_router.py
+  s_e2bdbdaac94f51::t_bf7f0c68643497 210,212,242
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_e2bdbdaac94f51::t_51c2d9aa1f9072 978
+  s_e2bdbdaac94f51::t_31e606458ec93e 979,983
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/market/acli_clis.py
+  s_e2bdbdaac94f51::t_1287f6f6ca9a8d 75,77,86-88
+apps/baas/src/secbaas/community/api/device_manage/_device_public_view.py
+  s_e2bdbdaac94f51::t_bf7f0c68643497 28
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_e2bdbdaac94f51::t_1287f6f6ca9a8d 117,124,129,136,141
+apps/backend/docs/openapi-v1/README.md
+  s_e2bdbdaac94f51::t_51c2d9aa1f9072 1962
+  s_e2bdbdaac94f51::t_31e606458ec93e 1960-1961,1963,1967
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_e2bdbdaac94f51::t_31e606458ec93e 214,223,283,304
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "555c93380ded9a4dc34f3e910c2b0a13f60425bf",
+  "prompts": {},
+  "sessions": {
+    "s_e2bdbdaac94f51": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25374-b6bd-7891-b873-cb4a0554f319",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1287f6f6ca9a8d": 1,
+    "t_31e606458ec93e": 1,
+    "t_51c2d9aa1f9072": 1,
+    "t_b698f3dce816bf": 1,
+    "t_bf7f0c68643497": 1
+  }
+}

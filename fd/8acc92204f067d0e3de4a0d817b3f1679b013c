@@ -1,0 +1,14 @@
+apps/backend/conf/docker/Dockerfile
+  h_17d626b26a0ddc 84-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd8acc92204f067d0e3de4a0d817b3f1679b013c",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

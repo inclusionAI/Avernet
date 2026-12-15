@@ -1,0 +1,36 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  h_059e888e5e4e82 80-83
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/README.md
+  h_059e888e5e4e82 23,42-72,85-90
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/openapi_bot_delivery.py
+  h_059e888e5e4e82 14,18,23,25-30,90-91,247,254,256-260,267-292
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 157-161,165-166
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md
+  h_059e888e5e4e82 49-54,74-76,315-322
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  h_059e888e5e4e82 11-16
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_business_repository_adapter.py
+  h_059e888e5e4e82 59-61
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 501-503,542-545
+apps/backend/tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_delivery.py
+  h_059e888e5e4e82 5,244,265,295-296,353,356-361,379-397
+apps/backend/tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_send_retries.py
+  h_059e888e5e4e82 1-312
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_bot_send_retries.py
+  h_059e888e5e4e82 1-246
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  h_059e888e5e4e82 6,612
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a92d2514948c581b9fe338d1c0998fa26869e2c5",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

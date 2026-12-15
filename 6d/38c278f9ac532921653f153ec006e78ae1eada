@@ -1,0 +1,66 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/diagnosis-page-recovery-summary.md
+  h_0cbcb3d8ebfa69 1-20
+apps/evolverun/clawweb/public/modules/clawinsight/preview/__tests__/http.test.ts
+  h_0cbcb3d8ebfa69 46-54,58
+apps/evolverun/clawweb/public/modules/clawinsight/preview/recovery.ts
+  h_0cbcb3d8ebfa69 24
+apps/evolverun/clawweb/public/modules/clawinsight/preview/server.ts
+  h_0cbcb3d8ebfa69 34
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-page-recovery-summaries.ts
+  h_0cbcb3d8ebfa69 1-94
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/monitoring-repository.ts
+  h_0cbcb3d8ebfa69 1-2,205-208,254-255,257
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/recovery-event-remark.ts
+  h_0cbcb3d8ebfa69 1-4
+apps/evolverun/clawweb/public/modules/clawinsight/server/repositories/repair/session-recovery-task-repository.ts
+  h_0cbcb3d8ebfa69 2,43,250,349,374
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/page-recovery-summaries.test.ts
+  h_0cbcb3d8ebfa69 1-68
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/repository.test.ts
+  h_0cbcb3d8ebfa69 147-153
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/contracts.ts
+  h_0cbcb3d8ebfa69 2,58-63,110-111
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/directory-contracts.ts
+  h_0cbcb3d8ebfa69 40
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-browser-service.ts
+  h_0cbcb3d8ebfa69 138-142,147
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/intervention-result.test.ts
+  h_0cbcb3d8ebfa69 66-76
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/DiagnosisRecord.tsx
+  h_0cbcb3d8ebfa69 2,46-54,60,64
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringBotSelector.tsx
+  h_0cbcb3d8ebfa69 8,14,79
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringControls.tsx
+  h_0cbcb3d8ebfa69 15,47-48,64
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringEnrollment.tsx
+  h_0cbcb3d8ebfa69 1-5
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/MonitoringPanel.tsx
+  h_0cbcb3d8ebfa69 4-5,12,16,18-19,54,76,93,97,122-126,129,133,137-138,143,145,149-150
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/RecoveryCells.tsx
+  h_0cbcb3d8ebfa69 1-16
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/DiagnosisRecord.test.tsx
+  h_0cbcb3d8ebfa69 39
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/MonitoringPanel.test.tsx
+  h_0cbcb3d8ebfa69 8,40-41,47-50,77-78,99,127-148,164-165,168,172-183,185,190,196,209,229,240,249,251,254,257,264,282,335,339,351,463,469
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/MonitoringSelector.test.tsx
+  h_0cbcb3d8ebfa69 130-134
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/monitoring-diagnosis-summary.css
+  h_0cbcb3d8ebfa69 1-24
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/monitoring.css
+  h_0cbcb3d8ebfa69 7
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/RecoveryTaskLinks.tsx
+  h_0cbcb3d8ebfa69 11-15,21,23-29,31-34
+apps/evolverun/clawweb/public/modules/clawinsight/web/types/monitoring.ts
+  h_0cbcb3d8ebfa69 3-8,10,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6d38c278f9ac532921653f153ec006e78ae1eada",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+simulator/profiles/README.md
+  h_a129abc57ede46 7
+simulator/profiles/default/profile.yaml
+  h_a129abc57ede46 18-23
+simulator/profiles/openclaw-fe/profile.yaml
+  h_a129abc57ede46 18-23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "089600874ba6a3a6e1021227dbfe334d747993a5",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

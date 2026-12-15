@@ -1,0 +1,21 @@
+apps/bcs/specs/2026-12-03-directed-default-edge/feedback.md
+  s_3b361afc842b5d::t_3078cd698b153a 4,220-299
+apps/bcs/specs/2026-12-03-directed-default-edge/spec.md
+  s_3b361afc842b5d::t_559e284b1eb2b4 3-6,36,42,45-46,60-62,74-77,82-84,91,94,98-101,103-107,109,111-117,121,123-125,127,129,131,168-169,183,189,197,200-202,212-219,224-231,235-239,243-252,254,256,258-292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e476a9740ab3548a3669161f1c0b4df2204a1d7",
+  "prompts": {},
+  "sessions": {
+    "s_3b361afc842b5d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23058-049e-7b82-bcb2-dafb55d30e89",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}
