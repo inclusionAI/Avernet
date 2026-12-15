@@ -553,6 +553,7 @@ def test_search_bot_metadata_returns_only_display_fields(client, svc):
                 "bot_desc": "D",
                 "engine": "teclaw",
                 "bot_type": "personal",
+                "call_type": "owner",
                 "status": "ACTIVE",
                 "online_available": None,
                 "live_version": None,
