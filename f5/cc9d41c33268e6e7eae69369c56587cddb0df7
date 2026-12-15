@@ -30,5 +30,8 @@ apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtim
     "h_b601d8706f5d44": {
       "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
     }
+  },
+  "trace_turns": {
+    "t_47480890109883": 23
   }
 }
