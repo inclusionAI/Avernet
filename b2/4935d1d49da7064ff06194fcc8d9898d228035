@@ -1,0 +1,32 @@
+apps/backend/src/agentclaw/corp/core/devices/services/arca_device_filesystem.py
+  s_1ed13d40e75af3::t_1894e5d9ab4a61 8-9
+  s_1ed13d40e75af3::t_de23a3bbd7087f 11,16-21,78-109
+  s_1ed13d40e75af3::t_4aa54c632b6688 110
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_1ed13d40e75af3::t_be073b53d7f7ff 11
+apps/backend/src/agentclaw/corp/plugins/prod/sandbox_client.py
+  s_1ed13d40e75af3::t_de23a3bbd7087f 13,22-27,251-276,278-297
+  s_1ed13d40e75af3::t_861e212248987f 277
+  s_1ed13d40e75af3::t_1894e5d9ab4a61 29-43,49
+apps/backend/tests/corp/plugins/prod/test_arca_checked_file_read.py
+  s_1ed13d40e75af3::t_bb79701680841e 5,20-32,52-53,56,61,78-80,93,95-96,103-104,111-113,121-123,136-137
+  s_1ed13d40e75af3::t_1894e5d9ab4a61 9,12
+  s_1ed13d40e75af3::t_861e212248987f 14-15,33,74-75
+  s_1ed13d40e75af3::t_be073b53d7f7ff 1-4,6-8,10-11,13,16-19,34-51,54-55,57-60,62-73,76-77,81-92,94,97-102,105-110,114-120,124-135,138-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b24935d1d49da7064ff06194fcc8d9898d228035",
+  "prompts": {},
+  "sessions": {
+    "s_1ed13d40e75af3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22bda-2223-71d0-a90e-b18d85ec9c9f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

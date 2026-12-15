@@ -1,0 +1,38 @@
+apps/frontend-nextgen/src/internal/market/controllers/MarketSkillController.ts
+  s_4e8364ac73e794::t_77f6b07a5bdc49 85
+apps/frontend-nextgen/src/internal/market/hooks/useMarketSkills.ts
+  s_4e8364ac73e794::t_a362f101b80e32 198-205
+  s_4e8364ac73e794::t_77f6b07a5bdc49 186-195
+apps/frontend/src/hooks/useSkillMarket.ts
+  s_4e8364ac73e794::t_a362f101b80e32 1071-1074
+  s_4e8364ac73e794::t_77f6b07a5bdc49 1061-1066,1075-1077
+apps/frontend-nextgen/src/internal/market/service.ts
+  s_4e8364ac73e794::t_77f6b07a5bdc49 91,93-94
+apps/frontend/src/pages/Assistant/Skill/SkillModal.tsx
+  s_4e8364ac73e794::t_77f6b07a5bdc49 407-411,414-416,917
+apps/frontend-nextgen/test/internal/market/service.test.ts
+  s_4e8364ac73e794::t_a362f101b80e32 200-202
+apps/frontend-nextgen/test/internal/market/hooks/useMarketSkills.test.tsx
+  s_4e8364ac73e794::t_a362f101b80e32 38,87,238,251-252,256-270
+  s_4e8364ac73e794::t_e63a52bf1c153f 271-272
+apps/frontend/src/pages/Market/SkillMarket/SkillMarketListPage.tsx
+  s_4e8364ac73e794::t_77f6b07a5bdc49 190
+apps/frontend/src/services/backend-api/typings.d.ts
+  s_4e8364ac73e794::t_77f6b07a5bdc49 766-768
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0827ecd80bd1f4619d5e54ec73dba8aa7ab00642",
+  "prompts": {},
+  "sessions": {
+    "s_4e8364ac73e794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2d-1844-77d0-a6b3-cb16a7db4764",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,52 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/product_interaction_schemas.py
+  h_7d0b9a8bece088 13-14,123-188,200-202,210-212
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 51-58
+apps/backend/src/agentclaw/community/core/task/todos/product_interaction_models.py
+  h_7d0b9a8bece088 69-91,99-101
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_7d0b9a8bece088 6,26,30,55-56,73-80,128,133,272-340,452-487
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_product_interaction_endpoints.py
+  h_7d0b9a8bece088 119-120
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  h_7d0b9a8bece088 25,273-298,405-427
+apps/frontend-nextgen/README.md
+  h_7d0b9a8bece088 586-594
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_7d0b9a8bece088 418-419,429-445,450
+apps/frontend-nextgen/src/domain/todos/productInteractionDrafts.ts
+  h_7d0b9a8bece088 1-53
+apps/frontend-nextgen/src/hooks/useTodoProductRuntime.ts
+  h_7d0b9a8bece088 2-12,21,51-52,55-63,66-69,143-156,163-164,172-178
+apps/frontend-nextgen/src/pages/Lab/Todos/TodoDetailPage.tsx
+  h_7d0b9a8bece088 205
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProductInteractionPanel.tsx
+  h_7d0b9a8bece088 2-7,13,29,44,64-71,76-77,109-114,117-119,121-123,133-136,161
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/InteractionMessage.tsx
+  h_7d0b9a8bece088 5-10,38-42,46-48,50-52,54-59,62-64,69-71,82-85,104,120-122
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/TodoProductRuntimeSession.tsx
+  h_7d0b9a8bece088 1-76
+apps/frontend-nextgen/src/pages/Lab/Todos/components/product-interaction/interactionConversation.ts
+  h_7d0b9a8bece088 3-4
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_7d0b9a8bece088 169-185,190
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_7d0b9a8bece088 13-14,33-34,493-523,527-530,535
+apps/frontend-nextgen/test/hooks/useTodoDetail.test.tsx
+  h_7d0b9a8bece088 2-9,79-94,147-151,389-415,420,445
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  h_7d0b9a8bece088 3-10,186-201,344-348,856,901-921,935,937-938,976
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  h_7d0b9a8bece088 160-183,187-202,205-210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23263ecf298bda15e09f6b582d1408ebfc24a420",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

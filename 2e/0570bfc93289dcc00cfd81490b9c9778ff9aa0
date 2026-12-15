@@ -1,0 +1,21 @@
+src/ecb/tests/application/task_benchmark/test_task_diagnosis.py
+  s_885ffb973587a3::t_caca5720787f7e 900-923
+src/ecb/ecb/application/task_benchmark/task_diagnosis/service.py
+  s_885ffb973587a3::t_caca5720787f7e 627-629,689-718,721,724-725,730-732,736,738-740
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2e0570bfc93289dcc00cfd81490b9c9778ff9aa0",
+  "prompts": {},
+  "sessions": {
+    "s_885ffb973587a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17742-1085-7833-94e1-041d70172b63",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

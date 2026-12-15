@@ -1,0 +1,47 @@
+apps/backend/tests/community/core/task/task_harness/test_group_delivery_recovery.py
+  s_66c90c5249731b::t_911ce9d754a4e1 109-112
+  s_66c90c5249731b::t_524092488ffd5b 97-108,113-114,322
+  s_66c90c5249731b::t_56857878beaf86 96
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_graph_repository.py
+  s_66c90c5249731b::t_b5279e17fea0fa 876,922
+  s_66c90c5249731b::t_4e371f17fed36a 895,903
+apps/backend/tests/community/repository/task/test_task_graph_concurrency.py
+  s_66c90c5249731b::t_6b87ce39bb34d4 88-107
+apps/backend/src/agentclaw/community/core/task/sql/2026_12_01_task_info_harness_owner.sql
+  s_66c90c5249731b::t_b43452330394a1 1-4
+apps/backend/src/agentclaw/community/core/task/sql/2026_08_24_task_graph_shared_persistence.sql
+  s_66c90c5249731b::t_b43452330394a1 43-44
+apps/backend/src/agentclaw/community/core/task/task_harness/group_delivery_probe.py
+  s_66c90c5249731b::t_bb515b52234737 85-86,88
+  s_66c90c5249731b::t_c426a5306b9734 82-84,87
+apps/backend/src/agentclaw/community/core/task/sql/2026_08_24_oceanbase_validation.md
+  s_66c90c5249731b::t_d049061ffcd12c 7
+apps/backend/src/agentclaw/community/core/repository/protocols/task/core.py
+  s_66c90c5249731b::t_e07c48428f12a4 420,431,436
+apps/backend/specs/2026-08-24-task-graph-shared-persistence/spec.md
+  s_66c90c5249731b::t_b1fdb635ef156f 106,368,371
+  s_66c90c5249731b::t_6af535611945c1 376-378
+  s_66c90c5249731b::t_54e5dc66625635 379
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_info_repository.py
+  s_66c90c5249731b::t_80b5196b19749d 57
+apps/backend/src/agentclaw/community/core/task/repository/models.py
+  s_66c90c5249731b::t_48c3c0f05ab399 93,128
+apps/backend/src/agentclaw/community/core/task/repository/types.py
+  s_66c90c5249731b::t_8f7da8531760e9 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "be009300e78d17bbadf7f37a33ea1611faefa29a",
+  "prompts": {},
+  "sessions": {
+    "s_66c90c5249731b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f62-44f0-7281-a942-11f51d9e6cc5",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

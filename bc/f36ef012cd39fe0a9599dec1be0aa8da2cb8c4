@@ -1,0 +1,29 @@
+.githooks/README.md
+  s_1f2cd5c86bd83b::t_8119f077951191 28-29
+  s_1f2cd5c86bd83b::t_602d334ea8d574 1-27,30-31
+.githooks/pre-push
+  s_1f2cd5c86bd83b::t_602d334ea8d574 26-27,34-46,69
+.githooks/tests/pre-push.test.sh
+  s_1f2cd5c86bd83b::t_602d334ea8d574 1-86,91-271
+  s_1f2cd5c86bd83b::t_8119f077951191 87-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bcf36ef012cd39fe0a9599dec1be0aa8da2cb8c4",
+  "prompts": {},
+  "sessions": {
+    "s_1f2cd5c86bd83b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dd3-a4f6-70c3-b89e-b2de087b968b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_602d334ea8d574": 1,
+    "t_8119f077951191": 1
+  }
+}

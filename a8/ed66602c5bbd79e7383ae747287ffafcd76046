@@ -1,0 +1,19 @@
+apps/bcs/scripts/start_bcs_bots.sh
+  s_7eed320a500e75::t_822803e20df00c 582-589
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8ed66602c5bbd79e7383ae747287ffafcd76046",
+  "prompts": {},
+  "sessions": {
+    "s_7eed320a500e75": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2358f-ce11-7672-a16d-e99dbdc55103",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

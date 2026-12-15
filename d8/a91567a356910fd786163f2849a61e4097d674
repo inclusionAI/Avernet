@@ -1,0 +1,18 @@
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/cursor.rs
+  h_f4a73db4ad12be 3-6,31-34,44,53,55,60,70
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/src/lib.rs
+  h_f4a73db4ad12be 20-21
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/tests/a2a.rs
+  h_f4a73db4ad12be 14,348,385-386,689,692-698
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8a91567a356910fd786163f2849a61e4097d674",
+  "prompts": {},
+  "humans": {
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

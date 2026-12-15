@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 621,625
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/task_commands.py
+  h_059e888e5e4e82 22
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md
+  h_059e888e5e4e82 92,125
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 116
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/host_fixtures.py
+  h_059e888e5e4e82 186
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py
+  h_059e888e5e4e82 61,69,80,84,110,115,121-122,128-130,134-136,141-143,148,154-156,172,175-176,196,206,222-223,236,246,251
+apps/backend/tests/community/endpoints/test_collaboration_dsl_bridge.py
+  h_059e888e5e4e82 123,131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b41ed2ed586e1c8ae56a907d590c421815c2387e",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

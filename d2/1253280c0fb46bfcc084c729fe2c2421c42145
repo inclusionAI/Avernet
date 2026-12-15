@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/domain/todos/status.ts
+  h_7d0b9a8bece088 34-37
+apps/frontend-nextgen/src/hooks/useTodoProductRuntime.ts
+  h_7d0b9a8bece088 3,110
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProductInteractionComposer.tsx
+  h_7d0b9a8bece088 3,24
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProductInteractionPanel.tsx
+  h_7d0b9a8bece088 3,48
+apps/frontend-nextgen/test/domain/todos/status.test.ts
+  h_7d0b9a8bece088 6,42,45-48
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  h_7d0b9a8bece088 825
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d21253280c0fb46bfcc084c729fe2c2421c42145",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

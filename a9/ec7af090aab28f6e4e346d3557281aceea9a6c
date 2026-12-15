@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/README.md
+  h_059e888e5e4e82 42-53
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/openapi_bot_delivery.py
+  h_059e888e5e4e82 141
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/MULTI-ROLLOUT.md
+  h_059e888e5e4e82 49
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 755-756
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/configuration.py
+  h_059e888e5e4e82 99
+apps/backend/tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_delivery.py
+  h_059e888e5e4e82 24-51
+apps/backend/tests/community/core/task/context_collab/multi_rollout/test_default_profile.py
+  h_059e888e5e4e82 72
+apps/backend/tests/community/di/test_product_bot_delivery.py
+  h_059e888e5e4e82 137-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a9ec7af090aab28f6e4e346d3557281aceea9a6c",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
