@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { BotEngineOperations } from "../engine-operations.js";
+import { BotEngineOperations, type EngineOperation } from "../engine-operations.js";
 import { BotRuntimeClient } from "../bot-runtime-client.js";
 import { runtimeHttpBody } from "../internal/http-body.js";
 const target = { environment: "prod" as const, ownerId: "owner", botId: "bot", provider: "teclaw", bindingId: "1", deviceId: "device", activeEngine: "teclaw" };
@@ -29,6 +29,26 @@ it("rejects TE Shell before contacting the provider", async () => {
   await expect(runtime.executeShell({ target, command: "cat file" })).rejects.toMatchObject({ code: "unsupported_engine_shell" });
   expect(executeShell).not.toHaveBeenCalled();
 });
+it.each(["openclaw", "claude_code", "teclaw"])("validates multipart data before dispatch on %s", async activeEngine => {
+  const path = activeEngine === "teclaw" ? "/api/v1/file/upload" : "/api/file/upload";
+  const targetPath = "/workspace/result.txt";
+  const request = vi.fn().mockResolvedValue({ status: 504, body: "timeout" });
+  const engine = new BotEngineOperations({ request });
+  const send = (upload: NonNullable<EngineOperation["upload"]>) =>
+    engine.execute({ ...target, activeEngine }, { method: "POST", path, upload }, true);
+  const malformed: NonNullable<EngineOperation["upload"]>[] = [
+    { targetPath, content: "文".repeat(700_000) },
+    { targetPath, content: "hello", fields: { target_path: "/workspace/other" } },
+    { targetPath, content: "hello", fields: { file: "duplicate" } },
+  ];
+  for (const upload of malformed) {
+    await expect(send(upload)).rejects.toMatchObject({ status: 422, code: "invalid_runtime_upload" });
+  }
+  expect(request).not.toHaveBeenCalled();
+  await expect(send({ targetPath, content: "hello" })).resolves.toMatchObject({ status: "unknown" });
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("uses existing multipart file and target_path contract without JSON content-type", async () => {
   const headers = { "Content-Type": "application/json", "x-proxypass-token": "opaque" };
   const form = runtimeHttpBody({ target, method: "POST", path: "/api/v1/file/upload", upload: { targetPath: "/workspace/memory.md", content: "content" } }, headers) as FormData;

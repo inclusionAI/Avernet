@@ -1,5 +1,6 @@
 import type { BotRuntime, HttpInput, ResolvedBotTarget } from "./contracts.js";
 import { BotRuntimeError } from "./errors.js";
+import { validateRuntimeUpload } from "./internal/http-body.js";
 
 export type EngineOperation = Pick<HttpInput, "method" | "path" | "body" | "upload"> & { query?: { limit?: number; force?: boolean } };
 /** Agent-facing adapter interfaces over the existing runtime connection. */
@@ -51,7 +52,11 @@ export class BotEngineOperations {
       if (te && body?.enabled !== undefined) throw new BotRuntimeError(422, "invalid_cron_body", "TE cron enable/disable uses POST /api/v1/bot/cron/{id}/enable or /disable");
     }
     if (input.upload && (!write || input.path !== prefix + "/file/upload")) throw new BotRuntimeError(422, "invalid_engine_upload", "Upload is not supported by this operation");
-    if (write && [prefix + "/file/upload", prefix + "/file/remove"].includes(input.path)) this.validateFileTarget(input.upload?.targetPath ?? (input.body as Record<string, unknown> | undefined)?.target_path);
+    if (write && input.path === prefix + "/file/upload") {
+      validateRuntimeUpload(input);
+      this.validateFileTarget(input.upload?.targetPath);
+    }
+    if (write && input.path === prefix + "/file/remove") this.validateFileTarget((input.body as Record<string, unknown> | undefined)?.target_path);
   }
   async execute(target: ResolvedBotTarget, input: EngineOperation, write: boolean) {
     BotEngineOperations.validate(target.activeEngine, input, write);

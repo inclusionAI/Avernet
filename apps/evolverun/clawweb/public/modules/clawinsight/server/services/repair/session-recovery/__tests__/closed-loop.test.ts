@@ -672,7 +672,18 @@ it("lets an approved adjustment use an Engine request instead of the reference S
   vi.mocked(runtime.request).mockResolvedValue({ status: 200, body: { success: true } });
   vi.mocked(runtime.executeShell).mockClear();
   const request = { method: "POST", path: "/api/file/upload", upload: { targetPath: "/workspace/memory.md", content: "adjusted" } };
-  await agent.apply(await current(task.taskId), { clientRequestId: "api-instead", purpose: "通过接口落实同一配置调整", actionId: "fix", engineOperation: request });
+  const approved = await current(task.taskId);
+  const apply = (engineOperation: unknown) => agent.apply(approved, {
+    clientRequestId: "api-instead", purpose: "通过接口落实同一配置调整", actionId: "fix", engineOperation,
+  });
+  const body = { target_path: request.upload.targetPath, content: "adjusted" };
+  for (const malformed of [{ body }, { body, upload: { filename: "memory.md", content: "adjusted" } }]) {
+    await expect(apply({ method: "POST", path: request.path, ...malformed })).rejects.toMatchObject({
+      status: 422, message: expect.stringContaining("upload.targetPath"),
+    });
+  }
+  expect(runtime.request).not.toHaveBeenCalled();
+  expect(await apply(request)).toMatchObject({ status: "succeeded" });
   expect(runtime.request).toHaveBeenCalledOnce(); expect(runtime.executeShell).not.toHaveBeenCalled();
   await expect(agent.apply(await current(task.taskId), { clientRequestId: "both-transports", purpose: "无效的双重操作", actionId: "fix", command: "true", engineOperation: request })).rejects.toMatchObject({ status: 422 });
   await expect(agent.apply(await current(task.taskId), { clientRequestId: "invalid-engine", purpose: "无效的空接口请求", actionId: "fix", engineOperation: null })).rejects.toMatchObject({ status: 422 });
