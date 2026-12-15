@@ -1,0 +1,18 @@
+simulator/AGENTS.md
+  h_61281d7158529e 1660-1663
+simulator/scripts/bcs_e2e_fixture.py
+  h_61281d7158529e 7,82-93
+simulator/scripts/tests/test_bcs_e2e_data.py
+  h_61281d7158529e 43-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce9a23b0493e2c99848f4486aa5ad79a6ae64db9",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

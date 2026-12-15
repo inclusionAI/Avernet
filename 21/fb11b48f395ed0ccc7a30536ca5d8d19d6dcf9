@@ -1,0 +1,20 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/avatarStyles.ts
+  s_401a854526fd09::t_be844b900d86de 7
+  s_401a854526fd09::t_eaf1f03e8c5a83 18-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "21fb11b48f395ed0ccc7a30536ca5d8d19d6dcf9",
+  "prompts": {},
+  "sessions": {
+    "s_401a854526fd09": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "88d194d7-661e-4cc5-9deb-377065421f36",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_relations.py
+  s_6eae490813494e::t_1fc2aac55eb711 34-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b14cf4cb1a04f677b37324d741b8f2b8cee0ab68",
+  "prompts": {},
+  "sessions": {
+    "s_6eae490813494e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20c99-20e3-7d50-9a76-d160a636004d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1fc2aac55eb711": 26
+  }
+}

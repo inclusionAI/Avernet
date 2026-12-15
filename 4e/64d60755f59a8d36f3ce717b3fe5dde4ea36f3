@@ -1,0 +1,72 @@
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 311-330
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_bot_dispatch.py
+  h_7d0b9a8bece088 10,16-22,48-54,56,63-64,66-75,90-97,100
+apps/backend/src/agentclaw/community/core/task/todos/auto_import_prompt.py
+  h_7d0b9a8bece088 1-68
+apps/backend/src/agentclaw/community/core/task/todos/services/dima_source_client.py
+  h_7d0b9a8bece088 6,18,27,32-33,42-44,63,67,79-81,128-145,148-153,253-266
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 19,211,222-228,387-403,522,536
+apps/backend/src/agentclaw/community/di/todo_config.py
+  h_7d0b9a8bece088 8-14,60
+apps/backend/tests/community/core/task/todos/test_dima_source_client.py
+  h_7d0b9a8bece088 16,107,111-112,140,152-167
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_prompt.py
+  h_7d0b9a8bece088 1-31
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_scheduler.py
+  h_7d0b9a8bece088 69-87,147,149,152,161,167-177,179-180,182-210,215
+apps/backend/tests/community/di/test_task_todo_bindings.py
+  h_7d0b9a8bece088 84,121-133,309-311,411,426
+apps/frontend-nextgen/README.md
+  h_7d0b9a8bece088 76-84
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/AvatarEditor.tsx
+  h_7d0b9a8bece088 121-123,126
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/AvatarSettings.tsx
+  h_7d0b9a8bece088 48-50
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/avatarStyles.ts
+  h_7d0b9a8bece088 7,18-19
+apps/frontend-nextgen/src/components/ui/IconButton.tsx
+  h_7d0b9a8bece088 9,16-41
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailHeader.tsx
+  h_7d0b9a8bece088 1,4,11-21,69-72
+apps/frontend-nextgen/src/pages/BotWorkshop/HealthCheck/index.tsx
+  h_7d0b9a8bece088 2,98-118
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryBotOptions.tsx
+  h_7d0b9a8bece088 201
+apps/frontend-nextgen/src/pages/Workspace/components/GroupChatPane/index.tsx
+  h_7d0b9a8bece088 172
+apps/frontend-nextgen/src/pages/Workspace/components/GroupHeader.tsx
+  h_7d0b9a8bece088 4,25,29,47,85,103-108,211,215-216,277-287
+apps/frontend-nextgen/src/pages/Workspace/components/GroupHeaderIcon.tsx
+  h_7d0b9a8bece088 11,19,27-28
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/GroupManagePanel.tsx
+  h_7d0b9a8bece088 7-8,10,14,70-75,198-202,279-288
+apps/frontend-nextgen/src/pages/Workspace/components/ManagePanel/GroupShareButton.tsx
+  h_7d0b9a8bece088 1-45
+apps/frontend-nextgen/src/pages/Workspace/components/groupSharing.ts
+  h_7d0b9a8bece088 1-9
+apps/frontend-nextgen/src/services/backendApi/todos/todoController.ts
+  h_7d0b9a8bece088 322
+apps/frontend-nextgen/test/pages/BotWorkshop/DetailHeader.statusBadge.test.tsx
+  h_7d0b9a8bece088 1-60
+apps/frontend-nextgen/test/pages/BotWorkshop/HealthCheck.test.tsx
+  h_7d0b9a8bece088 58-73
+apps/frontend-nextgen/test/pages/Workspace/components/GroupHeader.test.tsx
+  h_7d0b9a8bece088 2,9,33-42,55-57,61,147-184
+apps/frontend-nextgen/test/pages/Workspace/components/ManagePanel/GroupManagePanel.test.tsx
+  h_7d0b9a8bece088 91-114
+apps/frontend-nextgen/test/services/backendApi/todos/todoController.test.ts
+  h_7d0b9a8bece088 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4e64d60755f59a8d36f3ce717b3fe5dde4ea36f3",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

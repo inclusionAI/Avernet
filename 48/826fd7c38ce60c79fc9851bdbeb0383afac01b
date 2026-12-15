@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  s_098c862f34f198::t_66b32e73273c81 115
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_098c862f34f198::t_66b32e73273c81 193
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_098c862f34f198::t_66b32e73273c81 190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "48826fd7c38ce60c79fc9851bdbeb0383afac01b",
+  "prompts": {},
+  "sessions": {
+    "s_098c862f34f198": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26097-74c6-7e90-b084-80b98046d57a",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_66b32e73273c81": 8
+  }
+}

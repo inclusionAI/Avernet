@@ -1,0 +1,14 @@
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_long_running_budgets.py
+  h_059e888e5e4e82 1,3,45,49-51,71-89,95-98,105,112,115,117-118,121,123,127-129,134,139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5169c80dc8f56b96f99c385b736075cb068b89b9",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

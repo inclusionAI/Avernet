@@ -1,0 +1,16 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  h_a129abc57ede46 24,207-216,224,229,236-240,242-249,263-265
+apps/baas/src/secbaas/community/core/service/bot_run/_run_outcome.py
+  h_a129abc57ede46 9-10,17-20,25-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "63e521c5c01cd3d2f4c73775baf6ade8e930c9e5",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

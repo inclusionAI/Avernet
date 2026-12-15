@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/bot_management/engines/aicoding/restart_state.py
+  h_9d7cfd405752f5 198-203,282-288
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_service.py
+  h_9d7cfd405752f5 879-928
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8faa72933656f0e1c9c20e3f98dcbf6c8f1fc98d",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+.gitmodules
+  s_00caee03cd4cd6::t_a1c43c85885800 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bb8c6293cb512631996ab1cf7cbf0f27358c6e4d",
+  "prompts": {},
+  "sessions": {
+    "s_00caee03cd4cd6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_00caee03cd4cd6",
+        "model": "unknown"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

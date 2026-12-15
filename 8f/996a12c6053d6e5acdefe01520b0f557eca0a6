@@ -1,0 +1,24 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_cron_wait.py
+  s_dde3eb6c018d9a::t_633268a8571f44 201
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_dde3eb6c018d9a::t_4e0a24a0424ff0 647,702-705,881
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8f996a12c6053d6e5acdefe01520b0f557eca0a6",
+  "prompts": {},
+  "sessions": {
+    "s_dde3eb6c018d9a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26545-d846-7082-8258-abe41e4f10c8",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_633268a8571f44": 3
+  }
+}

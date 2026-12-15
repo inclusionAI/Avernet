@@ -1,0 +1,19 @@
+submodules/avernet
+  s_f3ae670ed86b2f::t_7056de4bd202bc 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5c0ffc8b089f10a19e6820fe346d69fa2cc5b289",
+  "prompts": {},
+  "sessions": {
+    "s_f3ae670ed86b2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b78-3f5e-71a3-93fd-23eeeee68179",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

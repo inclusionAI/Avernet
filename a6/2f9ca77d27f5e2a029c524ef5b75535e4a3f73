@@ -1,0 +1,19 @@
+submodules/avernet
+  s_7949a6d999a21d::t_939f1ef97973da 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a62f9ca77d27f5e2a029c524ef5b75535e4a3f73",
+  "prompts": {},
+  "sessions": {
+    "s_7949a6d999a21d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2490c-c87a-7f11-a20e-7b73f3181936",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

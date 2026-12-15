@@ -1,0 +1,19 @@
+submodules/avernet
+  s_ffcbf22006772c::t_4544b07e72824f 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a7507ff176f2b5792fc439c9fb77bbf598dd2017",
+  "prompts": {},
+  "sessions": {
+    "s_ffcbf22006772c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23079-e306-7aa2-9961-9254d1a47ba0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "shengping <jeremy.lsp@antgroup.com>"
+    }
+  }
+}

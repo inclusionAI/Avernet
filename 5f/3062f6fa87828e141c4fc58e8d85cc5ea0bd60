@@ -1,0 +1,49 @@
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/supervision.rs
+  s_f3ae670ed86b2f::t_7271dc979d2803 133
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_f3ae670ed86b2f::t_01198d75df6091 29
+apps/bcs-internal/crates/plugins/bcs-tbase-store/CONTEXT.md
+  s_f3ae670ed86b2f::t_01198d75df6091 50-51
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/mod.rs
+  s_f3ae670ed86b2f::t_7271dc979d2803 104,127-132,212-216
+  s_f3ae670ed86b2f::t_89447996e465a1 217-224,245
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests.rs
+  s_f3ae670ed86b2f::t_01198d75df6091 136
+  s_f3ae670ed86b2f::t_67e9fcb6eb3d5a 11-12
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/proxy_lifecycle.rs
+  s_f3ae670ed86b2f::t_7271dc979d2803 106
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_f3ae670ed86b2f::t_01198d75df6091 154
+  s_f3ae670ed86b2f::t_b254214391a9e9 11
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/object.rs
+  s_f3ae670ed86b2f::t_7271dc979d2803 1-87
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/tracking.rs
+  s_f3ae670ed86b2f::t_7271dc979d2803 3,28-33,67-75,77-83,85-93,95-99,101-106,108-109,112-113,115
+  s_f3ae670ed86b2f::t_f409b78bb45162 76,84,94,100,107,110-111,114
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/document_dev.rs
+  s_f3ae670ed86b2f::t_a43ae5f4f2ceab 18,32-33
+  s_f3ae670ed86b2f::t_ae88ae4c956c08 34-37
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/object.rs
+  s_f3ae670ed86b2f::t_01198d75df6091 1-90,92-99,101-141
+  s_f3ae670ed86b2f::t_a43ae5f4f2ceab 91,100
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/Cargo.toml
+  s_f3ae670ed86b2f::t_7271dc979d2803 27
+apps/bcs-internal/Cargo.lock
+  s_f3ae670ed86b2f::t_6d10ea5e0b367f 1668-1683,1750,2046,2586,3013
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5f3062f6fa87828e141c4fc58e8d85cc5ea0bd60",
+  "prompts": {},
+  "sessions": {
+    "s_f3ae670ed86b2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b78-3f5e-71a3-93fd-23eeeee68179",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

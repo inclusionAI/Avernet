@@ -1,0 +1,14 @@
+simulator/modules/baas/manifest/pod.yaml
+  h_a129abc57ede46 178-182,190-193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b024245c9cd20a2acab23d3c5d171ec9fae1e0b2",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

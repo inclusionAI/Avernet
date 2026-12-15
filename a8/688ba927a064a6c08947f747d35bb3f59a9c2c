@@ -1,0 +1,16 @@
+simulator/modules/backend/seed/default_skills.py
+  h_a129abc57ede46 221-225
+simulator/modules/backend/seed/tests/test_source_bootstrap.py
+  h_a129abc57ede46 10,19-27,68,71,73-75,80-83,90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8688ba927a064a6c08947f747d35bb3f59a9c2c",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

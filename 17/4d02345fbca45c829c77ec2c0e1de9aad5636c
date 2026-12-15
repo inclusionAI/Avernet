@@ -1,0 +1,18 @@
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  h_17d626b26a0ddc 40
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  h_17d626b26a0ddc 21-22
+apps/bcs-internal/crates/bootstrap/runtime_cluster.rs
+  h_17d626b26a0ddc 6-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "174d02345fbca45c829c77ec2c0e1de9aad5636c",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

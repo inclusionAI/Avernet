@@ -1,0 +1,18 @@
+engine/bootloader/bootstrapping/start_service.sh
+  h_28d507ee1bd82a 81-84,87,92,102-104,117-140,146-165,194-207,1044,1180-1182,1956-1961,1964-1965,2023-2033
+engine/bootloader/tests/test_service_bot_consumer_startup_order.py
+  h_28d507ee1bd82a 198,219-227,234,363-429
+engine/bootloader/tests/test_start_service_model_policy_integration.py
+  h_28d507ee1bd82a 281,293,296,323-324,327,338
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "15cccb031fbe8203d9345c6c1c94f548007d3525",
+  "prompts": {},
+  "humans": {
+    "h_28d507ee1bd82a": {
+      "author": "荔枝 <angzuo.za@digital-engine.com>"
+    }
+  }
+}

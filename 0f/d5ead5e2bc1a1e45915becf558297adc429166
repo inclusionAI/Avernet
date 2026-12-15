@@ -1,0 +1,20 @@
+apps/backend/docs/flows/default-eval-sandbox.md
+  h_8cf115709f234f 3
+apps/backend/src/agentclaw/corp/adapters/http/default_env_bot/router.py
+  h_8cf115709f234f 13-14,55-58
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  h_8cf115709f234f 206-208
+apps/backend/src/agentclaw/corp/core/default_env_bot/repository/protocol.py
+  h_8cf115709f234f 18,99-102,107,111,117-120,124,130,134-137,141,148-151,220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0fd5ead5e2bc1a1e45915becf558297adc429166",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}
