@@ -198,9 +198,14 @@ class PublishRollbackMixin:
             "target_publish_id": current_record.last_pub_id,
         }
         # Clear this version's online release refs before it re-enters DRAFT. The refs
-        # (ext.publish.online = BaaS publish id, ext.binding.online = device binding)
-        # must not leak across a later re-publish lifecycle.
-        for section in ("publish", "binding"):
+        # (ext.publish.online = BaaS publish id, ext.binding.online = device binding,
+        # ext.restart.online = restart workflow id) must not leak across a later
+        # re-publish lifecycle — get_publish_progress reads restart-online with
+        # priority over publish-online, so a surviving restart ref would keep
+        # poisoning the re-advanced record's progress reads at ONLINE_PUB.
+        # Only the corresponding stage slot (online) is purged; verify-slot data
+        # from this record's own verify run stays.
+        for section in ("publish", "restart", "binding"):
             refs = demoted_ext.get(section)
             if isinstance(refs, dict):
                 refs.pop(PublishStage.ONLINE.value, None)
