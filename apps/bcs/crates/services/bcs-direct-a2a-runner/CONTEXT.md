@@ -9,10 +9,19 @@ fencing, checkpoint persistence and ephemeral thinking events.
 
 The Runner projects text chunks, authoritative replacements, tool records and
 snapshots from [A2A client events](../../application/bcs-app-a2a-delivery/src/dist_agent/events.rs).
-Its state records artifact identities, the dispatch deadline, the open question
-and the number of accepted replies. The Worker persists display content.
-A status-only completion keeps the existing display. Each matching user reply
-continues the original remote task with the next input sequence number.
+Each Delta requires boolean `append` and `last_chunk` fields after Connector
+decoding. The Runner maps the second flag to `InProgress` or `Completed`
+independently of the edit operation. A later Delta for a completed ID is invalid.
+Tool start and result share one ID and respectively open and close the unit.
+Each matching user reply continues the original remote task with the next
+input sequence number. Waiting for input or authorization preserves open units.
+
+The checkpoint records each output slot's origin alongside its parts format.
+A working Snapshot can establish a baseline or refresh an open slot. It cannot
+reopen a completed slot or clear the obligation to finish an explicit Delta.
+At successful Final, the Runner requests `CompleteArtifact` for slots supplied
+only by snapshots and absent from the final result. The Worker already has
+their content. A status-only Final with an unfinished Delta fails the task.
 
 A whole-task Snapshot whose task.status.state is TASK_STATE_WORKING closes an
 open authorization/input question, clears awaiting and publishes Working with
@@ -21,8 +30,8 @@ Missing/unspecified status is not evidence that a question is closed; repeated
 Working snapshots without an open question emit no redundant status change.
 
 Final status messages only supply an answer when no artifact has been produced;
-they never replace an existing streamed answer. Explicit Final artifacts remain
-authoritative replacements. The [Worker](../bcs-dist-worker/README.md#direct-a2a-terminal-output)
+they never replace an existing streamed answer. Explicit Final artifacts may
+replace open slots. The [Worker](../bcs-dist-worker/README.md#direct-a2a-terminal-output)
 does not republish an unchanged terminal confirmation as a full artifact. Plain text retains the string/AppendText path;
 multiple text parts, file, data and text with metadata use explicit parts operations. The shared
 projection accumulates parts (including promotion of existing plain text), and

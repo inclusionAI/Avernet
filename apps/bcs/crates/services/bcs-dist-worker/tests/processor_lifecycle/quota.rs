@@ -60,6 +60,7 @@ impl DistRunnerCoreService for QuotaRunner {
                 source: CorrelationKey("n".into()),
                 artifact_id: ArtifactId(format!("rejected-{index}")),
                 class: OutputClass::Output,
+                completion: ArtifactCompletion::Completed,
                 update: ArtifactUpdate::Upsert {
                     content: Payload::Inline(serde_json::json!("discard entire decision")),
                 },

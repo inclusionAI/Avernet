@@ -3,15 +3,22 @@
 //! Worker owns their accumulated content and applies its existing output quotas.
 use bcs_dist_encoding::digest_fields;
 use bcs_dist_model::*;
-use bcs_service_api::core::dist_runner::ActionIntent;
+use bcs_service_api::core::dist_runner::{ActionIntent, RunnerError};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+enum Origin {
+    Snapshot,
+    Delta(ArtifactCompletion),
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Artifacts {
     first: Option<ArtifactId>,
     parts_slots: BTreeSet<ArtifactId>,
+    origins: BTreeMap<ArtifactId, Origin>,
 }
 
 pub(super) fn message_text(message: &Value) -> Option<String> {
@@ -44,6 +51,7 @@ fn show(
     tid: &Tid,
     artifact_id: ArtifactId,
     class: OutputClass,
+    completion: ArtifactCompletion,
     update: ArtifactUpdate,
 ) -> ActionIntent {
     ActionIntent::Show {
@@ -51,6 +59,7 @@ fn show(
         source: CorrelationKey("agent".into()),
         artifact_id,
         class,
+        completion,
         update,
     }
 }
@@ -62,28 +71,47 @@ impl Artifacts {
         kind: &AgentEventKind,
         value: &Value,
         actions: &mut Vec<ActionIntent>,
-    ) {
+    ) -> Result<(), RunnerError> {
         match kind {
             AgentEventKind::Delta => {
-                self.artifact(tid, &value["artifact"], value["append"] == true, actions);
+                let append = value["append"].as_bool().ok_or_else(|| super::invalid("delta_append"))?;
+                let completion = match value["last_chunk"].as_bool() {
+                    Some(true) => ArtifactCompletion::Completed,
+                    Some(false) => ArtifactCompletion::InProgress,
+                    None => return Err(super::invalid("delta_last_chunk")),
+                };
+                let slot = self.slot(&value["artifact"]).ok_or_else(|| super::invalid("delta_artifact"))?;
+                if matches!(self.origins.get(&slot), Some(Origin::Delta(ArtifactCompletion::Completed))) {
+                    return Err(super::invalid("delta_after_completion"));
+                }
+                self.origins.insert(slot.clone(), Origin::Delta(completion));
+                actions.push(self.artifact(tid, slot, &value["artifact"], append, completion)
+                    .ok_or_else(|| super::invalid("delta_parts"))?);
             }
             AgentEventKind::Snapshot => {
-                self.artifact_list(tid, &value["task"]["artifacts"], actions);
+                self.artifact_list(tid, &value["task"]["artifacts"], ArtifactCompletion::InProgress, actions);
             }
             AgentEventKind::Tool => {
                 let tool = &value["tool"];
                 if let Some(id) = tool["toolCallId"].as_str() {
                     let key = ArtifactId(digest_fields(&[b"direct-tool", id.as_bytes()]).0);
+                    let completion = match tool["phase"].as_str() {
+                        Some("start") => ArtifactCompletion::InProgress,
+                        Some("result") => ArtifactCompletion::Completed,
+                        _ => return Err(super::invalid("tool_phase")),
+                    };
                     actions.push(show(
                         tid,
                         key,
                         OutputClass::Tool,
+                        completion,
                         ArtifactUpdate::Upsert { content: Payload::Inline(tool.clone()) },
                     ));
                 }
             }
             _ => {}
         }
+        Ok(())
     }
 
     pub(super) fn final_output(
@@ -92,8 +120,16 @@ impl Artifacts {
         value: &Value,
         actions: &mut Vec<ActionIntent>,
     ) {
-        if self.artifact_list(tid, &value["artifacts"], actions) {
-            return;
+        self.artifact_list(tid, &value["artifacts"], ArtifactCompletion::Completed, actions);
+        for (artifact_id, origin) in &self.origins {
+            if matches!(origin, Origin::Snapshot) {
+                actions.push(ActionIntent::CompleteArtifact {
+                    tid: tid.clone(),
+                    source: CorrelationKey("agent".into()),
+                    artifact_id: artifact_id.clone(),
+                    class: OutputClass::Output,
+                });
+            }
         }
         if self.first.is_some() {
             return;
@@ -107,6 +143,7 @@ impl Artifacts {
                 tid,
                 ArtifactId("answer".into()),
                 OutputClass::Output,
+                ArtifactCompletion::Completed,
                 update,
             ));
         }
@@ -116,36 +153,50 @@ impl Artifacts {
         &mut self,
         tid: &Tid,
         artifacts: &Value,
+        completion: ArtifactCompletion,
         actions: &mut Vec<ActionIntent>,
-    ) -> bool {
-        let before = actions.len();
+    ) {
         if let Some(artifacts) = artifacts.as_array() {
             for artifact in artifacts {
-                self.artifact(tid, artifact, false, actions);
+                let Some(slot) = self.slot(artifact) else { continue };
+                if completion == ArtifactCompletion::InProgress
+                    && matches!(self.origins.get(&slot), Some(Origin::Delta(ArtifactCompletion::Completed)))
+                {
+                    continue;
+                }
+                if let Some(action) = self.artifact(tid, slot.clone(), artifact, false, completion) {
+                    match completion {
+                        ArtifactCompletion::InProgress => { self.origins.entry(slot).or_insert(Origin::Snapshot); }
+                        ArtifactCompletion::Completed => { self.origins.remove(&slot); }
+                    }
+                    actions.push(action);
+                }
             }
         }
-        actions.len() > before
+    }
+
+    fn slot(&mut self, artifact: &Value) -> Option<ArtifactId> {
+        let id = artifact["artifactId"].as_str().filter(|id| !id.trim().is_empty())?;
+        if artifact["parts"].as_array()?.is_empty() {
+            return None;
+        }
+        let key = ArtifactId(digest_fields(&[b"direct-artifact", id.as_bytes()]).0);
+        Some(if self.first.get_or_insert_with(|| key.clone()) == &key {
+            ArtifactId("answer".into())
+        } else {
+            key
+        })
     }
 
     fn artifact(
         &mut self,
         tid: &Tid,
+        slot: ArtifactId,
         artifact: &Value,
         append: bool,
-        actions: &mut Vec<ActionIntent>,
-    ) {
-        let Some(content) = parts_content(artifact) else {
-            return;
-        };
-        let Some(id) = artifact["artifactId"].as_str() else {
-            return;
-        };
-        let key = ArtifactId(digest_fields(&[b"direct-artifact", id.as_bytes()]).0);
-        let slot = if self.first.get_or_insert_with(|| key.clone()) == &key {
-            ArtifactId("answer".into())
-        } else {
-            key
-        };
+        completion: ArtifactCompletion,
+    ) -> Option<ActionIntent> {
+        let content = parts_content(artifact)?;
         let text = plain_text(&content).filter(|_| !append || !self.parts_slots.contains(&slot));
         let update = if let Some(text) = text {
             self.parts_slots.remove(&slot);
@@ -158,6 +209,6 @@ impl Artifacts {
             if append { ArtifactUpdate::AppendParts { delta: payload } }
             else { ArtifactUpdate::UpsertParts { content: payload } }
         };
-        actions.push(show(tid, slot, OutputClass::Output, update));
+        Some(show(tid, slot, OutputClass::Output, completion, update))
     }
 }

@@ -15,6 +15,7 @@ fn upsert(id: &str, text: &str) -> ArtifactChange {
         source: CorrelationKey("source".into()),
         artifact_id: ArtifactId(id.into()),
         class: OutputClass::Output,
+        completion: ArtifactCompletion::InProgress,
         update: ArtifactUpdate::Upsert {
             content: Payload::Inline(json!(text)),
         },

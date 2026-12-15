@@ -10,9 +10,7 @@
 //! { "artifact": <A2A Artifact>, "append": true, "last_chunk": false }
 //! ```
 //!
-//! Every field is optional. A field that does not parse is dropped and logged;
-//! it never fails the request. A payload still held by reference (task lists)
-//! shows no content.
+//! Snapshot fields are optional. Artifact events require both boolean flags.
 
 use a2a::{Artifact, Message};
 use bcs_dist_model::Payload;
@@ -49,20 +47,10 @@ pub(crate) fn display(snapshot: &Payload) -> Display {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Deserialize)]
 pub(crate) struct ArtifactUpdate {
     pub artifact: Artifact,
-    pub append: Option<bool>,
-    pub last_chunk: Option<bool>,
+    pub append: bool,
+    pub last_chunk: bool,
     pub metadata: Option<HashMap<String, Value>>,
-}
-
-/// `None` when the content carries no readable artifact.
-pub(crate) fn artifact_update(value: &Value) -> Option<ArtifactUpdate> {
-    Some(ArtifactUpdate {
-        artifact: field(value, "artifact")?,
-        append: field(value, "append"),
-        last_chunk: field(value, "last_chunk"),
-        metadata: field(value, "metadata"),
-    })
 }

@@ -64,6 +64,8 @@ pub(super) fn validate_decision(
     let mut status_change = None;
     let mut finish = None;
     let mut created = BTreeSet::new();
+    let terminal_confirmation = context.spec.mode_envelope.mode == CollaborationMode::DirectA2a
+        && matches!(decision.actions.last(), Some(ActionIntent::FinishTask { status: TerminalStatus::Completed, .. }));
     for action in decision.actions {
         if finish.is_some() {
             return Err(DecisionFailure::Invalid("action_after_finish"));
@@ -74,21 +76,17 @@ pub(super) fn validate_decision(
                 source,
                 artifact_id,
                 class,
+                completion,
                 update,
             } => {
                 task_identity(&context, &tid)?;
-                changes.push(ArtifactChange {
-                    source: source.clone(),
-                    artifact_id: artifact_id.clone(),
-                    class,
-                    update: update.clone(),
-                });
-                events.push(OutputBody::Artifact {
-                    source,
-                    artifact_id,
-                    class,
-                    update,
-                });
+                super::terminal_output::record(context.display, &mut changes, &mut events,
+                    ArtifactChange { source, artifact_id, class, completion, update }, terminal_confirmation)?;
+            }
+            ActionIntent::CompleteArtifact { tid, source, artifact_id, class } => {
+                task_identity(&context, &tid)?;
+                super::terminal_output::complete(context.display, &mut changes, &mut events,
+                    source, artifact_id, class)?;
             }
             ActionIntent::SetStatus {
                 tid,
@@ -226,21 +224,13 @@ pub(super) fn validate_decision(
     {
         return Err(DecisionFailure::Invalid("deadline_history_capacity"));
     }
-    let output = if context.spec.mode_envelope.mode == CollaborationMode::DirectA2a
-        && matches!(finish, Some((TerminalStatus::Completed, _)))
+    let output = projection.project_candidate(context.display, context.task.output_usage, &changes, limits)
+        .map_err(projection_error)?;
+    if matches!(finish, Some((TerminalStatus::Completed, _)))
+        && output.snapshot.units.iter().any(|unit| unit.completion == ArtifactCompletion::InProgress)
     {
-        super::terminal_output::project_terminal(
-            &mut events,
-            &changes,
-            context.display,
-            context.task.output_usage,
-            limits,
-            projection,
-        )
-    } else {
-        projection.project_candidate(context.display, context.task.output_usage, &changes, limits)
+        return Err(DecisionFailure::Invalid("artifact_unfinished"));
     }
-    .map_err(projection_error)?;
     Ok(ValidatedDecision {
         hop,
         next_state: decision.next_state,

@@ -96,6 +96,7 @@ pub fn text_event(tid: &str, id: EventId, text: &str) -> OutputEvent {
             source: CorrelationKey("n1".into()),
             artifact_id: ArtifactId("a-1".into()),
             class: OutputClass::Output,
+            completion: ArtifactCompletion::InProgress,
             update: ArtifactUpdate::Upsert {
                 content: Payload::Inline(serde_json::json!(text)),
             },
@@ -279,7 +280,7 @@ pub fn final_record(tid: &str) -> FinalTaskRecord {
         tid: Tid(tid.into()),
         status: TerminalStatus::Completed,
         snapshot: Payload::Inline(serde_json::json!({ "format_version": 1, "units": [
-            { "source": "n1", "artifact_id": "a-1", "class": "output", "content_format": "json", "content": "final" }
+            { "source": "n1", "artifact_id": "a-1", "class": "output", "completion": "completed", "content_format": "json", "content": "final" }
         ] })),
         result: Payload::Inline(serde_json::json!("done")),
         source_commit: CommitSeq(9),
