@@ -152,6 +152,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-skill-center-reference-admission",
             "backend-capability-golden",
             "backend-skill-center-golden",
+            "backend-skill-ownership-golden",
             "backend-c2-readback-golden",
         ),
     ),
@@ -175,6 +176,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "backend-skill-center-reference-admission",
             "backend-capability-golden",
             "backend-skill-center-golden",
+            "backend-skill-ownership-golden",
             "backend-c2-readback-golden",
         ),
     ),
@@ -350,7 +352,7 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "core/apply_engine/",
         ),
         (),
-        ("backend-manifest", "backend-auth-golden"),
+        ("backend-manifest", "backend-auth-golden", "backend-manifest-golden"),
     ),
     "cli_tools": (
         (
@@ -425,8 +427,12 @@ DOMAINS: dict[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]] = {
             "adapters/http/channel/",
             "core/channel/",
         ),
-        ("/api/channels",),
-        ("backend-channel-configuration", "backend-legacy-channels"),
+        ("/api/channels", "/openapi/v1/bots/{}/channels/bcn-bindings"),
+        (
+            "backend-channel-configuration",
+            "backend-legacy-channels",
+            "backend-bcn-channel-bindings",
+        ),
     ),
     "coding": (
         ("adapters/http/openapi_v1/aicoding/",),
