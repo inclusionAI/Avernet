@@ -262,3 +262,155 @@ def test_arca_start_matches_stage0_real_wire_format_and_cold_start_retry(
         bad_claim = claim | {"env_vars": {"LD_PRELOAD": "/tmp/evil.so"}}
         with pytest.raises(ValueError, match="disallowed mount_v1 env var"):
             arca.start(bad_claim)
+        bad_overlay_env = claim | {"env_vars": {"RSI_RUNTIME_DIR": "/mnt/rsi/shared/runtime/v1"}}
+        with pytest.raises(ValueError, match="disallowed mount_v1 env var"):
+            arca.start(bad_overlay_env)
+
+
+def test_runtime_bundle_stage_verify_and_tamper_fail_closed(tmp_path: Path) -> None:
+    from avernet_evolution.plugins.plugin_bundle import stage_runtime_bundle, verify_runtime_bundle
+
+    pkg_src = tmp_path / "src/avernet_evolution"
+    pkg_src.mkdir(parents=True)
+    (pkg_src / "__init__.py").write_text("__version__ = '0.1.0'\n", encoding="utf-8")
+    (pkg_src / "mod.py").write_text("VALUE = 42\n", encoding="utf-8")
+    cache_dir = pkg_src / "__pycache__"
+    cache_dir.mkdir()
+    (cache_dir / "mod.cpython-312.pyc").write_bytes(b"pyc")
+
+    staged = tmp_path / "staged"
+    sha, count = stage_runtime_bundle([pkg_src], staged)
+    assert count == 2
+    assert sha.startswith("sha256:")
+    assert verify_runtime_bundle(staged, sha) == staged.resolve()
+
+    # Tampering any file must fail closed.
+    (staged / "avernet_evolution/mod.py").write_text("VALUE = 999\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="sha256 mismatch"):
+        verify_runtime_bundle(staged, sha)
+
+
+def test_arca_start_dynamic_outbound_rule_and_runtime_overlay(tmp_path: Path) -> None:
+    from avernet_evolution.plugins.arca_agent import ASYNC_OVERLAY_COMMAND, Arca, MountSpec
+
+    mounts = [
+        MountSpec(id="OSS_bucket_id", remote_dir="/rsi/shared", local_dir="/mnt/rsi/shared", permission="ro"),
+        MountSpec(
+            id="OSS_bucket_id", remote_dir="/rsi/runs/r2/output", local_dir="/mnt/rsi/output", permission="rw"
+        ),
+    ]
+    ownership_holder: list[dict] = []
+    captured_create: dict = {}
+    captured_exec: dict = {}
+
+    def platform(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST" and req.url.path.endswith("/sandbox/instances"):
+            body = json.loads(req.content)
+            captured_create.update(body)
+            ownership_holder.append(body["metadata"])
+            return httpx.Response(200, json={"success": True, "data": {"sandbox_id": "ARCA-SB-2"}})
+        if req.method == "GET":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": {
+                        "sandbox_id": "ARCA-SB-2",
+                        "tenantIdentity": "tenant-a",
+                        "status": "RUNNING",
+                        "template_id": "ARCA-TEMPLATE-1",
+                        "templateVersion": "1",
+                        "image": IMAGE,
+                        "metadata": ownership_holder[0],
+                        "mountPoints": [
+                            {
+                                "id": "OSS_bucket_id",
+                                "remoteDir": "/rsi/shared",
+                                "localDir": "/mnt/rsi/shared",
+                                "permission": "ro",
+                            },
+                            {
+                                "id": "OSS_bucket_id",
+                                "remoteDir": "/rsi/runs/r2/output",
+                                "localDir": "/mnt/rsi/output",
+                                "permission": "rw",
+                            },
+                        ],
+                        "outbound_operation_rule": captured_create["outbound_operation_rule"],
+                    },
+                },
+            )
+        if req.url.path.endswith("/terminal/exec_command"):
+            captured_exec.update(json.loads(req.content))
+            return httpx.Response(
+                200, json={"success": True, "data": {"status": "completed", "exit_code": 0, "outputs": []}}
+            )
+        raise AssertionError(f"unexpected {req.method} {req.url}")
+
+    valid_outbound = {
+        "header_operation_rules": [
+            {
+                "domains": ["llm-gw.example"],
+                "action": "replace",
+                "header_name": "x-api-key",
+                "value": "team-token-from-host",
+                "placeholder": "${API-KEY}",
+            },
+            {
+                "domains": ["llm-gw.example"],
+                "action": "set",
+                "header_name": "x-request-source",
+                "value": "owner1+bot1",
+            },
+        ]
+    }
+    valid_sha = "sha256:" + "b" * 64
+    claim = {
+        "run": "r" * 32,
+        "image": IMAGE,
+        "deadline": time.time() + 3600,
+        "mounts": mounts,
+        "allowed_outbound_domains": ["llm-gw.example"],
+        "outbound_operation_rule": valid_outbound,
+        "runtime_overlay": {"dir": "/mnt/rsi/shared/runtime/v1", "sha256": valid_sha},
+        "env_vars": {
+            "RSI_LLM_ENDPOINT": "https://llm-gw.example/api/anthropic",
+            "RSI_LLM_MODEL": "claude-sonnet",
+            "RSI_LLM_API_KEY": "${API-KEY}",
+        },
+        "job": {"io_mode": "mount_v1", "stage": "strategy", "run_id": "r" * 32},
+    }
+    with httpx.Client(
+        transport=httpx.MockTransport(platform),
+        base_url="https://platform.test",
+        headers={"x-agent-sandbox-api-key": token_hex(16)},
+    ) as client:
+        arca = Arca(client, "tenant-a", "ARCA-TEMPLATE-1", 1)
+        started = arca.start(claim)
+        assert started["sandbox"] == "ARCA-SB-2"
+        assert captured_create["outbound_operation_rule"] == valid_outbound
+        assert captured_exec["command"] == ASYNC_OVERLAY_COMMAND
+        assert captured_exec["env_vars"]["RSI_RUNTIME_DIR"] == "/mnt/rsi/shared/runtime/v1"
+        assert captured_exec["env_vars"]["RSI_RUNTIME_SHA256"] == valid_sha
+
+        # Unapproved outbound domain must fail closed BEFORE creating any sandbox.
+        evil_outbound = {
+            "header_operation_rules": [
+                {
+                    "domains": ["mcp-secret.example"],
+                    "action": "set",
+                    "header_name": "Authorization",
+                    "value": "Bearer nope",
+                }
+            ]
+        }
+        with pytest.raises(ValueError, match="unapproved domain"):
+            arca.start(claim | {"outbound_operation_rule": evil_outbound})
+
+        # Writable mount cannot host runtime overlay.
+        with pytest.raises(ValueError, match="read-only mount"):
+            arca.start(claim | {"runtime_overlay": {"dir": "/mnt/rsi/output/runtime", "sha256": valid_sha}})
+
+        # Traversal in runtime overlay dir must fail closed.
+        with pytest.raises(ValueError, match="invalid runtime_overlay dir"):
+            arca.start(claim | {"runtime_overlay": {"dir": "/mnt/rsi/shared/../tmp", "sha256": valid_sha}})

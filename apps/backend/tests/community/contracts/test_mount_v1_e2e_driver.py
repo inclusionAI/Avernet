@@ -9,6 +9,7 @@ import subprocess
 from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
 from avernet_evolution.core.evolution_strategy import (
     Completion,
     ExitStatus,
@@ -419,9 +420,75 @@ def test_mount_driver_timeout_destroys_sandbox_and_marks_failed(tmp_path: Path) 
         oss_mount_id="OSS_test_bucket",
         max_wall_clock_s=60,
     )
-    state = driver.start_strategy(spec, now=100.0)
-    failed_state, settlement = driver.poll_strategy(state, spec, now=200.0)
+    state = driver.start_strategy(spec, now=1000.0)
+    failed_state, settlement = driver.poll_strategy(state, spec, now=2000.0)
     assert failed_state.phase == "failed"
     assert failed_state.error == "strategy_deadline_exceeded"
     assert settlement is None
     assert sandbox.destroyed == ["ARCA-SANDBOX-MOCK-1"]
+
+
+def test_mount_driver_forwards_outbound_rule_and_runtime_overlay(tmp_path: Path) -> None:
+    store = _LocalDirObjectStore(tmp_path / "oss")
+    coord, _ = _make_coordinator()
+    sandbox = _FakeAsyncSandbox()
+    driver = MountRunDriver(coordinator=coord, store=store, sandbox=sandbox)
+    outbound = {
+        "header_operation_rules": [
+            {
+                "domains": ["llm-gw.example"],
+                "action": "replace",
+                "header_name": "x-api-key",
+                "value": "team-token",
+                "placeholder": "${API-KEY}",
+            }
+        ]
+    }
+    sha = "sha256:" + "c" * 64
+    spec = MountRunSpec(
+        scope="scope-overlay",
+        run_id="run_overlay_01",
+        profile="aicoding-rsi@1",
+        strategy_ref="examples/aicoding-rsi@1.0.0",
+        strategy_image="registry.test/rsi/base@sha256:" + "a" * 64,
+        evaluator_ref="examples/aicoding-benchmark@1.0.0",
+        oss_mount_id="OSS_test_bucket",
+        allowed_outbound_domains=("llm-gw.example",),
+        outbound_operation_rule=outbound,
+        runtime_overlay_rel_dir="runtime/0.1.0/abcd",
+        runtime_overlay_sha256=sha,
+    )
+    driver.start_strategy(spec, now=100.0)
+    claim = sandbox.started_claims[0]
+    assert claim["outbound_operation_rule"] == outbound
+    assert claim["runtime_overlay"] == {
+        "dir": "/mnt/rsi/shared/runtime/0.1.0/abcd",
+        "sha256": sha,
+    }
+
+    bad_traversal = MountRunSpec(
+        scope="scope-overlay",
+        run_id="run_overlay_02",
+        profile="aicoding-rsi@1",
+        strategy_ref="examples/aicoding-rsi@1.0.0",
+        strategy_image="registry.test/rsi/base@sha256:" + "a" * 64,
+        evaluator_ref="examples/aicoding-benchmark@1.0.0",
+        oss_mount_id="OSS_test_bucket",
+        runtime_overlay_rel_dir="../escape",
+        runtime_overlay_sha256=sha,
+    )
+    with pytest.raises(ValueError, match="invalid runtime_overlay_rel_dir"):
+        driver.start_strategy(bad_traversal, now=100.0)
+
+    missing_sha = MountRunSpec(
+        scope="scope-overlay",
+        run_id="run_overlay_03",
+        profile="aicoding-rsi@1",
+        strategy_ref="examples/aicoding-rsi@1.0.0",
+        strategy_image="registry.test/rsi/base@sha256:" + "a" * 64,
+        evaluator_ref="examples/aicoding-benchmark@1.0.0",
+        oss_mount_id="OSS_test_bucket",
+        runtime_overlay_rel_dir="runtime/0.1.0/abcd",
+    )
+    with pytest.raises(ValueError, match="runtime_overlay_sha256 is required"):
+        driver.start_strategy(missing_sha, now=100.0)

@@ -24,6 +24,22 @@ from .model_turn import Turn
 INSTANCES = "/arca/openapi/v1/sandbox/instances"
 COMMAND = "/opt/venv/bin/python -m avernet_evolution.plugins.offline_step"
 ASYNC_COMMAND = f"nohup {COMMAND} >/tmp/rsi_step.out 2>/tmp/rsi_step.err </dev/null &"
+_OVERLAY_BOOTSTRAP = (
+    "import hmac,os,sys;"
+    "from pathlib import Path;"
+    "from avernet_evolution.plugins.plugin_bundle import compute_bundle_sha256;"
+    "d=Path(os.environ['RSI_RUNTIME_DIR']).resolve();"
+    "e=os.environ['RSI_RUNTIME_SHA256'];"
+    "assert (d/'avernet_evolution'/'__init__.py').is_file(),'missing runtime package';"
+    "assert hmac.compare_digest(compute_bundle_sha256(d),e),'runtime sha256 mismatch';"
+    "p=os.environ.get('PYTHONPATH','');"
+    "os.environ['PYTHONPATH']=f'{d}:{p}' if p else str(d);"
+    "os.execv(sys.executable,[sys.executable,'-B','-m','avernet_evolution.plugins.offline_step'])"
+)
+ASYNC_OVERLAY_COMMAND = (
+    f'nohup /opt/venv/bin/python -B -c "{_OVERLAY_BOOTSTRAP}" '
+    ">/tmp/rsi_step.out 2>/tmp/rsi_step.err </dev/null &"
+)
 MAX_ASYNC_TTL_MINUTES = 720
 _ALLOWED_MOUNT_ENV_KEYS = frozenset(
     {
@@ -34,6 +50,9 @@ _ALLOWED_MOUNT_ENV_KEYS = frozenset(
         "SSL_CERT_FILE",
     }
 )
+_SHA256_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_RUNTIME_PATH_RE = re.compile(r"^/[a-zA-Z0-9_./-]+$")
+_ALLOWED_OUTBOUND_ACTIONS = frozenset({"set", "replace"})
 _LAUNCH_COLD_START_RETRIES = 5
 _LAUNCH_COLD_START_BACKOFF_S = 2.0
 
@@ -141,6 +160,85 @@ def _verify_mounts_and_outbound(
         domains = rule.get("domains") if isinstance(rule, dict) else None
         if not isinstance(domains, list) or not domains or any(d not in allowed for d in domains):
             raise ValueError("sandbox outbound header rule targets unapproved domain")
+
+
+def _validate_claim_outbound_rule(
+    outbound_rule: object,
+    allowed_outbound_domains: tuple[str, ...],
+) -> dict:
+    """Validate claim-supplied ARCA ``outbound_operation_rule`` against ``allowed_outbound_domains``."""
+
+    if not isinstance(outbound_rule, dict):
+        raise TypeError("claim outbound_operation_rule must be a mapping")
+    raw_rules = outbound_rule.get("header_operation_rules")
+    if not isinstance(raw_rules, list) or not raw_rules:
+        raise ValueError("outbound_operation_rule must declare non-empty header_operation_rules")
+    allowed = {d.strip() for d in allowed_outbound_domains if isinstance(d, str) and d.strip()}
+    if not allowed:
+        raise ValueError("outbound_operation_rule requires non-empty allowed_outbound_domains")
+    normalized: list[dict] = []
+    for entry in raw_rules:
+        if not isinstance(entry, dict):
+            raise TypeError("outbound header rule entry must be a mapping")
+        domains = entry.get("domains")
+        if (
+            not isinstance(domains, list)
+            or not domains
+            or any(not isinstance(d, str) or d.strip() not in allowed for d in domains)
+        ):
+            raise ValueError("outbound header rule targets unapproved domain")
+        action = str(entry.get("action") or "").strip().lower()
+        if action not in _ALLOWED_OUTBOUND_ACTIONS:
+            raise ValueError(f"unsupported outbound header rule action: {action!r}")
+        header_name = entry.get("header_name")
+        value = entry.get("value")
+        if not isinstance(header_name, str) or not header_name.strip():
+            raise ValueError("outbound header rule requires non-empty header_name")
+        if not isinstance(value, str) or not value:
+            raise ValueError("outbound header rule requires non-empty value")
+        rule_dict: dict = {
+            "domains": [d.strip() for d in domains],
+            "action": action,
+            "header_name": header_name.strip(),
+            "value": value,
+        }
+        placeholder = entry.get("placeholder")
+        if action == "replace":
+            if not isinstance(placeholder, str) or not placeholder.strip():
+                raise ValueError("replace outbound header rule requires non-empty placeholder")
+            rule_dict["placeholder"] = placeholder
+        elif placeholder is not None:
+            if not isinstance(placeholder, str):
+                raise ValueError("outbound header rule placeholder must be a string")
+            rule_dict["placeholder"] = placeholder
+        if entry.get("separator") is not None:
+            if not isinstance(entry["separator"], str):
+                raise ValueError("outbound header rule separator must be a string")
+            rule_dict["separator"] = entry["separator"]
+        normalized.append(rule_dict)
+    return {"header_operation_rules": normalized}
+
+
+def _validate_runtime_overlay(overlay: object, mounts: tuple[MountSpec, ...]) -> tuple[str, str]:
+    """Validate optional verified OSS runtime overlay resides under a read-only mount."""
+
+    if not isinstance(overlay, dict):
+        raise TypeError("claim runtime_overlay must be a mapping")
+    runtime_dir = overlay.get("dir")
+    runtime_sha256 = overlay.get("sha256")
+    if (
+        not isinstance(runtime_dir, str)
+        or not _RUNTIME_PATH_RE.fullmatch(runtime_dir)
+        or ".." in runtime_dir.split("/")
+    ):
+        raise ValueError(f"invalid runtime_overlay dir: {runtime_dir!r}")
+    if not isinstance(runtime_sha256, str) or not _SHA256_RE.fullmatch(runtime_sha256):
+        raise ValueError(f"invalid runtime_overlay sha256: {runtime_sha256!r}")
+    norm_dir = runtime_dir.rstrip("/") or "/"
+    ro_roots = [m.local_dir.rstrip("/") or "/" for m in mounts if m.permission == "ro"]
+    if not any(norm_dir == root or norm_dir.startswith(root + "/") for root in ro_roots):
+        raise ValueError("runtime_overlay dir must reside inside a read-only mount")
+    return norm_dir, runtime_sha256
 
 
 def origin(value):
@@ -364,6 +462,16 @@ class Arca:
         for k, v in extra_env.items():
             if k not in _ALLOWED_MOUNT_ENV_KEYS or not isinstance(v, str):
                 raise ValueError(f"disallowed mount_v1 env var: {k!r}")
+        validated_outbound = (
+            _validate_claim_outbound_rule(claim["outbound_operation_rule"], allowed_domains)
+            if claim.get("outbound_operation_rule") is not None
+            else None
+        )
+        runtime_overlay = (
+            _validate_runtime_overlay(claim["runtime_overlay"], mounts)
+            if claim.get("runtime_overlay") is not None
+            else None
+        )
 
         ready = min(60, remaining)
         ttl_minutes = max(1, min(MAX_ASYNC_TTL_MINUTES, math.ceil(remaining / 60)))
@@ -377,6 +485,8 @@ class Arca:
             "metadata": ownership,
             "mount_points": [m.to_arca_dict() for m in mounts],
         }
+        if validated_outbound is not None:
+            body["outbound_operation_rule"] = validated_outbound
         if claim.get("resource_spec"):
             body["resource_spec"] = dict(claim["resource_spec"])
 
@@ -402,6 +512,12 @@ class Arca:
                 raise ValueError("wrong template version")
             _verify_mounts_and_outbound(info, mounts, allowed_domains)
             env_vars = {"RSI_INPUT": base64.b64encode(raw).decode("ascii")} | extra_env
+            launch_cmd = ASYNC_COMMAND
+            if runtime_overlay is not None:
+                runtime_dir, runtime_sha256 = runtime_overlay
+                env_vars["RSI_RUNTIME_DIR"] = runtime_dir
+                env_vars["RSI_RUNTIME_SHA256"] = runtime_sha256
+                launch_cmd = ASYNC_OVERLAY_COMMAND
 
             launch = None
             for attempt_idx in range(_LAUNCH_COLD_START_RETRIES):
@@ -412,7 +528,7 @@ class Arca:
                         sid=sid,
                         timeout=35,
                         json={
-                            "command": ASYNC_COMMAND,
+                            "command": launch_cmd,
                             "env_vars": env_vars,
                             "timeout_in_millis": 30000,
                             "stream": False,

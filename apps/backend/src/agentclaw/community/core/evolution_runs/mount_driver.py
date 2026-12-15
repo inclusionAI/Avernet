@@ -84,6 +84,9 @@ class MountRunSpec:
     conditions_sha256: str = ""
     ceiling: PromotionCeiling = PromotionCeiling.NONE
     allowed_outbound_domains: tuple[str, ...] = ()
+    outbound_operation_rule: dict[str, Any] | None = None
+    runtime_overlay_rel_dir: str | None = None
+    runtime_overlay_sha256: str | None = None
     env_vars: dict[str, str] = field(default_factory=dict)
     max_wall_clock_s: int = 3600
     eval_timeout_s: int = 21600
@@ -270,6 +273,27 @@ class MountRunDriver:
             "env_vars": dict(spec.env_vars),
             "job": job,
         }
+        if spec.outbound_operation_rule is not None:
+            claim["outbound_operation_rule"] = spec.outbound_operation_rule
+        if spec.runtime_overlay_rel_dir is not None:
+            rel_dir = spec.runtime_overlay_rel_dir.strip()
+            if (
+                not rel_dir
+                or rel_dir.startswith("/")
+                or "\\" in rel_dir
+                or ".." in rel_dir.split("/")
+            ):
+                raise ValueError(
+                    f"invalid runtime_overlay_rel_dir: {spec.runtime_overlay_rel_dir!r}"
+                )
+            if not spec.runtime_overlay_sha256:
+                raise ValueError(
+                    "runtime_overlay_sha256 is required when runtime_overlay_rel_dir is set"
+                )
+            claim["runtime_overlay"] = {
+                "dir": f"{spec.shared_local_dir.rstrip('/')}/{rel_dir.lstrip('/')}",
+                "sha256": spec.runtime_overlay_sha256,
+            }
         started = self._sandbox.start(claim)
         return MountRunState(
             run_id=spec.run_id,
