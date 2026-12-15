@@ -377,6 +377,32 @@ async def test_update_publish_status_reset_guard_allows_latest_failed():
 
 @pytest.mark.unit
 @pytest.mark.asyncio
+async def test_update_publish_status_reset_to_draft_purges_stale_stage_refs():
+    """failed → draft 须清掉残留 stage 发布引用,防止下次推进到预发在
+    BUILDING/BUILT 窗口期被进度查询读到上一轮 BaaS 发布 id。"""
+    req = UpdatePublishStatusRequest(source_status="failed", target_status="draft", failed_status="")
+    service = MagicMock()
+    service.get_publish_by_id.return_value = Record(ext={
+        "source_status": "building",
+        "publish": {"verify": 111, "online": 222},
+        "restart": {"verify": 333},
+        "binding": {"verify": "b-1"},
+    })
+    service.can_reset_to_draft.return_value = (True, "")
+    service.update_publish_status_with_ext.return_value = Record(ext={})
+
+    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    assert resp.success is True
+    _, kwargs = service.update_publish_status_with_ext.call_args
+    # 只清对应 stage(source_status=building → verify)的引用,online 数据不动。
+    assert kwargs["ext"]["publish"] == {"online": 222}
+    assert kwargs["ext"]["restart"] == {}
+    assert kwargs["ext"]["binding"] == {"verify": "b-1"}
+    assert kwargs["expected_ext"]["publish"] == {"verify": 111, "online": 222}
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
 async def test_update_publish_status_guard_skipped_for_other_transitions():
     """守卫只作用于 failed → draft；其他状态迁移（如 draft → built）不得触发守卫查询。"""
     service = MagicMock()

@@ -58,6 +58,7 @@ from agentclaw.community.core.bot_management.services.engine_resolver import res
 from agentclaw.community.api.engine_config_service import EngineConfigServiceProtocol
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
+from agentclaw.community.core.service_bot.types import retreat_stage_for_status
 from agentclaw.community.core.service_bot.services.bot_publish_service import (
     BotAlreadyServiceTypeError,
     BotNotFoundError,
@@ -769,6 +770,17 @@ async def update_publish_status(
         expected_ext = copy.deepcopy(publish_record.ext)
         ext = copy.deepcopy(publish_record.ext or {})
         ext["source_status"] = request.failed_status
+        # 复位坑位:failed → draft 只清 ext["publish"]/ext["restart"] 中对应
+        # stage(失败前 source_status=online_pub → online,其余 → verify)的引用,
+        # 否则下次推进到预发 BUILDING/BUILT 窗口期进度查询会探测到上一轮
+        # BaaS 发布 id;另一 stage 的数据与 binding 不动。与 facade
+        # reset_failed_to_draft 的清除口径一致。
+        if request.source_status == "failed" and request.target_status == "draft":
+            stage = retreat_stage_for_status(
+                (publish_record.ext or {}).get("source_status") or ""
+            )
+            ext.get("publish", {}).pop(stage, None)
+            ext.get("restart", {}).pop(stage, None)
 
         record = publish_service.update_publish_status_with_ext(
             publish_id=publish_id,

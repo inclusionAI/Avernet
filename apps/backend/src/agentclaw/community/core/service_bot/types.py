@@ -11,6 +11,21 @@ from agentclaw.community.core.service_bot.repository.models import (
 )
 
 
+def retreat_stage_for_status(status_value: str) -> str:
+    """发布单退回草稿时,所在轨道对应的 stage 键(verify/online)。
+
+    ONLINE_PUB/SUCCESS → online(正式运行轨);其余(BUILT/VALIDATING 等
+    试运行轨,含失败前状态)→ verify。用于退回草稿时只清
+    ``ext["publish"]``/``ext["restart"]`` 中该 stage 的引用 —— 否则下次
+    推进到预发,BUILDING/BUILT 窗口期 get_publish_progress 按
+    progress_stage_order 探测到上一轮 BaaS 发布 id,查到脏的发布进度;
+    另一 stage 的数据不动。
+    """
+    if status_value in (PublishStatus.ONLINE_PUB.value, PublishStatus.SUCCESS.value):
+        return PublishStage.ONLINE.value
+    return PublishStage.VERIFY.value
+
+
 def can_upgrade_publication_from_records(
     record: BotPublishRecord,
     all_records: Iterable[BotPublishRecord],
