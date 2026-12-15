@@ -138,7 +138,7 @@ def test_aicoding_rsi_full_loop_incremental_skip_and_rejudge(tmp_path: Path) -> 
     state_dir = tmp_path / "state"
     artifacts_dir = tmp_path / "artifacts"
 
-    judge_secret = "INTERNAL_JUDGE_NOTE_DO_NOT_LEAK"
+    judge_marker = "INTERNAL_JUDGE_NOTE_DO_NOT_LEAK"
 
     def make_handler(*, approve_review: bool = True):
         async def handle(
@@ -150,7 +150,7 @@ def test_aicoding_rsi_full_loop_incremental_skip_and_rejudge(tmp_path: Path) -> 
                 return SubagentResult(
                     role="judge",
                     exit_status=ExitStatus.COMPLETED,
-                    text=f"Judge finding for workdir={workdir.name}; {judge_secret}",
+                    text=f"Judge finding for workdir={workdir.name}; {judge_marker}",
                     turns=3,
                     cost_usd=0.02,
                 )
@@ -166,7 +166,7 @@ def test_aicoding_rsi_full_loop_incremental_skip_and_rejudge(tmp_path: Path) -> 
                 )
             if role == "reviewer":
                 assert read_only is True
-                assert judge_secret not in prompt  # strict isolation from Judge transcript
+                assert judge_marker not in prompt  # strict isolation from Judge transcript
                 assert "engine-capabilities.md" in prompt
                 return SubagentResult(
                     role="reviewer",
