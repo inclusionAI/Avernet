@@ -1,0 +1,34 @@
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_metadata.py
+  s_e9bde12d0c469c::t_6a6c62dab93739 66,75,79,91,94-95
+apps/bcsfuse/tests/alipay/test_bcn_metadata.py
+  s_31439a3c596ed1::t_d0a944b86e0b99 9,12-14,532-667
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f4c2aa0f1dae6faedaff7526bf3ee31a0563fc15",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_31439a3c596ed1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216be-957d-7142-96be-3dcdac37bba5",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_e9bde12d0c469c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231c6-106d-79a2-a1ac-d516a3db5814",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
