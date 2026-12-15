@@ -72,8 +72,14 @@ const PUBLISH_STATUS_LABEL: Record<string, string> = {
   ROLLED_BACK: '已回滚',
 };
 
-/** 失败实例行（双数据源统一形态）：实例标签 + 逐台原因文本 */
+/** 失败实例行：实例标签 + 逐台原因文本 */
 type FailureLine = { key: string; label: string; detail?: string };
+
+/** lifecycle 单设备失败的展示文本：code：message（缺 message 只剩 code，反之只剩 message） */
+const failureDeviceDetail = (device: { code?: string; message?: string }): string | undefined =>
+  device.code
+    ? `${device.code}${device.message ? `：${device.message}` : ''}`
+    : device.message;
 
 /** 失败实例块（progress 不可读、仅 lifecycle 有明细的场景同样渲染） */
 const renderFailureBlock = (lines: FailureLine[]) =>
@@ -131,12 +137,12 @@ export function PublishProgressSection({
   // 关联容器实例:progress 的 device_uuid 与容器实例 id 同源(均为 BaaS device uuid),
   // 用容器实例的 providerInstanceId/id 作为实例名,与「容器实例」页展示一致。
   const [instanceByName, setInstanceByName] = useState<Record<string, ContainerInstance>>({});
-  // lifecycle 的 deployment.failure.devices（2026-12-15）：失败实例逐台 code+message 的
-  // 优先数据源——progress.failed_devices 的 result_message 只有笼统兜底文本,而 lifecycle
-  // 会给出 HOOK_FAILED 等结构化错误码。弹窗打开即拉（不看 progress 状态）:陈年失败单
-  // （lifecycle status 仍为 deploying 的 internal failed）BaaS workflow 常不可读,progress
-  // 409/无数据时 lifecycle 是失败明细唯一数据源——spec 要求进度失败不清生命周期的失败
-  // 信息。接口失败/该卡无设备级明细时 fallback 回 progress.failed_devices,渲染形态一致。
+  // lifecycle 的 deployment.failure.devices（2026-12-15）：失败实例错误信息的唯一数据源——
+  // progress.failed_devices 的 result_message 是原始 stdout/stderr 大 JSON,不再作为错误信息
+  // 展示（2026-12-15 拍板：实例错误只展示 lifecycle 逐台 code+message）。弹窗打开即拉
+  // （不看 progress 状态）:陈年失败单（lifecycle status 仍为 deploying 的 internal failed）
+  // BaaS workflow 常不可读,progress 409/无数据时 lifecycle 仍是失败明细唯一数据源——spec
+  // 要求进度失败不清生命周期的失败信息。lifecycle 无设备级明细/拉取失败时静默不渲染。
   const [lifecycleFailureDevices, setLifecycleFailureDevices] = useState<
     { instanceId?: string; code?: string; message?: string }[] | undefined
   >();
@@ -207,9 +213,7 @@ export function PublishProgressSection({
   const lifecycleFailureLines = (lifecycleFailureDevices ?? []).map((device) => ({
     key: device.instanceId ?? '',
     label: instanceLabel({ device_uuid: device.instanceId }),
-    detail: device.code
-      ? `${device.code}${device.message ? `：${device.message}` : ''}`
-      : device.message,
+    detail: failureDeviceDetail(device),
   }));
   if (error && !progress) {
     return (
@@ -230,17 +234,15 @@ export function PublishProgressSection({
   const completedBatches = batches.filter((b) => b.status === 'COMPLETED' || b.status === 'SUCCESS').length;
   const totalBatches = batches.length || progress.overall_progress.total_batches;
   const customPct = totalBatches > 0 ? Math.min(100, (completedBatches / totalBatches) * 100) : 0;
-  // 失败实例列表数据源（2026-12-15）：lifecycle deployment.failure.devices 优先（逐台
-  // code+message，如 HOOK_FAILED：The instance startup hook failed.），progress.failed_devices
-  // 作兜底（result_message 常为笼统文本）。两源渲染统一为「实例 · 原因」。
-  const failureLines: { key: string; label: string; detail?: string }[] =
-    lifecycleFailureLines.length > 0
-      ? lifecycleFailureLines
-      : (progress.failed_devices ?? []).map((device) => ({
-          key: device.device_uuid ?? '',
-        label: instanceLabel(device),
-        detail: device.result_message ?? undefined,
-      }));
+  // 失败实例列表（2026-12-15 拍板）：lifecycle deployment.failure.devices 单一数据源（逐台
+  // code+message，如 HOOK_FAILED：The instance startup hook failed.）；progress.failed_devices
+  // 的 result_message（原始 stdout/stderr JSON）不再展示。
+  const failureLines: { key: string; label: string; detail?: string }[] = lifecycleFailureLines;
+  // 批次表实例行的错误文本同源：按 device_uuid 匹配 lifecycle 逐台明细,无匹配不渲染错误文本。
+  const lifecycleErrorByUuid = new Map<string, string | undefined>();
+  for (const device of lifecycleFailureDevices ?? []) {
+    if (device.instanceId) lifecycleErrorByUuid.set(device.instanceId, failureDeviceDetail(device));
+  }
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -305,6 +307,9 @@ export function PublishProgressSection({
                 </div>
                 {batch.devices.map((device, index) => {
                   const instance = instanceByName[device.device_uuid ?? ''];
+                  // 失败原因文本只取 lifecycle 逐台 code：message（2026-12-15 拍板），不透传
+                  // progress 的 result_message 原始 JSON。
+                  const lifecycleError = lifecycleErrorByUuid.get(device.device_uuid ?? '') ?? undefined;
                   return (
                     <div
                       key={`${device.device_uuid ?? index}`}
@@ -319,8 +324,8 @@ export function PublishProgressSection({
                         {(() => {
                           if (containersLoading) return null;
                           if (!instance) {
-                            return device.result_status === 'FAILED' && device.result_message ? (
-                              <p className="mt-1 break-all text-xs text-destructive">{device.result_message}</p>
+                            return device.result_status === 'FAILED' && lifecycleError ? (
+                              <p className="mt-1 break-all text-xs text-destructive">{lifecycleError}</p>
                             ) : null;
                           }
                           return (
@@ -351,8 +356,8 @@ export function PublishProgressSection({
                                   />
                                 </div>
                               ) : null}
-                              {device.result_status === 'FAILED' && device.result_message ? (
-                                <p className="m-0 break-all text-destructive">{device.result_message}</p>
+                              {device.result_status === 'FAILED' && lifecycleError ? (
+                                <p className="m-0 break-all text-destructive">{lifecycleError}</p>
                               ) : null}
                             </div>
                           );
