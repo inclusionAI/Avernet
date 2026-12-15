@@ -47,7 +47,6 @@ provides:
   - "BotCreateDeploymentMode"
   - "PreparedBotCreate"
   - "BotRepository protocol + impl"
-  - "EngineResolver"
   - "DataInitService"
   - "RenderScreenService"
   - "TeclawProvisionService"

@@ -28,13 +28,13 @@ provides:
   - SubagentRuntime
   - LLMProvider
   - Subagent / SubagentFactory
-  - BotPlatform        # in-process provision seam (BotCreateSpec)
   - ArtifactStore
   - DecisionParser
   - RunEvents / AgentEvent / RoundEvent / GuardEventSummary
 consumes:
   - DatabasePlugin
   - LifecycleBase
+  - BotPlatform (plugin_api.agentswarm; in-process provision seam, BotCreateSpec)
 internal_dependencies:
   - agentclaw.community.core.base
   - agentclaw.community.plugin_api.database

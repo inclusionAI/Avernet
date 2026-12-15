@@ -8,11 +8,11 @@ AICoding workspace orchestration — provisions per-user code-execution workspac
 purpose: "AICoding workspace orchestration — provisions per-user code-execution workspaces; aggregates external workflow catalog for the frontend; resolves bot containers and forwards aixharness ↔ harness-data /data/* traffic; aggregates user-level work items across reachable bots."
 provides:
   - "WorkspaceService"
-  - "WorkflowCatalogService"
   - "DataProxyService"
   - "AICodingWorkItemsServiceProtocol"
   - "AICodingWorkItemsService"
 consumes:
+  - "WorkflowCatalogServiceProtocol (community.api; the corp WorkflowCatalogService implements it)"
   - "BotService"
   - "DeviceService"
   - "BaasService"
