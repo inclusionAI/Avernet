@@ -33066,7 +33066,7 @@
         "type": "object"
       },
       "agentclaw__community__adapters__http__openapi_v1__skill_sets__schemas__CreateSkillSetRequest": {
-        "description": "Create an inactive ordinary SkillSet for the addressed Bot.",
+        "description": "Create an ordinary SkillSet for the addressed Bot. It is active by default (is_active=True).",
         "properties": {
           "description": {
             "anyOf": [
