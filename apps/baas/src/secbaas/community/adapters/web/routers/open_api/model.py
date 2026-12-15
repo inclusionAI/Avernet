@@ -6,6 +6,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from secbaas.community.api import ApiResponse
+from secbaas.community.api.bot_runtime import (
+    MessageAttachment as DomainMessageAttachment,
+)
 from secbaas.community.api.bot_runtime import SessionRuntimeStatus
 
 
@@ -114,9 +117,18 @@ class MessageAttachment(BaseModel):
         default=None, description="Expiration time in milliseconds"
     )
 
-    def to_transport(self) -> dict[str, Any]:
-        """Convert the validated HTTP DTO to a JSON-serializable transport dict."""
-        return self.model_dump(exclude_none=True)
+    def to_domain(self) -> DomainMessageAttachment:
+        """Convert the validated HTTP DTO to the transport-neutral domain model."""
+        return DomainMessageAttachment(
+            attachment_id=self.attachment_id,
+            type=self.type,
+            file_name=self.file_name,
+            url=self.url,
+            mime_type=self.mime_type,
+            size=self.size,
+            sha256=self.sha256,
+            expires_at=self.expires_at,
+        )
 
 
 class MessageRequest(BaseModel):

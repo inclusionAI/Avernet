@@ -280,15 +280,7 @@ class TestDeliverMessage:
 
         assert result.code == 0
         call_kwargs = mock_runner.deliver_message.call_args.kwargs
-        assert call_kwargs["attachments"] == [
-            {
-                "attachment_id": "att-001",
-                "type": "file",
-                "file_name": "report.pdf",
-                "url": "https://example.com/report.pdf",
-                "mime_type": "application/pdf",
-            }
-        ]
+        assert call_kwargs["attachments"] == [_make_attachment().to_domain()]
 
     @pytest.mark.asyncio
     async def test_lifecycle_stage_from_metadata(self):
@@ -769,15 +761,7 @@ class TestDeliverMessageStream:
             )
 
         call_kwargs = mock_runner.deliver_message_stream.call_args.kwargs
-        assert call_kwargs["attachments"] == [
-            {
-                "attachment_id": "att-001",
-                "type": "file",
-                "file_name": "report.pdf",
-                "url": "https://example.com/report.pdf",
-                "mime_type": "application/pdf",
-            }
-        ]
+        assert call_kwargs["attachments"] == [_make_attachment().to_domain()]
 
     @pytest.mark.asyncio
     async def test_chunk_error_yields_error_sse(self):

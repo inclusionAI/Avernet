@@ -25,6 +25,7 @@ from ._http_connection_info import HttpConnectionInfo
 from ._models import (
     BotChatContext,
     BotRunAbortResult,
+    MessageAttachment,
     MessageInfo,
     SessionInfo,
 )
@@ -308,7 +309,7 @@ class BotRunner(Protocol):
         metadata: dict[str, Any],
         message_id: str | None = None,
         callback: Any = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str | None]:
         """异步投递消息
 
@@ -340,7 +341,7 @@ class BotRunner(Protocol):
         context: "BotChatContext",
         metadata: dict[str, Any],
         message_id: str | None = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str, "AsyncIterator[StreamChunk]"]:
         """流式投递消息
 

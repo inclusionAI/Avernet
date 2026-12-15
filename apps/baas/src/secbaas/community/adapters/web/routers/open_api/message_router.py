@@ -151,7 +151,7 @@ async def deliver_message(
             metadata=metadata,
             callback=callback,
             message_id=request.message_id,
-            attachments=[a.to_transport() for a in request.attachments or []],
+            attachments=[a.to_domain() for a in request.attachments or []],
         )
         elapsed_ms = (time.monotonic() - t_start) * 1000
 
@@ -282,7 +282,7 @@ async def deliver_message_stream(
             message=request.message,
             context=context,
             metadata=metadata,
-            attachments=[a.to_transport() for a in request.attachments or []],
+            attachments=[a.to_domain() for a in request.attachments or []],
         )
     except ValueError as e:
         raise HTTPException(
