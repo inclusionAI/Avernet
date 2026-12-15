@@ -67,13 +67,13 @@ class ServicePublicationFacadeRollbackMixin:
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Read-only rollback eligibility for a SUCCESS publication (ADMIN-gated).
+        """Read-only rollback eligibility for a SUCCESS or FAILED publication (ADMIN-gated).
 
-        Delegates to domain ``PublishRollbackMixin.can_rollback``'s six conditions
-        (SUCCESS / has predecessor / no rollback_restored_from marker / version
-        chain not extended / predecessor UPGRADED / predecessor has build artifact).
-        Only SUCCESS publications can roll back; FAILED / in-progress states return
-        the domain reason and never surface the rollback action.
+        Delegates to domain ``PublishRollbackMixin.can_rollback``'s conditions
+        (SUCCESS / online-gray FAILED / has predecessor / no rollback_restored_from
+        marker / version chain not extended / paired target status / target has
+        build artifact). Other states return the domain reason and never surface
+        the rollback action.
         """
         _, record, _ = self._resolve_publication(
             bot_id,
@@ -104,16 +104,14 @@ class ServicePublicationFacadeRollbackMixin:
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Roll a SUCCESS publication back to the previous formal version (ADMIN-gated).
+        """Roll a SUCCESS or FAILED publication back to the previous formal version (ADMIN-gated).
 
         Thin openapi seam over the already-implemented domain
         ``PublishRollbackMixin.rollback_publish``: require-employee-approval gate,
-        atomic ``rollback_flip`` (current SUCCESS→DRAFT + previous UPGRADED→SUCCESS),
-        ``execute_rollback`` re-deploys the target version's artifact to the live
-        in-place sandbox and enqueues progress poll (ONLINE_PUB→SUCCESS). The
-        previous version's sandbox must still be live (in-place upgrade model): this
-        path is for the success-regret case, NOT the gray-online-failure case where
-        the predecessor sandbox has already been destroyed per-device.
+        atomic ``rollback_flip`` (current SUCCESS→DRAFT + previous UPGRADED→SUCCESS;
+        or FAILED→DRAFT with previous SUCCESS kept, asymmetric), ``execute_rollback``
+        re-deploys the target version's artifact (BaaS destroy+create rebuilds the
+        destroyed gray-failure sandbox) and enqueues progress poll (ONLINE_PUB→SUCCESS).
         """
         _, record, _ = self._resolve_publication(
             bot_id,
@@ -122,9 +120,15 @@ class ServicePublicationFacadeRollbackMixin:
             owner_id=owner_id,
             required_level=PermissionLevel.ADMIN,
         )
-        if record.status != PublishStatus.SUCCESS.value:
+        # SUCCESS(成功回滚)与 FAILED(online 灰度失败回滚)均透传给 domain
+        # 六条件裁决;verify 失败(source_status=BUILT)等不可回滚态由 domain 的
+        # can_rollback 挡下(PublishStatusInvalidError → 409),seam 不重复过滤。
+        if record.status not in (
+            PublishStatus.SUCCESS.value,
+            PublishStatus.FAILED.value,
+        ):
             raise ServicePublicationConflictError(
-                "publication cannot be rolled back (only SUCCESS)"
+                "publication cannot be rolled back (only SUCCESS or FAILED)"
             )
         try:
             return await self._publish_service.rollback_publish(

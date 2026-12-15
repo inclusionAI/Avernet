@@ -229,10 +229,11 @@ async def can_rollback_publication(
     """Read-only rollback eligibility for one service-Bot publication.
 
     ADMIN-gated. Returns {can_rollback, target_publish_id, target_version,
-    reason}. Only a SUCCESS publication whose previous formal version is still
-    UPGRADED with a build artifact can roll back (the in-place sandbox is live).
-    FAILED / in-progress publications are not rollback-eligible and never surface
-    the rollback action.
+    reason}. Only a SUCCESS publication with its previous version still UPGRADED,
+    or a FAILED online-gray publication (source_status=ONLINE_PUB) with its
+    previous version still SUCCESS, can roll back (the paired target must also
+    carry a build artifact). Other FAILED / in-progress publications are not
+    rollback-eligible and never surface the rollback action.
     """
     result = facade.can_rollback(
         bot_id,
@@ -259,7 +260,7 @@ async def rollback_publication(
         ServicePublicationFacadeProtocol
     ),
 ) -> Envelope[dict[str, Any]]:
-    """Roll a SUCCESS publication back to the previous formal version.
+    """Roll a SUCCESS or online-gray FAILED publication back to the previous formal version.
 
     ADMIN-gated. Atomically demotes the current version to DRAFT and restores the
     previous UPGRADED version to SUCCESS, then re-deploys the target version's
