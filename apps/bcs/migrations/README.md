@@ -305,19 +305,20 @@ new disposable database. MySQL evidence does not certify OceanBase behavior.
 
 `bcs_collaboration_delivery_checkpoints.progress_version` is an additive
 `BIGINT NOT NULL DEFAULT 0` (SQLite `INTEGER NOT NULL DEFAULT 0`) used by the
-terminal IM update CAS and history confirmation. Existing checkpoints keep
+terminal IM update CAS. Existing checkpoints keep
 their `progress_json`, status, lease and deadline and start at version `0`;
 the stored version counts updates after this migration, not historical
 progress writes, so no backfill or history reconstruction is required.
 History confirmation no longer compares JSON in SQL: it reads the pending
 checkpoint by primary key, compares the immutable payload in Rust, then
-confirms by status while fencing on `progress_version` and incrementing it.
-Old history rows use the same payload and need no schema change.
+confirms by status. Old history rows use the same payload and need no schema
+change.
 
 The MariaDB e2e VM runs the MySQL flavor but does not provide MySQL's native
 JSON comparison semantics for `CAST(... AS JSON)`. These two paths therefore
-must not compare `payload_json` or `progress_json` in SQL; the integer version
-CAS avoids that dialect difference.
+must not compare `payload_json` or `progress_json` in SQL: terminal IM uses
+the integer version CAS, and history confirmation compares the payload in Rust
+before a status-only update.
 
 Apply the remote DDL before the new binaries, with a short drain that stops
 older terminal IM writers and recovery tasks first; then start the new version.
@@ -330,8 +331,13 @@ migration numbers, names and checksums stay unchanged; SQLite startup applies
 before this migration (for example in the MariaDB e2e environment), do not run
 052 again: the plain `ADD COLUMN` fails when the column already exists. Verify
 the column type, nullability and default, then record the migration with the
-exact file checksum, for example using the checksum printed by
-`bcs-admin db migrate --dialect mysql --emit-sql`:
+exact file checksum, for example from the repository root:
+
+```bash
+sha256sum apps/bcs/migrations/mysql/052_collaboration_checkpoint_progress_version.sql
+```
+
+Then record the result:
 
 ```sql
 INSERT INTO bcs_schema_migrations (version, name, dialect, checksum)
