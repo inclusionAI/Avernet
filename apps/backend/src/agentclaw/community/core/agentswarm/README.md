@@ -34,6 +34,7 @@ provides:
   - RunEvents / AgentEvent / RoundEvent / GuardEventSummary
 consumes:
   - DatabasePlugin
+  - CachePlugin       # reaper sweep lock
   - LifecycleBase
 internal_dependencies:
   - agentclaw.community.core.base
@@ -64,7 +65,7 @@ internal_dependencies:
 Feature-isolated: no import of `core/task`, `core/task_queue`,
 `core/harness`, `plugin_api/object_storage`, or `core/system_config`; kernel
 only (`core.base`, `di`, `plugin_api.database`, `plugin_api.agentswarm`,
-`kernel.*`, `log`). Core holds **zero** transport/test-framework imports —
+`plugin_api.cache`, `kernel.*`, `log`). Core holds **zero** transport/test-framework imports —
 httpx lives only inside `plugins/*/agentswarm/` (the LLM client). The
 avernet subagent reaches the host platform through the in-process
 `BotPlatform` seam (one `BotCreateSpec` + idempotency key; the host adapter
