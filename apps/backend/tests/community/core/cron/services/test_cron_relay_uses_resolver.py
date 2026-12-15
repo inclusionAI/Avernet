@@ -1854,6 +1854,136 @@ class TestForwardRequestUsesResolver:
         assert "cron_api_timeout" in str(exc_info.value)
 
     @pytest.mark.asyncio
+    async def test_update_cron_enforces_write_deadline_and_maps_timeout(
+        self, monkeypatch
+    ):
+        """写请求超时应触发 cron 写 deadline 并归一为 CronApiTimeoutError."""
+        monkeypatch.setattr(
+            cron_runtime_targets,
+            "CRON_WRITE_TIMEOUT_SECONDS",
+            0.01,
+        )
+        bot_provider = MagicMock()
+        bot_provider.get_bot.return_value = {
+            "bot_id": "personal-bot",
+            "owner_id": "owner-1",
+            "binding_id": 42,
+            "bot_name": "Personal Bot",
+            "bot_type": "personal",
+        }
+
+        device_provider = MagicMock()
+        device_provider.get_device.return_value = _make_device()
+
+        resolver = MagicMock()
+        resolver.resolve_for_bot.return_value = _make_ctx(
+            binding_id=42,
+            bot_id="personal-bot",
+            user_id="owner-1",
+        )
+
+        async def invoke(
+            conn_info,
+            method,
+            path,
+            body=None,
+            params=None,
+            *,
+            timeout=None,
+        ):
+            await asyncio.sleep(0.05)
+            return {"success": True, "data": {"id": "task-9"}}
+
+        transport = MagicMock()
+        transport.invoke = AsyncMock(side_effect=invoke)
+        svc = _make_service(
+            bot_provider=bot_provider,
+            device_provider=device_provider,
+            resolver=resolver,
+            transport=transport,
+        )
+
+        with pytest.raises(CronRelayError) as exc_info:
+            await svc.update_cron(
+                bot_id="personal-bot",
+                user_id="owner-1",
+                nick_name="Owner",
+                task_id="task-9",
+                body={"name": "renamed"},
+                runtime_stage="draft",
+            )
+
+        assert exc_info.value.error_code == 504
+        assert "cron_api_timeout" in str(exc_info.value)
+        observed_timeouts = [
+            call.kwargs.get("timeout") for call in transport.invoke.await_args_list
+        ]
+        assert observed_timeouts == [0.01]
+
+    @pytest.mark.asyncio
+    async def test_update_cron_passes_write_deadline_to_transport(self):
+        """写请求不再继承 transport 默认超时，而是携带 cron 写 deadline."""
+        bot_provider = MagicMock()
+        bot_provider.get_bot.return_value = {
+            "bot_id": "personal-bot",
+            "owner_id": "owner-1",
+            "binding_id": 42,
+            "bot_name": "Personal Bot",
+            "bot_type": "personal",
+        }
+
+        device_provider = MagicMock()
+        device_provider.get_device.return_value = _make_device()
+
+        resolver = MagicMock()
+        resolver.resolve_for_bot.return_value = _make_ctx(
+            binding_id=42,
+            bot_id="personal-bot",
+            user_id="owner-1",
+        )
+
+        async def invoke(
+            conn_info,
+            method,
+            path,
+            body=None,
+            params=None,
+            *,
+            timeout=None,
+        ):
+            return {
+                "success": True,
+                "data": {"id": "task-9", "enabled": True},
+            }
+
+        transport = MagicMock()
+        transport.invoke = AsyncMock(side_effect=invoke)
+        svc = _make_service(
+            bot_provider=bot_provider,
+            device_provider=device_provider,
+            resolver=resolver,
+            transport=transport,
+        )
+
+        result = await svc.update_cron(
+            bot_id="personal-bot",
+            user_id="owner-1",
+            nick_name="Owner",
+            task_id="task-9",
+            body={"enabled": True},
+            runtime_stage="draft",
+        )
+
+        assert result["success"] is True
+        observed_timeouts = [
+            call.kwargs.get("timeout") for call in transport.invoke.await_args_list
+        ]
+        assert observed_timeouts == [
+            cron_runtime_targets.CRON_WRITE_TIMEOUT_SECONDS
+        ]
+        assert cron_runtime_targets.CRON_WRITE_TIMEOUT_SECONDS == 30.0
+
+    @pytest.mark.asyncio
     async def test_run_cron_routes_verify_stage_by_publish_binding_and_keeps_task_id(self):
         bot_provider = MagicMock()
         bot_provider.get_bot.return_value = {
@@ -1970,6 +2100,7 @@ class TestForwardRequestUsesResolver:
             "/api/cron/task-o",
             {"enabled": False},
             None,
+            timeout=cron_runtime_targets.CRON_WRITE_TIMEOUT_SECONDS,
         )
 
     @pytest.mark.asyncio
@@ -2013,7 +2144,11 @@ class TestForwardRequestUsesResolver:
 
         async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
             if conn_info.get("device_uuid") == "DEVICE-002":
-                raise TimeoutError("DEVICE-002 timeout")
+                # 写请求的 TimeoutError 会被 _invoke_transport 归一为
+                # cron_api_timeout；本例刻意用非超时异常覆盖 cron_api_failed
+                # 分类分支（fan-out 超时分支由
+                # test_list_all_crons_enforces_read_timeout 覆盖）。
+                raise RuntimeError("DEVICE-002 unavailable")
             return {"success": True, "data": {"id": "task-o", "enabled": False}}
 
         transport = MagicMock()
@@ -2062,7 +2197,7 @@ class TestForwardRequestUsesResolver:
                 "runtime_stage": "online",
                 "publish_id": 202,
                 "reason": "cron_api_failed",
-                "message": "DEVICE-002 timeout",
+                "message": "DEVICE-002 unavailable",
                 "device_uuid": "DEVICE-002",
             }
         ]

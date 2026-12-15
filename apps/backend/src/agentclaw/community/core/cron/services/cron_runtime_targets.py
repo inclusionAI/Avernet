@@ -50,6 +50,10 @@ SINGLE_INSTANCE_DEVICE_PROVIDERS = {"arca", "local"}
 
 # Cron 查询只等待有限时间；并发数用于限制同步设备请求占用的线程数。
 CRON_READ_TIMEOUT_SECONDS = 10.0
+# 写操作（增删改、启停、手动触发）沿用同一层 deadline：transport 默认超时
+# 是为 autoInitiate 类长任务预留的大预算，用户态的 cron 写转发不应继承它，
+# 否则一次 adapter 无响应会把交互请求悬挂到默认上限。
+CRON_WRITE_TIMEOUT_SECONDS = 30.0
 RUNTIME_DEVICE_QUERY_TIMEOUT_SECONDS = 10.0
 RUNTIME_DEVICE_QUERY_CONCURRENCY = 8
 RUNTIME_QUERY_PREPARE_CONCURRENCY = 8
@@ -459,16 +463,16 @@ class CronRuntimeTargetMixin:
         body: Optional[dict],
         params: Optional[dict],
     ) -> dict:
-        """调用 adapter，并为 cron 读请求设置下游请求超时。"""
-        # 列表、详情和 runs 等 GET 使用 cron 读超时；写请求使用 transport 默认值。
-        if method.upper() != "GET":
-            return await self._transport.invoke(
-                conn_info,
-                method,
-                path,
-                body,
-                params,
-            )
+        """调用 adapter，并为 cron 读写请求设置下游请求超时。"""
+        # 列表、详情和 runs 等 GET 使用 cron 读超时；写请求（增删改、启停、
+        # 手动触发）使用 cron 写超时。读写超时均以 asyncio.wait_for 兜底并
+        # 归一为 CronApiTimeoutError，避免写请求继承 transport 默认大预算
+        # 长时间悬挂调用方。
+        timeout = (
+            CRON_READ_TIMEOUT_SECONDS
+            if method.upper() == "GET"
+            else CRON_WRITE_TIMEOUT_SECONDS
+        )
 
         try:
             return await asyncio.wait_for(
@@ -478,12 +482,12 @@ class CronRuntimeTargetMixin:
                     path,
                     body,
                     params,
-                    timeout=CRON_READ_TIMEOUT_SECONDS,
+                    timeout=timeout,
                 ),
-                timeout=CRON_READ_TIMEOUT_SECONDS,
+                timeout=timeout,
             )
         except TimeoutError as e:
-            raise CronApiTimeoutError(path, CRON_READ_TIMEOUT_SECONDS) from e
+            raise CronApiTimeoutError(path, timeout) from e
 
     async def _forward_runtime_target_request(
         self,
