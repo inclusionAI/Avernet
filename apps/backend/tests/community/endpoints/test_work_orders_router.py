@@ -19,7 +19,9 @@ import jwt
 from agentclaw.community.api.space_service import SpaceServiceProtocol
 from agentclaw.community.api.work_order_service import WorkOrderServiceProtocol
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.core.repository.protocols.work_orders import WorkOrderRepositoryProtocol
+from agentclaw.community.core.repository.protocols.work_orders import (
+    WorkOrderRepositoryProtocol,
+)
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
 )
@@ -160,17 +162,23 @@ def _seed_todo_notification(world) -> None:
 
 def _assert_editor_policy_enabled(_response, world) -> None:
     service = world.get(WorkOrderServiceProtocol)
-    assert service.get_bot_editor_request_policy(
-        bot_id=_BOT_ID, owner_id=_USER_ID, actor_id=_USER_ID
-    ) is True
+    assert (
+        service.get_bot_editor_request_policy(
+            bot_id=_BOT_ID, owner_id=_USER_ID, actor_id=_USER_ID
+        )
+        is True
+    )
     bot = world.get(BotRepository).get_by_id_and_owner(_BOT_ID, _USER_ID)
     assert bot["ext"]["preserved"] == "value"
 
 
 def _assert_other_owner_policy_unchanged(_response, world) -> None:
-    assert world.get(WorkOrderServiceProtocol).get_bot_editor_request_policy(
-        bot_id=_BOT_ID, owner_id=_OTHER_OWNER_ID, actor_id=_OTHER_OWNER_ID
-    ) is False
+    assert (
+        world.get(WorkOrderServiceProtocol).get_bot_editor_request_policy(
+            bot_id=_BOT_ID, owner_id=_OTHER_OWNER_ID, actor_id=_OTHER_OWNER_ID
+        )
+        is False
+    )
 
 
 def _mismatched_user(path_params: dict | None = None, json_body: dict | None = None):
@@ -777,6 +785,7 @@ def mark_notification_read_happy():
 def mark_notification_read_wrong_user():
     """The framework owns invocation."""
 
+
 # ── POST /openapi/v1/bots/work-order-notifications/{notification_id}/open ────────
 
 
@@ -877,3 +886,44 @@ def create_work_order_event_http_happy():
 )
 def create_work_order_event_http_unauthenticated():
     """The authenticated HTTP mirror rejects requests without identity."""
+
+
+# ── GET /api/v1/work-orders/notifications/{notification_id}/todo ────────────────
+
+
+@endpoint_test(
+    method="GET",
+    path="/api/v1/work-orders/notifications/{notification_id}/todo",
+    scenario="happy",
+    seed=_seed_todo_notification,
+    input=CaseInput(
+        path_params={"notification_id": 1},
+        headers=_principal_headers(),
+    ),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {
+                "notification_id": 1,
+                "todo_id": "todo-open-endpoint-1",
+            },
+        },
+    ),
+)
+def get_todo_notification_http_happy():
+    """The internal Agent surface resolves a Todo notification to its Todo id."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/api/v1/work-orders/notifications/{notification_id}/todo",
+    scenario="unauthenticated",
+    seed=_seed_todo_notification,
+    input=CaseInput(
+        path_params={"notification_id": 1},
+    ),
+    expect=ExpectError(status=401),
+)
+def get_todo_notification_http_unauthenticated():
+    """The internal Agent surface still requires a verified user principal."""
