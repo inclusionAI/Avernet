@@ -1,7 +1,7 @@
 import { BotEngineOperations, type BotSessionTrajectoryReader } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import type { AgentExecutionService } from "../common/agent-execution.js";
 import { recoveryActionOperations } from "./action-scope.js";
-import { bootstrapEvidence, traceContentCoverage } from "./bootstrap-evidence.js";
+import { bootstrapEvidence, reviewCoverage } from "./bootstrap-evidence.js";
 import { boundedSessionReadCoverage } from "./session-read-coverage.js";
 import { savedRecoveryHandbook } from "./handbook.js";
 import { recoveryMessagePending } from "./result.js";
@@ -39,7 +39,7 @@ export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExe
   return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey, task: { ...business, request: bootstrapRequest(business.request), execution,
       ...(recheck ? { status: "running", phase: recheck.phase, observationDeadlineAt: null, requiresFreshObservation: false,
         ownerRequest: undefined, cronWait: undefined } : {}),
-      ...(task.request.trace_id ? { traceContentCoverage: traceContentCoverage(_reasonFacts, task.request.trace_id) } : {}),
+      ...(task.phase === "assess" ? { reviewCoverage: reviewCoverage(task) } : {}),
       sessionReadCoverage: boundedSessionReadCoverage(sessionReadCoverage ?? []),
       timeline: timeline.map(event => bootstrapCreatedEvent(event, business.request)).map(event => ({ ...event, payload: event.kind === "operation" ? { tool_call_id: event.payload.tool_call_id, status: event.payload.status, evidence_id: event.payload.evidence_id,
         ...(event === latestMessage ? { result: Object.fromEntries(["status", "delivery_key", "initial_message", "dry_run", "dispatched"].map(key => [key, (event.payload.result as Record<string, unknown>)[key]])) } : {}) } : event.payload })),

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RecoveryTimelineEvent } from "../task-contracts.js";
 import type { AgentToolCall } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import { noRecoveryReadFacts } from "../no-recovery-evidence.js";
-import { bootstrapEvidence, traceContentCoverage, trajectoryIndexReads } from "../bootstrap-evidence.js";
+import { bootstrapEvidence, reviewCoverage, trajectoryIndexReads } from "../bootstrap-evidence.js";
 
 function call(index: number, patch: Partial<AgentToolCall> = {}): AgentToolCall {
   return { id: index, callId: `call-${index}`, taskId: "task", stepId: "step", executionId: "execution",
@@ -131,5 +131,20 @@ it("counts disjoint new original content even if an index or repeated slice is r
   const page = (start: number, traceId = "trace") => call(start, { request: { field: "output", observation_id: "node" },
     result: { read_scope: "content", trace: { traceId }, content_offset: start, content: "test" } });
   const facts = noRecoveryReadFacts([page(0), page(2), page(8), page(12, "other"), page(0), call(4)]);
-  expect(traceContentCoverage(facts, "trace")).toBe(10);
+  const task = { request: { target: { engine: "TE" }, trace_id: "trace" }, timeline: [],
+    noRecoveryReadFacts: facts } as unknown as Parameters<typeof reviewCoverage>[0];
+  expect(reviewCoverage(task).traceChars).toEqual({ trace: 10 });
+});
+
+it("attributes late-bound content only to the original session, separately by trace", () => {
+  const page = (index: number, traceId: string, sessionId: string) => call(index, { request: { field: "output" },
+    result: { read_scope: "content", trace: { traceId, sessionId }, content_offset: index, content: "test" } });
+  const task = { request: { target: { engine: "TE" }, session_key: "key" },
+    timeline: [{ kind: "operation", payload: { result: { session_id: "original" } } }],
+    sessionReadCoverage: [{ session_id: "other", provided_ranges: [[1, 50]] }, { session_id: "original", provided_ranges: [[1, 5], [7, 9]] }],
+    noRecoveryReadFacts: noRecoveryReadFacts([page(0, "a", "original"), page(5, "a", "other"), page(6, "b", "original")])
+  } as unknown as Parameters<typeof reviewCoverage>[0];
+  expect(reviewCoverage(task)).toEqual({ sessionId: "original", sessionLines: 8, traceChars: { a: 4, b: 4 } });
+  task.timeline = [];
+  expect(reviewCoverage(task).traceChars).toEqual({});
 });

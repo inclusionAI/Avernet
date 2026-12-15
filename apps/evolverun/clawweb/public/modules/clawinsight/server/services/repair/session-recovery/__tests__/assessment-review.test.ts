@@ -335,6 +335,18 @@ describe("recovery checkpoint boundaries", () => {
     await expect(bindAssessmentReview(f.task, f.body, f.get)).rejects.toThrow("补正容量");
   });
 
+  it("excludes initial findings from the independent review capacity", async () => {
+    const f = fixture();
+    f.task.execution!.ccSessionId = "initial";
+    f.body.assessmentReview.checks[0].status = "unknown";
+    await recorded(f);
+    const prior = f.task.timeline[1];
+    for (let i = 0; i < 11; i++) f.task.timeline.push({ ...prior, event_id: String(i) });
+    f.task.execution!.ccSessionId = "independent";
+    f.task.timeline.push({ ...f.task.timeline[0], event_id: "fresh" });
+    await expect(bindAssessmentReview(f.task, f.body, f.get)).resolves.toHaveProperty("reviewSessionId", "independent");
+  });
+
   it("cannot save or report a retained contradiction as an unfounded diagnosis", async () => {
     const f = fixture();
     Object.assign(f.task, { interventionStatus: "none" });

@@ -119,7 +119,8 @@ function checkCapacity(task: RecoveryStoredTask, review: AssessmentReview, sourc
     const payload = event.payload;
     const prior = payload.assessmentReview as AssessmentReview | undefined;
     if (event.kind !== "observation" || event.actor !== "agent" || !prior
-      || payload.reviewExecutionId !== task.execution?.executionId || event.at_ms <= (task.ownerRequest?.feedback?.atMs ?? -1)
+      || payload.reviewExecutionId !== task.execution?.executionId || payload.reviewSessionId !== (task.execution?.ccSessionId ?? null)
+      || event.at_ms <= (task.ownerRequest?.feedback?.atMs ?? -1)
       || !["messageId", "traceId", "observationId"].every(key => object(prior.object)[key] === object(review.object)[key])) continue;
     if (prior.partial) for (const check of prior.checks) partial.add(check.requirement);
     if (prior.basis === "completion" && (payload.sourceToolCallId !== source || payload.reviewWatermark !== watermark)) {
@@ -196,7 +197,8 @@ export async function bindAssessmentReview(task: RecoveryStoredTask, body: Recor
     const evidence = task.evidence.filter(item => ids.has(item.tool_call_id)).map(item => item.evidence_id);
     validateNoRecoveryClassification(task, review.resolution.no_recovery_reason, evidence, review.resolution.self_recovery_timing);
   }
-  return { ...body, assessmentReview: review, reviewExecutionId: task.execution!.executionId, reviewWatermark: watermark };
+  return { ...body, assessmentReview: review, reviewExecutionId: task.execution!.executionId,
+    reviewSessionId: task.execution!.ccSessionId ?? null, reviewWatermark: watermark };
 }
 
 export function currentAssessmentReviews(task: RecoveryStoredTask): Array<{ reviewId: string; basis: string; sourceEvidenceId: string; canConcludeNoRecovery: boolean; evidenceIds: string[] }> {
