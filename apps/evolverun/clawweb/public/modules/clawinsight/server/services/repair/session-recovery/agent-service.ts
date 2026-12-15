@@ -35,6 +35,7 @@ import { hasAssessmentDelivery, ownerContinuationState } from "./owner-cooperati
 import { recoveryTaskResult, validateRecoveryEvidenceReferences } from "./task-state.js";
 import { recoveryResult, recoveryToolResult } from "./result.js";
 import type { RecoveryAgentExecutor } from "./task-service.js";
+import { inspectBcsSession, supportsBcsLookup, type BcsSessionLookup } from "./bcs-session.js";
 import type { RecoveryActionNotifier, RecoveryExecutionView, RecoveryTermination, SessionRecoveryTaskApi, SessionRecoveryAgentApi } from "./contracts.js";
 import type { RecoveryAssessment, RecoveryEffectConfigCheck, RecoveryEffectRecheckAck, RecoveryStoredTask, RecoveryTaskResult, RecoveryTaskStore, RecoveryJudgment, RecoveryPlan } from "./task-contracts.js";
 function fail(status: number, message: string): never { throw new SessionRecoveryError(status, "recovery_execution_conflict", message); }
@@ -52,6 +53,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     controlPlaneEnvironment: AgentControlPlaneEnvironment;
     tasks: RecoveryTaskStore; repo: EvolveRepository; audit: AgentToolCallRepository;
     ais: AisExecutor; runtime: BotRuntime; targets: BotTargetResolver; trajectory?: RecoveryTrajectoryReader; logs?: AgentLogTool; runtimeTool?: AgentRuntimeTool;
+    bcsSessionLookup?: BcsSessionLookup;
     business: () => SessionRecoveryTaskApi; publicBaseUrl: string; snapshotId: number;
     packageId?: string; nasRoots?: readonly string[]; leaseSeconds: number; launchGraceSeconds: number; observationMs: number;
     actionNotifier?: RecoveryActionNotifier;
@@ -492,6 +494,10 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       }
     }
     return this.tool(task, body, "runtime_inspect", false, async (_, sessionReads) => {
+      if (body.operation === "bcs_session") {
+        return inspectBcsSession(body, sessionReads, this.logicalTarget(task),
+          supportsBcsLookup(task) ? this.deps.bcsSessionLookup : undefined);
+      }
       if (task.request.target.engine === "TE" && body.operation === "engine_read") {
         const request = body.request as EngineOperation | undefined;
         const cronAlias = /^agent:[^:]+:cron:(c_[A-Za-z0-9_-]+)(?=:|$)/u.exec(task.request.session_key)?.[1];
@@ -827,7 +833,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       executionId: execution.executionId, authorizationScopeDigest: scope, clientRequestId,
       toolName: name, operation: String(body.operation ?? name), actionId: typeof body.actionId === "string" ? body.actionId : null,
       request: recoveryToolRequest(body), isWrite: write, toolCallLedgerGuard: (calls, locked) => {
-        if (name === "runtime_inspect" && body.operation === "mcp_schema") {
+        if (name === "runtime_inspect" && (body.operation === "mcp_schema" || body.operation === "bcs_session")) {
           const sessionId = this.originalSessionId(task);
           sessionReads = calls.filter(prior => prior.toolName === "session_read" && prior.status === "succeeded"
             && prior.executionId === execution.executionId && sessionId
