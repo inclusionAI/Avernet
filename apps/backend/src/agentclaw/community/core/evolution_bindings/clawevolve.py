@@ -3,17 +3,32 @@
 import hashlib
 import json
 
+from agentclaw.community.core.evolution_catalog.protocols import (
+    PinnedRelease,
+    PluginSelection,
+)
+
 STRATEGY = "clawevolve/bot-evolution@2.1.1"
 EVALUATOR = "clawevolve/native-bench@1.0.0"
 PROFILE = "clawevolve-delegate@1"
 
 
-def pins(image: str) -> dict:
-    return {
-        "strategy": {"ref": STRATEGY, "image": image},
-        "evaluator": {"ref": EVALUATOR},
-        "executor": "clawevolve",
-    }
+def selection(image: str) -> PluginSelection:
+    # Native Bench runs inside ClawEvolve, without a separate evaluator image.
+    return PluginSelection(PinnedRelease(STRATEGY, image), PinnedRelease(EVALUATOR, ""))
+
+
+def normalize_pins(saved: dict) -> dict:
+    """Read existing V6 drafts without changing their pinned strategy digest."""
+    if (
+        isinstance(saved, dict)
+        and saved.get("executor") == "clawevolve"
+        and saved.get("evaluator") == {"ref": EVALUATOR}
+    ):
+        saved = saved.copy()
+        del saved["executor"]
+        saved["evaluator"] = {"ref": EVALUATOR, "image": ""}
+    return saved
 
 
 def task_id(row: dict) -> str:

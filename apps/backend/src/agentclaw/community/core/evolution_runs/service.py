@@ -91,6 +91,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         )
         if binding and clawevolve.reserved(binding):
             image = profiles.get(clawevolve.PROFILE, ("", "", ""))[0]
+            native_pins = asdict(clawevolve.selection(image))
             release = self.releases.lookup(
                 env, tenant, "strategy", *clawevolve.STRATEGY.split("@")
             )
@@ -103,13 +104,15 @@ class OfflineRuns(EvolutionRunServiceProtocol):
                 or operator != bot.owner_id
                 or body.get("params")
                 or body.get("budget") is not None
-                or draft["pins"].get(binding["id"]) != clawevolve.pins(image)
+                or clawevolve.normalize_pins(draft["pins"].get(binding["id"], {}))
+                != native_pins
             ):
                 raise ValueError("ClawEvolve unavailable")
             clawevolve.validate_native(binding)
             parent = self.registry.get_revision(bot, "active")
             payload = dict(
-                **clawevolve.pins(image),
+                **native_pins,
+                executor="clawevolve",
                 binding_id=binding["id"],
                 binding_etag=draft["etag"],
                 profile=clawevolve.PROFILE,

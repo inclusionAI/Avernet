@@ -16,6 +16,9 @@ from tests.community.factories.evolution_release import (
     descriptor,
     StrategyImageManifest,
 )
+from agentclaw.community.core.repository.protocols.evolution import (
+    EvolutionBindingRepositoryProtocol,
+)
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.di.evolution_dispatch import EvolutionDispatcher
 from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
@@ -98,6 +101,21 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
             == 422
         )
     assert call("PUT", "/bindings", json={"bindings": [binding]}).status_code == 200
+    repo = world.get(EvolutionBindingRepositoryProtocol)
+    scope = (get_current_env(), DEFAULT_AVERNET_TENANT, ENTITY, BOT)
+    draft = repo.get(*scope)
+    assert draft["pins"]["ce"] == {
+        "strategy": {"ref": binding["strategy"], "image": image},
+        "evaluator": {"ref": binding["evaluator"], "image": ""},
+    }
+    if scenario == "cancel":
+        # A binding saved before pin normalization must still dispatch and cancel.
+        legacy = draft["pins"]["ce"]
+        del legacy["evaluator"]["image"]
+        legacy["executor"] = "clawevolve"
+        repo.replace(
+            *scope, OWNER, draft["etag"], {"bindings": draft["bindings"], "pins": draft["pins"]}
+        )
     service = world.get(EvolutionRunServiceProtocol)
     monkeypatch.setattr(
         service.registry,
