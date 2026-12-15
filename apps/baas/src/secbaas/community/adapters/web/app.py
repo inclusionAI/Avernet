@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from secbaas.community.adapters.web.routers.a2a import build_a2a_router
 from secbaas.community.adapters.web.routers.admin import (
     admin_api_gateway_router,
     publish_admin_router,
@@ -108,6 +109,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """应用生命周期管理"""
     logger.info("Initializing application...")
 
+    # create_app() stores the deployment-visible configuration on state;
+    # this keeps startup-only A2A mounting config-aware without a singleton.
+    config = app.state.config
+
     # ── Initialize DI container ────────────────────────────────────────────────
     container = ApplicationContainer()
     init_container_config(container)
@@ -116,6 +121,22 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # ── Eagerly initialise all components (database → plugins → repository → services) ──
     await initialize_services(container)
+
+    # Mount the selected A2A transport plugin only when the deployment opts in.
+    # The community app owns mounting; the transport plugin owns the
+    # protocol-specific routes and envelope handling.
+    a2a_config = config.user_config.get("a2a", {}) or {}
+    if a2a_config.get("enabled", False):
+        base_url = a2a_config.get("public_base_url") or (
+            f"http://localhost:{config.module_config.web.port}"
+        )
+        router = build_a2a_router(
+            plugin=container.plugins().a2a_gateway_plugin(),
+            run_dispatcher=container.services().a2a.run_dispatcher(),
+            task_engine=container.services().a2a.task_engine(),
+            public_base_url=base_url,
+        )
+        app.include_router(router)
 
     try:
         yield
@@ -191,7 +212,7 @@ def create_app() -> FastAPI:
     tracer_plugin.setup("secbaas")
     tracer_plugin.install_middleware(app)
 
-    config = load_config()
+    config = app.state.config = load_config()
     log_config = config.log_config
     logger_plugin = get_logger_plugin()
     logger_plugin.configure(

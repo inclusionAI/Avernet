@@ -132,6 +132,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         secret_plugin=plugins.secret_plugin,
         changeflow_plugin=plugins.changeflow_plugin,
         auth_plugin=plugins.auth_plugin,
+        a2a_gateway_plugin=plugins.a2a_gateway_plugin,
         arca_sandbox_plugin_factory=plugins.arca_sandbox_plugin_factory,
         desktop_sandbox_plugin=plugins.desktop_sandbox_plugin,
         poolab_sandbox_plugin_factory=plugins.poolab_sandbox_plugin_factory,

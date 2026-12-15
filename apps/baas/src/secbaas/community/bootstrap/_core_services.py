@@ -96,6 +96,7 @@ from secbaas.community.core.service.template_manage import DefaultDeviceTemplate
 from secbaas.community.core.service.tenant_manage import DefaultTenantManageService
 from secbaas.community.spi.sandbox import PaasSandboxPlugins
 
+from ._a2a_services import A2aServiceContainer
 from ._chat_transport import build_chat_transport
 
 
@@ -243,6 +244,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
     # Provided by ApplicationContainer (cross-container wiring)
     secret_plugin = providers.Dependency()
     changeflow_plugin = providers.Dependency()
+    a2a_gateway_plugin = providers.Dependency()
     bot_repo = providers.Dependency()
     device_repo = providers.Dependency()
     auth_plugin = providers.Dependency()
@@ -776,6 +778,19 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         inner=serializing_executor,
         run_repository=bot_run_repository,
     )
+    a2a = providers.Container(
+        A2aServiceContainer,
+        plugin=a2a_gateway_plugin,
+        bot_run_repository=bot_run_repository,
+        bot_run_queue_repository=bot_run_queue_repository,
+        bot_run_queue_chunk_repository=bot_run_queue_chunk_repository,
+        message_executor=result_guard_executor,
+        distributed_lock_service=distributed_lock_service,
+        bot_binding_resolver=bot_binding_resolver,
+        bot_wss_dispatcher=bot_wss_dispatcher,
+        engine_adapter_registry=engine_adapter_registry,
+        bot_service_config=baas_bot_service_config,
+    )
 
     bot_request_worker_config = providers.Singleton(
         BotRequestWorkerConfig,
@@ -796,7 +811,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         BotRequestWorker,
         queue_repository=bot_run_queue_repository,
         qpm_manager=bot_qpm_manager,
-        executor=result_guard_executor,
+        executor=a2a.request_executor_router,
         run_repository=bot_run_repository,
         post_run_callback_factories=providers.Dict(
             {
