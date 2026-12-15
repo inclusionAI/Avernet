@@ -508,3 +508,122 @@ class TestSettleTransientRetry:
             run.run_id, TENANT)
         assert row["executor_id"] == ""
         assert row["binding_state"] == BINDING_STATE_SPAWNED
+
+_TERMINAL = (dm.RunStatus.FAILED, dm.RunStatus.COMPLETED)
+
+
+def _run_with_status(db, status: dm.RunStatus) -> dm.Run:
+    record = dm.Run(
+        run_id=dm.RunId(uuid.uuid4().hex),
+        tenant=TENANT,
+        goal="sweep goal",
+        agent_catalog=(),
+        provider=dm.ProviderKind("stub"),
+        request_metadata=dm.RequestMetadata(),
+        status=status,
+        started_at=dm.EpochMillis(int(time.time() * 1000)),
+    )
+    RunRepository(db).create(record)
+    return record
+
+
+def _ledger_row(db, record: dm.Run, state: str, *, tenant=TENANT,
+                is_deleted=False, **columns) -> None:
+    with db.orm_session() as session:
+        session.add(om.AcAgentSwarmAgentAttemptModel(
+            **columns, tenant=tenant, run_id=record.run_id,
+            agent_id=uuid.uuid4().hex, claim_epoch=1, slice_retry_index=1,
+            executor_kind=dm.AgentKind.BOT.value,
+            executor_id=f"ac_{uuid.uuid4().hex[:8]}", executor_name="ac-x",
+            binding_state=state, is_deleted=is_deleted,
+        ))
+
+
+def _set_run_columns(db, record: dm.Run, **values) -> None:
+    with db.orm_session() as session:
+        session.execute(
+            Update(om.AcAgentSwarmRunModel)
+            .where(om.AcAgentSwarmRunModel.run_id == record.run_id)
+            .values(**values)
+        )
+
+
+def _actionable(db, after_id=0, limit=100) -> list[str]:
+    refs = AgentAttemptRepository(db).list_runs_with_undestroyed_bindings(
+        _TERMINAL, after_id, limit,
+    )
+    return [str(ref.run_id) for ref in refs]
+
+
+class TestRunsWithUndestroyedBindings:
+    """The reaper's terminal-cleanup query: only runs it must still clean."""
+
+    def test_terminal_run_with_a_live_row_is_listed(self, db):
+        record = _run_with_status(db, dm.RunStatus.FAILED)
+        _ledger_row(db, record, BINDING_STATE_DESTROYED)
+        _ledger_row(db, record, BINDING_STATE_SPAWNED)
+
+        refs = AgentAttemptRepository(db).list_runs_with_undestroyed_bindings(
+            _TERMINAL,
+        )
+
+        assert [(ref.run_id, ref.tenant) for ref in refs] == [
+            (record.run_id, TENANT),
+        ]
+        assert refs[0].id > 0
+
+    @pytest.mark.parametrize("state", [BINDING_STATE_SPAWNED, BINDING_STATE_BOUND])
+    def test_every_non_destroyed_state_counts(self, db, state):
+        record = _run_with_status(db, dm.RunStatus.COMPLETED)
+        _ledger_row(db, record, state)
+
+        assert _actionable(db) == [str(record.run_id)]
+
+    def test_fully_destroyed_or_empty_ledgers_are_not_listed(self, db):
+        destroyed = _run_with_status(db, dm.RunStatus.FAILED)
+        _ledger_row(db, destroyed, BINDING_STATE_DESTROYED)
+        _run_with_status(db, dm.RunStatus.FAILED)
+
+        assert _actionable(db) == []
+
+    def test_status_outside_the_requested_set_is_not_listed(self, db):
+        running = _run_with_status(db, dm.RunStatus.RUNNING)
+        _ledger_row(db, running, BINDING_STATE_SPAWNED)
+
+        assert _actionable(db) == []
+
+    def test_run_of_another_env_is_not_listed(self, db):
+        # Run and ledger both live in the other env, as a co-deployed env's
+        # rows do, so only the run's own env predicate can exclude them.
+        record = _run_with_status(db, dm.RunStatus.FAILED)
+        _ledger_row(db, record, BINDING_STATE_SPAWNED, env="another-env")
+        _set_run_columns(db, record, env="another-env")
+
+        assert _actionable(db) == []
+
+    def test_soft_deleted_run_or_row_is_not_listed(self, db):
+        deleted_run = _run_with_status(db, dm.RunStatus.FAILED)
+        _ledger_row(db, deleted_run, BINDING_STATE_SPAWNED)
+        _set_run_columns(db, deleted_run, is_deleted=True)
+        deleted_row = _run_with_status(db, dm.RunStatus.FAILED)
+        _ledger_row(db, deleted_row, BINDING_STATE_SPAWNED, is_deleted=True)
+
+        assert _actionable(db) == []
+
+    def test_a_row_of_another_tenant_does_not_make_the_run_actionable(self, db):
+        record = _run_with_status(db, dm.RunStatus.FAILED)
+        _ledger_row(db, record, BINDING_STATE_SPAWNED, tenant="tenant-b")
+
+        assert _actionable(db) == []
+
+    def test_pages_by_row_id_ascending(self, db):
+        records = [_run_with_status(db, dm.RunStatus.FAILED) for _ in range(3)]
+        for record in records:
+            _ledger_row(db, record, BINDING_STATE_SPAWNED)
+        repo = AgentAttemptRepository(db)
+
+        first = repo.list_runs_with_undestroyed_bindings(_TERMINAL, 0, 2)
+        rest = repo.list_runs_with_undestroyed_bindings(_TERMINAL, first[-1].id, 2)
+
+        assert [ref.run_id for ref in first + rest] == [r.run_id for r in records]
+        assert len(first) == 2 and len(rest) == 1

@@ -132,11 +132,11 @@ class DefaultSubagentFactory:
                 # llm-kind rows carry bare digests with no platform
                 # binding: the sweep never deletes for them, but this
                 # only ever runs for a TERMINAL run (the slice's own
-                # finalize paths and the reaper's terminal pages), so
+                # finalize paths and the reaper's terminal pass), so
                 # the row must still settle here — nothing platform
                 # -backed exists that ever will, and an unsettled row
-                # keeps _has_undestroyed_ledger True, re-visiting the
-                # run every reaper cycle forever.
+                # keeps the run in list_runs_with_undestroyed_bindings,
+                # re-visiting it every reaper cycle forever.
                 # mark_binding_destroyed covers every live row of that
                 # executor id (the destroy path's own id-coverage); a
                 # blank llm intent row is instead addressed by its

@@ -16,8 +16,10 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from agentclaw.community.core.agentswarm.domain import models as dm
 from agentclaw.community.core.agentswarm.repository.agent_attempt import model as om
+from agentclaw.community.core.agentswarm.repository.run import model as om_run
 from agentclaw.community.core.agentswarm.repository.run_dispatch import model as om_dispatch
 from agentclaw.community.log import get_logger
+from agentclaw.community.utils.env_utils import get_current_env
 
 _logger = get_logger("agentswarm")
 from agentclaw.community.core.agentswarm.repository.agent_attempt.protocol import (
@@ -323,6 +325,47 @@ class AgentAttemptRepository(AgentAttemptRepositoryProtocol):
                 }
                 for r in rows
             ]
+
+    def list_runs_with_undestroyed_bindings(
+        self, statuses: tuple[dm.RunStatus, ...], after_id: int = 0,
+        limit: int = 100,
+    ) -> list[dm.RunRef]:
+        """Runs in ``statuses`` whose ledger still holds a non-DESTROYED row.
+
+        Fleet-wide and env-bound like the reaper's status pages. One query
+        replaces a per-run ``list_agent_bindings`` probe over every terminal
+        run: the EXISTS probe rides ``idx_attempt_run`` and the steady state
+        returns no rows. Keyset-paged on the run row's id (ascending, rows
+        with ``id > after_id``) so a run whose cleanup keeps failing cannot
+        hold the head of every page and starve the runs behind it.
+        """
+        run = om_run.AcAgentSwarmRunModel
+        attempt = om.AcAgentSwarmAgentAttemptModel
+        env = get_current_env()
+        undestroyed = (
+            select(attempt.id).where(
+                attempt.env == run.env,
+                attempt.tenant == run.tenant,
+                attempt.run_id == run.run_id,
+                attempt.is_deleted.is_(False),
+                attempt.binding_state != BINDING_STATE_DESTROYED,
+            ).exists()
+        )
+        with self._db.orm_session() as session:
+            rows = session.execute(
+                select(run.id, run.run_id, run.tenant).where(
+                    run.env == env,
+                    run.status.in_([status.value for status in statuses]),
+                    run.is_deleted.is_(False),
+                    run.id > after_id,
+                    undestroyed,
+                ).order_by(run.id).limit(limit)
+            ).all()
+        return [
+            dm.RunRef(id=int(row.id), run_id=dm.RunId(row.run_id),
+                      tenant=dm.TenantId(row.tenant))
+            for row in rows
+        ]
 
     def record_attempt_result(self, run_id: dm.RunId, tenant: dm.TenantId,
                               agent_id: dm.AgentId, claim_epoch: int,
