@@ -44,7 +44,7 @@ function validateResolution(review: AssessmentReview): void {
   fields(resolution, ["decision", "no_recovery_reason", "self_recovery_timing", "final_summary"]);
   const reason = resolution.no_recovery_reason;
   const classification = noRecoveryClassification(reason, resolution.self_recovery_timing);
-  if (resolution.decision !== "no_recovery_needed" || !text(resolution.final_summary, 4000)
+  if (resolution.decision !== "no_recovery_needed" || !text(resolution.final_summary, 2000)
     || !classification || classification.noRecoveryReason !== reason
     || (reason === "self_recovered" && (review.basis !== "completion" || !resolution.self_recovery_timing))
     || (classification.noRecoveryReason.startsWith("policy_") && review.basis !== "non_intervention")
@@ -170,6 +170,7 @@ export async function bindAssessmentReview(task: RecoveryStoredTask, body: Recor
   const source = await get(String(body.sourceToolCallId));
   const ids = new Set([source.callId, ...(body.evidenceToolCallIds as string[]), ...review.checks.flatMap(item => item.evidenceToolCallIds),
     ...(review.policy?.evidenceToolCallIds ?? []), ...(review.corrections ?? []).flatMap(item => item.evidenceToolCallIds)]);
+  if (ids.size > 20) invalid("合并后的核查来源和证据引用总计不能超过20个");
   for (const id of ids) {
     const call = await get(id);
     const feedbackAt = task.ownerRequest?.feedback?.atMs, readAt = object(call.result).recorded_at_ms;
