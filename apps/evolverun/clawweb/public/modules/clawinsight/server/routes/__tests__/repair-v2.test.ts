@@ -1,6 +1,7 @@
 import express from "express";
 import { once } from "node:events";
 import { expect, it, vi } from "vitest";
+import { createSessionRecoveryRouter } from "../session-recovery.js";
 import { createRepairRouter } from "../repair-v2.js";
 import { parseRepair, resolveRepair, repairTaskId } from "../../services/repair/repair-v2/intake.js";
 import { recoveryLogWindow } from "../../services/repair/repair-v2/ticket.js";
@@ -89,5 +90,23 @@ it("accepts internal requests once, handles retry after target changes and scope
     expect(detail).toHaveBeenCalledOnce();
     Object.assign(saved!, { controlPlaneEnvironment: "prod" });
     expect((await fetch(url + "/" + ack.task_id)).status).toBe(404);
+  } finally { server.close(); }
+});
+
+it("rejects unsupported repair encodings before lookup or dispatch", async () => {
+  const find = vi.fn(), submit = vi.fn();
+  const app = express().use(createSessionRecoveryRouter({
+    service: { create: vi.fn() }, repair: { plane: "pre", publicBaseUrl: "https://example.invalid", find, submit },
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const url = "http://127.0.0.1:" + (server.address() as { port: number }).port + "/internal/monitoring/repairs";
+    const post = (headers: Record<string, string>) => fetch(url, { method: "POST", headers, body: JSON.stringify(input) });
+    const encoding = await post({ "content-type": "application/json", "content-encoding": "unsupported" });
+    const charset = await post({ "content-type": "application/json; charset=iso-8859-1" });
+    expect([encoding.status, charset.status]).toEqual([415, 415]);
+    expect(find).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
   } finally { server.close(); }
 });
