@@ -45,6 +45,15 @@ task/worker identities and an update-request flag, not payload or progress
 contents. An update-request log is emitted before the enclosing transaction
 commits and does not establish commit success.
 
+## Retiming an unclaimed timer
+
+`TaskQueueService.retime_pending_timer(...)` moves one keyed, unclaimed,
+not-yet-due timer in place instead of enqueueing a duplicate. It exists for
+windows that start later than enqueue time (for example an eval teardown whose
+TTL starts at container readiness): the caller verifies immutable identity with
+`matches`, the UPDATE repeats the scope predicate, and a worker that claims the
+row first wins.
+
 ## App scoping
 
 The `ac_task_queue` table is shared with a second, independently deployed

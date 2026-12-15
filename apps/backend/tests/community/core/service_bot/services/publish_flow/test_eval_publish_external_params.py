@@ -435,28 +435,36 @@ async def test_eval_publish_without_artifact_ext_falls_back_to_stored_manifest()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ttl_seconds,expected_delay,expected_deadline", [
-    (None, 86400, 90000),
-    (1, 1, 90000),
-    (7200, 7200, 90000),
-    (86400, 86400, 90000),
-    (172800, 172800, 176400),
-    (604800, 604800, 608400),
+@pytest.mark.parametrize("ttl_seconds,expected_ttl", [
+    (None, 86400),
+    (1, 1),
+    (7200, 7200),
+    (86400, 86400),
+    (172800, 172800),
+    (604800, 604800),
 ])
-async def test_eval_publish_schedules_teardown_after_effective_ttl(
-    ttl_seconds, expected_delay, expected_deadline,
+async def test_eval_publish_arms_ready_anchored_teardown(
+    ttl_seconds, expected_ttl,
 ):
-    """Exercise real enqueue logic, including TTLs beyond the old queue deadline."""
+    """Eval-zone TTL starts at readiness; deployment gets a long safety net."""
     svc = _FakeEvalPublishService()
     result = await svc.eval_publish(42, "tester", ttl_seconds=ttl_seconds)
+    expected_delay = 86400 + expected_ttl
 
     assert result["success"] is True
     svc._task_queue_service.enqueue.assert_called_once_with(
         "service_bot.publish.eval_teardown",
-        {"publish_id": 42, "bot_uuid": "eval-uuid", "operator": "tester"},
+        {
+            "publish_id": 42,
+            "bot_uuid": "eval-uuid",
+            "operator": "tester",
+            "baas_publish_id": 99,
+            "ttl_seconds": expected_ttl,
+            "ttl_start": "ready",
+        },
         delay_seconds=expected_delay,
-        deadline_seconds=expected_deadline,
-        idempotency_key="eval_teardown:42:eval-uuid",
+        deadline_seconds=expected_delay + 3600,
+        idempotency_key="eval_teardown:workflow:99",
     )
 
 

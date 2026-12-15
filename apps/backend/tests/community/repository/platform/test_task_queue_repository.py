@@ -120,6 +120,18 @@ def _claim(repo, worker, *, limit=10, lease=60, env=ENV, app=APP):
     )
 
 
+@pytest.fixture
+def timer_queue(repo, monkeypatch):
+    from agentclaw.community.core.task_queue.services import (
+        task_queue_service as queue_module,
+    )
+
+    monkeypatch.setattr(queue_module, "get_current_env", lambda: ENV)
+    return TaskQueueService(
+        repo, HandlerRegistry(), WorkerWakeup(), TaskQueueConfig(app=APP), NoopTracer()
+    )
+
+
 # ── enqueue ─────────────────────────────────────────────────────────────────
 
 
@@ -136,6 +148,138 @@ def test_enqueue_persists_pending_with_required_fields(repo):
 def test_enqueue_payload_round_trips_as_json(repo):
     rec = _enqueue(repo, payload={"publish_id": 42, "nested": [1, 2, 3]})
     assert repo.get_by_id(rec.id).payload == {"publish_id": 42, "nested": [1, 2, 3]}
+
+
+def test_retime_pending_timer_moves_an_unclaimed_timer_in_place(repo):
+    task = _enqueue(
+        repo,
+        task_type="eval_teardown",
+        delay_seconds=3600,
+        deadline_seconds=90000,
+        idempotency_key="eval_teardown:workflow:99",
+    )
+    original_run_at = task.run_at
+
+    moved = repo.retime_pending_timer(
+        task_type="eval_teardown",
+        idempotency_key="eval_teardown:workflow:99",
+        env=ENV,
+        app=APP,
+        delay_seconds=60,
+        deadline_seconds=7200,
+        matches=lambda row: row.id == task.id,
+        business_ext={"eval_ttl_armed": True},
+    )
+
+    assert moved is True
+    renewed = repo.get_by_id(task.id)
+    assert renewed.id == task.id
+    assert renewed.run_at < original_run_at
+    assert renewed.business_ext == {"eval_ttl_armed": True}
+
+
+@pytest.mark.parametrize("scope", [{"app": OTHER_APP}, {"env": "pre"}, {"task_type": "other"}])
+def test_retime_pending_timer_is_scoped(repo, scope):
+    task = _enqueue(
+        repo,
+        task_type="eval_teardown",
+        delay_seconds=3600,
+        deadline_seconds=90000,
+        idempotency_key="timer",
+    )
+    target = {
+        "task_type": "eval_teardown",
+        "idempotency_key": "timer",
+        "env": ENV,
+        "app": APP,
+        **scope,
+    }
+
+    assert not repo.retime_pending_timer(
+        **target,
+        delay_seconds=60,
+        deadline_seconds=7200,
+        matches=lambda row: row.id == task.id,
+    )
+    assert repo.get_by_id(task.id) == task
+
+
+def test_retime_pending_timer_loses_to_a_worker_that_claims_first(repo):
+    task = _enqueue(
+        repo,
+        task_type="eval_teardown",
+        delay_seconds=10,
+        deadline_seconds=90000,
+        idempotency_key="timer",
+    )
+
+    def worker_wins(record):
+        assert record.id == task.id
+        with repo._db.orm_session() as db:
+            db.query(TaskQueueModel).filter_by(id=task.id).update(
+                {TaskQueueModel.run_at: func.now()}
+            )
+        assert [t.id for t in _claim(repo, "worker")] == [task.id]
+        return True
+
+    assert not repo.retime_pending_timer(
+        task_type="eval_teardown",
+        idempotency_key="timer",
+        env=ENV,
+        app=APP,
+        delay_seconds=60,
+        deadline_seconds=7200,
+        matches=worker_wins,
+    )
+    assert repo.get_by_id(task.id).status == TaskStatus.RUNNING
+
+
+def test_rearm_eval_teardown_starts_the_ttl_window_once(timer_queue, repo):
+    from agentclaw.community.core.service_bot.services.publish_flow import tasks
+
+    tasks.enqueue_eval_teardown(
+        timer_queue,
+        publish_id=42,
+        bot_uuid="bot-uuid",
+        operator="tester",
+        delay_seconds=7200,
+        default_tag="eval",
+        ttl_seconds=7200,
+        baas_publish_id=99,
+    )
+    [task] = repo.list_by_status(status=TaskStatus.PENDING, env=ENV, app=APP)
+    assert task.idempotency_key == "eval_teardown:workflow:99"
+    assert task.payload["ttl_start"] == "ready"
+    assert task.payload["ttl_seconds"] == 7200
+    original_run_at = task.run_at
+
+    assert tasks.rearm_eval_teardown_after_ready(timer_queue, baas_publish_id=99) is True
+    armed = repo.get_by_id(task.id)
+    assert armed.run_at < original_run_at
+    assert armed.business_ext == {"eval_ttl_armed": True}
+
+    assert tasks.rearm_eval_teardown_after_ready(timer_queue, baas_publish_id=99) is False
+    assert repo.get_by_id(task.id).run_at == armed.run_at
+
+
+def test_rearm_eval_teardown_ignores_default_zone_timer(timer_queue, repo):
+    from agentclaw.community.core.service_bot.services.publish_flow import tasks
+
+    tasks.enqueue_eval_teardown(
+        timer_queue,
+        publish_id=42,
+        bot_uuid="bot-uuid",
+        operator="tester",
+        delay_seconds=7200,
+        default_tag="default",
+        ttl_seconds=7200,
+        baas_publish_id=99,
+    )
+    [task] = repo.list_by_status(status=TaskStatus.PENDING, env=ENV, app=APP)
+    assert task.idempotency_key == "eval_teardown:42:bot-uuid"
+
+    assert tasks.rearm_eval_teardown_after_ready(timer_queue, baas_publish_id=99) is False
+    assert repo.get_by_id(task.id) == task
 
 
 # ── claim: due / not-due / scoping ──────────────────────────────────────────

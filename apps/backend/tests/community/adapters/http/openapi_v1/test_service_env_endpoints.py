@@ -168,6 +168,10 @@ async def test_env_progress(status):
     service.get_baas_publish_progress.assert_called_once_with(
         baas_publish_id=42, include_devices=True,
     )
+    if status == "SUCCESS":
+        service.rearm_eval_teardown_ttl.assert_called_once_with(baas_publish_id=42)
+    else:
+        service.rearm_eval_teardown_ttl.assert_not_called()
     service.eval_publish.assert_not_called()
 
 

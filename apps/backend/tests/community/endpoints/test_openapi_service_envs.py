@@ -73,6 +73,14 @@ def _progress_upstream_failure(self, *, baas_publish_id, include_devices):
     raise ServicePublishUpstreamError("publish provider failed")
 
 
+_rearm_calls: list[int] = []
+
+
+def _rearm_ttl(self, *, baas_publish_id):
+    _rearm_calls.append(baas_publish_id)
+    return True
+
+
 def _teardown(self, bot_uuid, *, operator, publish_id):
     assert (bot_uuid, operator, publish_id) == ("eval-1", "operator-1", 1)
     return {"success": True, "bot_uuid": bot_uuid, "default_tag": "eval", "message": "enqueued"}
@@ -99,6 +107,7 @@ def _bind_fake_quality_tasks(world):
 
 
 def _seed(world):
+    _rearm_calls.clear()
     _auth(world)
     bot = make_bot(world, bot_id=_BOT, owner_id=_OWNER)
     record = world.get(BotPublishRepositoryProtocol).insert({
@@ -108,7 +117,10 @@ def _seed(world):
     })
     assert record.id == 1
     bind_overrides(world, PublishFlowServiceProtocol, {
-        "eval_publish": _publish, "get_baas_publish_progress": _progress, "eval_teardown": _teardown,
+        "eval_publish": _publish,
+        "get_baas_publish_progress": _progress,
+        "eval_teardown": _teardown,
+        "rearm_eval_teardown_ttl": _rearm_ttl,
     })
     _bind_fake_quality_tasks(world)
 
@@ -144,9 +156,14 @@ def publish_missing():
     pass
 
 
+def _assert_progress_started_ttl(_response, _world):
+    assert _rearm_calls == [42]
+
+
 @endpoint_test(method="GET", path=_PROGRESS, scenario="env_progress_ok", seed=_seed,
     input=CaseInput(path_params={"baas_publish_id": 42}, headers=_headers()),
-    expect=ExpectSuccess(status=200, json_contains={"data": {"publish_id": 42, "status": "SUCCESS"}}))
+    expect=ExpectSuccess(status=200, json_contains={"data": {"publish_id": 42, "status": "SUCCESS"}}),
+    extra_assertions=(_assert_progress_started_ttl,))
 def progress_ok():
     pass
 

@@ -57,7 +57,9 @@ from agentclaw.community.core.task_queue.types import (
     Fail,
     Reschedule,
     Retry,
+    TaskRecord,
     TaskOutcome,
+    TaskStatus,
 )
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
@@ -105,6 +107,19 @@ _DRAFT_RESTORE_DEADLINE_SECONDS = 1860
 _EVAL_TEARDOWN_TTL_SECONDS = 86400
 _EVAL_TEARDOWN_DEADLINE_SECONDS = (
     _EVAL_TEARDOWN_TTL_SECONDS + _STAGE_TASK_DEADLINE_SECONDS
+)
+
+# Eval environments can spend a long time provisioning. The ready-anchored TTL
+# timer starts with this deployment-phase safety net: if readiness is never
+# observed, the orphaned bot is still destroyed after this horizon. Readiness
+# re-arms the same pending row to the caller's ttl_seconds window.
+_EVAL_TEARDOWN_DEPLOYMENT_GRACE_SECONDS = _POLL_TASK_DEADLINE_SECONDS
+
+# A bot already in one of these states has nothing left to destroy. The public
+# ``get_bot`` 404 fallback normalizes a deleted bot to RELEASED, so a truthiness
+# check alone would issue a second destroy after an explicit teardown.
+_EVAL_TEARDOWN_TERMINAL_BOT_STATUSES = frozenset(
+    {"RELEASED", "DESTROYING", "DESTROYED", "EXPIRED"}
 )
 
 # States still waiting on a BaaS publish → the poll keeps driving them.
@@ -254,13 +269,32 @@ def enqueue_approval_trigger(
 
 
 def build_eval_teardown_payload(
-    *, publish_id: int, bot_uuid: str, operator: str
+    *,
+    publish_id: int,
+    bot_uuid: str,
+    operator: str,
+    baas_publish_id: int | None = None,
+    ttl_seconds: int | None = None,
 ) -> dict:
-    return {"publish_id": publish_id, "bot_uuid": bot_uuid, "operator": operator}
+    payload = {
+        "publish_id": publish_id,
+        "bot_uuid": bot_uuid,
+        "operator": operator,
+    }
+    if baas_publish_id is not None:
+        payload["baas_publish_id"] = int(baas_publish_id)
+    if ttl_seconds is not None:
+        payload["ttl_seconds"] = int(ttl_seconds)
+        payload["ttl_start"] = "ready"
+    return payload
 
 
 def _eval_teardown_idempotency_key(publish_id: int, bot_uuid: str) -> str:
     return f"eval_teardown:{publish_id}:{bot_uuid}"
+
+
+def _eval_teardown_workflow_key(baas_publish_id: int) -> str:
+    return f"eval_teardown:workflow:{int(baas_publish_id)}"
 
 
 def enqueue_eval_teardown(
@@ -270,17 +304,46 @@ def enqueue_eval_teardown(
     bot_uuid: str,
     operator: str,
     delay_seconds: int = 0,
+    default_tag: str = "",
+    ttl_seconds: int | None = None,
+    baas_publish_id: int | None = None,
 ) -> None:
-    """Enqueue the durable eval teardown. ``delay_seconds`` = the TTL safety net
-    at publish time; ``0`` for an explicit (post-eval) early teardown.
+    """Enqueue the durable eval teardown.
 
-    An ``idempotency_key`` derived from ``(publish_id, bot_uuid)`` ensures
-    at most one **live** teardown task per environment+app — duplicate
-    enqueues (e.g. from a renewal loop) join the existing live task
-    instead of inserting new rows. The deadline retains the existing floor but
-    extends for longer TTLs so the task has at least one hour to execute after
-    it becomes eligible.
+    Eval-zone safety nets (``default_tag="eval"`` with a deployment workflow
+    id) are anchored to readiness: the timer first waits out a deployment grace
+    period, and the first progress read that reports ``SUCCESS`` moves it to
+    ``now + ttl_seconds`` via :func:`rearm_eval_teardown_after_ready`. Explicit
+    teardown (``delay_seconds=0``) and the long-lived default-zone renewal keep
+    the original enqueue-time delay and the original ``(publish_id, bot_uuid)``
+    dedup key.
     """
+    if (
+        delay_seconds > 0
+        and default_tag == "eval"
+        and ttl_seconds is not None
+        and baas_publish_id is not None
+    ):
+        # Park the timer for the full deployment grace plus the requested TTL.
+        # If readiness is observed anywhere inside the grace and the re-arm
+        # write fails, the fallback still cannot fire before ttl_seconds after
+        # that observation.
+        deployment_delay = _EVAL_TEARDOWN_DEPLOYMENT_GRACE_SECONDS + ttl_seconds
+        task_queue_service.enqueue(
+            EVAL_TEARDOWN_TASK,
+            build_eval_teardown_payload(
+                publish_id=publish_id,
+                bot_uuid=bot_uuid,
+                operator=operator,
+                baas_publish_id=baas_publish_id,
+                ttl_seconds=ttl_seconds,
+            ),
+            deadline_seconds=deployment_delay + _STAGE_TASK_DEADLINE_SECONDS,
+            delay_seconds=deployment_delay,
+            idempotency_key=_eval_teardown_workflow_key(baas_publish_id),
+        )
+        return
+
     task_queue_service.enqueue(
         EVAL_TEARDOWN_TASK,
         build_eval_teardown_payload(
@@ -292,6 +355,60 @@ def enqueue_eval_teardown(
         ),
         delay_seconds=delay_seconds,
         idempotency_key=_eval_teardown_idempotency_key(publish_id, bot_uuid),
+    )
+
+
+def rearm_eval_teardown_after_ready(
+    task_queue_service: TaskQueueService, *, baas_publish_id: int
+) -> bool:
+    """Start the eval TTL window from the first observed readiness.
+
+    The timer is initially parked for the deployment safety-net horizon. The
+    first BaaS progress read returning ``SUCCESS`` moves that same pending row
+    to ``now + ttl_seconds``. Only the live key is looked up (no audit scan). A
+    ``business_ext`` marker makes later progress reads idempotent; a claimed or
+    terminal timer is left alone because the deployment safety net already
+    fired.
+    """
+    if baas_publish_id is None:
+        return False
+    key = _eval_teardown_workflow_key(baas_publish_id)
+    record = task_queue_service.find_active_by_idempotency_key(EVAL_TEARDOWN_TASK, key)
+    if not isinstance(record, TaskRecord) or record.status is not TaskStatus.PENDING:
+        return False
+    payload = record.payload or {}
+    ttl_seconds = payload.get("ttl_seconds")
+    if (
+        payload.get("ttl_start") != "ready"
+        or not isinstance(ttl_seconds, int)
+        or isinstance(ttl_seconds, bool)
+        or ttl_seconds <= 0
+    ):
+        return False
+    business_ext = dict(record.business_ext or {})
+    if business_ext.get("eval_ttl_armed"):
+        return False
+    business_ext["eval_ttl_armed"] = True
+
+    def matches(row: TaskRecord) -> bool:
+        payload = row.payload or {}
+        return (
+            row.id == record.id
+            and payload.get("ttl_start") == "ready"
+            and payload.get("ttl_seconds") == ttl_seconds
+            and not (row.business_ext or {}).get("eval_ttl_armed")
+        )
+
+    return task_queue_service.retime_pending_timer(
+        EVAL_TEARDOWN_TASK,
+        idempotency_key=key,
+        delay_seconds=ttl_seconds,
+        deadline_seconds=max(
+            _EVAL_TEARDOWN_DEADLINE_SECONDS,
+            ttl_seconds + _STAGE_TASK_DEADLINE_SECONDS,
+        ),
+        matches=matches,
+        business_ext=business_ext,
     )
 
 
@@ -527,9 +644,10 @@ class PublishEvalTeardownHandler(_PublishTaskBase):
     operation runner op (existing bot → adopt-by-query, never a second destroy).
 
     Two enqueues converge here: the TTL safety net from ``eval_publish`` (delayed)
-    and the explicit post-eval teardown (delay 0). Both key on the same op, so
-    whichever runs first destroys and completes the op; the other adopts the
-    recorded DESTROY workflow and is a no-op."""
+    and the explicit post-eval teardown (delay 0). They may use different task
+    dedup keys, but both key on the same runner op, so whichever runs first
+    destroys and completes the op; the later run sees the bot already gone (or
+    destroying) and completes without a second destroy."""
 
     @property
     def task_type(self) -> str:
@@ -542,12 +660,13 @@ class PublishEvalTeardownHandler(_PublishTaskBase):
         return asyncio.run(self._run(publish_id, bot_uuid, operator))
 
     async def _run(self, publish_id: int, bot_uuid: str, operator: str) -> TaskOutcome:
-        # Short-circuit: if the bot no longer exists on BaaS, the teardown
-        # goal is already met — no need to call destroy_bot (which would
-        # fail with BOT_NOT_FOUND and trigger infinite Retry).
+        # Short-circuit when the bot no longer exists or is already on its way
+        # out. ``get_bot`` normalizes a 404 to RELEASED, so checking only for a
+        # falsy body would issue a second destroy after explicit teardown.
         try:
             bot_info = self._flow._baas_service.get_bot(bot_uuid=bot_uuid)
-            if not bot_info:
+            status = str((bot_info or {}).get("status") or "").upper()
+            if not bot_info or status in _EVAL_TEARDOWN_TERMINAL_BOT_STATUSES:
                 return Complete()
         except Exception:
             # Non-fatal: if the existence check itself fails, proceed

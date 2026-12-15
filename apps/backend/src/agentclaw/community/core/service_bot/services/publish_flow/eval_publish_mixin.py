@@ -69,8 +69,9 @@ class EvalPublishMixin:
             default_tag: 评测标签
             template_uuid: 显式模板 UUID（可选）。非空时跳过
                 _resolve_baas_template_uuid 路由，用于评测沙箱强制注入评测模板。
-            ttl_seconds: TTL 安全网延迟秒数。未指定时使用默认值 86400（24h），
-                对应 Default 区常驻场景。Eval 区（即拉即销）应传 7200（120min）。
+            ttl_seconds: Eval 区 TTL 安全网窗口（秒），从首次观测到容器就绪
+                （BaaS 进度为 SUCCESS）时起算。未指定时使用默认值 86400（24h）。
+                Default 区常驻续期仍按入队时间起算。
             migration_path: 外部传入的构建产物路径（可选）。优先级高于
                 publish_record.ext 中的值，用于 Eval DRAFT 构建路径。
             config_artifact: 外部传入的 config_artifact（可选）。优先级高于
@@ -217,9 +218,12 @@ class EvalPublishMixin:
             )
         self._operation_runner.complete_operation(op)
 
-        # Enqueue the TTL teardown safety net: if the quality task never reaches
-        # to_env_released, the orphaned eval bot is destroyed after the TTL. The
-        # explicit post-eval teardown (delay 0) converges on the same runner op.
+        # Enqueue the TTL teardown safety net. Eval-zone timers start with a
+        # deployment grace period and are re-armed to ttl_seconds when progress
+        # first reports SUCCESS, so deployment time does not consume the TTL.
+        # If readiness is never observed the deployment safety net still bounds
+        # the orphan's lifetime. The explicit post-eval teardown (delay 0)
+        # converges on the same runner op.
         from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
             enqueue_eval_teardown,
             _EVAL_TEARDOWN_TTL_SECONDS,
@@ -232,6 +236,9 @@ class EvalPublishMixin:
             bot_uuid=bot_uuid,
             operator=operator,
             delay_seconds=effective_ttl,
+            default_tag=default_tag,
+            ttl_seconds=effective_ttl,
+            baas_publish_id=baas_publish_id,
         )
 
         # All-auto approval (#197): the eval CREATE workflow is auto-approved
@@ -248,6 +255,38 @@ class EvalPublishMixin:
             f"[PublishFlowService.eval_publish] Release success: {result}"
         )
         return result
+
+    def rearm_eval_teardown_ttl(self, *, baas_publish_id: int) -> bool:
+        """Start the eval TTL window at the first observed readiness.
+
+        Called by progress reads that observe ``SUCCESS``. Best-effort by
+        design: a missing or already-claimed timer returns ``False`` and leaves
+        the deployment safety net in place; a progress read must never fail
+        because the timer could not be moved.
+        """
+        if not baas_publish_id:
+            return False
+        try:
+            workflow_id = int(baas_publish_id)
+        except (TypeError, ValueError):
+            return False
+        from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
+            rearm_eval_teardown_after_ready,
+        )
+
+        try:
+            return rearm_eval_teardown_after_ready(
+                self._task_queue_service,
+                baas_publish_id=workflow_id,
+            )
+        except Exception as e:
+            logger.warning(
+                "[PublishFlowService.rearm_eval_teardown_ttl] failed: "
+                "baas_publish_id=%s, error=%s",
+                baas_publish_id,
+                e,
+            )
+            return False
 
     def compose_eval_delivery(
         self,

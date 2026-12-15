@@ -10,7 +10,7 @@ site. Domain imports are ``TYPE_CHECKING``-only — see the module docstring in
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import Any, List, Optional, Protocol, Sequence, TYPE_CHECKING, runtime_checkable
+from typing import Any, Callable, List, Optional, Protocol, Sequence, TYPE_CHECKING, runtime_checkable
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -41,6 +41,28 @@ class TaskQueueRepositoryProtocol(Protocol):
 
     @abstractmethod
     def complete_if_current(self, *, task_id: int, worker_id: str, payload: dict) -> bool: ...
+
+    @abstractmethod
+    def retime_pending_timer(
+        self,
+        *,
+        task_type: str,
+        idempotency_key: str,
+        env: str,
+        app: str,
+        delay_seconds: int,
+        deadline_seconds: int,
+        matches: Callable[[TaskRecord], bool],
+        business_ext: dict | None = None,
+    ) -> bool:
+        """Move a scoped, unclaimed future timer in place.
+
+        The row must still be ``PENDING`` with no attempts, unclaimed, and not
+        yet due. ``matches`` verifies immutable business identity after the
+        SELECT; the UPDATE repeats the same scope predicate and pins the row id.
+        ``deadline_seconds`` is relative to now and only extends the deadline.
+        """
+        ...
 
     @abstractmethod
     def enqueue(
@@ -280,6 +302,19 @@ class TaskQueueRepositoryProtocol(Protocol):
     ) -> List[TaskRecord]:
         """Return all tasks in ``status`` for this ``(env, app)`` (diagnosis /
         tests)."""
+        ...
+
+    @abstractmethod
+    def find_active_by_idempotency_key(
+        self, *, task_type: str, idempotency_key: str, env: str, app: str
+    ) -> Optional[TaskRecord]:
+        """Return only the live holder of ``idempotency_key``, or ``None``.
+
+        Served by the active-key unique index. Unlike
+        :meth:`find_by_idempotency_key` this never falls back to the unindexed
+        audit column, so callers that only care about an in-flight timer can
+        avoid the scan when the key is missing or terminal.
+        """
         ...
 
     @abstractmethod

@@ -220,6 +220,45 @@ class TaskQueueService:
             app=self._config.app,
         )
 
+    def find_active_by_idempotency_key(
+        self, task_type: str, idempotency_key: str
+    ) -> Optional[TaskRecord]:
+        """The live holder of this key, without the terminal-row audit scan."""
+        return self._repo.find_active_by_idempotency_key(
+            task_type=task_type,
+            idempotency_key=idempotency_key,
+            env=get_current_env(),
+            app=self._config.app,
+        )
+
+    def retime_pending_timer(
+        self,
+        task_type: str,
+        *,
+        idempotency_key: str,
+        delay_seconds: int,
+        deadline_seconds: int,
+        matches: Callable[[TaskRecord], bool],
+        business_ext: dict | None = None,
+    ) -> bool:
+        """Move an existing keyed, unclaimed timer without inserting a row.
+
+        Used by callers whose timer window starts later than enqueue time
+        (for example, an eval teardown that must start at container readiness).
+        A worker that claimed the timer first wins; this returns ``False`` and
+        leaves the claimed row untouched.
+        """
+        return self._repo.retime_pending_timer(
+            task_type=task_type,
+            idempotency_key=idempotency_key,
+            env=get_current_env(),
+            app=self._config.app,
+            delay_seconds=delay_seconds,
+            deadline_seconds=deadline_seconds,
+            matches=matches,
+            business_ext=business_ext,
+        )
+
     def _should_wake(
         self, result: EnqueueResult, *, task_type: str, delay_seconds: int
     ) -> bool:

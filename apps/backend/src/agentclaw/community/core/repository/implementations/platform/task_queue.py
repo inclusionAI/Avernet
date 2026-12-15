@@ -93,6 +93,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.elements import ColumnElement
 
 from .task_queue_coalescing import CoalescingTaskQueueCommands
+from .task_queue_timers import TimerCommands
 
 from agentclaw.community.core.task_queue.repository.models import TaskQueueModel
 from agentclaw.community.core.task_queue.types import (
@@ -300,6 +301,7 @@ def _is_active_idem_conflict(exc: IntegrityError) -> bool:
 
 class TaskQueueRepository(
     CoalescingTaskQueueCommands,
+    TimerCommands,
     TaskQueueRepositoryProtocol,
 ):
     """Unified ORM ``TaskQueueRepositoryProtocol`` implementation."""

@@ -55,7 +55,11 @@ async def publish_eval_env(
         int | None,
         Query(
             gt=0,
-            description="Safety-net teardown delay in seconds from task enqueue; omitted uses 86400 (24 hours).",
+            description=(
+                "Safety-net teardown delay in seconds from the first observed "
+                "container readiness (progress SUCCESS); omitted uses 86400 "
+                "(24 hours). A deployment-phase safety net remains armed until readiness."
+            ),
         ),
     ] = None,
     cpu: Annotated[int | None, Query(gt=0, description="CPU cores; requires memory.")] = None,
@@ -78,8 +82,9 @@ async def publish_eval_env(
     - `device_count` 可选，默认 1，表示本次评估环境要创建的实例数量。
       只接受正整数；超出提供方上限时由 BaaS 直接返回错误。
     - `ttl_seconds` 可选，单位秒，必须为正整数；不传默认 86400（24 小时）。
-      例如追加 `&ttl_seconds=172800` 表示 48 小时后触发兜底销毁。
-      从清理任务入队时起算，不是从容器就绪时起算；不支持用 0 禁用销毁。
+      例如追加 `&ttl_seconds=172800` 表示容器就绪后 48 小时触发兜底销毁。
+      从首次观测到容器就绪（进度为 SUCCESS）时起算，部署期不占用该窗口；
+      就绪前仍保留部署期兜底安全网。不支持用 0 禁用销毁。
       仅覆盖本次环境的兜底清理延迟，不代表底层容器租约续期。
     - 可选资源覆盖示例：在上述 URL 后追加 `&cpu=4&memory=8&disk=200`。
       `cpu`、`memory` 必须同时提供且为正整数；`disk` 可选且为正整数，不能单独传。
@@ -182,11 +187,14 @@ async def get_env_publish_progress(
     只需 `baas_publish_id`，无需 Bot ID、owner_id 或请求体。
     HTTP 200 的 `data` 为 BaaS 进度信息，并包含设备详情与失败设备（若 BaaS 返回）；检查 `data.status` 判断结果：
     `SUCCESS` 表示成功，`FAILED` 表示失败，其他状态可能仍在处理中。
-    此查询不推进 Quality 任务状态。
+    此查询不推进 Quality 任务状态；首次观测到 `SUCCESS` 会开始计算该评估环境的
+    TTL 安全网窗口（部署期不占用 TTL）。
     """
     progress = service.get_baas_publish_progress(
         baas_publish_id=baas_publish_id, include_devices=True,
     )
+    if isinstance(progress, dict) and progress.get("status") == "SUCCESS":
+        service.rearm_eval_teardown_ttl(baas_publish_id=baas_publish_id)
     return envelope(progress, request)
 
 

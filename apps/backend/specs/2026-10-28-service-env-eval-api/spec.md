@@ -38,8 +38,9 @@ Returns HTTP 202 with the existing Envelope and data fields `success`,
 `publish_id`, `stage` (always `eval`), `bot_uuid`, `baas_publish_id`, and nullable
 `baas_bot_status`. This acknowledges submission, NOT environment readiness.
 The existing service auto-approves the workflow and schedules TTL teardown
-(default 24 hours, overridable with `ttl_seconds`). It does not advance the main
-publication lifecycle or write its binding. The public input contract does not expose `biz_id`. After the publish call
+(default 24 hours, overridable with `ttl_seconds`); the eval timer window starts
+at the first observed readiness. It does not advance the main publication
+lifecycle or write its binding. The public input contract does not expose `biz_id`. After the publish call
 succeeds, the endpoint creates one linked Quality task
 (`task_type="eval"`, `biz_type="service_bot_single"`) through the existing
 QualityTaskService service API. The task UUID uses an internally generated
@@ -216,18 +217,28 @@ Omission forwards `None` to the existing Service API, preserving its 86400-secon
 default. Examples: `&ttl_seconds=7200` for two hours or `&ttl_seconds=172800` for
 48 hours. Existing callers and response fields are unchanged.
 
-The delay starts when the cleanup task is enqueued after obtaining the BaaS Bot
-and publish-workflow IDs, not when the environment becomes ready. The worker
-submits destruction when the task becomes due; successful completion still
-depends on worker availability and the BaaS destroy workflow. This parameter is
-not a provider-side lease renewal or a guarantee of minimum container lifetime;
-other cleanup paths can still release the environment earlier.
+The delay starts at the first observed container readiness: the first BaaS
+progress read that returns `SUCCESS` moves the pending teardown timer to
+`now + ttl_seconds`. Deployment time before readiness does not consume the
+window. Until readiness is observed, the same durable timer remains armed as a
+deployment-phase safety net and fires after a grace horizon of 86400 seconds
+plus the requested TTL if the environment never becomes ready or progress is
+never read. A `business_ext` marker makes repeated progress reads idempotent,
+and a timer already claimed by the worker is left untouched. The worker submits
+destruction when the timer becomes due; successful completion still depends on
+worker availability and the BaaS destroy workflow. This parameter is not a
+provider-side lease renewal or a guarantee of minimum container lifetime; other
+cleanup paths can still release the environment earlier.
 
-The queue deadline retains the existing 90000-second (25-hour) floor and extends
-to `ttl_seconds + 3600` when larger, so long overrides leave at least one hour
-for the cleanup task to execute after its scheduled delay. This also preserves
-the existing deadlines for short TTLs and explicit teardown. No Plugin API,
+The ready-anchored timer's deadline covers the deployment grace plus the
+requested TTL plus one execution hour, so re-arming to a longer TTL cannot
+retire the row before it becomes eligible. The legacy 90000-second (25-hour)
+floor still applies to explicit teardown and default-zone timers. No Plugin API,
 database schema, configuration or authorization change is required.
+
+Timers enqueued by a previous backend version keep their original
+enqueue-anchored window and are not re-anchored by a readiness read; new eval
+deployments use the workflow-keyed ready-anchored timer.
 
 Regression coverage includes omitted and explicit TTL forwarding, generated
 OpenAPI constraints, real HTTP 422 responses, and the actual eval-publish enqueue

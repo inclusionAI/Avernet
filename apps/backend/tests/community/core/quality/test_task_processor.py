@@ -244,6 +244,9 @@ class TestTaskProcessor:
         mock_publish_flow_service.get_baas_publish_progress.assert_called_once_with(
             baas_publish_id="baas-123", include_devices=False
         )
+        mock_publish_flow_service.rearm_eval_teardown_ttl.assert_called_once_with(
+            baas_publish_id="baas-123"
+        )
         mock_masa_eval_http.post.assert_called_once()  # to_task_created calls /eval/start
 
     @pytest.mark.asyncio

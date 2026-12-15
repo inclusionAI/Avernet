@@ -229,6 +229,14 @@ class TaskProcessor:
         ext["baas_publish_progress"] = progress
 
         if status == "SUCCESS":
+            # Container readiness is the TTL start point for eval environments:
+            # re-arm the pending teardown timer from this observation. The
+            # service treats this as best-effort and keeps the deployment
+            # safety net if the timer is already claimed or missing.
+            if getattr(task, "task_type", "") == "eval":
+                self._publish_flow_service.rearm_eval_teardown_ttl(
+                    baas_publish_id=baas_publish_id
+                )
             self._transition_to(id, TaskStatus.ENV_PREPARING.value, TaskStatus.ENV_READY.value, ext)
             logger.info("[to_env_ready] id=%s, env_preparing -> env_ready completed", id)
             return self.to_task_created(id)

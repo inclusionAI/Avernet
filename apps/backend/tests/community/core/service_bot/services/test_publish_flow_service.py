@@ -3535,16 +3535,28 @@ async def test_eval_publish_success():
     assert extra_envs.get("AGENTCLAW_DEFAULT_TAG") == "eval"
     # #197 all-auto: eval CREATE is auto-approved server-side — no client approve.
     baas_service.approve_publish.assert_not_called()
-    # #197: a TTL teardown safety-net task is enqueued for the eval bot.
+    # #197: an eval TTL safety-net task is enqueued with a deployment grace
+    # delay; the first observed readiness re-arms it to ttl_seconds.
     from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
         EVAL_TEARDOWN_TASK,
+        _EVAL_TEARDOWN_DEPLOYMENT_GRACE_SECONDS,
         _EVAL_TEARDOWN_TTL_SECONDS,
     )
     task_queue_service.enqueue.assert_called_once()
     call = task_queue_service.enqueue.call_args
     assert call.args[0] == EVAL_TEARDOWN_TASK
-    assert call.args[1] == {"publish_id": 301, "bot_uuid": "BOT-EVAL-1", "operator": "u1"}
-    assert call.kwargs["delay_seconds"] == _EVAL_TEARDOWN_TTL_SECONDS
+    assert call.args[1] == {
+        "publish_id": 301,
+        "bot_uuid": "BOT-EVAL-1",
+        "operator": "u1",
+        "baas_publish_id": 901,
+        "ttl_seconds": _EVAL_TEARDOWN_TTL_SECONDS,
+        "ttl_start": "ready",
+    }
+    assert call.kwargs["delay_seconds"] == (
+        _EVAL_TEARDOWN_DEPLOYMENT_GRACE_SECONDS + _EVAL_TEARDOWN_TTL_SECONDS
+    )
+    assert call.kwargs["idempotency_key"] == "eval_teardown:workflow:901"
 
 
 def test_eval_teardown_success():
@@ -4742,6 +4754,28 @@ def test_eval_teardown_handler_dispatches_to_execute_eval_teardown():
         {"publish_id": 9, "bot_uuid": "BOT-eval", "operator": "op"}
     )
     assert isinstance(outcome, Fail)
+
+
+def test_eval_teardown_handler_completes_for_already_released_bot():
+    """Explicit teardown leaves the workflow-keyed safety timer pending; when it
+    later fires, ``get_bot`` normalizes the deleted bot to RELEASED and the
+    handler must complete instead of issuing a second destroy."""
+    from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
+        PublishEvalTeardownHandler,
+    )
+    from agentclaw.community.core.task_queue.types import Complete
+
+    flow = Mock()
+    flow._baas_service.get_bot.return_value = {"status": "RELEASED"}
+    flow.execute_eval_teardown = AsyncMock()
+    handler = PublishEvalTeardownHandler(flow=flow, task_queue_service=Mock())
+
+    outcome = handler.handle(
+        {"publish_id": 9, "bot_uuid": "BOT-eval", "operator": "op"}
+    )
+
+    assert isinstance(outcome, Complete)
+    flow.execute_eval_teardown.assert_not_awaited()
 
 
 def test_destroy_handler_dispatches_to_execute_offline_destroy():

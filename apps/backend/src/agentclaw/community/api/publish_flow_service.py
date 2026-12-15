@@ -57,8 +57,11 @@ class PublishFlowServiceProtocol(Protocol):
 
         Callers validate resource addressing and authorize the actor separately.
         Submission success is not readiness.
-        ttl_seconds overrides the safety-net teardown delay from task enqueue;
-        None uses 86400 seconds (24 hours). It does not renew provider leases.
+        ttl_seconds is the eval-zone safety-net window measured from the first
+        observed container readiness (BaaS progress status SUCCESS), not from
+        task enqueue. A deployment-phase safety net keeps the orphan bounded if
+        readiness is never observed. None uses 86400 seconds (24 hours). It does
+        not renew provider leases.
         resource_spec replaces template resource settings for this deployment only;
         None preserves existing defaults. Disk units/support are provider-defined.
         device_count is the number of BaaS deployment instances in this eval
@@ -81,6 +84,15 @@ class PublishFlowServiceProtocol(Protocol):
         self, *, baas_publish_id: int, include_devices: bool = True,
     ) -> dict[str, Any]:
         """Read BaaS workflow progress; callers authorize workflow access separately."""
+        ...
+
+    def rearm_eval_teardown_ttl(self, *, baas_publish_id: int) -> bool:
+        """Start the eval TTL window from the first observed readiness.
+
+        Called by readiness-aware callers (the public progress endpoint and the
+        Quality task readiness poll). Best-effort: missing, claimed, or
+        already-armed timers return ``False`` without failing the progress read.
+        """
         ...
 
     def eval_teardown(
