@@ -55,7 +55,7 @@ export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExe
         ...(event === latestMessage ? { result: Object.fromEntries(["status", "delivery_key", "initial_message", "dry_run", "dispatched"].map(key => [key, (event.payload.result as Record<string, unknown>)[key]])) } : {}) } : event.payload })),
       evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads, business.timeline),
     }, handbook: savedRecoveryHandbook(task),
-    ...(!recheck && !task.simulation && task.level !== "debug" && task.interventionStatus === "none" && !recoveryMessagePending(task)
+    ...(!task.request.ticket && !recheck && !task.simulation && task.level !== "debug" && task.interventionStatus === "none" && !recoveryMessagePending(task)
       ? { assessmentReviewProgress: true, noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS, selfRecoveryTimings: RECOVERY_SELF_RECOVERY_TIMINGS } : {}),
     assessmentReviewProtocol: ASSESSMENT_REVIEW_PROTOCOL, assessmentReviewCorrections: ASSESSMENT_REVIEW_CORRECTIONS,
     assessmentReviews: currentAssessmentReviews(task),

@@ -105,7 +105,7 @@ export class AgentToolCallRepository {
           if (prior) return { call: prior, created: false };
         }
         if (normalized.isWrite) {
-          if (this.guardWrite) await this.guardWrite(tx, config, normalized.toolName);
+          if (this.guardWrite) await this.guardWrite(tx, config, normalized.toolName, normalized.requestJson);
           const active = (await tx.query<{ call_id: string }>(
             `SELECT call_id FROM ce_repair_tool_calls
               WHERE task_id = ? AND is_write = 1 AND status IN ('pending', 'executing')

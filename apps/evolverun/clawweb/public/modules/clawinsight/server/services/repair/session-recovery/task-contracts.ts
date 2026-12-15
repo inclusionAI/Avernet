@@ -51,6 +51,7 @@ export type RecoveryOwnerRequest = RecoveryOwnerRequestInput & {
   feedback?: { userId: string; text: string; atMs: number };
 };
 export type RecoveryAssessment = {
+  goals?: import("../repair-v2/outcomes.js").RepairGoals;
   assessment_review_id?: string;
   decision: "message" | "environment" | "observe" | "wait_cron" | "no_recovery_needed";
   summary: string;
@@ -66,6 +67,7 @@ export type RecoveryEvidence = {
   excerpt: string;
 };
 export type RecoveryJudgment = {
+  goals?: import("../repair-v2/outcomes.js").RepairGoals;
   delivery: "confirmed" | "unconfirmed";
   response: "acted" | "replied" | "none" | "unknown";
   effect: RecoveryEffect;
