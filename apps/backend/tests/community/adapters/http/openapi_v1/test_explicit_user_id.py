@@ -477,7 +477,9 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Build-ignore adds one Bot-addressed operation: path 266 -> 267.
 # Service-Bot lifecycle scale adds one Bot-addressed operation: path 267 -> 268.
 # The legacy CLI availability probe stays mounted but is deprecated: none 206 -> 205.
-_BOT_ID_PLACEMENT = {"path": 268, "query": 2, "none": 205}
+# Manual-mode batch approval addresses the Bot in its path like every other
+# lifecycle operation: path 268 -> 269.
+_BOT_ID_PLACEMENT = {"path": 269, "query": 2, "none": 205}
 
 
 def _schema() -> dict:
