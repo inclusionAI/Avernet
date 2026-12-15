@@ -550,6 +550,12 @@ export const handleSessionsBatchDelete: SessionsHandler = async (ctx, frame, dep
     for (const binding of planned) {
       try {
         deps.store.deleteByGatewaySessionKey(binding.gatewaySessionKey);
+        if (deps.store.getByGatewaySessionKey(binding.gatewaySessionKey)) {
+          failures.push({
+            key: binding.gatewaySessionKey,
+            reason: 'session still present after delete',
+          });
+        }
       } catch (err) {
         failures.push({
           key: binding.gatewaySessionKey,
