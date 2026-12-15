@@ -4,7 +4,7 @@ import { useBotSessionFilesFeature } from '@/pages/Workspace/hooks/useBotSession
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
 import { useBotSessionBotResources } from '@/pages/Workspace/hooks/useBotSessionBotResources';
 import { useBotSessionFilePreview } from '@/pages/Workspace/hooks/useBotSessionFilePreview';
-import { useBotCapabilities } from '@/pages/Workspace/hooks/useBotCapabilities';
+import { useBotSkills } from '@/pages/Workspace/hooks/useBotSkills';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { beforeEach, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
@@ -17,14 +17,14 @@ jest.mock('@umijs/max', () => ({ history: { push: () => undefined, replace: () =
 jest.mock('@/pages/Workspace/hooks/useBotSessionFiles');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFileUpload');
 jest.mock('@/pages/Workspace/hooks/useBotSessionBotResources');
-jest.mock('@/pages/Workspace/hooks/useBotCapabilities');
+jest.mock('@/pages/Workspace/hooks/useBotSkills');
 jest.mock('sonner');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFilePreview');
 
 const mockedUseBotSessionFiles = useBotSessionFiles as jest.Mock;
 const mockedUseBotSessionFileUpload = useBotSessionFileUpload as jest.Mock;
 const mockedUseBotSessionBotResources = useBotSessionBotResources as jest.Mock;
-const mockedUseBotCapabilities = useBotCapabilities as jest.Mock;
+const mockedUseBotSkills = useBotSkills as jest.Mock;
 
 const bot: ChatBotView = {
   botId: 'bot:2088',
@@ -74,12 +74,7 @@ beforeEach(() => {
     removeTask: jest.fn(),
     cancelAll: jest.fn(),
   });
-  mockedUseBotCapabilities.mockReturnValue({
-    loadSkills: jest.fn(async () => []),
-    loadMcps: jest.fn(async () => []),
-    isLoadingSkills: false,
-    isLoadingMcps: false,
-  });
+  mockedUseBotSkills.mockReturnValue({ skills: [], isLoading: false, loadSkills: jest.fn() });
 });
 
 it('托管 Bot 的 / 命令保留 skill 入口', () => {
@@ -106,12 +101,7 @@ it.each([false, true])('桌面 Bot（团队协作=%s）可懒加载技能，但�
   const loadSkills = jest.fn(async () => [
     { skillId: 's1', name: 'task-loop', active: true, description: '执行任务', category: 'general' },
   ]);
-  mockedUseBotCapabilities.mockReturnValue({
-    loadSkills,
-    loadMcps: jest.fn(async () => []),
-    isLoadingSkills: false,
-    isLoadingMcps: false,
-  });
+  mockedUseBotSkills.mockReturnValue({ skills: [], isLoading: false, loadSkills });
   const { result } = renderHook(() => useBotSessionFilesFeature(
     { ...bot, botType: 'desktop', isTeamBot }, session, 'human_900003', jest.fn(),
   ));
@@ -127,20 +117,16 @@ it.each([false, true])('桌面 Bot（团队协作=%s）可懒加载技能，但�
   expect(mockedUseBotSessionFileUpload.mock.calls.at(-1)?.[0]).toBeNull();
 });
 
-it.each(['personal', 'service'])('Teclaw %s 禁用所有会话文件入口，但保留 /skill 与 /mcp 命令', async (botType) => {
+it.each(['personal', 'service'])('Teclaw %s 禁用所有会话文件入口，但保留 Skill 与能力集', async (botType) => {
   const loadSkills = jest.fn(async () => []);
-  mockedUseBotCapabilities.mockReturnValue({
-    loadSkills,
-    loadMcps: jest.fn(async () => []),
-    isLoadingSkills: false,
-    isLoadingMcps: false,
-  });
+  mockedUseBotSkills.mockReturnValue({ skills: [], isLoading: false, loadSkills });
   const { result } = renderHook(() => useBotSessionFilesFeature(
     { ...bot, botType, engine: 'teclaw' }, session, 'human_900003', jest.fn(),
   ));
   expect(result.current.filesSupported).toBe(false);
   expect(result.current.featureNode).toBeNull();
-  expect(result.current.command.categories[0].items?.map((item) => item.name)).toEqual(['skill', 'mcp', 'clear']);
+  expect(result.current.capabilitySets).not.toBeNull();
+  expect(result.current.command.categories[0].items?.map((item) => item.name)).toEqual(['skill', 'clear']);
   await act(async () => {
     result.current.openFileDrawer();
     result.current.openUpload();
