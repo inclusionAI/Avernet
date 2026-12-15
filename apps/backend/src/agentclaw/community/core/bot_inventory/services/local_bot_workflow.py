@@ -25,6 +25,9 @@ from agentclaw.community.core.bot_inventory.types import (
     LocalAuthStatusResult,
     LocalBotCreateCommand,
 )
+from agentclaw.community.core.bot_inventory.services.owner_relationship_repair import (
+    OwnerRelationshipRepairer,
+)
 from agentclaw.community.core.errors import NotFound
 from agentclaw.community.core.desktop_bot.errors import DesktopBotServiceError
 from agentclaw.community.plugin_api.auth_relationship import AuthRelationshipPlugin
@@ -42,11 +45,18 @@ class LocalBotWorkflowService(LocalBotWorkflowServiceProtocol):
         business_space: BusinessSpaceContextProtocol,
         passport_plugin: PassportPlugin,
         auth_relationship_plugin: AuthRelationshipPlugin,
+        owner_relationship_repairer: OwnerRelationshipRepairer | None = None,
     ) -> None:
         self._desktop = desktop_service
         self._business_space = business_space
         self._passport = passport_plugin
-        self._auth_relationship = auth_relationship_plugin
+        self._owner_relationship_repairer = (
+            owner_relationship_repairer
+            or OwnerRelationshipRepairer(
+                desktop_service=desktop_service,
+                auth_relationship_plugin=auth_relationship_plugin,
+            )
+        )
 
     def require_personal_space(self, *, owner_id: str, header_space_id: str | None):
         space = self._business_space.resolve_current(
@@ -221,24 +231,35 @@ class LocalBotWorkflowService(LocalBotWorkflowServiceProtocol):
         agent_code = result.get("agent_code")
         if not isinstance(agent_code, str) or not agent_code.strip():
             raise BotInventoryUpstreamError("desktop creation returned no agent_code")
-        # This relationship is part of the completed creation contract. Surface
-        # failures instead of acknowledging ISSUED with missing authorization
-        # state; durable cross-system repair remains a separate responsibility.
-        try:
-            relationship = self._auth_relationship.create_relationship(
-                work_no=owner_id,
-                agent_code=agent_code,
-                description="Bot owner default authorization",
-                operator_work_no=owner_id,
-                operator_name=owner_id,
-            )
-        except Exception as exc:  # noqa: BLE001 — normalize plugin implementations
-            raise BotInventoryUpstreamError(
-                "authorization relationship write failed"
-            ) from exc
-        if relationship is None:
-            raise BotInventoryUpstreamError("authorization relationship write failed")
-        return LocalAuthStatusResult(status="ISSUED", bot=result)
+        # Bot creation is complete: the Passport is ISSUED and the Bot exists
+        # in BaaS, the local database and BCN. The owner USER_AUTH relationship
+        # is a follow-up side effect repaired with bounded idempotent retries;
+        # its transient failure must not turn the creation callback into a 502
+        # that forces the user through AgentPass authorization again.
+        outcome = self._owner_relationship_repairer.attempt(
+            owner_id=owner_id,
+            bot_id=bot_id,
+            agent_code=agent_code,
+        )
+        return LocalAuthStatusResult(
+            status="ISSUED",
+            bot=result,
+            relationship_pending=outcome.pending,
+            relationship_degraded=outcome.degraded,
+            relationship_degraded_reason=outcome.degraded_reason,
+        )
+
+    def repair_owner_relationship(self, *, owner_id: str, bot_id: str) -> None:
+        """Drive the bounded background repair of the owner USER_AUTH edge.
+
+        Scheduled by the HTTP layer after acknowledging a created Bot whose
+        relationship write failed. Idempotent and safe to call repeatedly; it
+        never recreates the Bot.
+        """
+        self._owner_relationship_repairer.repair_pending(
+            owner_id=owner_id,
+            bot_id=bot_id,
+        )
 
     def restart(
         self, *, owner_id: str, header_space_id: str | None, bot_id: str

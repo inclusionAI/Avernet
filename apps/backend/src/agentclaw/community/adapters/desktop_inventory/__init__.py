@@ -76,6 +76,23 @@ class DesktopInventoryAdapter(DesktopBotInventoryPort):
             engine_type=engine_type,
         )
 
+    def read_owner_relationship_repair_state(
+        self, *, bot_id: str, user_id: str
+    ) -> dict[str, Any] | None:
+        return self._desktop.read_owner_relationship_repair_state(
+            bot_id=bot_id,
+            user_id=user_id,
+        )
+
+    def write_owner_relationship_repair_state(
+        self, *, bot_id: str, user_id: str, state: dict[str, Any]
+    ) -> None:
+        self._desktop.write_owner_relationship_repair_state(
+            bot_id=bot_id,
+            user_id=user_id,
+            state=state,
+        )
+
     def restart(self, bot_id: str, user_id: str) -> dict[str, Any]:
         try:
             return self._desktop.restart(bot_id=bot_id, user_id=user_id)

@@ -23,6 +23,9 @@ from agentclaw.community.core.bot_inventory.protocols import (
 from agentclaw.community.core.bot_inventory.services.local_bot_workflow import (
     LocalBotWorkflowService,
 )
+from agentclaw.community.core.bot_inventory.services.owner_relationship_repair import (
+    OwnerRelationshipRepairer,
+)
 from agentclaw.community.core.service_bot.baas_service_errors import (
     BaasServiceError,
     BaasTransientServiceError,
@@ -65,6 +68,16 @@ def desktop_service():
     svc.list_devices.return_value = (1, [{"machine_id": "m1", "machine_name": "Mac", "status": "ACTIVE"}])
     svc.list_directory.return_value = {"name": "Desktop", "children": []}
     svc.create_after_authorization.return_value = {**LOCAL, "agent_code": "ac-1"}
+    relationship_state: dict[tuple[str, str], dict] = {}
+
+    def _read_state(*, bot_id, user_id):
+        return relationship_state.get((user_id, bot_id))
+
+    def _write_state(*, bot_id, user_id, state):
+        relationship_state[(user_id, bot_id)] = dict(state)
+
+    svc.read_owner_relationship_repair_state.side_effect = _read_state
+    svc.write_owner_relationship_repair_state.side_effect = _write_state
     return svc
 
 
@@ -82,14 +95,20 @@ def auth_rel():
 
 @pytest.fixture
 def client(desktop_service, passport, auth_rel):
+    desktop = DesktopInventoryAdapter(desktop_service)
     class _M(Module):
         def configure(self, binder):
             space = NoopBusinessSpaceContext()
             workflow = LocalBotWorkflowService(
-                desktop_service=DesktopInventoryAdapter(desktop_service),
+                desktop_service=desktop,
                 business_space=space,
                 passport_plugin=passport,
                 auth_relationship_plugin=auth_rel,
+                owner_relationship_repairer=OwnerRelationshipRepairer(
+                    desktop_service=desktop,
+                    auth_relationship_plugin=auth_rel,
+                    retry_delays=(0.0, 0.0),
+                ),
             )
             binder.bind(DesktopBotInventoryPort, to=desktop_service)
             binder.bind(BusinessSpaceContextProtocol, to=space)
@@ -229,6 +248,8 @@ def test_local_auth_status_completes_creation(client, auth_rel):
 
     assert data["status"] == "ISSUED"
     assert data["bot"]["bot_id"] == "l1"
+    assert data["relationship_pending"] is False
+    assert data["relationship_degraded"] is False
     auth_rel.create_relationship.assert_called_once()
 
 
@@ -240,10 +261,14 @@ def test_local_auth_status_normalizes_relationship_write_failure(client, auth_re
         params={"bot_name": "Local", "machine_id": "m1", "engine": "openclaw"},
     )
 
-    assert response.status_code == 502
-    assert response.json()["code"] == 502000
-    assert response.json()["message"] == "Desktop service error"
-    auth_rel.create_relationship.assert_called_once()
+    assert response.status_code == 200
+    data = _ok(response)
+    assert data["status"] == "ISSUED"
+    assert data["bot"]["bot_id"] == "l1"
+    assert data["relationship_pending"] is True
+    assert data["relationship_degraded"] is False
+    # First attempt failed; the background repair consumed the remaining budget.
+    assert auth_rel.create_relationship.call_count >= 1
 
 
 def test_local_auth_status_rejects_missing_agent_code(client, desktop_service, auth_rel):
@@ -267,8 +292,62 @@ def test_local_auth_status_rejects_empty_relationship_result(client, auth_rel):
         params={"bot_name": "Local", "machine_id": "m1", "engine": "openclaw"},
     )
 
-    assert response.status_code == 502
-    assert response.json()["code"] == 502000
+    assert response.status_code == 200
+    data = _ok(response)
+    assert data["status"] == "ISSUED"
+    assert data["bot"]["bot_id"] == "l1"
+    assert data["relationship_pending"] is True
+
+
+def test_local_auth_status_repairs_relationship_after_transient_failure(
+    client, auth_rel
+):
+    auth_rel.create_relationship.side_effect = [
+        RuntimeError("relationship write failed"),
+        {"auth_id": 1},
+    ]
+
+    first = _ok(
+        client.get(
+            "/openapi/v1/bots/l1/local/auth-status",
+            params={"bot_name": "Local", "machine_id": "m1", "engine": "openclaw"},
+        )
+    )
+    assert first["relationship_pending"] is True
+
+    second = _ok(
+        client.get(
+            "/openapi/v1/bots/l1/local/auth-status",
+            params={"bot_name": "Local", "machine_id": "m1", "engine": "openclaw"},
+        )
+    )
+    assert second["relationship_pending"] is False
+    assert second["relationship_degraded"] is False
+    assert auth_rel.create_relationship.call_count == 2
+
+
+def test_local_auth_status_marks_relationship_degraded_after_max_attempts(
+    client, auth_rel
+):
+    auth_rel.create_relationship.side_effect = RuntimeError("still unavailable")
+
+    _ok(
+        client.get(
+            "/openapi/v1/bots/l1/local/auth-status",
+            params={"bot_name": "Local", "machine_id": "m1", "engine": "openclaw"},
+        )
+    )
+    data = _ok(
+        client.get(
+            "/openapi/v1/bots/l1/local/auth-status",
+            params={"bot_name": "Local", "machine_id": "m1", "engine": "openclaw"},
+        )
+    )
+
+    assert data["relationship_pending"] is False
+    assert data["relationship_degraded"] is True
+    assert data["relationship_degraded_reason"]
+    assert auth_rel.create_relationship.call_count == 3
 
 
 def test_restart_and_open_folder_verify_ownership(client, desktop_service):

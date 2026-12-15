@@ -44,6 +44,25 @@ provider-neutral error, including subclasses, to `BotInventoryUpstreamError`,
 which the HTTP adapter renders as 502. Personal-space and ownership checks
 still run before restart; unrelated programming errors are not reclassified.
 
+### Local Bot creation completion contract
+
+`GET /openapi/v1/bots/{bot_id}/local/auth-status` completes creation when the
+Passport is `ISSUED` and the desktop service has created the Bot (BaaS device,
+local row and BCN registration). The owner's `tcauthmng` `USER_AUTH`
+relationship is a follow-up side effect, not part of the completion gate: a
+failed write returns the created Bot with `relationship_pending: true` instead
+of a 502.
+
+The workflow persists the repair marker (`status`, `attempts`, `agent_code`)
+under the Bot `ext.owner_relationship_repair` key and repairs idempotently:
+every attempt first queries for an existing owner/agent relationship, so
+retries never duplicate `USER_AUTH` rows, and the repair path never re-runs
+Bot creation. The HTTP layer schedules a bounded after-response retry, and a
+later auth-status poll continues a pending repair after a process restart.
+After the attempt budget is exhausted the result exposes
+`relationship_degraded: true` with `relationship_degraded_reason`; the Bot
+itself stays created and usable.
+
 ## Inventory status contract
 
 `GET /openapi/v1/bots/all` orders Bots by creation time, newest first,

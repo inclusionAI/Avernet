@@ -2633,6 +2633,39 @@ def _make_service_with_mocks():
     return service, mocks
 
 
+class TestOwnerRelationshipRepairState:
+    def test_round_trip_preserves_passport_ext(self) -> None:
+        service, mocks = _make_service_with_mocks()
+        stored = {
+            "bot_id": "l1",
+            "owner_id": "u1",
+            "ext": {"passport": {"agent_code": "ac-1"}},
+        }
+        mocks["bot_repo"].get_by_id_and_owner.side_effect = lambda **_: dict(stored)
+
+        def _update(**kwargs):
+            stored["ext"] = kwargs["update_data"]["ext"]
+            return dict(stored)
+
+        mocks["bot_repo"].update_by_owner.side_effect = _update
+
+        service.write_owner_relationship_repair_state(
+            bot_id="l1",
+            user_id="u1",
+            state={"status": "PENDING", "attempts": 1, "agent_code": "ac-1"},
+        )
+        state = service.read_owner_relationship_repair_state(
+            bot_id="l1", user_id="u1"
+        )
+
+        assert state == {
+            "status": "PENDING",
+            "attempts": 1,
+            "agent_code": "ac-1",
+        }
+        assert stored["ext"]["passport"] == {"agent_code": "ac-1"}
+
+
 def test_offline_to_active_health_transition_requests_runtime_projection() -> None:
     from agentclaw.community.core.desktop_bot.status_mapping import StatusDecision
     from agentclaw.community.core.events.bus import get_event_bus, reset_event_bus

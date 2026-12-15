@@ -453,6 +453,50 @@ class DesktopBotService(DesktopBotServiceProtocol):
             logger.warning("[_merge_bot_ext] failed bot=%s: %s", bot_id, e)
             return False
 
+    # ── owner relationship repair state ─────────────────────────────────
+
+    def read_owner_relationship_repair_state(
+        self, *, bot_id: str, user_id: str
+    ) -> dict[str, Any] | None:
+        """Read the owner-relationship repair marker from the Bot ext bag.
+
+        The marker records whether the post-creation USER_AUTH write is ready,
+        still pending automatic repair, or terminally degraded. It is stored
+        separately from ``ext.passport`` so the Passport contract is unchanged.
+        """
+        try:
+            bot = self._bot_repo.get_by_id_and_owner(bot_id=bot_id, owner_id=user_id)
+        except Exception as exc:
+            raise DesktopBotServiceError(
+                "desktop bot relationship state read failed"
+            ) from exc
+        if not isinstance(bot, dict):
+            return None
+        ext = bot.get("ext") or {}
+        if isinstance(ext, str):
+            try:
+                ext = json.loads(ext)
+            except json.JSONDecodeError:
+                return None
+        if not isinstance(ext, dict):
+            return None
+        state = ext.get("owner_relationship_repair")
+        return dict(state) if isinstance(state, dict) else None
+
+    def write_owner_relationship_repair_state(
+        self, *, bot_id: str, user_id: str, state: dict[str, Any]
+    ) -> None:
+        """Persist the owner-relationship repair marker on the Bot ext bag."""
+        stored = self._merge_bot_ext(
+            bot_id,
+            user_id,
+            {"owner_relationship_repair": dict(state)},
+        )
+        if not stored:
+            raise DesktopBotServiceError(
+                "desktop bot relationship state write failed"
+            )
+
     # ── verify_ownership ─────────────────────────────────────────────────
 
     def verify_ownership(self, *, bot_id: str, user_id: str) -> None:

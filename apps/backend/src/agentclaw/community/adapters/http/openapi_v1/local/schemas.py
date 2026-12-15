@@ -82,6 +82,24 @@ class LocalBotAuthStatus(BaseModel):
         default=None,
         description="Created bot after authorization completes; otherwise null.",
     )
+    relationship_pending: bool = Field(
+        default=False,
+        description=(
+            "Bot creation is complete; the owner authorization relationship is "
+            "still being repaired asynchronously."
+        ),
+    )
+    relationship_degraded: bool = Field(
+        default=False,
+        description=(
+            "The owner authorization relationship could not be repaired "
+            "automatically."
+        ),
+    )
+    relationship_degraded_reason: str | None = Field(
+        default=None,
+        description="Why the owner authorization relationship is degraded.",
+    )
 
 
 class LocalDevice(BaseModel):

@@ -42,7 +42,7 @@ from agentclaw.community.api.local_progress_service import LocalProgressServiceP
 from agentclaw.community.core.bot_inventory.types import LocalBotCreateCommand
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, Query, Request
 from fastapi import Path as ApiPath
 from fastapi.responses import JSONResponse
 
@@ -343,6 +343,7 @@ async def local_bot_auth_status(
     bot_id: BotIdPath,
     owner_id: UserIdDep,
     request: Request,
+    background_tasks: BackgroundTasks,
     bot_name: Annotated[
         str, Query(description="Display name to apply when authorization completes.")
     ],
@@ -388,11 +389,22 @@ async def local_bot_auth_status(
             message=result.message or "Authorization did not complete",
         )
         return JSONResponse(status_code=400, content=body_out.model_dump())
+    if result.relationship_pending:
+        # Acknowledge the created Bot first; the owner USER_AUTH edge is
+        # repaired after the response with bounded idempotent retries.
+        background_tasks.add_task(
+            service.repair_owner_relationship,
+            owner_id=owner_id,
+            bot_id=bot_id,
+        )
     return envelope(
         LocalBotAuthStatus(
             status=result.status,
             message=result.message,
             bot=_to_local_bot(result.bot) if result.bot is not None else None,
+            relationship_pending=result.relationship_pending,
+            relationship_degraded=result.relationship_degraded,
+            relationship_degraded_reason=result.relationship_degraded_reason,
         ),
         request,
     )

@@ -87,6 +87,18 @@ class DesktopBotInventoryPort(Protocol):
         engine_type: str | None = None,
     ) -> dict[str, Any]: ...
 
+    def read_owner_relationship_repair_state(
+        self, *, bot_id: str, user_id: str
+    ) -> dict[str, Any] | None:
+        """Return the persisted owner-relationship repair marker, if any."""
+        ...
+
+    def write_owner_relationship_repair_state(
+        self, *, bot_id: str, user_id: str, state: dict[str, Any]
+    ) -> None:
+        """Persist the owner-relationship repair marker on the Bot."""
+        ...
+
     def restart(self, bot_id: str, user_id: str) -> dict[str, Any]:
         """Restart the Bot; raise DesktopBotServiceError on upstream failure."""
         ...

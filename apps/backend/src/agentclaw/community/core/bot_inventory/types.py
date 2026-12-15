@@ -155,3 +155,6 @@ class LocalAuthStatusResult:
     message: str | None = None
     bot: Mapping[str, Any] | None = None
     client_error: bool = False
+    relationship_pending: bool = False
+    relationship_degraded: bool = False
+    relationship_degraded_reason: str | None = None
