@@ -610,6 +610,34 @@ describe("durable manual Skill application", () => {
     return { ...test, input };
   }
 
+  it("reconciles an interrupted task with legacy Python caches only when installed files match", async () => {
+    const test = await applicationFixture();
+    const { input } = test;
+    delete input.baselineBytes;
+    const installed = await zip("# Candidate\n");
+    const archive = await JSZip.loadAsync(installed);
+    for (let i = 0; i < 7; i++) {
+      archive.file(`validators/__pycache__/stage${i}.cpython-312.pyc`, Buffer.from([0, i]));
+    }
+    const frozen = await archive.generateAsync({ type: "nodebuffer" });
+    input.readPackage = async () => frozen;
+    input.version.data.packageSha256 = `sha256:${createHash("sha256").update(frozen).digest("hex")}`;
+    test.replaceLocalSkill.mockRejectedValueOnce(new Error("readback failed"))
+      .mockRejectedValue(Object.assign(new Error("conflict"), { status: 409, writeNotStarted: true }));
+    test.exportLocalSkill.mockRejectedValueOnce(new Error("read unavailable"));
+    await expect(applySkillVersion(input)).rejects.toThrow("readback failed");
+
+    test.exportLocalSkill.mockResolvedValue({ packageBytes: await zip("# Different\n"), sha256: "other" });
+    await expect(applySkillVersion(input)).rejects.toMatchObject({ status: 409 });
+    expect(await test.repo.listVersions("INTENT")).toHaveLength(1);
+
+    test.exportLocalSkill.mockResolvedValue({ packageBytes: installed, sha256: "installed" });
+    expect((await applySkillVersion(input)).version.version_id).toBe("V2");
+    expect((await applySkillVersion(input)).version.version_id).toBe("V2");
+    expect(await test.repo.listVersions("INTENT")).toHaveLength(2);
+    expect((await test.repo.findAsset("INTENT"))?.pending_application_json).toBeNull();
+  });
+
   it("returns a completed task application when a delayed second accept reaches reservation", async () => {
     const test = await applicationFixture();
     const first = await applySkillVersion(test.input);
