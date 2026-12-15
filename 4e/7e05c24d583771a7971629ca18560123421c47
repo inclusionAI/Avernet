@@ -7,10 +7,13 @@ simulator/scripts/up.sh
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "4e7e05c24d583771a7971629ca18560123421c47",
   "prompts": {},
   "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    },
     "h_45bbed694cc8b0": {
       "author": "yuange.zjy <yuange.zjy@antgroup.com>"
     },
