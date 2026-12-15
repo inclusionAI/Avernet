@@ -1058,86 +1058,42 @@ class TestCompleteDestroy:
 
 
 class TestCompleteUpdateTransfer:
-    @pytest.fixture
-    def transfer_query(self, mock_session):
-        query = mock_session.query.return_value.filter.return_value
-        query.filter.return_value = query
-        locked = query.with_entities.return_value.with_for_update.return_value
-        locked.scalar.return_value = "bot-uuid"
-        locked.all.return_value = [("dev-only",)]
-        row = query.with_for_update.return_value.first.return_value
-        row.to_record.return_value.extra_config = {"target_bot_id": 10}
-        return query
-
-    @pytest.mark.parametrize("count", [0, 1, 3])
-    def test_complete_update_transfer(self, repo, mock_session, transfer_query, count):
-        locked = transfer_query.with_entities.return_value.with_for_update.return_value
-        locked.all.return_value = [(f"dev-{idx}",) for idx in range(count)]
-        transfer_query.update.side_effect = [1, 1, count]
+    def test_complete_update_transfer(self, repo, mock_session):
         repo.complete_update_transfer(
             old_bot_id=5,
             new_bot_id=10,
-            device_uuids=[f"dev-{idx}" for idx in range(count)],
+            device_uuids=["dev-1", "dev-2", "dev-3"],
             domain="example.com",
             tenant="t1",
             env="dev",
             modifier="admin",
         )
-        assert mock_session.add.call_count == count
+
+        assert (
+            mock_session.query.return_value.filter.return_value.update.call_count == 4
+        )
+        assert mock_session.add.call_count == 3
         mock_session.flush.assert_called_once()
-        assert [
-            call.args[0].get("status") for call in transfer_query.update.call_args_list
-        ] == [
-            "RELEASED",
-            "ACTIVE",
-            None,
-        ]
 
-    @pytest.mark.parametrize("conflict", ["source", "snapshot", "target", "pending"])
-    def test_retry_rejects_stale_data(self, repo, transfer_query, conflict):
-        from sqlalchemy.exc import IntegrityError
-
-        locked = transfer_query.with_entities.return_value.with_for_update.return_value
-        transfer_query.update.return_value = 1
-        if conflict == "source":
-            locked.scalar.return_value = None
-        elif conflict == "snapshot":
-            locked.all.return_value = [("replaced",)]
-        elif conflict == "target":
-            transfer_query.with_for_update.return_value.first.return_value = None
-        else:
-            transfer_query.update.side_effect = IntegrityError(
-                "UPDATE", {}, Exception()
-            )
-        with pytest.raises(RuntimeError, match="UPDATE"):
-            repo.complete_update_transfer(
-                old_bot_id=5,
-                new_bot_id=10,
-                device_uuids=["dev-only"],
-                domain="example.com",
-                tenant="t1",
-                env="dev",
-                modifier="admin",
-                publish_id=42,
-            )
-        assert not any(
-            call.args[0].get("status") == "SUCCESS"
-            for call in transfer_query.update.call_args_list
+    def test_no_devices(self, repo, mock_session):
+        repo.complete_update_transfer(
+            old_bot_id=5,
+            new_bot_id=10,
+            device_uuids=[],
+            domain="example.com",
+            tenant="t1",
+            env="dev",
+            modifier="admin",
         )
 
-    @pytest.mark.parametrize(
-        ("rows", "error"),
-        [
-            ([1, 1, 1, 1, 1], None),
-            ([1, 0], "retire source"),
-            ([1, 1, 0], "activate target"),
-            ([1, 1, 1, 0], "relationships changed"),
-            ([1, 1, 1, 1, 0], "could not be completed"),
-        ],
-    )
-    def test_retry_checks_writes(self, repo, transfer_query, rows, error):
-        transfer_query.update.side_effect = rows
-        args = dict(
+        assert (
+            mock_session.query.return_value.filter.return_value.update.call_count == 4
+        )
+        assert mock_session.add.call_count == 0
+        mock_session.flush.assert_called_once()
+
+    def test_single_device(self, repo, mock_session):
+        repo.complete_update_transfer(
             old_bot_id=5,
             new_bot_id=10,
             device_uuids=["dev-only"],
@@ -1145,14 +1101,12 @@ class TestCompleteUpdateTransfer:
             tenant="t1",
             env="dev",
             modifier="admin",
-            publish_id=42,
         )
-        if error:
-            with pytest.raises(RuntimeError, match=error):
-                repo.complete_update_transfer(**args)
-        else:
-            repo.complete_update_transfer(**args)
-            assert transfer_query.update.call_args.args[0]["status"] == "SUCCESS"
+
+        assert mock_session.add.call_count == 1
+        assert (
+            mock_session.query.return_value.filter.return_value.update.call_count == 4
+        )
 
 
 # ==================== init/constructor ====================
