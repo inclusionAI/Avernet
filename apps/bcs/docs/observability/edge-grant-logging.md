@@ -124,7 +124,11 @@ exporter, sampling or propagation policy is changed by this logging feature.
 
 - Directed Provider management produces one `bcs_directed_edges` application
   record and one `bcs_edge_grants` detail record for each actual transition. GET,
-  unchanged, absent and failed requests produce neither.
+  unchanged, absent and failed requests produce no audit fact. Directed
+  application and storage failures instead emit ordinary WARN diagnostics to
+  `bcs_business_warning`/`bcs-warning.log`, retaining request, trace and trusted
+  attribution context with a sanitized `error_kind`; they do not count as
+  relationship changes.
 - The generic SQL-backed `EdgeGrantRepoPort::insert_grant` and
   `revoke_grant` primitives are not runtime audit boundaries. Runtime
   transitions use the directed and Connect writers below; seed/admin callers retain

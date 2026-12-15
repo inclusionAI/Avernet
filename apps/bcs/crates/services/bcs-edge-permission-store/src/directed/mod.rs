@@ -36,10 +36,13 @@ impl DbDirectedEdgeStore {
     }
 
     fn db_error(&self, c: &DirectedEdgeCommand, operation: &str, action: DirectedEdgeAction, error: &DbError) -> ServiceError {
-        // Failure diagnostics stay in ordinary logs, never relationship audit.
-        tracing::warn!(operation, action = action.as_str(), env = %self.env,
+        // Failure diagnostics stay in the ordinary warning log, never relationship audit.
+        let context = current_edge_log_context();
+        tracing::warn!(target: "bcs_business_warning", operation, action = action.as_str(), env = %self.env,
             from_id = %c.from_bot_id, to_id = %c.to_bot_id,
-            error_kind = %db_error_kind(error), "directed edge storage failed");
+            request_id = context.request_id(), traceId = %super::logging::edge_trace_id(&context),
+            actor_id = %context.actor_id(), caller_type = context.caller_type(), providerId = %context.provider_id(),
+            error_kind = %db_error_kind(error), result = "failed", "directed edge storage failed");
         ServiceError::InternalError("directed relationship storage operation failed".into())
     }
 

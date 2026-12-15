@@ -28,6 +28,14 @@ async fn dal_logs_only_committed_changes_and_retains_ingress_trace() {
         db.execute(DbStatement::new("CREATE TRIGGER fail_edge BEFORE INSERT ON edge_grants BEGIN SELECT RAISE(ABORT, 'private-driver-detail'); END")).await.unwrap();
         assert!(store.execute(&command("A","B"), DirectedEdgeAction::Grant).await.is_err());
         let failed = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(failed.contains("bcs_business_warning: directed edge storage failed"));
+        assert!(failed.contains("test-trace"));
+        assert!(failed.contains("test-request"));
+        assert!(failed.contains("actor_id=P"));
+        assert!(failed.contains("caller_type=\"provider\""));
+        assert!(failed.contains("providerId=P"));
+        assert!(failed.contains("error_kind="));
+        assert!(failed.contains("result=\"failed\""));
         assert!(!failed.contains("transaction committed"));
         assert!(!failed.contains("private-driver-detail"));
         assert!(!failed.contains("bcs_edge_grants"));
