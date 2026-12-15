@@ -3,7 +3,7 @@ simulator/modules/storage/sql/agentclawdb-structure.sql
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "32edb33fe74b403a437d3b3231d0489dc82f0930",
   "prompts": {},
   "humans": {
