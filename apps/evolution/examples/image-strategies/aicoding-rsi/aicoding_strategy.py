@@ -41,10 +41,26 @@ REQUIRED_CAPABILITIES = (
 
 def _extract_json(text: str) -> dict[str, Any]:
     cleaned = text.strip()
-    if cleaned.startswith("```"):
-        lines = cleaned.splitlines()
-        cleaned = "\n".join(line for line in lines[1:] if not line.strip().startswith("```")).strip()
-    parsed = json.loads(cleaned)
+    if "```" in cleaned:
+        blocks = cleaned.split("```")
+        for idx in range(1, len(blocks), 2):
+            block = blocks[idx].strip()
+            if block.startswith(("json\n", "JSON\n")):
+                block = block.split("\n", 1)[1].strip()
+            try:
+                parsed = json.loads(block)
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                continue
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start == -1 or end <= start:
+            raise
+        parsed = json.loads(cleaned[start : end + 1])
     if not isinstance(parsed, dict):
         raise TypeError("expected JSON object from model/subagent")
     return parsed
@@ -121,7 +137,7 @@ class Strategy:
                 prompt=judge_prompt,
                 workdir=ctx.experience.task_dir(task.task_key),
                 read_only=True,
-                max_turns=12,
+                max_turns=24,
             )
             if result.exit_status is not ExitStatus.COMPLETED:
                 index[task.task_key] = {
@@ -224,6 +240,12 @@ class Strategy:
         evidence = tuple(f"task:{key}" for key in cited_tasks)
         rationale = str(plan["rationale"]).strip()
 
+        repo_scope = getattr(ctx, "repo_mutation_scope", None)
+        allowlist_hint = (
+            f"Allowed paths (strictly stay within allowlist): {list(repo_scope.allowlist)}\n"
+            if repo_scope is not None and getattr(repo_scope, "allowlist", None)
+            else ""
+        )
         repo_patches: list[RepoPatch] = []
         for repo_name in target_repos:
             workspace = await ctx.repos.checkout(repo_name, key=f"opt_{ctx.run_id}")
@@ -232,6 +254,7 @@ class Strategy:
                 prompt=(
                     f"Role: Holistic Optimizer.\n"
                     f"Repository: {repo_name} @ {workspace.base_sha}\n"
+                    f"{allowlist_hint}"
                     f"Theme: {plan.get('title', '')}\n"
                     f"Instructions: {plan.get('instructions', '')}\n"
                 ),
@@ -263,7 +286,7 @@ class Strategy:
                 ),
                 workdir=ctx.experience.task_dir(task_key),
                 read_only=True,
-                max_turns=12,
+                max_turns=20,
             )
             verdict = _extract_json(review_result.text)
             task_ok = bool(verdict.get("approved")) and review_result.exit_status is ExitStatus.COMPLETED
