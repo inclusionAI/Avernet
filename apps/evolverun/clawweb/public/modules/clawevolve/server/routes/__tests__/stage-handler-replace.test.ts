@@ -343,6 +343,12 @@ describe("Stage Handler replacement boundary", () => {
     expect.soft(completed.response.status, JSON.stringify(completed.body)).toBe(200);
     expect.soft(JSON.parse((await repo.findStep(next.stepId))!.output_json!)).toEqual(businessOutput);
     expect.soft(completed.body.nextStep).toMatchObject({ stepType: "skill_finalize" });
+    const beforeLoop = JSON.parse((await repo.findStep(next.stepId))!.ext_json!);
+    await repo.updateStepStatus(next.stepId, { status: "succeeded", ext: {
+      loop: { root_step_id: next.stepId, round: 1, previous_step_id: null },
+    } });
+    expect(JSON.parse((await repo.findStep(next.stepId))!.ext_json!).hardening_progress)
+      .toEqual(beforeLoop.hardening_progress);
   });
 });
 

@@ -2419,8 +2419,12 @@ export class EvolveRepository {
         const current = (await tx.query<{ ext_json: string | null }>(
           `SELECT ext_json FROM ce_steps WHERE step_id = ?${tx.dbType === "sqlite" ? "" : " FOR UPDATE"}`, [stepId],
         ))[0];
-        const receipts = JSON.parse(current?.ext_json ?? "{}")?.report_delivery;
+        const saved = JSON.parse(current?.ext_json ?? "{}");
+        const receipts = saved?.report_delivery;
         if (receipts) ext = { ...(ext as Record<string, unknown>), report_delivery: receipts };
+        if (step.step_type === "hardening" && saved?.hardening_progress) {
+          ext = { ...(ext as Record<string, unknown>), hardening_progress: saved.hardening_progress };
+        }
       }
       await tx.exec(
         `UPDATE ce_steps SET status = ?, summary = COALESCE(?, summary),

@@ -30,7 +30,9 @@ export function hardeningView(task: EvolveTask, canOperate: boolean) {
   const failed = task.status === 'failed' || current?.status === 'failed'
   const stopped = task.status === 'canceled' || current?.status === 'canceled'
   const feedback = waiting && 'kind' in waiting.question
-  const executing = diagnosis || feedback || core?.status === 'succeeded' || current?.stepType === 'skill_finalize'
+  // A resumed form reuses a step. Feedback creates a new step in the same loop.
+  const continuing = Boolean(answered) || (core?.stageLoop?.round ?? 1) > 1
+  const executing = continuing || diagnosis || feedback || core?.status === 'succeeded' || current?.stepType === 'skill_finalize'
   const index = awaiting || complete ? 4
     : waiting && !feedback ? 2
     : executing ? 3
@@ -42,19 +44,20 @@ export function hardeningView(task: EvolveTask, canOperate: boolean) {
   return { states, index, diagnosis, current, core, questions }
 }
 
-export default function HardeningTimeline({ task, canOperate, onUpdated, renderResult, controls }: {
+export default function HardeningTimeline({ task, canOperate, onUpdated, renderResult, controls, versionStatus }: {
   task: EvolveTask
   canOperate: boolean
   onUpdated: () => Promise<void>
   renderResult: (step: EvolveStep) => ReactNode
   controls: ReactNode
+  versionStatus?: ReactNode
 }) {
   const { states, index, diagnosis, current, core, questions } = hardeningView(task, canOperate)
   const target = task.config.targetSkill as {
     name?: string; ownerUserId?: string; baseline?: { versionNo?: number; sha256?: string }
     candidate?: { artifact?: unknown }
   }
-  const decision = task.config.skillDecision as { decision?: string } | undefined
+  const decision = task.config.skillDecision as { decision?: string; version?: string } | undefined
   const baseline = target.baseline
   const fields = [
     ['Skill', target.name], ['基线版本', baseline?.versionNo != null ? 'v' + baseline.versionNo : baseline?.sha256],
@@ -73,15 +76,21 @@ export default function HardeningTimeline({ task, canOperate, onUpdated, renderR
     steps.map(step => <StepInteractions key={step.stepId} task={task} stepId={step.stepId}
       section="questions" canOperate={canOperate} onUpdated={onUpdated} />),
     <>
+      {index === 3 && states[3] === '执行中' && current?.stepType === 'hardening' && !diagnosis &&
+        <p>{(core?.stageLoop?.round ?? 1) > 1 ? '正在根据反馈继续加固。' : '正在处理已提交的回答。'}</p>}
       {current?.stepType === 'skill_finalize' && states[3] === '执行中' && <p>正在生成候选版本。</p>}
       {steps.filter(step => ['hardening', 'stage_extension'].includes(step.stepType)).map(step =>
         <StepInteractions key={step.stepId} task={task} stepId={step.stepId} section="feedback"
           result={renderResult(step)} canOperate={canOperate} onUpdated={onUpdated} />)}
     </>,
     <>
-      {decision?.decision === 'accept' && <p>已应用新版 Skill。</p>}
+      {decision?.decision === 'accept' && <p>已应用新版 Skill{decision.version ? ' ' + decision.version : ''}。</p>}
       {decision?.decision === 'reject' && <p>已拒绝，原 Skill 保持不变。</p>}
       {Boolean(target.candidate?.artifact) && <CandidateDecision task={task} canOperate={canOperate} onUpdated={onUpdated} />}
+      {versionStatus && <details>
+        <summary className="cursor-pointer text-sm font-medium text-blue-700">查看任务版本状态</summary>
+        {versionStatus}
+      </details>}
     </>,
   ]
   return <ol aria-label="Skill 加固流程" className="mx-auto mt-6 max-w-5xl">

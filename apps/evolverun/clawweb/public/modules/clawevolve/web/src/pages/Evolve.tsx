@@ -2218,6 +2218,7 @@ function TaskDetail({ version = 'internalversion', taskPresentationExtensions = 
       </div>
 
       {hardening ? <HardeningTimeline task={task} canOperate={canOperate} onUpdated={loadTask}
+        versionStatus={<TaskVersionStatus task={task} adminReadMode={adminReadMode} canLoadVersions={adminReadMode || user?.userId === task.user_id} />}
         renderResult={step => hostPresentation?.renderStepResult?.({ task, step })
           ?? (!hostPresentation?.suppressDefaultStepDeliverables?.({ task, step }) && step.output && !step.output.hitl
             ? <StepResult step={step} /> : null)}
