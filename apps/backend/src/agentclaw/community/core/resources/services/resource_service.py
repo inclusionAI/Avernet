@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional, Dict, Any
 
+from agentclaw.community.core.resources.storage import uses_remote_filesystem
 from agentclaw.community.core.resources.services.file_service import DATA_DIR, FileService
 
 if TYPE_CHECKING:
@@ -670,7 +671,7 @@ class ResourceService:
         """Delete any resource by ID.
 
         ``device_fs`` (resolved by the adapter via the dispatcher) is the
-        device-filesystem boundary the Arca delete is delivered through.
+        device-filesystem boundary the remote delete is delivered through.
         """
         item = self._repo.get_by_id(resource_id)
         if not item:
@@ -712,14 +713,14 @@ class ResourceService:
                 file_service = self._file_service
                 logger.info("[delete_resource] Using default data_dir (metadata missing)")
 
-            if device_provider == 'arca' and sandbox_id:
-                if data_dir is None:
-                    logger.error("[delete_resource] data_dir is None, cannot delete from arca")
+            if uses_remote_filesystem(device_provider, sandbox_id):
+                if data_dir is None or device_fs is None:
+                    logger.error("[delete_resource] Missing remote directory or filesystem")
                     return False
                 # 处理路径拼接，避免重复的斜杠
                 resource_path = resource.path.lstrip('/')
                 path = str(data_dir) + "/" + resource_path
-                logger.info(f"[delete_resource] Deleting from arca with sandbox_id: {sandbox_id}, path: {path}")
+                logger.info(f"[delete_resource] Deleting from {device_provider}: {path}")
                 import asyncio
                 asyncio.create_task(device_fs.delete_file(path))
             else:

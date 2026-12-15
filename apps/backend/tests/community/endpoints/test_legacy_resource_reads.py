@@ -1,17 +1,32 @@
 """Legacy resource IDs must be scoped to the authorized workspace."""
 
+import asyncio
+import threading
+
 import pytest
 
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import (
     CollaboratorLockService,
 )
+from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.devices import (
+    DeviceBindingRepository,
+)
 from agentclaw.community.core.repository.protocols.platform import (
     ResourceRepositoryProtocol,
 )
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
+from agentclaw.community.di.modules.skill_center_module import (
+    DeviceFilesystemDispatcher,
+)
 from tests.community.factories.access import make_staff_user
 from tests.community.factories.bot_collaborator import make_bot, make_collaborator
 from tests.community.factories.devices import make_active_local_device
+from tests.community.framework.device_seams import (
+    install_fake_filesystem_dispatcher,
+    install_fake_resolver,
+)
 
 
 @pytest.fixture
@@ -248,3 +263,122 @@ async def test_legacy_file_delete_uses_bound_device(world, async_client, resourc
         resource_path.rsplit("/", 1)[1]
     )
     assert row["status"] == "deleted"
+
+
+class _RemoteFiles:
+    def __init__(self):
+        self.files = {}
+        self.deleted = asyncio.Event()
+
+    async def write_file(self, path, data):
+        self.files[path] = data
+
+    async def read_file(self, path):
+        return self.files.get(path)
+
+    async def delete_file(self, path):
+        del self.files[path]
+        self.deleted.set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("actor", ["u_owner", "u_collab"])
+async def test_legacy_baas_file_roundtrip(world, async_client, actor):
+    for user in ("u_owner", "u_collab"):
+        make_staff_user(world, user_id=user)
+    binding = world.get(DeviceBindingRepository).insert_binding(
+        entity_id="u_owner",
+        entity_type="staff",
+        device_id="remote",
+        device_provider="baas",
+        env="dev",
+        device_props={},
+        status="ACTIVE",
+        apply_reason="test",
+        applied_by="u_owner",
+    )
+    world.get(BotRepository).insert(
+        {
+            "bot_id": "bot_test",
+            "bot_name": "remote",
+            "owner_id": "u_owner",
+            "owner_name": "owner",
+            "bot_type": "service",
+            "status": "ACTIVE",
+            "entity_id": "u_owner",
+            "entity_type": "user",
+            "creator_id": "u_owner",
+            "active_engine": "openclaw",
+            "device_id": "remote",
+            "binding_id": binding,
+        }
+    )
+    make_collaborator(world)
+    loop_thread = threading.get_ident()
+
+    class Resolutions(list):
+        def append(self, call):
+            assert threading.get_ident() != loop_thread
+            super().append(call)
+
+    calls = Resolutions()
+    fs = _RemoteFiles()
+    install_fake_resolver(world, binding_id=binding, record_calls_to=calls)
+    install_fake_filesystem_dispatcher(
+        world, fs=fs, dispatcher_cls=DeviceFilesystemDispatcher
+    )
+    params = {"bot_id": "bot_test", "entity_id": "u_owner", "engine_type": "openclaw"}
+    upload = await async_client.post(
+        "/api/resources/file",
+        headers={"x-user-id": "u_owner"},
+        params=params,
+        files={"files": ("marker.txt", b"remote bytes")},
+    )
+    assert upload.status_code == 200 and upload.json()["success"], upload.text
+    path = "/api/resources/" + str(upload.json()["data"][0]["id"])
+    headers = {"x-user-id": actor}
+    download = await async_client.get(
+        path + "/download", headers=headers, params=params
+    )
+    assert download.status_code == 200 and download.content == b"remote bytes"
+    preview = await async_client.get(path + "/preview", headers=headers, params=params)
+    assert (
+        preview.status_code == 200
+        and preview.json()["data"]["content"] == "remote bytes"
+    )
+
+    remote_path, content = fs.files.popitem()
+    for suffix in ("/download", "/preview"):
+        missing = await async_client.get(path + suffix, headers=headers, params=params)
+        assert missing.status_code == 404
+        assert missing.json()["detail"] == "File not found on BaaS"
+    fs.files[remote_path] = content
+    world.get(CollaboratorLockService).acquire_lock("bot_test", "u_owner", actor)
+    deleted = await async_client.delete(path, headers=headers, params=params)
+    assert deleted.status_code == 200, deleted.text
+    await asyncio.wait_for(fs.deleted.wait(), timeout=2)
+    assert not fs.files
+    assert calls == [("bot_test", "u_owner")] * 6
+
+
+@pytest.mark.asyncio
+async def test_default_bot_delete_requires_binding(world, async_client):
+    make_staff_user(world, user_id="owner")
+    repo = world.get(ResourceRepositoryProtocol)
+    row = repo.create(
+        {
+            "name": "unbound",
+            "resource_type": "url",
+            "status": "active",
+            "attributes": {"url": "https://example.test"},
+            "user_id": "owner",
+            "bolt_id": "default",
+        }
+    )
+    with pytest.raises(DeviceNotBoundError):
+        await async_client.delete(
+            f"/api/resources/{row['id']}",
+            headers={"x-user-id": "owner"},
+            params={"engine_type": "openclaw"},
+        )
+    assert repo.get_by_id(str(row["id"]))["status"] == "active"

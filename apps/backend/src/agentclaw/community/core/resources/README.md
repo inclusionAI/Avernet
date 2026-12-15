@@ -48,6 +48,11 @@ and requires a bound device for every resource type, including URLs, nodes and
 links. Device resolution uses the Bot's workspace entity even when a collaborator
 deletes the resource. An unbound default Bot returns 500 and retains the metadata.
 
+Legacy download, preview and physical deletion use the workspace device filesystem
+for BaaS and for Arca with a sandbox ID. BaaS uses a binding without a sandbox ID.
+A missing remote file returns 404 without falling back to local disk. Deletion
+schedules the remote operation and does not wait for physical removal.
+
 ### Desktop link management
 
 LinkWorkflowProtocol exposes owner-scoped list/create/update/delete to the new

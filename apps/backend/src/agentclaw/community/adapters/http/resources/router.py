@@ -18,6 +18,7 @@ Architecture constraints:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import List as ListType, Optional
 from urllib.parse import quote
@@ -57,6 +58,8 @@ from agentclaw.community.di import Injected
 from agentclaw.community.di.modules.skill_center_module import DeviceFilesystemDispatcher
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.api.resource_service import ResourceServiceFactoryProtocol
+from agentclaw.community.core.devices.services import device_filesystem
+from agentclaw.community.core.resources.storage import uses_remote_filesystem
 from agentclaw.community.core.resources.models import ResourceType
 from agentclaw.community.core.repository.protocols.platform import ResourceRepositoryProtocol
 from agentclaw.community.core.resources.yuque_resolve import YuqueResolveError, resolve_yuque_url
@@ -561,6 +564,19 @@ async def update_link_resource(
 # ---- Legacy endpoints (backward compatibility — remove after frontend migration) ----
 
 
+async def _legacy_device_fs(
+    resolver: DeviceContextResolver,
+    dispatcher: DeviceFilesystemDispatcher,
+    bot_id: str,
+    user_id: str,
+) -> device_filesystem.DeviceFileSystem:
+    # BaaS connection discovery performs synchronous network I/O.
+    def resolve() -> device_filesystem.DeviceFileSystem:
+        return dispatcher.dispatch(resolver.resolve_for_bot(bot_id, user_id))
+
+    return await asyncio.to_thread(resolve)
+
+
 def _legacy_resource_permission_owner(
     entity_id: str | None = Query(None),
     ctx: RequestContext = Depends(get_request_context),
@@ -641,12 +657,12 @@ async def delete_resource(
     device_provider, sandbox_id = device_info_lookup.get_device_info(
         ebid, eid, bot_repo
     )
-    ctx_dev = resolver.resolve_for_bot(ebid, eid)
+    device_fs = await _legacy_device_fs(resolver, device_fs_dispatcher, ebid, eid)
     success = legacy_svc.delete_resource(
         resource_id,
         device_provider=device_provider,
         sandbox_id=sandbox_id,
-        device_fs=device_fs_dispatcher.dispatch(ctx_dev),
+        device_fs=device_fs,
     )
     if not success:
         raise HTTPException(status_code=500, detail="Failed to delete resource")
@@ -680,8 +696,9 @@ async def upload_files_legacy(
 
     eid, ebid, eeng, eetype = _get_path_params(ctx, entity_id, entity_type, bot_id, engine_type, bot_repo=bot_repo)
     legacy_svc = get_legacy_resource_service(resource_repo, bot_repo, path_factory=path_factory, entity_id=eid, bot_id=ebid, engine_type=eeng, entity_type=eetype)
-    ctx_dev = resolver.resolve_for_bot(ebid, ctx.user_id)
-    device_fs = device_fs_dispatcher.dispatch(ctx_dev)
+    device_fs = await _legacy_device_fs(
+        resolver, device_fs_dispatcher, ebid, ctx.user_id
+    )
 
     results, errors = [], []
     for file in files:
@@ -811,14 +828,25 @@ async def create_folder(
         raise HTTPException(status_code=409 if "already exists" in err else 400, detail=err)
 
 
+async def _read_device_file(
+    device_fs: device_filesystem.DeviceFileSystem, path: str, provider: str | None
+) -> bytes:
+    content = await device_fs.read_file(path)
+    if content is None:
+        location = "Arca" if provider == "arca" else "BaaS"
+        raise HTTPException(status_code=404, detail=f"File not found on {location}")
+    return content
+
+
 @router.get("/{resource_id}/download")
 @with_interceptors(
     CollaboratorPermissionInterceptor(
-        bot_id="$ctx.bot_id", owner_id="$entity_id", persist_audit_log=False
+        bot_id="$ctx.bot_id", owner_id="$permission_owner", persist_audit_log=False
     )
 )
 async def download_resource(
     resource_id: str,
+    permission_owner: str | None = Depends(_legacy_resource_permission_owner),
     entity_id: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
     bot_id: Optional[str] = Query(None),
@@ -846,27 +874,26 @@ async def download_resource(
     filename = resource.name
     ext = filename.split('.')[-1].lower() if '.' in filename else ''
     file_path_str = resource.path
-    device_provider, sandbox_id = device_info_lookup.get_device_info(ebid, ctx.user_id, bot_repo)
+    device_provider, sandbox_id = device_info_lookup.get_device_info(ebid, eid, bot_repo)
     data_dir = get_bot_data_dir(path_factory, eid, ebid, eeng, eetype)
 
     media_type = _MIME_TYPES.get(ext, 'application/octet-stream')
     disposition = 'inline' if ext in _INLINE_TYPES else 'attachment'
     content_disp = f"{disposition}; filename*=UTF-8''{quote(filename)}"
 
-    if device_provider == 'arca' and sandbox_id:
-        resource_path = file_path_str.lstrip('/') if file_path_str else ''
-        arca_path = str(data_dir) + "/" + resource_path
-        device_ctx = resolver.resolve_for_bot(ebid, ctx.user_id)
-        device_fs = device_fs_dispatcher.dispatch(device_ctx)
-        content_bytes = await device_fs.read_file(arca_path)
-        if content_bytes is None:
-            raise HTTPException(status_code=404, detail="File not found on Arca")
+    if uses_remote_filesystem(device_provider, sandbox_id):
+        device_fs = await _legacy_device_fs(resolver, device_fs_dispatcher, ebid, eid)
+        content_bytes = await _read_device_file(
+            device_fs,
+            f"{data_dir}/{(file_path_str or '').lstrip('/')}",
+            device_provider,
+        )
 
-        async def arca_iter():
+        async def device_iter():
             yield content_bytes
 
         return StreamingResponse(
-            arca_iter(), media_type=media_type,
+            device_iter(), media_type=media_type,
             headers={'Content-Disposition': content_disp, 'Content-Length': str(len(content_bytes))},
         )
 
@@ -890,11 +917,12 @@ async def download_resource(
 @router.get("/{resource_id}/preview", response_model=PreviewResponse)
 @with_interceptors(
     CollaboratorPermissionInterceptor(
-        bot_id="$ctx.bot_id", owner_id="$entity_id", persist_audit_log=False
+        bot_id="$ctx.bot_id", owner_id="$permission_owner", persist_audit_log=False
     )
 )
 async def preview_content(
     resource_id: str,
+    permission_owner: str | None = Depends(_legacy_resource_permission_owner),
     max_size: int = Query(1024 * 1024),
     entity_id: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
@@ -920,16 +948,17 @@ async def preview_content(
 
     file_path_str = resource.path
     data_dir = get_bot_data_dir(path_factory, eid, ebid, eeng, eetype)
-    device_provider, sandbox_id = device_info_lookup.get_device_info(ebid, ctx.user_id, bot_repo)
+    device_provider, sandbox_id = device_info_lookup.get_device_info(
+        ebid, eid, bot_repo
+    )
 
-    if device_provider == 'arca' and sandbox_id:
-        resource_path = file_path_str.lstrip('/') if file_path_str else ''
-        arca_path = str(data_dir) + "/" + resource_path
-        device_ctx = resolver.resolve_for_bot(ebid, ctx.user_id)
-        device_fs = device_fs_dispatcher.dispatch(device_ctx)
-        content_bytes = await device_fs.read_file(arca_path)
-        if content_bytes is None:
-            raise HTTPException(status_code=404, detail="File not found on Arca")
+    if uses_remote_filesystem(device_provider, sandbox_id):
+        device_fs = await _legacy_device_fs(resolver, device_fs_dispatcher, ebid, eid)
+        content_bytes = await _read_device_file(
+            device_fs,
+            f"{data_dir}/{(file_path_str or '').lstrip('/')}",
+            device_provider,
+        )
         if len(content_bytes) > max_size:
             raise HTTPException(status_code=413, detail=f"File too large for preview (max {max_size} bytes)")
         content = content_bytes.decode('utf-8', errors='replace')
