@@ -350,3 +350,35 @@ def test_effective_override_delivers_explicit_url_without_catalogue(mcp, tmp_pat
     device.sync_single_mcp.assert_called_once()
     args, kwargs = device.sync_single_mcp.call_args
     assert convert_to_device_format(*args, **kwargs).to_dict()["url"] == url
+
+
+@pytest.mark.parametrize("kind,resource_type", [("skill", "SKILL"), ("mcp", "MCP"), ("cli", "RUNTIME")])
+def test_committed_override_reports_control_plane_conflict_as_degraded(mcp, kind, resource_type, caplog):
+    from agentclaw.community.core.skill_center.errors import (
+        ConflictingSkillSet, SkillSetConflictContext, SkillSetControlPlaneConflictError,
+    )
+    context = SkillSetConflictContext(
+        "shared", kind, "1", "resource-code", "example-resource",
+        (ConflictingSkillSet(20, "ordinary"),),
+    )
+    projection = Mock()
+    projection.project_competing_change = AsyncMock(side_effect=SkillSetControlPlaneConflictError(
+        "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET", conflict_context=context,
+    ))
+    mcp.service._capability_projection = projection
+    mcp.effective.effective_mcp_server_codes.return_value = {"weather"}
+    response = mcp.client.put(PATH, json={"headers": {"Authorization": "synthetic-secret"}})
+    assert response.status_code == 200, response.json()
+    mcp.commands.patch_bot.assert_called_once()
+    result = response.json()["data"]
+    assert result["desired_state"]["status"] == "COMMITTED"
+    runtime = result["runtime_projection"]
+    assert runtime["status"] == "DEGRADED"
+    assert runtime["degraded_count"] == 1
+    issue, = runtime["issues"]
+    assert issue["resource_type"] == resource_type
+    assert issue["code"] == "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET"
+    assert issue["status"] == "DEGRADED"
+    assert issue["retryable"] is False
+    assert (issue["resource_id"], issue["name"]) == ("1", "example-resource")
+    assert "synthetic-secret" not in caplog.text
