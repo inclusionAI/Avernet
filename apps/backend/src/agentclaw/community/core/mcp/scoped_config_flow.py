@@ -9,6 +9,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from injector import inject
+from agentclaw.community.log import get_logger
+from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
 
 from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
 from agentclaw.community.core.skill_center.capability_projection_reconcile import (
@@ -54,6 +56,9 @@ from agentclaw.community.core.mcp.scoped_config_contract import (
     ScopedMCPConfig,
     URLRule,
 )
+
+
+logger = get_logger()
 
 
 def read_scoped_config(
@@ -382,6 +387,12 @@ async def write_scoped_config(
                         scope=scope, retired_mappings=(), legacy=partial(deliver, bot_id),
                     )
                     synced = projection.status is RuntimeProjectionStatus.CONVERGED
+                except SkillSetControlPlaneConflictError as exc:
+                    logger.warning("[MCPConfig] projection conflict bot_id=%s code=%s", bot_id, exc.detail)
+                    item = {"bot_id": bot_id, "synced": False, "reason": exc.detail}
+                    if exc.conflict_context is not None:
+                        item["conflict_context"] = exc.conflict_context.to_dict()
+                    return item
                 except Exception:
                     synced = False
                 if bot_id in legacy_results:
@@ -558,7 +569,10 @@ class MCPScopedConfigService(MCPScopedConfigServiceProtocol):
                 )
             if projection.status is RuntimeProjectionStatus.CONVERGED:
                 return BotMCPConfigUpdate(config, changed, "CONVERGED")
-        except Exception:
-            # The write is durable and delivery errors can contain connection data.
-            pass
+        except SkillSetControlPlaneConflictError as exc:
+            logger.warning("[MCPConfig] projection conflict bot_id=%s code=%s", bot.bot_id, exc.detail)
+            return BotMCPConfigUpdate(config, changed, "DEGRADED", exc.detail, exc.conflict_context)
+        except Exception as exc:
+            # The write is durable; log the exception type without connection data.
+            logger.warning("[MCPConfig] projection failed bot_id=%s error_type=%s", bot.bot_id, type(exc).__name__)
         return BotMCPConfigUpdate(config, changed, "DEGRADED", "MCP_PROJECTION_FAILED")

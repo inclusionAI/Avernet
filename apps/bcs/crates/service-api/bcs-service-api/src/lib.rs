@@ -28,6 +28,7 @@ pub mod types;
 pub mod workbench_use_cases;
 
 pub use bcs_domain::bot_provider;
+pub use bcs_domain::mention;
 pub use bcs_domain::caller_identity::{BotCallerBlockedReason, BotCallerEffectiveStatus};
 pub use bcs_domain::caller_identity::{CallerIdentityConfig, CallerMinimumIsolation};
 

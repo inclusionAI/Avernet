@@ -1,5 +1,6 @@
+import { originalRecoverySessionId } from "./session-identity.js";
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
-import type { RecoveryEvidence, RecoveryTimelineEvent } from "./task-contracts.js";
+import type { RecoveryEvidence, RecoveryTimelineEvent, RecoveryStoredTask } from "./task-contracts.js";
 
 export type TrajectoryIndexRead = {
   callId: string;
@@ -63,4 +64,34 @@ export function bootstrapEvidence(evidence: readonly RecoveryEvidence[], reads: 
     return { ...projected, recorded_at_ms,
       ...(reference && reference.length <= 400 && reference.length < projected.excerpt.length ? { excerpt: reference } : {}) };
   });
+}
+
+/** Distinct returned content positions, independent of read IDs, ordering and paging. */
+type Page = NonNullable<NonNullable<RecoveryStoredTask["noRecoveryReadFacts"]>[number]["contentRange"]>;
+function contentSize(pages: Page[]): number {
+  const ends = new Map<string, number>();
+  let size = 0;
+  for (const { key, start, end } of pages.sort((a, b) => a.start - b.start)) {
+    const prior = ends.get(key) ?? 0;
+    size += Math.max(0, end - Math.max(prior, start));
+    ends.set(key, Math.max(end, prior));
+  }
+  return size;
+}
+
+/** Preserve the original physical session even when only a session key was
+ * supplied. Keep different traces separate until the worker freezes one. */
+export function reviewCoverage(task: Pick<RecoveryStoredTask, "request" | "timeline" | "sessionReadCoverage" | "noRecoveryReadFacts">) {
+  const sessionId = originalRecoverySessionId(task);
+  const lines = task.sessionReadCoverage?.find(item => item.session_id === sessionId)?.provided_ranges ?? [];
+  const traces = new Map<string, Page[]>();
+  for (const fact of task.noRecoveryReadFacts ?? []) {
+    if (!fact.contentRange || !fact.traceId || (sessionId && fact.sessionId && sessionId !== fact.sessionId)) continue;
+    if (task.request.trace_id ? task.request.trace_id !== fact.traceId : !sessionId || sessionId !== fact.sessionId) continue;
+    const pages = traces.get(fact.traceId) ?? [];
+    pages.push(fact.contentRange);
+    traces.set(fact.traceId, pages);
+  }
+  return { sessionId, sessionLines: lines.reduce((total, [start, end]) => total + end - start + 1, 0),
+    traceChars: Object.fromEntries([...traces].map(([id, pages]) => [id, contentSize(pages)])) };
 }

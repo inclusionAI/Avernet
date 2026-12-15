@@ -293,19 +293,27 @@ def test_inactive_set_keeps_the_claim_until_membership_or_set_is_removed(world):
     assert conflict.status_code == 409
     assert conflict.json()["code"] == 409203
     owner = {"owning_skill_set_id": first, "skill_set_name": "First", "skill_set_is_active": False}
-    assert conflict.json()["data"] == owner
+    context = conflict.json()["data"]["conflict_context"]
+    assert context["resource_type"] == "cli"
+    assert context["resource_code"] == "example-cli"
+    assert context["conflicting_skill_sets"] == [{"id": int(first), "name": "First"}]
+    assert conflict.json()["data"] == {**owner, "conflict_context": context}
     assert app.client.post(CLIS, json={"cli_code": "example-cli"}).json()["code"] == 409202
     _data(app.client.post(f"{SETS}/{first}/activate"))
     app.drain()
     assert app.listed()["example-cli"]["delivery_status"] == "succeeded"
     conflict = app.client.put(f"{SETS}/{second}/clis/example-cli")
     assert conflict.status_code == 409
-    assert conflict.json()["data"] == {**owner, "skill_set_is_active": True}
+    assert conflict.json()["data"] == {**owner, "skill_set_is_active": True, "conflict_context": context}
     _data(app.client.post(f"{SETS}/{first}/deactivate"))
     app.drain()
     conflict = app.client.put(f"{SETS}/{second}/clis/example-cli")
     assert conflict.status_code == 409
-    assert conflict.json()["data"] == owner
+    context = conflict.json()["data"]["conflict_context"]
+    assert context["resource_type"] == "cli"
+    assert context["resource_code"] == "example-cli"
+    assert context["conflicting_skill_sets"] == [{"id": int(first), "name": "First"}]
+    assert conflict.json()["data"] == {**owner, "conflict_context": context}
     assert app.client.delete(f"{SETS}/{first}").status_code == 200
     assert _data(app.client.put(f"{SETS}/{second}/clis/example-cli"))["changed"] is True
     assert app.listed()["legacy-cli"]["legacy_runtime"] is True
@@ -350,7 +358,12 @@ def test_default_exclusion_only_removes_the_default_source(world, default_code):
     app.drain()
     assert app.listed()[default_code]["desired"] is True
     assert app.listed()[default_code]["default"] is False
-    assert app.client.put(default_member).json()["code"] == 409203
+    conflict = app.client.put(default_member).json()
+    assert conflict["code"] == 409203
+    context = conflict["data"]["conflict_context"]
+    assert context["resource_type"] == "cli"
+    assert context["resource_code"] == default_code
+    assert context["conflicting_skill_sets"] == [{"id": int(ordinary), "name": "Project"}]
     assert _data(app.client.delete(default_member))["changed"] is False
     app.drain()
     assert app.listed()[default_code]["installed"] is True

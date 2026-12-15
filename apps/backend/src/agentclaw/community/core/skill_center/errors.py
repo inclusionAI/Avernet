@@ -1,6 +1,7 @@
 """Domain errors raised by Skill Center operations."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from typing import Literal
 
 from agentclaw.community.core.errors import DomainError
 
@@ -292,6 +293,27 @@ class CliSkillSetOwner:
     is_active: bool
 
 
+@dataclass(frozen=True)
+class ConflictingSkillSet:
+    id: int | None
+    name: str
+
+
+@dataclass(frozen=True)
+class SkillSetConflictContext:
+    bot_id: str | None
+    resource_type: Literal["skill", "mcp", "cli"]
+    resource_id: str | None
+    resource_code: str | None
+    resource_name: str | None
+    conflicting_skill_sets: tuple[ConflictingSkillSet, ...]
+
+    def to_dict(self) -> dict[str, object]:
+        data = asdict(self)
+        data["conflicting_skill_sets"] = [asdict(item) for item in self.conflicting_skill_sets]
+        return data
+
+
 class SkillSetControlPlaneConflictError(DomainError):
     """A canonical SkillSet command conflicts with desired state.
 
@@ -304,9 +326,11 @@ class SkillSetControlPlaneConflictError(DomainError):
         detail: str = "Skill set operation conflict",
         *,
         cli_owner: CliSkillSetOwner | None = None,
+        conflict_context: SkillSetConflictContext | None = None,
     ) -> None:
         super().__init__(detail)
         self.cli_owner = cli_owner
+        self.conflict_context = conflict_context
 
 
 class SkillSetRuntimeReconcileError(DomainError):

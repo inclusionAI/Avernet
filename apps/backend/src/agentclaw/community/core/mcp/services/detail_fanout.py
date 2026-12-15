@@ -14,6 +14,7 @@ from typing import Any
 
 from agentclaw.community.core.mcp.services.detail_delivery import McpDetailNotDispatchedError
 from agentclaw.community.log import get_logger
+from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
 
 logger = get_logger()
 
@@ -73,7 +74,7 @@ async def deliver_mcp_detail_batch(
                 raise McpDetailNotDispatchedError()
             try:
                 return await push_one(mcp)
-            except McpDetailNotDispatchedError:
+            except (McpDetailNotDispatchedError, SkillSetControlPlaneConflictError):
                 raise
             except Exception as e:
                 logger.error(
@@ -85,6 +86,15 @@ async def deliver_mcp_detail_batch(
     results = await asyncio.gather(
         *(deliver(mcp) for mcp in mcps), return_exceptions=True
     )
+
+    # Cancellation retains priority, even when a sibling reports a conflict.
+    for result in results:
+        if isinstance(result, asyncio.CancelledError):
+            raise result
+    # Wait for siblings before returning a typed Bot-wide compose conflict.
+    for result in results:
+        if isinstance(result, SkillSetControlPlaneConflictError):
+            raise result
 
     successes: list[dict[str, Any]] = []
     failures: list[dict[str, Any]] = []

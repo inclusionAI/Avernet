@@ -49,6 +49,7 @@ async def test_publish_eval_env_handler(resource_services):
     task = quality_tasks.get_task_by_uuid(result.data.quality_task_uuid)
     assert task is not None
     assert task.uuid == service.eval_publish.await_args.kwargs["biz_id"]
+    assert task.status == "rsi_env"
     assert task.ext == {
         "publish_id": 7, "bot_uuid": "eval-bot", "baas_publish_id": 42,
         "operator": "actor",
