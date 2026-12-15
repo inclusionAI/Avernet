@@ -82,7 +82,8 @@ def _binding_retry_delay(attempt: int) -> float:
     attempt grows as ``base * factor**(attempt - 1)``, capped so a single
     binding lookup cannot stall ``deliver_message`` for too long.
     """
-    delay = _BINDING_RETRY_DELAY_SECONDS * (_BINDING_RETRY_BACKOFF_FACTOR ** (attempt - 1))
+    exponent = _BINDING_RETRY_BACKOFF_FACTOR ** (attempt - 1)
+    delay = _BINDING_RETRY_DELAY_SECONDS * exponent
     return min(delay, _BINDING_RETRY_MAX_DELAY_SECONDS)
 
 
@@ -327,7 +328,11 @@ class AiohttpBotServicePlugin(BotServicePlugin):
                 # 任务取消必须立即上抛，不能当成瞬时错误重试，
                 # 否则会把取消吞掉并拖住上层 deliver_message。
                 raise
-            except (aiohttp.ClientError, TimeoutError) as exc:
+            except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+                # ValueError 覆盖 resp.json() 对 200 + 非法 JSON body 抛出的
+                # JSONDecodeError，与同文件兄弟方法
+                # (TimeoutError, aiohttp.ClientError, ValueError) 元组保持一致，
+                # 避免该场景裸穿成非 PaasError 弱化上层归因。
                 if attempt < _BINDING_MAX_ATTEMPTS:
                     logger.warning(
                         "[bot-service] get_binding transient request error; "
@@ -351,6 +356,16 @@ class AiohttpBotServicePlugin(BotServicePlugin):
                     f"binding request failed: {type(exc).__name__}: {exc} "
                     f"(bot_id={bot_id}, stage={stage}, "
                     f"attempts={_BINDING_MAX_ATTEMPTS})",
+                ) from exc
+            except Exception as exc:
+                # 语义兜底：BASE 版 `except BaseException` 会把任何非 PaasError
+                # 包装成 PLATFORM_UNAVAILABLE，调用方 (_binding_resolver 等)
+                # 只按 PaasError 契约处理；此处对非瞬时的意外异常不做重试，
+                # 直接包装，保持可观测契约不变。
+                raise PaasError(
+                    ErrorCode.PLATFORM_UNAVAILABLE,
+                    f"binding request failed: {type(exc).__name__}: {exc} "
+                    f"(bot_id={bot_id}, stage={stage})",
                 ) from exc
 
         # 不可达兜底：最后一次 attempt 必然 raise；显式写出保证返回类型完备
@@ -875,9 +890,10 @@ class AiohttpBotServicePlugin(BotServicePlugin):
     async def _get_session(self) -> aiohttp.ClientSession:
         """Get or create the aiohttp.ClientSession.
 
-        并发首调时两个协程可能同时判空并各自 new ClientSession，其中一个
-        会被 ``self._session`` 覆盖后泄漏（连接池/句柄不再被 close 精确
-        回收）。这里用锁 + 双检保证进程内只创建一个 session。
+        判空-创建-赋值序列用锁 + 双检保护：当前实现在临界区内无 await，
+        单事件循环下本就原子；加锁是防御性加固，保证未来临界区引入
+        await（如惰性认证、SSL 上下文构建）时仍只会创建一个 session，
+        不会出现被覆盖后泄漏的 ClientSession。
         """
         if self._session is not None and not self._session.closed:
             return self._session

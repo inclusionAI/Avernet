@@ -95,9 +95,7 @@ class TestGetBindingTransientRetry:
         )
         plugin._session = session
 
-        with patch(
-            "asyncio.sleep", new=AsyncMock()
-        ) as mock_sleep:
+        with patch("asyncio.sleep", new=AsyncMock()) as mock_sleep:
             result = await plugin.get_binding("bot_service_001", "20881234", "online")
 
         assert isinstance(result, BotBindingData)
@@ -189,6 +187,51 @@ class TestGetBindingTransientRetry:
         with pytest.raises(PaasError):
             await plugin.get_binding("bot_service_001", "20881234", "online")
         assert session.get.call_count == 1
+        await plugin.close()
+
+    async def test_malformed_json_body_retried_then_wrapped(self):
+        """200 + 非法 JSON body（JSONDecodeError/ValueError）按瞬时错误处理：
+        重试耗尽后包装为 PLATFORM_UNAVAILABLE，不得裸穿出 ValueError。"""
+        plugin = AiohttpBotServicePlugin(base_url="https://agentclaw.example.com")
+        session = _ok_session_mock()
+        bad_response = MagicMock()
+        bad_response.status = 200
+        bad_response.json = AsyncMock(side_effect=ValueError("Expecting value"))
+        bad_response.__aenter__ = AsyncMock(return_value=bad_response)
+        bad_response.__aexit__ = AsyncMock(return_value=False)
+        session.get = MagicMock(return_value=bad_response)
+        plugin._session = session
+
+        with patch("asyncio.sleep", new=AsyncMock()):
+            with pytest.raises(PaasError) as exc_info:
+                await plugin.get_binding("bot_service_001", "20881234", "online")
+
+        err = exc_info.value
+        assert err.code == ErrorCode.PLATFORM_UNAVAILABLE
+        assert "ValueError" in str(err)
+        assert "Expecting value" in str(err)
+        assert session.get.call_count == _BINDING_MAX_ATTEMPTS
+        await plugin.close()
+
+    async def test_unexpected_internal_error_wrapped_without_retry(self):
+        """非传输、非取消的意外异常不重试，直接包装为 PaasError，
+        保持调用方只按 PaasError 契约处理的可观测语义。"""
+        plugin = AiohttpBotServicePlugin(base_url="https://agentclaw.example.com")
+        session = _ok_session_mock()
+        session.get = MagicMock(side_effect=KeyError("unexpected"))
+        plugin._session = session
+
+        with patch("asyncio.sleep", new=AsyncMock()) as mock_sleep:
+            with pytest.raises(PaasError) as exc_info:
+                await plugin.get_binding("bot_service_001", "20881234", "online")
+
+        err = exc_info.value
+        assert err.code == ErrorCode.PLATFORM_UNAVAILABLE
+        assert "KeyError" in str(err)
+        assert "bot_service_001" in str(err)
+        assert "stage=online" in str(err)
+        assert session.get.call_count == 1
+        mock_sleep.assert_not_awaited()
         await plugin.close()
 
 
