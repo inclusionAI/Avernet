@@ -3,7 +3,7 @@ submodules/avernet
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "491522ee4561e8b000cca2b88f4e30747fda2a48",
   "prompts": {},
   "humans": {
