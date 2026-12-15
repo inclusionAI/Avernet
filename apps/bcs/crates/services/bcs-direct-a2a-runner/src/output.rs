@@ -1,7 +1,7 @@
 //! Project the AgentEvent payloads produced by the distributed A2A client.
 //! Keep just artifact identities in the checkpoint. The
 //! Worker owns their accumulated content and applies its existing output quotas.
-use bcs_dist_encoding::digest_fields;
+use bcs_dist_encoding::{digest_fields, digest_json};
 use bcs_dist_model::*;
 use bcs_service_api::core::dist_runner::{ActionIntent, RunnerError};
 use serde::{Deserialize, Serialize};
@@ -15,11 +15,19 @@ enum Origin {
     Completed { holder_epoch: HolderEpoch, snapshot_seen: bool },
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct ToolRecords {
+    name: Digest,
+    start: Option<Digest>,
+    result: Option<Digest>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(super) struct Artifacts {
     first: Option<ArtifactId>,
     parts_slots: BTreeSet<ArtifactId>,
     origins: BTreeMap<ArtifactId, Origin>,
+    tools: BTreeMap<ArtifactId, ToolRecords>,
 }
 
 pub(super) fn message_text(message: &Value) -> Option<String> {
@@ -66,6 +74,33 @@ fn show(
 }
 
 impl Artifacts {
+    fn observe_tool(&mut self, key: &ArtifactId, tool: &Value) -> Result<Option<ArtifactCompletion>, RunnerError> {
+        let name = digest_json(&tool["name"]);
+        let records = self.tools.entry(key.clone()).or_insert_with(|| ToolRecords {
+            name: name.clone(), start: None, result: None,
+        });
+        if records.name != name {
+            return Err(super::invalid("tool_name_changed"));
+        }
+        let (record, completion) = match tool["phase"].as_str() {
+            Some("start") if records.result.is_some() && records.start.is_none() => {
+                return Err(super::invalid("tool_start_after_result"));
+            }
+            Some("start") => (&mut records.start, ArtifactCompletion::InProgress),
+            Some("result") => (&mut records.result, ArtifactCompletion::Completed),
+            _ => return Err(super::invalid("tool_phase")),
+        };
+        let digest = digest_json(tool);
+        match record {
+            Some(previous) if *previous == digest => Ok(None),
+            Some(_) => Err(super::invalid("conflicting_tool_record")),
+            None => {
+                *record = Some(digest);
+                Ok(Some(completion))
+            }
+        }
+    }
+
     pub(super) fn update(
         &mut self,
         tid: &Tid,
@@ -110,11 +145,7 @@ impl Artifacts {
                 let tool = &value["tool"];
                 if let Some(id) = tool["toolCallId"].as_str() {
                     let key = ArtifactId(digest_fields(&[b"direct-tool", id.as_bytes()]).0);
-                    let completion = match tool["phase"].as_str() {
-                        Some("start") => ArtifactCompletion::InProgress,
-                        Some("result") => ArtifactCompletion::Completed,
-                        _ => return Err(super::invalid("tool_phase")),
-                    };
+                    let Some(completion) = self.observe_tool(&key, tool)? else { return Ok(()) };
                     actions.push(show(
                         tid,
                         key,

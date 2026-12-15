@@ -324,6 +324,32 @@ async fn final_artifact_action_limit_counts_the_finish_action() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn reattached_tool_records_do_not_reopen_or_republish_the_call() {
+    for observed_start in [false, true] {
+        let (fixture, app, tid) = setup().await;
+        let start = json!({"tool":{"toolCallId":"lookup","name":"search","phase":"start","args":{"key":"x"}}});
+        let result = json!({"tool":{"toolCallId":"lookup","name":"search","phase":"result",
+            "isError":false,"result":{"content":[{"type":"text","text":"found"}]}}});
+        for epoch in [HolderEpoch(1), HolderEpoch(2)] {
+            if observed_start {
+                report_from(&fixture, &tid, epoch, 1, AgentEventKind::Tool, start.clone()).await;
+            }
+            report_from(&fixture, &tid, epoch, 1 + u64::from(observed_start), AgentEventKind::Tool, result.clone()).await;
+        }
+        report_from(&fixture, &tid, HolderEpoch(2), 2 + u64::from(observed_start),
+            AgentEventKind::Final, json!({"state":"completed"})).await;
+        let task = terminal(&fixture, &app, &tid).await;
+        assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED", "{task}");
+        assert_eq!(task["artifacts"][0]["parts"][0]["data"], result["tool"]);
+        let requests = fixture.publisher.append_requests.lock().unwrap();
+        let updates = requests.iter().flat_map(|request| &request.events).filter(|event| {
+            matches!(event.body, OutputBody::Artifact { class: OutputClass::Tool, .. })
+        }).count();
+        assert_eq!(updates, 1 + usize::from(observed_start));
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn tool_and_answer_survive_worker_publication_and_final_restore() {
     let (f, app, tid) = setup().await;
     let tool = json!({"toolCallId":"search", "phase":"result"});

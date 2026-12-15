@@ -368,6 +368,56 @@ async fn thinking_is_ephemeral_and_tools_have_their_own_output_class() {
 }
 
 #[tokio::test]
+async fn restored_tools_ignore_equal_phases_and_reject_conflicts() {
+    async fn rejected(task: &Task, input: RunnerInput, expected: &str) {
+        let decision = DirectA2aRunner.reduce_task(
+            &task.spec, &task.config, &tid(), 2, &task.state, &[input], TimestampMillis(100),
+        ).await;
+        assert!(matches!(decision, Err(RunnerError::InvalidWorkflow { code }) if code == expected));
+    }
+
+    let mut task = Task::new().await;
+    task.start().await;
+    let start = json!({"toolCallId":"lookup","phase":"start","name":"search","args":{"query":"a"}});
+    let result = json!({"toolCallId":"lookup","phase":"result","name":"search","isError":false});
+    let tool = |record: &Value| event(AgentEventKind::Tool, json!({"tool":record}));
+    task.reduce(tool(&start)).await;
+    assert!(task.reduce(tool(&start)).await.actions.is_empty());
+    let mut renamed = result.clone();
+    renamed["name"] = json!("another-tool");
+    let mut changed_start = start.clone();
+    changed_start["args"]["query"] = json!("b");
+    let mut changed_result = result.clone();
+    changed_result["isError"] = json!(true);
+    rejected(&task, tool(&renamed), "tool_name_changed").await;
+    rejected(&task, tool(&changed_start), "conflicting_tool_record").await;
+    assert_eq!(task.reduce(tool(&result)).await.actions.len(), 1);
+    assert!(task.reduce(tool(&start)).await.actions.is_empty());
+    assert!(task.reduce(tool(&result)).await.actions.is_empty());
+    rejected(&task, tool(&changed_result), "conflicting_tool_record").await;
+
+    let mut restored = Task::new().await;
+    restored.start().await;
+    assert_eq!(restored.reduce(tool(&result)).await.actions.len(), 1);
+    rejected(&restored, tool(&start), "tool_start_after_result").await;
+}
+
+#[tokio::test]
+async fn tool_replay_evidence_fits_the_checkpoint_at_capacity() {
+    let mut task = Task::new().await;
+    task.start().await;
+    let limits = PHASE_ONE_OUTPUT_LIMITS;
+    for index in 0..limits.max_artifacts {
+        for phase in ["start", "result"] {
+            let tool = json!({"toolCallId":index.to_string(),"name":"search","phase":phase});
+            task.reduce(event(AgentEventKind::Tool, json!({"tool":tool}))).await;
+        }
+    }
+    let checkpoint = serde_json::to_vec(&json!({"format_version":1,"value":task.state})).unwrap();
+    assert!(checkpoint.len() <= limits.max_runner_state_bytes as usize);
+}
+
+#[tokio::test]
 async fn tool_units_share_the_artifact_limit_without_silent_truncation() {
     use bcs_dist_projection::OutputProjectionService;
     use bcs_service_api::core::dist_projection::*;

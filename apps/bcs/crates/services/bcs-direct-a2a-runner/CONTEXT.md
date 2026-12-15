@@ -13,6 +13,11 @@ Each Delta requires boolean `append` and `last_chunk` fields after Connector
 decoding. The Runner maps the second flag to `InProgress` or `Completed`
 independently of the edit operation. A completed ID cannot receive further edits.
 Tool start and result share one ID and respectively open and close the unit.
+The Runner checkpoints the tool name and each observed phase as canonical
+digests keyed by the task's tool call ID. Equal records are no-ops across
+subscriptions and holder changes. A changed name or conflicting phase fails
+the task. A result can arrive on its own and closes the unit without a synthetic
+start. A previously unseen start cannot reopen that result.
 Each matching user reply continues the original remote task with the next
 input sequence number. Waiting for input or authorization preserves open units.
 
