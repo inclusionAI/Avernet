@@ -2706,6 +2706,32 @@ class TestGetDeviceConnectionV2:
         assert "ARCA_xyz789" in result["url"]
         assert result["target"] == "ARCA_xyz789@1:20003"
 
+    def test_failed_device_returns_unavailable(self):
+        """FAILED 绑定在 v2 层早退为结构化不可用结果（与 offline 分支同形），
+        不再经由 get_device_connection 的 InvalidDeviceStatusError 上抛。"""
+        record = _make_record(status=DeviceBindingStatus.FAILED.value)
+        repo = MagicMock()
+        repo.get_by_id.return_value = record
+        svc = _make_service(repo=repo)
+        svc.get_device_connection = MagicMock(
+            side_effect=AssertionError("get_device_connection must not be called")
+        )
+
+        result = svc.get_device_connection_v2(
+            user_id="u001", nick_name="User", binding_id=1
+        )
+
+        assert result["available"] is False
+        assert result["url"] == ""
+        assert result["use_proxy"] is False
+        assert result["sandbox_id"] is None
+        assert result["message"] == "cannot get connection for failed device"
+        # 早退路径没有合成的 DeviceConnectionInfo，engine_type/type 置 None
+        assert result["engine_type"] is None
+        assert result["type"] is None
+        # 短路验证：抛错的 get_device_connection 路径未被进入
+        svc.get_device_connection.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # _sync_bot_config_when_device_active

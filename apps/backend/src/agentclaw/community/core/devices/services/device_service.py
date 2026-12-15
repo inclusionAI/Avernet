@@ -2102,6 +2102,7 @@ class DeviceService:
             - engine_type: 引擎类型
         """
         # 1. 获取设备详情，检查 sandbox_id 和 device_provider（单源事实）
+        device_result = None
         try:
             device_result = self.get_device(binding_id=binding_id)
             device_props = getattr(device_result, 'device_props', {}) or {}
@@ -2111,6 +2112,31 @@ class DeviceService:
             logger.warning(f"[get_device_connection_v2] Failed to get device props: {e}")
             sandbox_id = None
             device_provider = None
+
+        # 1.5 FAILED 绑定挡板：在进入 get_device_connection 之前按绑定状态早退，
+        # 返回结构化不可用结果（与下方 offline 分支同形），避免
+        # InvalidDeviceStatusError 一路上抛为 DeviceServiceError（线上错误日志来源）。
+        # 早退时没有合成的 DeviceConnectionInfo，engine_type/type 无从取值，置 None。
+        if (
+            device_result is not None
+            and self._effective_binding_status(device_result) == DeviceBindingStatus.FAILED.value
+        ):
+            logger.info(
+                f"[get_device_connection_v2] Device binding {binding_id} is FAILED; "
+                "returning unavailable result without composing a connection"
+            )
+            return {
+                "url": "",
+                "headers": {},
+                "use_proxy": False,
+                "sandbox_id": None,
+                "target": "",
+                "token": "",
+                "engine_type": None,
+                "type": None,
+                "available": False,
+                "message": "cannot get connection for failed device",
+            }
 
         # 2. 构建 operator 并获取连接信息
         operator = OperatorContext(
