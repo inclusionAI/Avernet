@@ -14,5 +14,8 @@ simulator/scripts/tests/test_bcs_e2e_prepare.py
     "h_61281d7158529e": {
       "author": "bingran.wbr <bingran.wbr@antgroup.com>"
     }
+  },
+  "trace_turns": {
+    "t_8a024703c46378": 117
   }
 }
