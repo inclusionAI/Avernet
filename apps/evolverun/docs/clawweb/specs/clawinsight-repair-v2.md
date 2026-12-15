@@ -48,7 +48,7 @@ V2 独立接单、独立验收。现有诊断仍触发会话自愈，老 Repair 
 
 ### 3.1 接单与调查
 
-ClawWeb 校验调用方、目标 Bot、当前 Owner、运行实例和授权，关联已有处置记录，再启动独立的 AIS Agent。用户反馈人可能与 Owner 不同。服务 Bot 必须定位到故障对应的实例，目标不明确时返回缺少的定位信息。
+ClawWeb 校验目标 Bot、当前 Owner、运行实例和授权，关联已有处置记录，再启动独立的 AIS Agent。用户反馈人可能与 Owner 不同。服务 Bot 必须定位到故障对应的实例，目标不明确时返回缺少的定位信息。
 
 Agent 先从派单中明确用户期望、实际现象和验证方法。上游给出的失败位置、原始回执和诊断可以缩小调查范围。已有证据覆盖同一对象、时间和入口时直接复用，涉及当前状态或写入安全时再核实。单条 ERROR 或上游推测不能单独证明需要修改环境。
 
@@ -102,11 +102,11 @@ ClawWeb 在同一张单内记录原问题、已做处理、验证依据和剩余
 
 ## 附录 A. 内部任务接口
 
-TC 使用已有网关服务身份调用 `POST /api/insight/v1/internal/monitoring/repairs`。无需另行配置应用和回调地址。个人登录态不能创建任务。保留当前 Owner、Bot 授权、运行实例和方案审批检查。
+`POST /api/insight/v1/internal/monitoring/repairs` 与会话自愈创建接口使用相同的内部调用方式。无需单独的服务身份、应用注册或回调地址。保留当前 Owner、Bot 授权、运行实例和方案审批检查。
 
 | 参数 | 要求与用途 |
 | --- | --- |
-| `event_id` | 必填。一次故障使用稳定的事件 ID。同控制面同事件重投返回原任务，内容或服务身份冲突返回 409。已有诊断时沿用其事件 ID |
+| `event_id` | 必填。一次故障使用稳定的事件 ID。同控制面同事件重投返回原任务，请求内容冲突返回 409。已有诊断时沿用其事件 ID |
 | `target.bot_id`、`target.entity_id`、`target.env` | 必填。标识 Bot、当前 Owner 和目标环境。反馈人可以与 Owner 不同，CW 查询引擎 |
 | `target.runtime_identity` | 个人 Bot 省略。服务 Bot 需明确 STAGE。多实例 BaaS 与非 TeClaw Caller 需 CLIENT_ID，Caller 限 online。TeClaw 含 Caller 使用发布绑定。已有 VERSION 时校验现场版本 |
 | `description` | 必填。说明故障及用户希望恢复的结果 |
@@ -115,7 +115,7 @@ TC 使用已有网关服务身份调用 `POST /api/insight/v1/internal/monitorin
 
 同事件的诊断记录复用自愈的运行身份解析和 NAS 路径核验。存在冲突时停止。缺少逻辑会话键时，宿主按 Owner、Bot 和 Trace 或物理会话查找唯一会话。传入会话线索却无法唯一确认时返回 409。没有会话线索的环境任务不能访问会话或发送消息。创建时冻结设备和引擎，执行前重新核实。
 
-受理返回 HTTP 202 和 `{ "task_id": "SR-…", "status": "accepted" }`。同一服务使用 `GET /api/insight/v1/internal/monitoring/repairs/{task_id}` 查询进度、结果和下一步。原诊断回传协议仅用于自愈。平台代码缺陷作为业务转交，结果为 `code_defect`。
+受理返回 HTTP 202 和 `{ "task_id": "SR-…", "status": "accepted" }`。使用 `GET /api/insight/v1/internal/monitoring/repairs/{task_id}` 查询进度、结果和下一步，沿用自愈任务详情的登录与访问权限。原诊断回传协议仅用于自愈。平台代码缺陷作为业务转交，结果为 `code_defect`。
 
 新任务按实际诉求记录 `goals.session` 和 `goals.runtime`，每项包含效果和回执引用。后续阶段不能丢失已声明目标，需逐项核实才能记为整体恢复。确认会话恢复需引用原会话或轨迹读取。确认运行故障恢复需另有成功的运行态检查或日志查询，读取会话历史和写入成功均不能代替运行验效。普通自愈和历史任务沿用原有结果协议。
 
