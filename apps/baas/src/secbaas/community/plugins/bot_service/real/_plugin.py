@@ -235,6 +235,11 @@ class AiohttpBotServicePlugin(BotServicePlugin):
         "no (success|validating) publish found" message, map to NOT_FOUND;
         anything else to PLATFORM_ERROR.
 
+        The backend also reports a missing eval-environment binding
+        (``未找到 bot_id=... 的评测环境绑定``) as a 500 business failure;
+        that is a binding miss like the publish-not-found cases, so it maps
+        to NOT_FOUND instead of PLATFORM_ERROR.
+
         Returns the typed ``data`` on success.
         """
         if not result.success:
@@ -249,6 +254,11 @@ class AiohttpBotServicePlugin(BotServicePlugin):
                 or (
                     error_code == 500
                     and "no validating publish found".lower() in message.lower()
+                )
+                or (
+                    error_code == 500
+                    and "评测环境绑定" in message
+                    and "未找到" in message
                 )
             )
             if is_not_found:

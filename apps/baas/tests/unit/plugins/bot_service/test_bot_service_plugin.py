@@ -812,6 +812,83 @@ class TestAiohttpBotServicePluginGetBinding:
         assert exc_info.value.code == ErrorCode.NOT_FOUND
 
     @pytest.mark.asyncio
+    async def test_get_binding_envelope_eval_binding_missing_maps_not_found(self):
+        """success=false, 500 with missing eval-environment binding message → PaasError(NOT_FOUND).
+
+        The backend reports a bot with no eval-environment binding as a 500
+        business failure (``未找到 bot_id=... 的评测环境绑定``). That is a
+        binding miss, not a platform fault: it must surface as NOT_FOUND so
+        binding resolution can degrade to "binding not found" instead of
+        crashing message delivery with PLATFORM_ERROR.
+        """
+        plugin = AiohttpBotServicePlugin(
+            base_url="https://agentclaw.example.com",
+        )
+
+        api_response = {
+            "success": False,
+            "message": "未找到 bot_id=bot_001 的评测环境绑定",
+            "error_code": 500,
+            "data": None,
+        }
+
+        mock_response = MagicMock()
+        mock_response.status = 200
+        mock_response.json = AsyncMock(return_value=api_response)
+        mock_response.__aenter__ = AsyncMock(return_value=mock_response)
+        mock_response.__aexit__ = AsyncMock(return_value=False)
+
+        mock_session = MagicMock()
+        mock_session.get = MagicMock(return_value=mock_response)
+        mock_session.closed = False
+        mock_session.close = AsyncMock()
+
+        plugin._session = mock_session
+
+        with pytest.raises(PaasError) as exc_info:
+            await plugin.get_binding("bot_001", "owner_001", "eval")
+
+        assert exc_info.value.code == ErrorCode.NOT_FOUND
+        assert "评测环境绑定" in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_get_binding_envelope_other_500_still_maps_platform_error(self):
+        """success=false, unrelated 500 message → still PaasError(PLATFORM_ERROR).
+
+        Guards against the eval-binding heuristic over-matching: only the
+        missing eval-environment binding wording is added to NOT_FOUND; other
+        500 business failures keep the PLATFORM_ERROR classification.
+        """
+        plugin = AiohttpBotServicePlugin(
+            base_url="https://agentclaw.example.com",
+        )
+
+        api_response = {
+            "success": False,
+            "message": "internal upstream failure while querying binding",
+            "error_code": 500,
+            "data": None,
+        }
+
+        mock_response = MagicMock()
+        mock_response.status = 200
+        mock_response.json = AsyncMock(return_value=api_response)
+        mock_response.__aenter__ = AsyncMock(return_value=mock_response)
+        mock_response.__aexit__ = AsyncMock(return_value=False)
+
+        mock_session = MagicMock()
+        mock_session.get = MagicMock(return_value=mock_response)
+        mock_session.closed = False
+        mock_session.close = AsyncMock()
+
+        plugin._session = mock_session
+
+        with pytest.raises(PaasError) as exc_info:
+            await plugin.get_binding("bot_001", "owner_001", "online")
+
+        assert exc_info.value.code == ErrorCode.PLATFORM_ERROR
+
+    @pytest.mark.asyncio
     async def test_get_binding_missing_data_raises_paas_error(self):
         """success=true but data=null → PaasError(PLATFORM_ERROR)."""
         plugin = AiohttpBotServicePlugin(
