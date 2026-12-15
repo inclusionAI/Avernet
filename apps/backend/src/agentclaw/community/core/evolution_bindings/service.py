@@ -1,6 +1,5 @@
 """Resolve immutable plugin versions for an entire Bot configuration before its CAS."""
 
-from dataclasses import asdict
 from typing import Any
 
 from injector import inject
@@ -52,9 +51,9 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
         if len({draft.id for draft in drafts}) != len(drafts):
             raise ValueError("duplicate binding id")
         pins = {
-            draft.id: asdict(
-                self.catalog.resolve_pair(tenant, draft.strategy, draft.evaluator)
-            )
+            draft.id: self.catalog.resolve_pair(
+                tenant, draft.strategy, draft.evaluator
+            ).to_pin_dict()
             for draft in drafts
         }
         bindings = [draft.model_dump(mode="json") for draft in drafts]

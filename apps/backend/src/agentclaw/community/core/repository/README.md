@@ -175,6 +175,8 @@ provides:
   - EvolutionBindingRepository
   - EvolutionReleaseRepositoryProtocol
   - EvolutionReleaseRepository
+  - SqlEvolutionTaskIndexRepository
+  - SqlEvolutionBaselineRepository
   - DefaultSkillAllowlistOpsRepository
   - DefaultSkillAllowlistOpsRepositoryProtocol
   - BotKnowledgePersistenceEffects
