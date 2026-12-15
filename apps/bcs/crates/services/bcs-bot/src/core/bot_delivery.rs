@@ -1,6 +1,17 @@
 use super::*;
 use bcs_a2a_binding_api::delivery::DEDUP_EXTENSION;
-use bcs_service_api::types::{a2a::{A2aBinding, A2aExtensionDeclaration, A2aInterface, A2aUpdateMode, ChatRoute}, a2a_auth::CHAT_GATEWAY};
+use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
+use bcs_service_api::types::{
+    a2a::{A2aBinding, A2aExtensionDeclaration, A2aInterface, A2aUpdateMode, ChatRoute, ConnectorA2aPolicy, ConnectorAuthMode},
+    a2a_auth::{A2aAuthentication, CHAT_GATEWAY, PROVIDER_BEARER, select_authentication},
+};
+
+pub(super) enum Request<'a> {
+    Default,
+    Abort,
+    Chat { route: &'a ChatRoute, run_id: &'a str },
+    Connector(&'a ConnectorA2aPolicy),
+}
 
 fn warn_fallback(run_id: &str, bot_id: &str, reason: &str, transport: &str) {
     warn!(run_id, target_bot_uuid = bot_id, scene = "direct_a2a", reason,
@@ -20,9 +31,27 @@ fn gateway_interface(card: &serde_json::Value, url: &str) -> Option<A2aInterface
 }
 
 impl BotCore {
+    async fn active_plugin_owner(&self, bot_id: &str) -> ServiceResult<BotProviderRecord> {
+        let record = match &self.bot_providers {
+            Some(metadata) => metadata.get_provider_bot(bot_id).await?,
+            None => None,
+        };
+        record.filter(|record| {
+            !record.is_deleted && record.bot_uuid == bot_id && record.connection_mode == BotConnectionMode::Plugin
+                && !record.provider_id.trim().is_empty() && !record.provider_bot_ref.trim().is_empty()
+        }).ok_or_else(|| ServiceError::InvalidOperation {
+            message: format!("Provider route unavailable for Bot '{bot_id}'"), request_id: None,
+        })
+    }
+
     pub(super) async fn resolve_delivery_target_impl(
-        &self, bot_id: &str, for_abort: bool, route: Option<&ChatRoute>, run_id: &str,
+        &self, bot_id: &str, request: Request<'_>,
     ) -> ServiceResult<BotDeliveryTarget> {
+        let (route, run_id, connector) = match request {
+            Request::Chat { route, run_id } => (Some(route), run_id, None),
+            Request::Connector(policy) => (None, "", Some(policy)),
+            Request::Default | Request::Abort => (None, "", None),
+        };
         let bot = self
             .repo
             .try_get_for_delivery(bot_id)
@@ -33,34 +62,7 @@ impl BotCore {
             Some(bindings) => bindings.get_binding_by_bot_uuid(bot_id).await?,
             None => None,
         };
-        let Some(binding) = binding else {
-            // The memory adapter retains affiliation, not a current Provider route.
-            // Only live Plugin metadata can disambiguate an affiliated WS target.
-            // SQL adapters have no local marker and keep the configured projection.
-            if self.repo.local_provider_affiliation(bot_id).await? {
-                let record = match &self.bot_providers {
-                    Some(metadata) => metadata.get_provider_bot(bot_id).await?,
-                    None => None,
-                };
-                if !record.is_some_and(|r| !r.is_deleted && r.connection_mode == bcs_service_api::bot_provider::BotConnectionMode::Plugin) {
-                    return Err(ServiceError::InvalidOperation {
-                        message: format!("Provider route unavailable for Bot '{bot_id}'"),
-                        request_id: None,
-                    });
-                }
-            }
-            if matches!(route, Some(ChatRoute::Gateway { .. })) {
-                if let Some(cards) = &self.a2a_cards {
-                    if cards.get(bot_id).await?.is_some() {
-                        return Err(ServiceError::InvalidOperation {
-                            message: "A2A card has no Provider binding".into(), request_id: None });
-                    }
-                }
-                warn_fallback(run_id, bot_id, "agent_card_missing", "websocket");
-            }
-            return Ok(BotDeliveryTarget::WebSocket { bot_id: bot.bot_uuid });
-        };
-        if binding.disabled {
+        if let Some(binding) = binding.as_ref().filter(|binding| binding.disabled) {
             warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, provider_id = %binding.provider_id, "resolve_delivery_target: provider bot binding disabled");
             return Err(ServiceError::InvalidOperation {
                 message: format!("provider bot '{}' is disabled", bot_id),
@@ -68,16 +70,36 @@ impl BotCore {
             });
         }
 
+        let plugin = binding.is_none();
+        let gateway_card = match (route, &self.a2a_cards) {
+            (Some(ChatRoute::Gateway { .. }), Some(cards)) => cards.get(bot_id).await?,
+            _ => None,
+        };
+        let (provider_id, provider_bot_ref, webhook_url) = if let Some(binding) = binding {
+            (binding.provider_id, binding.provider_bot_ref, binding.webhook_url)
+        } else {
+            if gateway_card.is_none() && connector.is_none() && !matches!(route, Some(ChatRoute::FrozenGateway(_))) {
+                if self.repo.local_provider_affiliation(bot_id).await? {
+                    self.active_plugin_owner(bot_id).await?;
+                }
+                if matches!(route, Some(ChatRoute::Gateway { .. })) {
+                    warn_fallback(run_id, bot_id, "agent_card_missing", "websocket");
+                }
+                return Ok(BotDeliveryTarget::WebSocket { bot_id: bot.bot_uuid });
+            }
+            let record = self.active_plugin_owner(bot_id).await?;
+            (record.provider_id, record.provider_bot_ref, None)
+        };
         let providers = self.provider_repo.as_ref().ok_or_else(|| {
             ServiceError::InternalError("provider repo not configured".to_string())
         })?;
         let provider = providers
-            .get_provider(&binding.provider_id)
+            .get_provider(&provider_id)
             .await?
             .ok_or_else(|| {
-                warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, provider_id = %binding.provider_id, "resolve_delivery_target: provider not found");
+                warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, provider_id = %provider_id, "resolve_delivery_target: provider not found");
                 ServiceError::InvalidOperation {
-                    message: format!("provider '{}' not found", binding.provider_id),
+                    message: format!("provider '{}' not found", provider_id),
                     request_id: None,
                 }
             })?;
@@ -98,11 +120,16 @@ impl BotCore {
         }
 
         let card = match (route, &self.a2a_cards) {
-            (None | Some(ChatRoute::Gateway { .. }), Some(cards)) => cards.get(bot_id).await?,
-            _ => None,
+            (None, Some(cards)) => cards.get(bot_id).await?,
+            _ => gateway_card,
         };
+        if connector.is_some() && card.is_none() {
+            return Err(ServiceError::InvalidOperation {
+                message: "A2A Card unavailable for Connector".into(), request_id: None,
+            });
+        }
         if let Some(card) = &card {
-            if card.provider_id != binding.provider_id || card.provider_bot_ref != binding.provider_bot_ref {
+            if card.bot_uuid != bot_id || card.provider_id != provider_id || card.provider_bot_ref != provider_bot_ref {
                 return Err(ServiceError::InvalidOperation {
                     message: "A2A configuration unavailable or binding changed".into(), request_id: None });
             }
@@ -118,6 +145,10 @@ impl BotCore {
                 });
                 if selected.is_none() {
                     let reason = if card.is_none() { "agent_card_missing" } else { "bcn_http_interface_missing" };
+                    if plugin {
+                        warn_fallback(run_id, bot_id, reason, "websocket");
+                        return Ok(BotDeliveryTarget::WebSocket { bot_id: bot.bot_uuid });
+                    }
                     warn_fallback(run_id, bot_id, reason, "http_provider");
                 }
                 selected
@@ -134,35 +165,40 @@ impl BotCore {
                 return Err(ServiceError::InvalidOperation { message: "chat gateway destination rejected".into(), request_id: None });
             }
             return Ok(BotDeliveryTarget::A2a {
-                bot_id: bot.bot_uuid, provider_id: provider.provider_id, provider_bot_ref: binding.provider_bot_ref,
+                bot_id: bot.bot_uuid, provider_id: provider.provider_id, provider_bot_ref,
                 credential_kind: CHAT_GATEWAY.into(), bearer: RedactedToken::new(""), interface, card_revision,
                 extensions: dedup.then(|| A2aExtensionDeclaration {
                     uri: DEDUP_EXTENSION.into(), required: None, params: serde_json::Value::Null,
                 }).into_iter().collect(),
             });
         }
-        let credential_kind = "downlink_bcs_to_provider";
         let credentials = self.provider_credentials.as_ref().ok_or_else(|| {
             ServiceError::InternalError("provider credential repo not configured".to_string())
         })?;
-        let credential=credentials.get_credential_by_kind(&provider.provider_id,credential_kind).await?;
+        let credential=credentials.get_credential_by_kind(&provider.provider_id,PROVIDER_BEARER).await?;
         if let Some(card) = card.filter(|_| route.is_none()) {
-            let ready=credential.as_ref().is_some_and(|value|!value.disabled && !value.secret_value.trim().is_empty());
-            let auth=bcs_service_api::types::a2a_auth::select_authentication(&card.agent_card,true,ready)
-                .map_err(|message|ServiceError::InvalidOperation {message:message.into(),request_id:None})?;
-            let bearer=match auth {
-                bcs_service_api::types::a2a_auth::A2aAuthentication::Anonymous=>String::new(),
-                bcs_service_api::types::a2a_auth::A2aAuthentication::ProviderBearer=>credential.ok_or_else(||ServiceError::InternalError("validated credential disappeared".into()))?.secret_value,
+            let credential = credential.filter(|value| !value.disabled && !value.secret_value.trim().is_empty()
+                && value.provider_id == provider.provider_id && value.credential_kind == PROVIDER_BEARER);
+            let auth = match connector.map(|policy| policy.auth_mode).unwrap_or_default() {
+                ConnectorAuthMode::AgentCard => select_authentication(&card.agent_card, true, credential.is_some())
+                    .map_err(|message| ServiceError::InvalidOperation { message: message.into(), request_id: None })?,
+                ConnectorAuthMode::ProviderDownlink => A2aAuthentication::ProviderBearer,
             };
-            let extensions=if for_abort {vec![]} else {card.agent_card.pointer("/capabilities/extensions").and_then(serde_json::Value::as_array)
+            let bearer=match auth {
+                A2aAuthentication::Anonymous => String::new(),
+                A2aAuthentication::ProviderBearer => credential.ok_or_else(|| ServiceError::InvalidOperation {
+                    message: "Provider downlink credential unavailable".into(), request_id: None,
+                })?.secret_value,
+            };
+            let extensions=if matches!(request, Request::Abort) {vec![]} else {card.agent_card.pointer("/capabilities/extensions").and_then(serde_json::Value::as_array)
                 .into_iter().flatten().map(|value|serde_json::from_value(value.clone())).collect::<Result<Vec<_>,_>>()?};
             return Ok(BotDeliveryTarget::A2a {bot_id:bot.bot_uuid,provider_id:provider.provider_id,
-                provider_bot_ref:binding.provider_bot_ref,interface:self.select_a2a_route(&card.agent_card)?,
+                provider_bot_ref,interface:self.select_a2a_route(&card.agent_card, connector)?,
                 credential_kind:auth.credential_kind().into(),bearer:RedactedToken::new(bearer),card_revision:card.revision,extensions});
         }
         let credential=credential.filter(|value|!value.disabled).ok_or_else(||ServiceError::InvalidOperation {
             message:"Provider downlink credential unavailable".into(),request_id:None})?;
-        let webhook_url = binding.webhook_url.as_ref().or(downlink.webhook_url.as_ref())
+        let webhook_url = webhook_url.as_ref().or(downlink.webhook_url.as_ref())
             .ok_or_else(|| ServiceError::InvalidOperation {
                 message: "missing_delivery_endpoint: configure a Bot or Provider webhook_url".to_string(),
                 request_id: None,
@@ -170,14 +206,14 @@ impl BotCore {
         info!(
             bot_id = %bot_id,
             provider_id = %provider.provider_id,
-            provider_bot_ref = %binding.provider_bot_ref,
+            provider_bot_ref = %provider_bot_ref,
             protocol_version = %downlink.protocol_version,
             "resolve_delivery_target: resolved http provider target"
         );
         Ok(BotDeliveryTarget::HttpProvider {
             bot_id: bot.bot_uuid,
             provider_id: provider.provider_id,
-            provider_bot_ref: binding.provider_bot_ref,
+            provider_bot_ref,
             webhook_url,
             bcs_to_provider_token: RedactedToken::new(credential.secret_value),
             protocol_version: downlink.protocol_version,
@@ -410,13 +446,14 @@ impl BotCore {
 
         active.into_iter().collect()
     }
-    fn select_a2a_route(&self, card:&serde_json::Value)->ServiceResult<bcs_service_api::types::a2a_bot::A2aInterface> {
+    fn select_a2a_route(&self, card:&serde_json::Value, connector:Option<&ConnectorA2aPolicy>)->ServiceResult<A2aInterface> {
         use bcs_service_api::types::a2a_bot::{select_a2a_interface,A2aBinding};
         let projected = bcs_a2a_binding_api::registry().project(card).map_err(|_|ServiceError::InvalidOperation {
             message:"A2A custom interface is unavailable".into(),request_id:None})?;
         select_a2a_interface(&projected,|binding,url|match binding {
             A2aBinding::Custom=>bcs_a2a_binding_api::registry().fingerprint(url).is_ok(),
             A2aBinding::HttpJson|A2aBinding::JsonRpc=>bcs_service_api::types::a2a_bot::http_interface_address_allowed(url)
+                && connector.is_none_or(|policy| policy.allows_http(url))
                 && self.a2a_url_guard.validate_configured_http_url(url).is_ok(),
             A2aBinding::Grpc=>false,
         }).map_err(|_|ServiceError::InvalidOperation {message:"A2A Card has no interface allowed by current deployment policy".into(),request_id:None})
@@ -426,7 +463,7 @@ impl BotCore {
         if let Some(cards) = &self.a2a_cards {
             for chunk in ids.chunks(256) {
                 result.extend(cards.availability_many(chunk).await?.into_iter().map(|mut state| {
-                    state.ready=state.ready && self.select_a2a_route(&serde_json::json!({"supportedInterfaces":state.interfaces})).is_ok();
+                    state.ready=state.ready && self.select_a2a_route(&serde_json::json!({"supportedInterfaces":state.interfaces}), None).is_ok();
                     (state.bot_uuid.clone(),state)
                 }));
             }

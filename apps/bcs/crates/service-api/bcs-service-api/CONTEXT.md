@@ -1,5 +1,14 @@
 # bcs-service-api Context
 
+## Version 11.1.0 — Connector target resolution
+
+`BotRegistryCoreService::resolve_connector_target` accepts a host-supplied
+`ConnectorA2aPolicy` and defaults to an error. The [Bot core implementation](../../services/bcs-bot/CONTEXT.md#provides)
+supports Plugin ownership without a delivery binding. It excludes the host's
+own Gateway from HTTP interface selection and applies the requested credential
+policy. Existing callers of `resolve_delivery_target` keep their current routing.
+No storage migration is required.
+
 ## Version 11.0.0 — distributed hop timing
 
 The [distributed repository contracts](src/port/repo/distributed/README.md#hop-timing)

@@ -58,14 +58,17 @@ existing resolution. Omitting the section retains automatic Card selection.
 
 For an included recipient, [Bot core](../bcs-bot/src/core/bot_delivery.rs)
 matches `base_url` plus `/a2a/agents/{bot_id}` against the Card. Only a
-missing Card or missing matching interface permits fallback. Once selected,
+missing Card or missing matching interface permits fallback. A Plugin with
+current Provider affiliation can use the gateway without a webhook binding.
+Its fallback is WebSocket. A bound Gateway Bot falls back to its webhook.
+Once selected,
 gateway delivery requires `token_secret` from the host secret port on every
 operation. A failed send or uncertain outcome stays on the A2A path.
 
 [Version 2 queue projections](src/chat_routing.rs) require `chat_route` and
 pin the transport owner. Gateway sends also pin the interface, Card revision
 and any declared deduplication support. Send, callback and cancellation
-recheck the binding and destination without consulting a changed allowlist.
+recheck the transport owner and destination without consulting a changed allowlist.
 Provider callbacks cannot complete a pinned gateway run. Version 1 rows
 retain the previous resolver. Upgrade queue readers before enabling the
 section and drain pinned rows before removing it.
