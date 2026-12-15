@@ -2,7 +2,9 @@
 import { useBotCommandChips } from '@/pages/Workspace/hooks/useBotCommandChips';
 import { useBotCommandResources } from '@/pages/Workspace/hooks/useBotCommandResources';
 import { listActiveFlatResources } from '@/services/workspace/botCapabilitySetService';
+import '@testing-library/jest-dom';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 jest.mock('@/services/workspace/botCapabilitySetService', () => ({ listActiveFlatResources: jest.fn() }));
 
@@ -32,6 +34,30 @@ it('多选去重、移除、发送和切换作用域，保留扩展头和文件�
   rerender('s2');
   act(() => stale(skill));
   expect(composer().header).toBe('KB');
+});
+
+it('命令 chip 用项目 Button/Tooltip 渲染：移除按钮可访问名与名称提示行为不变', async () => {
+  const { result } = renderHook(() => useBotCommandChips('s1'));
+  const onSend = jest.fn();
+  act(() => {
+    result.current.select({ kind: 'skill', id: '__skill__a', name: '代码解释' });
+  });
+  const { rerender } = render(<>{result.current.decorate({ header: 'KB', onSend }).header}</>);
+
+  const remove = screen.getByRole('button', { name: '移除 /skill 代码解释' });
+  // Button 组件仍产出原生 button：type 与可访问名不变，提示改由 Tooltip 承载（无 title 属性）。
+  expect(remove.tagName).toBe('BUTTON');
+  expect(remove).toHaveAttribute('type', 'button');
+  expect(remove).not.toHaveAttribute('title');
+
+  // 名称截断提示仍展示完整名称。
+  await userEvent.setup().hover(screen.getByText('代码解释', { selector: 'span' }));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('代码解释');
+
+  // 移除交互不变。
+  fireEvent.click(remove);
+  rerender(<>{result.current.decorate({ header: 'KB', onSend }).header}</>);
+  expect(screen.queryByRole('button', { name: '移除 /skill 代码解释' })).toBeNull();
 });
 
 it('懒加载、合并 MCP/CLI 请求、缓存过期、隔离作用域并允许失败后重试', async () => {
