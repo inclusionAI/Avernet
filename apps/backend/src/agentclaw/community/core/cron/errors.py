@@ -10,7 +10,7 @@ class CronRelayError(RuntimeError):
 
 
 class CronApiTimeoutError(CronRelayError):
-    """Cron adapter read exceeded the configured request deadline."""
+    """Cron adapter request (read or write) exceeded its request deadline."""
 
     def __init__(self, path: str, timeout: float) -> None:
         super().__init__(

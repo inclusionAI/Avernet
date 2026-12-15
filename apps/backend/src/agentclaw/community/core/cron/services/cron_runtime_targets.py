@@ -50,9 +50,12 @@ SINGLE_INSTANCE_DEVICE_PROVIDERS = {"arca", "local"}
 
 # Cron 查询只等待有限时间；并发数用于限制同步设备请求占用的线程数。
 CRON_READ_TIMEOUT_SECONDS = 10.0
-# 写操作（增删改、启停、手动触发）沿用同一层 deadline：transport 默认超时
-# 是为 autoInitiate 类长任务预留的大预算，用户态的 cron 写转发不应继承它，
-# 否则一次 adapter 无响应会把交互请求悬挂到默认上限。
+# 写操作（增删改、启停、手动触发）与读请求在同一层收敛 deadline：
+# invoke 未显式传 timeout 时没有 transport 级的统一大预算——http 链路按
+# get_http_info 与 HttpxClient 各自的默认值超时（_DEFAULT_TIMEOUT 只用于
+# stream/multipart），且写超时不会被归一为 CronApiTimeoutError。给写请求
+# 单独的有界 deadline，让调用方得到有界、可分类的失败，而不是以通用
+# ERROR/500 暴露的超时行为。
 CRON_WRITE_TIMEOUT_SECONDS = 30.0
 RUNTIME_DEVICE_QUERY_TIMEOUT_SECONDS = 10.0
 RUNTIME_DEVICE_QUERY_CONCURRENCY = 8
@@ -466,8 +469,8 @@ class CronRuntimeTargetMixin:
         """调用 adapter，并为 cron 读写请求设置下游请求超时。"""
         # 列表、详情和 runs 等 GET 使用 cron 读超时；写请求（增删改、启停、
         # 手动触发）使用 cron 写超时。读写超时均以 asyncio.wait_for 兜底并
-        # 归一为 CronApiTimeoutError，避免写请求继承 transport 默认大预算
-        # 长时间悬挂调用方。
+        # 归一为 CronApiTimeoutError，避免写请求落入 adapter http 链路各自的
+        # 默认超时且不带可分类的业务错误。
         timeout = (
             CRON_READ_TIMEOUT_SECONDS
             if method.upper() == "GET"
