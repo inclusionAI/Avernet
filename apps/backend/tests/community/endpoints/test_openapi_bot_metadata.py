@@ -8,6 +8,8 @@ import jwt
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
 )
@@ -67,9 +69,15 @@ def _seed_bot(world) -> None:
             "status": "ACTIVE",
             "active_engine": "openclaw",
             "bot_type": "personal",
-            "call_type": "caller",
         }
     )
+    # BotRepository.insert models the product's initial owner-mode creation
+    # path and deliberately applies the database default. Simulate the later
+    # caller-mode configuration explicitly so this endpoint test observes the
+    # persisted aggregate rather than relying on an ignored creation input.
+    with world.get(DatabasePlugin).orm_session() as session:
+        bot = session.query(BotModel).filter(BotModel.bot_id == _BOT_ID).one()
+        bot.call_type = "caller"
 
 
 def _seed_bot_without_owner_name(world) -> None:
