@@ -43,7 +43,13 @@ export function buildBotSessionCommandItems({
               ? `${error}，请重新打开重试`
               : `暂无已激活的${kind === 'skill' ? '' : ' '}${label}`,
         }],
-        onSelect: ({ id, name }) => select({ kind, id, name }),
+        onSelect: ({ id, name, disabled }) => {
+          if (disabled) {
+            console.debug('[bot-commands] Ignored disabled command', { kind });
+            return;
+          }
+          select({ kind, id, name });
+        },
         format: () => '',
       },
     };

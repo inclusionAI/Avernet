@@ -56,7 +56,7 @@ function isOwnedByCurrentUser(ownerId: string | undefined, currentUserId: string
 }
 
 export const botSkillService = {
-  async listAllActiveSkills(bot: ChatBotView, userId: string): Promise<DomainResult<BotSkillView[]>> {
+  async listCommandSkills(bot: ChatBotView, userId: string): Promise<DomainResult<BotSkillView[]>> {
     const skills = new Map<string, BotSkillView>();
     const pageSize = 100;
     let received = 0;
@@ -65,13 +65,12 @@ export const botSkillService = {
         const { data } = await listBotSkillsByBot(bot.realBotId, {
           user_id: resolveUserId(userId),
           owner_id: bot.ownerId,
-          active: true,
           page,
           page_size: pageSize,
         });
         if (!Array.isArray(data?.items)) throw new Error('技能列表响应不完整');
         for (const skill of data.items) {
-          if (skill.active && skill.skill_id && !skills.has(skill.skill_id)) skills.set(skill.skill_id, toView(skill));
+          if (skill.skill_id && !skills.has(skill.skill_id)) skills.set(skill.skill_id, toView(skill));
         }
         received += data.items.length;
         if (typeof data.total === 'number' && received < data.total && !data.items.length) {
