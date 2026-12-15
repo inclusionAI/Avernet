@@ -494,6 +494,46 @@ async fn terminal_and_question_states_carry_our_state_word() {
 }
 
 #[tokio::test]
+async fn tool_observations_precede_their_task_state_without_becoming_answers() {
+    let extension = bcs_a2a_binding_api::tools::EXTENSION_V2;
+    let record = |phase| json!({"messageId":phase,"role":"ROLE_AGENT","extensions":[extension],
+        "parts":[{"data":{"phase":phase,"toolCallId":"lookup","name":"search"}}]});
+    let mut working = task("TASK_STATE_WORKING");
+    working["status"]["message"] = record("start");
+    let mut completed = task("TASK_STATE_COMPLETED");
+    completed["status"]["message"] = record("result");
+    completed["artifacts"] = json!([{"artifactId":"answer","parts":[{"text":"found"}]}]);
+    for final_frame in [status("TASK_STATE_COMPLETED", Some(record("result"))), json!({"task":completed})] {
+        let (client, agent) = fixture_with(vec![extension.to_owned()]).await;
+        agent.on("SendStreamingMessage", Answer::Sse(vec![json!({"task":working}), final_frame.clone()]));
+        let SendOutcome::Accepted { events: Some(stream), .. } = client.start(&target(), request("r")).await else {
+            panic!("not accepted");
+        };
+        let events = collect(stream).await;
+        assert_eq!(kinds(&events), ["tool", "snapshot", "tool", "final"]);
+        assert_eq!(payload(&events[0])["tool"]["phase"], "start");
+        assert_eq!(payload(&events[2])["tool"]["phase"], "result");
+        assert!(payload(&events[3]).get("message").is_none());
+        assert_eq!(payload(&events[3])["artifacts"], final_frame["task"]["artifacts"]);
+    }
+    let (client, agent) = fixture_with(vec![extension.to_owned()]).await;
+    agent.on("GetTask", Answer::Result(completed.clone()));
+    let QueryOutcome::Found { status: TaskStatus::Completed, tool_observations, snapshot: Payload::Inline(snapshot), .. }
+        = client.query(&target(), RemoteQuery::ByTask(remote())).await else { panic!("not found") };
+    assert_eq!(tool_observations, [Payload::Inline(json!({"tool":record("result")["parts"][0]["data"]}))]);
+    assert_eq!(snapshot, json!({"state":"completed","artifacts":completed["artifacts"]}));
+
+    let (client, agent) = fixture().await;
+    agent.on("SendStreamingMessage", Answer::Sse(vec![status("TASK_STATE_COMPLETED", Some(record("result")))]));
+    let SendOutcome::Accepted { events: Some(stream), .. } = client.start(&target(), request("r")).await else {
+        panic!("not accepted");
+    };
+    let events = collect(stream).await;
+    assert_eq!(kinds(&events), ["final"]);
+    assert_eq!(payload(&events[0]), json!({"state":"completed"}));
+}
+
+#[tokio::test]
 async fn tool_records_need_the_negotiated_extension() {
     let extension = bcs_a2a_binding_api::tools::EXTENSION;
     let record = json!({"messageId": "m-2", "role": "ROLE_AGENT",
@@ -655,7 +695,7 @@ async fn a_task_query_returns_the_state_and_the_payload_it_stands_for() {
     agent.on("GetTask", Answer::Http(503));
 
     let by_task = || RemoteQuery::ByTask(remote());
-    let QueryOutcome::Found { remote: found, status, snapshot: Payload::Inline(snapshot) } = client.query(&target(), by_task()).await else {
+    let QueryOutcome::Found { remote: found, status, snapshot: Payload::Inline(snapshot), .. } = client.query(&target(), by_task()).await else {
         panic!("not found");
     };
     assert_eq!((found, status), (remote(), TaskStatus::Working));

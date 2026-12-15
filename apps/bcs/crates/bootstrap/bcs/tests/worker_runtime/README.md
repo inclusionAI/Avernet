@@ -59,6 +59,9 @@ again. The upstream stream must carry the original append and completion flags,
 one tool start and result, and a completed snapshot-only receipt. The replayed
 answer and tool records produce no additional frames. The final task excludes
 the temporary progress message.
+Two further calls carry a tools v2 result in the completed status update and
+in a `GetTask` response after EOF. Each must complete with exactly one tool
+unit containing the result.
 
 This process uses the production Direct directory, Gateway, Worker runner, and
 Connector with an explicit test-only authorization stub, test registry, memory
