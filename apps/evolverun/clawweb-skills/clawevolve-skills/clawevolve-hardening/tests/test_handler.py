@@ -51,9 +51,21 @@ class HardeningHandlerTest(unittest.TestCase):
             Path(ctx["hardeningDiagnosisFile"]).write_text('"checked"')
             return result
 
-        with patch.object(handler.core_dispatcher, "execute_stage_skill", side_effect=execute), \
+        workers = []
+        thread = handler.threading.Thread
+
+        def track_worker(**kwargs):
+            workers.append(thread(**kwargs))
+            return workers[-1]
+
+        with patch.object(handler.threading, "Thread", side_effect=track_worker), \
+                patch.object(handler.core_dispatcher, "execute_stage_skill", side_effect=execute), \
                 patch.object(handler.runtime, "_http", side_effect=TimeoutError()) as http:
-            self.assertIs(handler._execute(args(), context, 2), result)
+            try:
+                self.assertIs(handler._execute(args(), context, 2), result)
+            finally:
+                for worker in workers:
+                    worker.join()
             self.assertEqual(http.call_count, 2)
             self.assertIn(b'"diagnosis": "checked"', http.call_args.kwargs["body"])
             self.assertIn(b'"attempt": 2', http.call_args.kwargs["body"])

@@ -159,9 +159,22 @@ describe("team-space Skill task permissions", () => {
   });
 
   it("keeps public sharing read-only for nonmembers, including retry and cancel", async () => {
-    await seed(); await repo.updateTaskConfig("EV-TEAM", { ...JSON.parse((await repo.findTask("EV-TEAM"))!.config_json), shared: true });
+    await seed();
+    await repo.createStep({ taskId: "EV-TEAM", stepId: "STEP", stepType: "hardening", stepNo: 1,
+      command: "/clawevolve-hardening --step-id STEP", ext: {
+        hardening_progress: { attempt: 1, diagnosis: "private note", untrusted: "private field" },
+      } });
+    await repo.updateTaskConfig("EV-TEAM", { ...JSON.parse((await repo.findTask("EV-TEAM"))!.config_json), shared: true });
     const response = await request("/tasks/EV-TEAM", "outsider");
-    expect(response.status).toBe(200); expect((await response.json()).canManage).toBe(false);
+    expect(response.status).toBe(200);
+    const shared = await response.json();
+    expect(shared.canManage).toBe(false);
+    expect(shared.steps[0].hardeningProgress).toEqual({ attempt: 1, phase: "executing" });
+    expect(JSON.stringify(shared)).not.toContain("private note");
+    for (const actor of ["member", "owner"]) {
+      const managed = await (await request("/tasks/EV-TEAM", actor)).json();
+      expect(managed.steps[0].hardeningProgress).toEqual({ attempt: 1, phase: "executing", diagnosis: "private note" });
+    }
     for (const path of ["/share", "/skill-decision", "/steps/STEP/retry", "/steps/STEP/cancel",
       "/steps/STEP/interactions/HITL/answer", "/steps/STEP/interactions/LOOP/files/upload-url", "/log-archives"]) {
       expect((await request(`/tasks/EV-TEAM${path}`, "outsider", path === "/share" ? "PATCH" : "POST", {})).status).toBe(403);
