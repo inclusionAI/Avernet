@@ -74,7 +74,7 @@ describe('agentCodingTemplateService', () => {
     );
   });
 
-  it('只按模板能力位判断是否支持服务 Bot，应用 Coding Bot 始终不支持', () => {
+  it('模板按能力位判断，应用 Coding Bot 原生支持服务 Bot', () => {
     const template = (capabilities?: Record<string, unknown>) => ({
       key: 'architect',
       versionId: '2600004',
@@ -92,7 +92,10 @@ describe('agentCodingTemplateService', () => {
     expect(supportsServiceBot(template({ upgrade_service_bot: false }))).toBe(false);
     expect(supportsServiceBot(template({ upgrade_service_bot: 'true' }))).toBe(false);
     expect(supportsServiceBot({ ...template({ upgrade_service_bot: true }), templateType: 'applicationCoding' })).toBe(
-      false,
+      true,
+    );
+    expect(supportsServiceBot({ ...template({ upgrade_service_bot: false }), templateType: 'applicationCoding' })).toBe(
+      true,
     );
   });
 

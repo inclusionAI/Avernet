@@ -145,6 +145,16 @@ describe('botMapper', () => {
     expect(result.item.runtime.bcnEnabled).toBe(true);
   });
 
+  test('应用 Coding Bot 原生开放 BCN 群协作', () => {
+    const result = mapBotDto({
+      bot_id: 'app-coding-bcn',
+      engine_type: 'claude_code',
+      template_type: 'applicationCoding',
+    });
+
+    expect(result.item.runtime.bcnEnabled).toBe(true);
+  });
+
   test('Coding Bot 未声明或明确关闭 BCN 时不开放协作能力', () => {
     const missing = mapBotDto({
       bot_id: 'coding-bcn-missing',
@@ -203,7 +213,7 @@ describe('botMapper', () => {
   });
 
   test.each([
-    ['应用 Coding Bot 不允许服务化', { template_type: 'applicationCoding', engine: 'claude_code' }, false],
+    ['应用 Coding Bot 原生允许服务化', { template_type: 'applicationCoding', engine: 'claude_code' }, true],
     [
       '模板能力开启时允许服务化',
       {

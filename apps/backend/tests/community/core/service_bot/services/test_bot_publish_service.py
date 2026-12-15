@@ -1551,8 +1551,8 @@ class TestUpgradeBotToService:
                 owner_id="user_001",
             )
 
-    def test_upgrade_bot_to_service_aicoding_not_supported(self):
-        """aicoding 类型 Bot 不支持升级，抛出 BotTypeNotSupportedError。"""
+    def test_upgrade_bot_to_service_aicoding_without_capability_not_supported(self):
+        """AICoding 运行时模板未声明服务化能力时拒绝，抛出 BotTypeNotSupportedError。"""
         mock_repo = Mock()
         mock_bot_repo = Mock()
 
@@ -1575,6 +1575,123 @@ class TestUpgradeBotToService:
                 bot_id="bot_001",
                 owner_id="user_001",
             )
+
+    def test_upgrade_bot_to_service_application_coding_native(self):
+        """应用 Coding Bot 原生支持升级为服务 Bot。"""
+        mock_repo = Mock()
+        mock_bot_repo = Mock()
+        mock_bot_service = Mock()
+        mock_bot_service.is_teclaw_bot.return_value = True
+        mock_bcn_service = Mock()
+        mock_bcn_service.switch_bot.return_value = {
+            "bot_id": "bot_001:user_001",
+            "provider_id": "prv_test",
+            "token": "test_token",
+            "websocket_kicked": True,
+            "idempotent_replay": False,
+        }
+
+        mock_bot = {
+            "id": 100,
+            "bot_id": "bot_001",
+            "bot_name": "App Bot",
+            "bot_type": "personal",
+            "active_engine": "aicoding",
+            "template_type": "applicationCoding",
+            "template_config": {"devflow_workflow": "x"},
+            "owner_id": "user_001",
+        }
+        mock_bot_repo.get_by_id_and_owner.return_value = mock_bot
+        mock_bot_repo.update_by_owner.return_value = {**mock_bot, "bot_type": "service"}
+        mock_repo.get_by_publish_bot_id.return_value = None
+        mock_repo.insert.return_value = _create_mock_record(record_id=2, status=PublishStatus.DRAFT)
+        mock_repo.get_by_publish_bot_id_and_version.return_value = None
+
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            bot_repo=mock_bot_repo,
+            bot_service=mock_bot_service,
+            bcn_service=mock_bcn_service,
+        )
+
+        result = service.upgrade_bot_to_service(bot_id="bot_001", owner_id="user_001")
+
+        assert result["bot"]["bot_type"] == "service"
+        mock_bcn_service.switch_bot.assert_called_once()
+        mock_repo.insert.assert_called_once()
+
+    def test_upgrade_bot_to_service_aicoding_declared_capability_allowed(self):
+        """AICoding 运行时其它模板显式声明 upgrade_service_bot 后可升级。"""
+        mock_repo = Mock()
+        mock_bot_repo = Mock()
+        mock_bot_service = Mock()
+        mock_bot_service.is_teclaw_bot.return_value = True
+        mock_bcn_service = Mock()
+        mock_bcn_service.switch_bot.return_value = {
+            "bot_id": "bot_001:user_001",
+            "provider_id": "prv_test",
+            "token": "test_token",
+            "websocket_kicked": True,
+            "idempotent_replay": False,
+        }
+
+        mock_bot = {
+            "id": 100,
+            "bot_id": "bot_001",
+            "bot_name": "Coding Bot",
+            "bot_type": "personal",
+            "active_engine": "aicoding",
+            "template_type": "generalCC",
+            "template_config": {"capabilities": {"upgrade_service_bot": True}},
+            "owner_id": "user_001",
+        }
+        mock_bot_repo.get_by_id_and_owner.return_value = mock_bot
+        mock_bot_repo.update_by_owner.return_value = {**mock_bot, "bot_type": "service"}
+        mock_repo.get_by_publish_bot_id.return_value = None
+        mock_repo.insert.return_value = _create_mock_record(record_id=3, status=PublishStatus.DRAFT)
+        mock_repo.get_by_publish_bot_id_and_version.return_value = None
+
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            bot_repo=mock_bot_repo,
+            bot_service=mock_bot_service,
+            bcn_service=mock_bcn_service,
+        )
+
+        result = service.upgrade_bot_to_service(bot_id="bot_001", owner_id="user_001")
+
+        assert result["bot"]["bot_type"] == "service"
+        mock_repo.insert.assert_called_once()
+
+    def test_upgrade_bot_to_service_aicoding_template_without_capability_refused(self):
+        """AICoding 运行时的非原生模板未声明能力时拒绝，且无副作用。"""
+        mock_repo = Mock()
+        mock_bot_repo = Mock()
+        mock_bot_service = Mock()
+        mock_bcn_service = Mock()
+
+        mock_bot = {
+            "id": 100,
+            "bot_id": "bot_001",
+            "bot_type": "personal",
+            "active_engine": "aicoding",
+            "template_type": "generalCC",
+            "template_config": {"capabilities": {}},
+            "owner_id": "user_001",
+        }
+        mock_bot_repo.get_by_id_and_owner.return_value = mock_bot
+
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            bot_repo=mock_bot_repo,
+            bot_service=mock_bot_service,
+            bcn_service=mock_bcn_service,
+        )
+
+        with pytest.raises(BotTypeNotSupportedError, match="upgrade_service_bot capability"):
+            service.upgrade_bot_to_service(bot_id="bot_001", owner_id="user_001")
+        mock_bcn_service.switch_bot.assert_not_called()
+        mock_bot_repo.update_by_owner.assert_not_called()
 
     def test_upgrade_bot_to_service_default_bot_type(self):
         """bot_type 未设置（默认 personal）时可以正常升级。"""

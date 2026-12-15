@@ -7,11 +7,10 @@ BaaS call (service-shaped container, BCN registration, draft publish record)
 with no follow-up upgrade. The retired translation (personal create + seam
 upgrade) raced the BaaS bot provisioning and left half-converted bots.
 
-Hand-written ``applicationCoding`` engine properties keep the personal-only
-shape: their workspace-hosting support (allocation + soft-delete rollback)
-was only ever built for the personal form (#1403 first phase), so the
-combination gate answers 409 for ``service`` there instead of silently
-half-supporting it.
+Hand-written ``applicationCoding`` engine properties now build the service
+shape natively too: they reuse the same workspace-hosting provisioning
+(allocation + soft-delete rollback) as factory snapshots, so the combination
+gate admits ``service`` for both input forms.
 """
 
 from __future__ import annotations
@@ -34,7 +33,6 @@ from agentclaw.community.core.bot_management.create_flow import (
 )
 from agentclaw.community.core.bot_management.errors import (
     BotCreationRetainedError,
-    BotCombinationUnsupportedError,
 )
 from agentclaw.community.core.bot_management.services.bot_service import BotServiceError
 from agentclaw.community.plugin_api.auth_relationship import AuthRelationshipError
@@ -202,22 +200,27 @@ def test_coding_service_create_pending_does_not_create():
     bot_service.create_bot.assert_not_called()
 
 
-# ----- hand-written applicationCoding keeps the personal-only shape ---------
+# ----- hand-written applicationCoding builds the service shape too ---------
 
 
-def test_legacy_application_coding_service_create_refused():
-    with pytest.raises(BotCombinationUnsupportedError):
-        create_bot_with_authorization(
-            user_id="85020",
-            nick_name="Alice",
-            bot_id=_BOT_ID,
-            spec=_legacy_application_coding_spec(bot_type="service"),
-            context=_cloud_context(),
-            bot_service=_bot_service(),
-            passport_plugin=_passport(),
-            auth_rel_plugin=MagicMock(),
-            skill_set_factory=_skill_set_factory(),
-        )
+def test_legacy_application_coding_service_create_native():
+    bot_service = _bot_service()
+
+    outcome = create_bot_with_authorization(
+        user_id="85020",
+        nick_name="Alice",
+        bot_id=_BOT_ID,
+        spec=_legacy_application_coding_spec(bot_type="service"),
+        context=_cloud_context(),
+        bot_service=bot_service,
+        passport_plugin=_passport(),
+        auth_rel_plugin=MagicMock(),
+        skill_set_factory=_skill_set_factory(),
+    )
+
+    assert isinstance(outcome, Created)
+    assert bot_service.create_bot.call_args.kwargs["bot_type"] == "service"
+    assert outcome.bot["bot_type"] == "service"
 
 
 def test_legacy_application_coding_personal_create_unchanged():
@@ -308,18 +311,23 @@ def test_issued_relationship_failure_returns_retained_bot_retry_handle():
     bot_service.get_bot.assert_not_called()
 
 
-def test_coding_service_create_completion_refused_for_legacy():
-    with pytest.raises(BotCombinationUnsupportedError):
-        complete_bot_authorization(
-            user_id="85020",
-            nick_name="Alice",
-            bot_id=_BOT_ID,
-            spec=_legacy_application_coding_spec(bot_type="service"),
-            context=_cloud_context(),
-            bot_service=_bot_service(),
-            passport_plugin=_passport(),
-            auth_rel_plugin=MagicMock(),
-        )
+def test_coding_service_create_completion_native_for_legacy():
+    bot_service = _bot_service()
+
+    result = complete_bot_authorization(
+        user_id="85020",
+        nick_name="Alice",
+        bot_id=_BOT_ID,
+        spec=_legacy_application_coding_spec(bot_type="service"),
+        context=_cloud_context(),
+        bot_service=bot_service,
+        passport_plugin=_passport(),
+        auth_rel_plugin=MagicMock(),
+    )
+
+    assert result.status == AuthStatus.ISSUED
+    assert bot_service.create_bot.call_args.kwargs["bot_type"] == "service"
+    assert result.bot["bot_type"] == "service"
 
 
 def test_pending_completion_does_not_create():

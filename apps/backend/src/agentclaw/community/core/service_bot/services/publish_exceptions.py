@@ -40,7 +40,7 @@ class BotAlreadyServiceTypeError(BotPublishServiceError):
 
 
 class BotTypeNotSupportedError(BotPublishServiceError):
-    """Bot 类型不支持升级错误（如 aicoding 类型）。"""
+    """Bot 类型不支持升级错误（如编码模板未声明服务化能力）。"""
 
 
 class UpgradeDraftRestartError(BotPublishServiceError):

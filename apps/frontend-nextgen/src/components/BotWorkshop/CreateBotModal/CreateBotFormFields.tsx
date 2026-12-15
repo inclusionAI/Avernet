@@ -64,14 +64,15 @@ export function CreateBotFormFields({
   const isAgentCoding = values.engine === 'aicoding';
   const isApplicationCoding = values.agentCoding?.kind === 'applicationCoding';
   const templateSupportsService = supportsServiceBot(values.agentCoding?.template as AgentCodingTemplate | undefined);
-  const agentCodingServiceDisabled = isApplicationCoding || !templateSupportsService;
+  // 应用 Coding Bot 原生支持服务化；模板工厂模板继续按能力位判定。
+  const agentCodingServiceDisabled = !isApplicationCoding && !templateSupportsService;
   const serviceDisabled = isLocal || values.engine === 'hermes' || (isAgentCoding && agentCodingServiceDisabled);
   const nameHasInvalidCharacter = botNameHasInvalidCharacter(values.name);
   const serviceHint = isLocal
     ? '本地 Bot 暂不支持'
     : values.engine === 'hermes'
     ? 'Hermes 暂不支持'
-    : isApplicationCoding || (isAgentCoding && !templateSupportsService)
+    : isAgentCoding && agentCodingServiceDisabled
     ? '当前模板未开启服务 Bot 能力'
     : '开启后不可变更';
 
@@ -81,7 +82,16 @@ export function CreateBotFormFields({
       ...current,
       engine,
       agentCoding: engine === 'aicoding' ? current.agentCoding : undefined,
-      serviceMode: ['hermes', 'aicoding'].includes(engine) ? 'non-service' : current.serviceMode,
+      serviceMode:
+        engine === 'hermes' ||
+        (engine === 'aicoding' &&
+          !(
+            current.agentCoding?.kind === 'applicationCoding' ||
+            (current.agentCoding?.kind === 'template' &&
+              supportsServiceBot(current.agentCoding.template as AgentCodingTemplate))
+          ))
+          ? 'non-service'
+          : current.serviceMode,
     }));
   };
 
@@ -100,7 +110,8 @@ export function CreateBotFormFields({
               ...current,
               agentCoding,
               serviceMode:
-                agentCoding?.kind === 'template' && supportsServiceBot(agentCoding.template as AgentCodingTemplate)
+                agentCoding?.kind === 'applicationCoding' ||
+                (agentCoding?.kind === 'template' && supportsServiceBot(agentCoding.template as AgentCodingTemplate))
                   ? current.serviceMode
                   : 'non-service',
             }));
