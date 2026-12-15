@@ -859,6 +859,10 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
             operator=actor_id,
             gate_key=gate_key,
         )
+        # The gate may have outlived the previous poll's 24h deadline. Re-arm a
+        # fresh durable observer so this approved batch is driven to the next
+        # gate (or to SUCCESS after the final batch) without a client.
+        self._flow_service.rearm_progress_poll(publication_id)
         return self._operation(record, action="approve_publish", result=result)
 
     def restart(

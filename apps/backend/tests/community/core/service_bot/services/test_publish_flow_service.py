@@ -1065,6 +1065,20 @@ async def test_execute_rollback_enqueues_progress_poll_for_target():
     baas_service.approve_publish.assert_not_called()
 
 
+def test_rearm_progress_poll_enqueues_a_fresh_24h_observer():
+    # A manual-mode gate may outlive the previous poll's 24h deadline; approving
+    # must re-arm a full observation window so the record still auto-closes.
+    tq = Mock()
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), Mock(), task_queue_service=tq)
+
+    svc.rearm_progress_poll(42)
+
+    tq.enqueue.assert_called_once()
+    assert tq.enqueue.call_args.args[0] == PROGRESS_POLL_TASK
+    assert tq.enqueue.call_args.args[1] == {"publish_id": 42}
+    assert tq.enqueue.call_args.kwargs["deadline_seconds"] == 86400
+
+
 def test_handle_sync_failure_clears_retry_flag_and_stores_source_status_value():
     publish_service = Mock()
     build_service = Mock()

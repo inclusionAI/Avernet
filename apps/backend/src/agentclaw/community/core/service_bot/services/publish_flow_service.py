@@ -108,6 +108,7 @@ from agentclaw.community.core.service_bot.services.publish_flow.operation_runner
 from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
     enqueue_destroy,
     enqueue_online_release,
+    enqueue_progress_poll,
     enqueue_verify_flow,
 )
 from agentclaw.community.core.task_queue.services.task_queue_service import (
@@ -763,6 +764,22 @@ class PublishFlowService(
             existing_binding_id=online_binding_id,
             fallback=self._execute_first_release,
         )
+
+    def rearm_progress_poll(self, publish_id: int) -> None:
+        """(Re)arm the durable progress poll after a manual batch approval.
+
+        The progress-poll task carries a 24h give-up deadline. A manual-mode
+        gate may legitimately stay in APPROVING longer than that, after which
+        the poll row is retired TIMED_OUT. Approving at that point moves BaaS on
+        but leaves nobody observing it, so the publication would never reach
+        SUCCESS. Enqueueing a fresh poll on every successful approval gives the
+        approved batch a full 24h observation window.
+
+        A still-live poll is harmless: the handler is status-guarded and resumes
+        from the record's current status, so concurrent observers converge on
+        the same record transition.
+        """
+        enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
 
     def enqueue_offline_destroy(self, publish_id: int, stage, operator: str) -> None:
         """Enqueue the durable destroy task for an offline (#197) — replaces the
