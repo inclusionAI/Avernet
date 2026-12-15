@@ -27,7 +27,8 @@ a handler that reschedules itself until done, bounded by a wall-clock deadline.
 `enqueue` deduplicates; it does not renew. `TaskQueueService.retime_pending_timer` changes an existing,
 future, never-claimed timer in the current `(env, app, task_type)` only. Positive delay extends `run_at`;
 zero makes it due now. The DB clock and a conditional update of the validated row ID arbitrate against claim
-and explicit release. `deadline_at` never shrinks. A miss returns false, never inserts a replacement.
+and explicit release. An expedite can override selected top-level payload fields in the same update;
+renewal leaves the payload untouched. `deadline_at` never shrinks. A miss returns false, never inserts a replacement.
 With a caller-owned ORM session, success is durable only after the caller commits.
 
 ## Durable batch progress

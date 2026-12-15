@@ -527,16 +527,15 @@ class TaskQueueRepository(
 
     def retime_pending_timer(
         self, *, task_type: str, idempotency_key: str, env: str, app: str, delay_seconds: int,
-        deadline_seconds: int, matches: Callable[[TaskRecord], bool], session: Session | None = None,
+        deadline_seconds: int, matches: Callable[[TaskRecord], bool],
+        session: Session | None = None, expedite_payload_updates: dict[str, object] | None = None,
     ) -> bool:
-        if delay_seconds < 0 or deadline_seconds <= delay_seconds:
-            raise ValueError("timer deadline must outlast its non-negative delay")
         _validate_idempotency_key(idempotency_key)
         _validate_keyed_task_type(task_type)
         return retime_pending_timer(
             self.Model, self._db.orm_session, self._now_plus, session=session, env=env, app=app,
             task_type=task_type, idempotency_key=idempotency_key, delay_seconds=delay_seconds,
-            deadline_seconds=deadline_seconds, matches=matches,
+            deadline_seconds=deadline_seconds, matches=matches, expedite_payload_updates=expedite_payload_updates,
         )
 
     def enqueue(

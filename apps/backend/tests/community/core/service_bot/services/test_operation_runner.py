@@ -74,7 +74,7 @@ class FakeBaas:
 
 
 @pytest.fixture
-def ledger():
+def database():
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -83,7 +83,12 @@ def ledger():
     from agentclaw.community.core.base import Base
 
     Base.metadata.create_all(engine)
-    return PublishOperationRepository(InMemorySqliteDB(engine))
+    return InMemorySqliteDB(engine)
+
+
+@pytest.fixture
+def ledger(database):
+    return PublishOperationRepository(database)
 
 
 @pytest.fixture
@@ -167,6 +172,55 @@ def test_eval_teardown_does_not_complete_on_transport_failure(ledger, baas):
         run(flow.execute_eval_teardown(publish_id=17, bot_uuid='b'))
     op = ledger.get_latest_by_kind(17, PublishOperationKind.EVAL_TEARDOWN.value, PublishStage.EVAL.value)
     assert op.state == PublishOperationState.PENDING.value
+
+
+@pytest.mark.parametrize("zone", ["default", ""])  # includes pre-zone timers
+@pytest.mark.parametrize("ttl_already_due", [False, True])
+def test_eval_destroy_uses_operator_of_winning_teardown(database, ledger, baas, zone, ttl_already_due):
+    from sqlalchemy import func
+
+    from agentclaw.community.core.repository.implementations.platform.task_queue import TaskQueueRepository
+    from agentclaw.community.core.service_bot.services.publish_flow import tasks
+    from agentclaw.community.core.service_bot.services.publish_flow.eval_publish_mixin import EvalPublishMixin
+    from agentclaw.community.core.task_queue.repository.models import TaskQueueModel
+    from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
+    from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
+    from agentclaw.community.core.task_queue.services.wakeup import WorkerWakeup
+    from agentclaw.community.core.task_queue.types import Complete, TaskStatus
+    from agentclaw.community.di.config import TaskQueueConfig
+    from agentclaw.community.plugins.local.tracer import NoopTracer
+    from agentclaw.community.utils.env_utils import get_current_env
+
+    config = TaskQueueConfig()
+    repo = TaskQueueRepository(database)
+    queue = TaskQueueService(repo, HandlerRegistry(), WorkerWakeup(), config, NoopTracer())
+    flow = EvalPublishMixin()
+    flow._task_queue_service = queue
+    flow._operation_runner = _runner(ledger, baas)
+    flow._baas_service = baas
+    baas.get_bot = Mock(return_value={"bot_uuid": "b"})
+    baas.destroy_bot = Mock(return_value={"publish_id": 1001})
+
+    scope = dict(env=get_current_env(), app=config.app)
+    tasks.enqueue_eval_teardown(
+        queue, publish_id=17, bot_uuid="b", operator="creator", delay_seconds=3600, default_tag=zone,
+    )
+    [timer] = repo.list_by_status(status=TaskStatus.PENDING, **scope)
+    if ttl_already_due:
+        with database.orm_session() as db:
+            db.query(TaskQueueModel).filter_by(id=timer.id).update({TaskQueueModel.run_at: func.now()})
+
+    flow.eval_teardown("b", publish_id=17, operator="releaser")
+    flow.eval_teardown("b", publish_id=17, operator="late-duplicate")
+    [claimed] = repo.claim_batch(worker_id="worker", limit=10, lease_seconds=60, **scope)
+    assert claimed.id == timer.id
+    handler = tasks.PublishEvalTeardownHandler(flow=flow, task_queue_service=queue)
+    assert isinstance(handler.handle(claimed.payload), Complete)
+
+    expected = "creator" if ttl_already_due else "releaser"
+    [op] = ledger.list_by_publish_id(17)
+    baas.destroy_bot.assert_called_once_with(bot_uuid="b", operator=expected, request_id=op.request_id)
+    assert claimed.payload == {**timer.payload, "operator": expected}
 
 
 @pytest.mark.parametrize("publish_id", [42, 0])

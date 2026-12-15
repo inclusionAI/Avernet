@@ -398,7 +398,10 @@ persisted **before** the BaaS call; the returned workflow id is persisted after.
 in-flight teardown only for the same `publish_id` **and** target `bot_uuid`.
 Two targets get separate destroy workflows even when both calls omit the
 publication ID (`0`). Attempt numbers still come from the existing shared
-`(publish_id, operation_kind, stage)` sequence.
+`(publish_id, operation_kind, stage)` sequence. If an explicit release brings a
+pending TTL timer forward, that same task sends the release operator to BaaS.
+Renewal leaves the original operator intact; once the timer is due or claimed,
+a later release cannot change its attribution.
 
 **Adopt-by-query.** For mutations on an *existing* bot, a crash after the BaaS
 call but before the id is recorded is resolved on resume by listing the bot's

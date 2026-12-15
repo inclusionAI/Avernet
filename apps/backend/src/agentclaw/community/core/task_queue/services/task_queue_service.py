@@ -195,12 +195,14 @@ class TaskQueueService:
     def retime_pending_timer(
         self, task_type: str, *, idempotency_key: str, matches: Callable[[TaskRecord], bool],
         delay_seconds: int, deadline_seconds: int, session: Session | None = None,
+        expedite_payload_updates: dict[str, object] | None = None,
     ) -> bool:
         """Update only the specified original timer, scoped like enqueue and claim."""
         return self._repo.retime_pending_timer(
             task_type=task_type, idempotency_key=idempotency_key, matches=matches, session=session,
             env=get_current_env(), app=self._config.app,
             delay_seconds=delay_seconds, deadline_seconds=deadline_seconds,
+            expedite_payload_updates=expedite_payload_updates,
         )
 
     def find_by_idempotency_key(

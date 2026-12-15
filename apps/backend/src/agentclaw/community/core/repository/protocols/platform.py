@@ -46,11 +46,13 @@ class TaskQueueRepositoryProtocol(Protocol):
     def retime_pending_timer(
         self, *, task_type: str, idempotency_key: str, env: str, app: str,
         delay_seconds: int, deadline_seconds: int, matches: Callable[[TaskRecord], bool],
-        session: Session | None = None,
+        session: Session | None = None, expedite_payload_updates: dict[str, object] | None = None,
     ) -> bool:
         """Move a scoped, unclaimed future timer in place. Zero makes it due now;
         positive delays only extend it. Check immutable identity with `matches` and pin
-        its id in the UPDATE. Join `session` if provided; never commit it."""
+        its id in the UPDATE. On zero delay, `expedite_payload_updates` optionally
+        overrides top-level payload fields in the same write. A miss changes nothing.
+        Join `session` if provided; never commit it."""
         ...
 
     @abstractmethod

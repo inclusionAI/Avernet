@@ -275,7 +275,7 @@ def _eval_teardown_deadline(delay_seconds: int) -> int:
 
 def _retime_eval_teardown(
     queue: TaskQueueService, publish_id: int, bot_uuid: str, delay_seconds: int,
-    matches: Callable[[TaskRecord], bool], *, session: Session | None = None,
+    matches: Callable[[TaskRecord], bool], *, operator: str | None = None, session: Session | None = None,
 ) -> bool:
     def same_target(row: TaskRecord) -> bool:
         identity = row.payload.get("publish_id"), row.payload.get("bot_uuid")
@@ -284,13 +284,18 @@ def _retime_eval_teardown(
     return queue.retime_pending_timer(
         EVAL_TEARDOWN_TASK, idempotency_key=_eval_teardown_idempotency_key(publish_id, bot_uuid),
         matches=same_target, delay_seconds=delay_seconds,
+        expedite_payload_updates={"operator": operator} if operator is not None else None,
         deadline_seconds=_eval_teardown_deadline(delay_seconds), session=session,
     )
 
 
-def expedite_eval_teardown(queue: TaskQueueService, *, publish_id: int, bot_uuid: str, task_id: int) -> bool:
-    """Make this exact timer due; never create another task if a worker already won."""
-    return _retime_eval_teardown(queue, publish_id, bot_uuid, 0, lambda row: row.id == task_id)
+def expedite_eval_teardown(
+    queue: TaskQueueService, *, publish_id: int, bot_uuid: str, task_id: int, operator: str | None = None,
+) -> bool:
+    """Make this exact timer due; without an explicit operator, keep its attribution."""
+    return _retime_eval_teardown(
+        queue, publish_id, bot_uuid, 0, lambda row: row.id == task_id, operator=operator,
+    )
 
 
 def postpone_eval_teardown(
@@ -341,7 +346,8 @@ def enqueue_eval_teardown(
         zone = result.record.payload.get(_EVAL_ENV_ZONE_KEY, default_tag)
         if zone in ("", "default"):
             expedite_eval_teardown(
-                task_queue_service, publish_id=publish_id, bot_uuid=bot_uuid, task_id=result.record.id,
+                task_queue_service, publish_id=publish_id, bot_uuid=bot_uuid,
+                task_id=result.record.id, operator=operator,
             )
 
 
