@@ -373,8 +373,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     verifyRecoveryExecution(task, executionId, ticket, this.executions, control);
     return task;
   }
-  async bootstrap(task: RecoveryStoredTask) {
-    const context = recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.deps);
+  async bootstrap(task: RecoveryStoredTask, assessmentHint = false) {
+    const context = recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.deps, assessmentHint);
     return task.request.ticket ? { ...context, ...await relatedRecovery(task, this.deps.tasks) } : context;
   }
   async heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string) {

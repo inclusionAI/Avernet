@@ -1,5 +1,6 @@
 import { BotEngineOperations, type BotSessionTrajectoryReader } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import type { AgentExecutionService } from "../common/agent-execution.js";
+import { redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
 import { supportsBcsLookup } from "./bcs-session.js";
 import { recoveryActionOperations } from "./action-scope.js";
 import { bootstrapEvidence, reviewCoverage } from "./bootstrap-evidence.js";
@@ -11,10 +12,13 @@ import { RECOVERY_NO_RECOVERY_REASONS, RECOVERY_SELF_RECOVERY_TIMINGS, type Reco
 import type { RecoveryRequest } from "./contracts.js";
 import type { RecoveryTimelineEvent } from "./task-contracts.js";
 
-/** Model input only. The original diagnosis remains in Task storage and user-facing audit. */
-export function bootstrapRequest(request: RecoveryRequest) {
-  const { diagnosis: _diagnosis, ...location } = request;
-  return location;
+/** Only assessment receives the unverified lead. Keep timeline copies and later phases locator-only. */
+export function bootstrapRequest(request: RecoveryRequest, includeDiagnosis = false) {
+  const { diagnosis, ...location } = request;
+  if (!includeDiagnosis || request.ticket || !diagnosis) return location;
+  // Upstream also supplies partially masked addresses. Remove the whole address before general redaction.
+  const hint = diagnosis.replace(/(?<![A-Z0-9._%+*-])[A-Z0-9._%+*-]+@[A-Z0-9.*-]+\.[A-Z]{2,}\b/gi, "[REDACTED_EMAIL]");
+  return { ...location, diagnosis: redactPersistableText(hint) };
 }
 
 export function bootstrapCreatedEvent(event: RecoveryTimelineEvent, request: RecoveryRequest): RecoveryTimelineEvent {
@@ -27,7 +31,8 @@ export function bootstrapCreatedEvent(event: RecoveryTimelineEvent, request: Rec
 
 /** One bounded, credential-free projection for the worker and its tools. */
 export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExecutionService, deliveryKey: string,
-  deps: { bcsSessionLookup?: unknown; logs?: unknown; trajectory?: BotSessionTrajectoryReader; nasRoots?: readonly string[] }) {
+  deps: { bcsSessionLookup?: unknown; logs?: unknown; trajectory?: BotSessionTrajectoryReader; nasRoots?: readonly string[] },
+  assessmentHint = false) {
   const { execution: rawExecution, aisExecution: _ais, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, effectWait: _effectWait, effectResumeSlot: _effectSlot, sessionReadCoverage, noRecoveryReadFacts: _reasonFacts, trajectoryIndexReads, ...business } = task;
   const recheck = rawExecution?.effectRecheck;
   const hasSession = !task.request.ticket || !!task.request.session_key;
@@ -38,7 +43,7 @@ export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExe
   // Keep the latest send fact available even after many observation reads, within the existing bound.
   if (latestMessage && !timeline.includes(latestMessage)) timeline.splice(0, 1, latestMessage);
   const engine = task.runtimeTarget?.target.activeEngine ?? { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw";
-  return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey, task: { ...business, request: bootstrapRequest(business.request), execution,
+  return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey, task: { ...business, request: bootstrapRequest(business.request, assessmentHint && task.phase === "assess" && !recheck), execution,
       ...(recheck ? { status: "running", phase: recheck.phase, observationDeadlineAt: null, requiresFreshObservation: false,
         ownerRequest: undefined, cronWait: undefined } : {}),
       ...(task.phase === "assess" ? { reviewCoverage: reviewCoverage(task) } : {}),

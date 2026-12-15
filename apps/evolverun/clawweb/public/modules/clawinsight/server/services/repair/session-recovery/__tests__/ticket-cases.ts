@@ -223,7 +223,11 @@ export function registerTicketTests(fixture: () => {
     const { task_id } = await service.submitTicket(ticket, new AbortController().signal);
     await vi.waitFor(async () => expect((await current(task_id)).execution?.jobId).toBeTruthy());
     const later = await current(task_id);
-    expect(await agent.bootstrap(later)).toMatchObject({ relatedRecovery: { taskId: first.taskId, status: "running" } });
+    const baseline = await agent.bootstrap(later);
+    expect(baseline).toMatchObject({ relatedRecovery: { taskId: first.taskId, status: "running" } });
+    const optedIn = await agent.bootstrap(later, true);
+    expect(optedIn.task.request).not.toHaveProperty("diagnosis");
+    expect(optedIn).toEqual(baseline);
     await expect(guardTicketWrite(db, later, "retry_message")).rejects.toMatchObject({ code: "related_repair" });
     await guardTicketWrite(db, first, "retry_message");
     await guardTicketWrite(db, { ...later, runtimeTarget: { ...later.runtimeTarget!, fingerprint: "different" } }, "retry_message");

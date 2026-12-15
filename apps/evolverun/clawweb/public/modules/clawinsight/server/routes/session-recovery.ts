@@ -7,6 +7,7 @@ import { AgentToolError } from "../services/repair/common/agent-tools/errors.js"
 import type { RecoveryActor, RecoveryRequest } from "../services/repair/session-recovery/contracts.js";
 import { MonitoringError, type DiagnosisItem } from "../services/monitoring/contracts.js";
 import { Router, json, type Request } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { SessionRecoveryError } from "../services/repair/session-recovery/errors.js";
 import { parseRequest } from "../services/repair/session-recovery/validation.js";
 import { BotRuntimeError } from "@avernet/clawweb-shared/server/services/bot-runtime";
@@ -133,8 +134,28 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
   const workerPath = "/internal/monitoring/session-recoveries/:taskId/executions/:executionId";
   const worker = () => { if (!supplied?.agent) throw new SessionRecoveryError(503, "recovery_not_ready", "自愈执行服务未配置"); return supplied.agent; };
   const verifyWorker = (req: Request, control = false, forBootstrap = false) => worker().verify(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), control, forBootstrap);
-  router.get(`${workerPath}/bootstrap`, async (req, res, next) => {
-    try { res.set("Cache-Control", "no-store").json(await worker().bootstrap(await verifyWorker(req, true, true))); } catch (error) { next(error); }
+  // Shared proxies carry unrelated workers. Isolate each execution's control reads.
+  // Missing credentials or malformed execution IDs share a peer quota. Authentication still runs below.
+  const bootstrapRateLimit = rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    keyGenerator: req => {
+      const peer = ipKeyGenerator(req.socket.remoteAddress ?? "unknown");
+      const executionId = String(req.params.executionId);
+      return req.headers.authorization && /^exec-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(executionId)
+        ? `${peer}:${executionId}` : peer;
+    },
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (_req, res) => ![401, 403, 404].includes(res.statusCode),
+    standardHeaders: "draft-7",
+    legacyHeaders: false,
+    handler: (_req, res) => {
+      res.set("Cache-Control", "private, no-store");
+      res.status(429).json({ error: "recovery_bootstrap_rate_limited", message: "自愈上下文请求过于频繁，请稍后重试" });
+    },
+  });
+  router.get(`${workerPath}/bootstrap`, bootstrapRateLimit, async (req, res, next) => {
+    try { res.set("Cache-Control", "no-store").json(await worker().bootstrap(await verifyWorker(req, true, true), req.query.assessment_hint === "1")); } catch (error) { next(error); }
   });
   router.post(`${workerPath}/heartbeat`, json({ limit: "8kb", inflate: false }), async (req, res, next) => {
     try { res.json(await worker().heartbeat(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), req.body?.ccSessionId)); } catch (error) { next(error); }
