@@ -550,8 +550,6 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       if (!actualEngine || typeof actualEngine !== "object" || Array.isArray(actualEngine)
         || Object.keys(actualEngine).some(key => !["method", "path", "body", "upload", "query"].includes(key))) fail(422, "Engine 请求只能包含 method、path、body、upload 或受支持的 query");
       const request = actualEngine as EngineOperation;
-      BotEngineOperations.validate(task.runtimeTarget!.target.activeEngine, request, true);
-      assertActionScope(action, request);
       actualAction = { ...action, type: "engine_operation", command: undefined, operation: undefined, engineOperation: request };
       actualRequest = { ...body, engineOperation: request };
     } else {
@@ -567,7 +565,14 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     // Approval identifies the business action; actual transport details are audited, not equality-fenced.
     return this.tool(task, actualRequest, "apply_action", true, markDispatched => {
       markDispatched(); return this.runtimeTool.applyApprovedAction(this.context(task), actualAction);
-    }, action.operationScope ?? (action.engineOperation && engineActionScope(action.engineOperation)) ?? null);
+    }, {
+      approvedScope: action.operationScope ?? (action.engineOperation && engineActionScope(action.engineOperation)) ?? null,
+      validateNewWrite: () => {
+        if (!actualAction.engineOperation) return;
+        BotEngineOperations.validate(task.runtimeTarget!.target.activeEngine, actualAction.engineOperation, true);
+        assertActionScope(action, actualAction.engineOperation);
+      },
+    });
   }
   async retryMessage(task: RecoveryStoredTask, body: Record<string, unknown>) {
     this.requireLiveTask(task);
@@ -812,7 +817,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     }
     return { applied: await this.deps.repo.updateStepStatus(step.step_id, { ...report, expectedStep: { status: step.status, output_json: step.output_json } }) };
   };
-  private async tool(task: RecoveryStoredTask, body: Record<string, unknown>, name: string, write: boolean, run: (markDispatched: () => void, sessionReads: unknown[]) => Promise<unknown>, approvedScope?: unknown) {
+  private async tool(task: RecoveryStoredTask, body: Record<string, unknown>, name: string, write: boolean, run: (markDispatched: () => void, sessionReads: unknown[]) => Promise<unknown>,
+    apply?: { approvedScope: unknown; validateNewWrite: () => void }) {
     if (task.request.ticket && !task.request.session_key && (["session_read", "trajectory_read", "retry_message"].includes(name)
       || body.operation === "trajectory_read" || body.operation === "bcs_session")) fail(403, "未绑定原会话的派单不能读取或发送会话消息");
     if (task.execution?.effectRecheck && (write || !effectRecheckReadTools.has(name))) fail(403, "离线补验只允许读取现场");
@@ -828,7 +834,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     const { call, created } = await this.deps.audit.createToolCall({ callId: `tc-${randomUUID()}`, taskId: task.taskId, stepId: task.current!.stepId,
       executionId: execution.executionId, authorizationScopeDigest: scope, clientRequestId,
       toolName: name, operation: String(body.operation ?? name), actionId: typeof body.actionId === "string" ? body.actionId : null,
-      request: recoveryToolRequest(body, name, approvedScope), isWrite: write, toolCallLedgerGuard: (calls, locked) => {
+      request: recoveryToolRequest(body, name, apply?.approvedScope), isWrite: write, toolCallLedgerGuard: (calls, locked) => {
         if (name === "runtime_inspect" && (body.operation === "mcp_schema" || body.operation === "bcs_session")) {
           const sessionId = this.originalSessionId(task);
           sessionReads = calls.filter(prior => prior.toolName === "session_read" && prior.status === "succeeded"
@@ -862,6 +868,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         } else if (write && (config.phase !== "apply" || !config.plan?.approvedAt)) fail(403, "当前没有方案操作授权");
         if (write && name === "apply_action" && (config.plan?.digest !== task.plan?.digest
           || !config.plan?.actions.some(action => action.actionId === body.actionId))) fail(403, "当前操作不属于有效获批方案");
+        // Exact retries already returned their original receipt. Validate new writes before insertion.
+        apply?.validateNewWrite();
         if (write && calls.some(item => item.isWrite && item.status === "unknown"
           && !calls.some(check => check.toolName === "reconcile_write" && check.status === "succeeded"
             && (check.result as Record<string, unknown>)?.sourceToolCallId === item.callId))) fail(409, "已有写操作结果未知，不能盲目重放");
