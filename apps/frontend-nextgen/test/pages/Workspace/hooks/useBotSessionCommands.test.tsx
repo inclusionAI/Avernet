@@ -8,7 +8,8 @@ import { toast } from 'sonner';
 
 jest.mock('sonner');
 const reference = jest.fn();
-const focus = jest.fn();
+const select = jest.fn();
+const loadResources = jest.fn();
 const clear = jest.fn();
 const skills: UseBotSkillsResult = { skills: [], isLoading: false, loadSkills: jest.fn(async () => []) };
 const files: UseBotSessionFilesResult = {
@@ -28,7 +29,7 @@ function useCommands(overrides = {}) {
     files,
     skillsState: skills,
     handleReference: reference,
-    handleSelectSkill: focus,
+    select, loadResources,
     onClear: clear,
     ...overrides,
   });
@@ -112,4 +113,30 @@ it('未就绪身份不查询资源，好友 Bot 不提供 skill 命令', async (
   });
   expect(files.refresh).not.toHaveBeenCalled();
   expect(skills.loadSkills).not.toHaveBeenCalled();
+});
+
+it.each([['skill', '技能'], ['mcp', ' MCP'], ['cli', ' CLI']])('懒加载 /%s，支持空态与标签选择', async (kind, label) => {
+  const { result } = renderHook(() => useCommands());
+  const menu = () => entry(result.current, kind).subConfig!;
+  expect(entry(result.current, kind).id).toBe(`__${kind}_entry__`);
+  expect(menu().categories[0].emptyText).toBe(`暂无已激活的${label}`);
+  loadResources.mockResolvedValue([{ key: 'x', name: 'tool' }]);
+  jest.mocked(skills.loadSkills).mockResolvedValueOnce([{ skillId: 'x', name: 'tool', active: true, description: '', category: '' }]);
+  await act(async () => { result.current.onSelect?.(entry(result.current, kind)); });
+  const item = menu().categories[0].items![0];
+  expect(item.preventInsert).toBe(true);
+  menu().onSelect?.(item);
+  expect(select).toHaveBeenCalledWith({ kind, id: `__${kind}__x`, name: 'tool' });
+});
+
+it('命令资源加载失败时展示错误提示而非暂无已激活空态', async () => {
+  loadResources.mockRejectedValueOnce(new Error('服务不可用'));
+  const { result } = renderHook(() => useCommands({
+    skillsState: { ...skills, error: '技能接口超时' },
+  }));
+  expect(entry(result.current, 'skill').subConfig!.categories[0].emptyText).toBe('技能接口超时，请重新打开重试');
+  await act(async () => { result.current.onSelect?.(entry(result.current, 'mcp')); });
+  await waitFor(() => {
+    expect(entry(result.current, 'mcp').subConfig!.categories[0].emptyText).toBe('服务不可用，请重新打开重试');
+  });
 });

@@ -171,13 +171,14 @@ export function ChatPanel({
       : { label: '已断开', tone: 'neutral' as const, detail: `${chatLabel}未建立` };
   const submit = (content: string, context?: SubmitContext) => {
     if (!content.trim() || isRequesting) return;
-    const outgoingContent = messageInteractions.quote
-      ? `${buildQuotePrompt(messageInteractions.quote.senderName, messageInteractions.quote.text)}\n\n${content}`
-      : content;
+    const quotePrefix = messageInteractions.quote
+      ? `${buildQuotePrompt(messageInteractions.quote.senderName, messageInteractions.quote.text)}\n\n`
+      : '';
     messageInteractions.markRead();
     messageInteractions.clearQuote();
     finishEdit();
-    onSend(outgoingContent, context);
+    onSend(quotePrefix + content, quotePrefix && context?.resolvedContent !== undefined
+      ? { ...context, resolvedContent: quotePrefix + context.resolvedContent } : context);
   };
   return (
     // relative 供副屏右上「收起」悬浮钮绝对定位（SidePanelCollapseButton）。
@@ -248,7 +249,7 @@ export function ChatPanel({
             loading={isRequesting}
             disabled={target.status !== 'available' || !isInteractive || isRequesting}
             submitType="enter"
-            placeholder={composerPlaceholder ?? '可使用 /file 引用文件、/skill 调用能力'}
+            placeholder={composerPlaceholder ?? '可使用 /file 引用文件、/skill 调用技能、/mcp 调用 MCP、/cli 调用 CLI'}
             fileChip={fileChip}
             command={command}
             slots={{
