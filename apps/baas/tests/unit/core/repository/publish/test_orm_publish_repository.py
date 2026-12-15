@@ -666,3 +666,52 @@ class TestConstructor:
         repo = OrmPublishRepository(database=mock_database)
 
         assert repo._database is mock_database
+
+
+class TestResumeFailedUpdate:
+    def test_only_requeues_claimed_records_and_preserves_config(
+        self, repo, mock_session
+    ):
+        locked = mock_session.query.return_value.filter.return_value.with_for_update.return_value
+        publish = locked.first.return_value
+        publish.to_record.return_value.extra_config = {
+            "target_bot_id": 8,
+            "failed_from_status": "ACTIVE",
+        }
+        row = MagicMock()
+        row.to_record.return_value.extra_config = {
+            "cleanup_reason": "stage_failed",
+            "device_uuid": "dev",
+        }
+        locked.all.return_value = [row]
+        args = dict(
+            publish_id=1,
+            tenant="t",
+            env="dev",
+            modifier="op",
+            status="ACTIVE",
+            record_ids=[2],
+        )
+        assert repo.resume_failed_update(**args)
+        assert (publish.status, row.result_status, row.result_message) == (
+            "ACTIVE",
+            "PENDING",
+            None,
+        )
+        assert json.loads(publish.extra_config) == {"target_bot_id": 8}
+        assert json.loads(row.extra_config) == {"device_uuid": "dev"}
+        locked.first.return_value = None
+        assert not repo.resume_failed_update(**args)
+
+    def test_changed_record_aborts_recovery(self, repo, mock_session):
+        locked = mock_session.query.return_value.filter.return_value.with_for_update.return_value
+        locked.all.return_value = []
+        with pytest.raises(RuntimeError, match="cleanup records changed"):
+            repo.resume_failed_update(
+                publish_id=1,
+                tenant="t",
+                env="dev",
+                modifier="op",
+                status="ACTIVE",
+                record_ids=[2],
+            )

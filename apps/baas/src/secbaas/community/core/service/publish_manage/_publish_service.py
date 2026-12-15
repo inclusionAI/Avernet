@@ -3891,6 +3891,27 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             error_message=None if failed == 0 else f"{failed} devices failed",
         )
 
+    def _cleaned_update_target(
+        self, target_id: int, source: BotRecord, tenant: str, env: str
+    ) -> BotRecord:
+        """Read the original clone configuration for later batches after a retry."""
+        from secbaas.community.api.bot_manage import BotStatus
+
+        target = self._bot_repo.get_by_id_including_deleted(
+            target_id, tenant=tenant, env=env
+        )
+        if (
+            not target
+            or target.is_deleted != target_id
+            or target.status != BotStatus.PENDING.value
+            or target.bot_uuid != source.bot_uuid
+        ):
+            raise ValueError(f"Invalid UPDATE clone {target_id} for bot {source.id}")
+        logger.info(
+            f"[update_batch] using cleaned clone {target_id} for bot {source.id}"
+        )
+        return target
+
     async def _execute_update_batch(
         self,
         tenant: str,
@@ -3901,15 +3922,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         publish_record: PublishRecord | None = None,
         bot_record: BotRecord | None = None,
     ) -> BatchResult:
-        """
-        Execute UPDATE batch: drain, update device config, restart in-place.
-
-        Per D-03: Graceful drain with UPDATING status.
-        Devices reuse existing records — config is updated to the new BotConfig
-        from the target bot record, then restarted via DeviceService.restart_device().
-        Bot-device relationships remain intact during execution; transfer happens
-        at complete_publish.
-        """
+        """Drain and update devices in place. Transfer relationships only on completion."""
         env = get_current_env()
         from secbaas.community.api.bot_manage import BotConfig
         from secbaas.community.api.device_manage import DeviceConfig, DeviceStatus
@@ -3938,21 +3951,19 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 error_message=f"Bot not found: {publish_record.bot_id}",
             )
 
-        # Get target bot record (new PENDING bot created during create_publish)
         target_bot_id = (publish_record.extra_config or {}).get("target_bot_id")
+        target_bot_record = bot_record
         if target_bot_id:
-            bot_repo = self._bot_repo
-            target_bot_record = bot_repo.get_by_id(
+            target_bot_record = self._bot_repo.get_by_id(
                 target_bot_id, tenant=tenant, env=env
             )
+            if target_bot_record is None:
+                target_bot_record = self._cleaned_update_target(
+                    target_bot_id, bot_record, tenant, env
+                )
         else:
-            target_bot_record = bot_record
-            logger.warning(
-                "No target_bot_id in publish extra_config, "
-                "using current bot record for config"
-            )
+            logger.warning("No target_bot_id, using current bot config")
 
-        # Derive new BotConfig from target bot record
         new_bot_config = (
             BotConfig.model_validate(target_bot_record.extra_config)
             if target_bot_record and target_bot_record.extra_config
@@ -5332,9 +5343,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         )
 
         if stage_failed:
-            # Publish failed. Remember the pre-failure status so a later
-            # reconcile (after the real failure is recovered) knows where to
-            # return the publish to.
+            # Preserve the original state for retry reconciliation.
             self._record_failed_from_status(tenant=tenant, publish_id=publish_id)
             publish_repo.update_status(
                 publish_id=publish_id,
@@ -5458,23 +5467,24 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
             return
 
-        # Check if all batches in the current stage are complete
-        batches = batch_repo.list_by_publish_id(publish_id, tenant, env)
-        stage_batches = [b for b in batches if b.stage == current_stage]
-        all_complete = all(
-            b.status in (BatchStatus.COMPLETED.value, BatchStatus.FAILED.value)
-            for b in stage_batches
-        )
-
-        if not all_complete:
+        # A retried UPDATE must win reconciliation before it can advance.
+        if (
+            publish_record.status == PublishStatus.FAILED.value
+            and publish_record.publish_type == PublishType.UPDATE.value
+        ):
             return
 
-        # All batches in stage completed successfully — check for next stage
-        await self._advance_after_stage(
-            tenant=tenant,
-            publish_id=publish_id,
-            modifier="callback",
-        )
+        batches = batch_repo.list_by_publish_id(publish_id, tenant, env)
+        if all(
+            b.status in (BatchStatus.COMPLETED.value, BatchStatus.FAILED.value)
+            for b in batches
+            if b.stage == current_stage
+        ):
+            await self._advance_after_stage(
+                tenant=tenant,
+                publish_id=publish_id,
+                modifier="callback",
+            )
 
     async def _advance_after_stage(
         self,
@@ -5635,34 +5645,39 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 f"[reconcile] failed to tag cleanup record {record_id}: {exc}"
             )
 
-    def _stage_failures_recovered(self, *, tenant: str, publish_id: int) -> bool:
-        """Whether every real failure of a publish's stages has been recovered.
-
-        True only when every batch is COMPLETED and no record holds a real
-        failure. Records that merely inherited their stage's failure never ran,
-        so they must not keep the publish failed.
-        """
+    def _records_to_resume(
+        self, *, tenant: str, publish_id: int, publish_type: str
+    ) -> list[int] | None:
+        """Return cleanup record IDs, [] for completion, or None when blocked."""
         env = get_current_env()
         batches = self._publish_batch_repo.list_by_publish_id(publish_id, tenant, env)
-        if not batches:
-            return False
-        if any(b.status != BatchStatus.COMPLETED.value for b in batches):
-            return False
+        states = {b.status for b in batches}
+        allowed = {BatchStatus.COMPLETED.value}
+        if publish_type == PublishType.UPDATE.value:
+            allowed.add(BatchStatus.PENDING.value)
+        if BatchStatus.COMPLETED.value not in states or not states <= allowed:
+            return None
 
-        records = self._publish_record_repo.list_by_publish_id(publish_id, tenant, env)
-        return not any(
-            r.result_status == PublishRecordResult.FAILED.value
-            and not is_cleanup_record(r)
-            for r in records
-        )
+        pending = {b.id for b in batches if b.status == BatchStatus.PENDING.value}
+        requeue = []
+        for rec in self._publish_record_repo.list_by_publish_id(
+            publish_id, tenant, env
+        ):
+            if (
+                publish_type == PublishType.UPDATE.value
+                and rec.result_status == PublishRecordResult.PROCESSING.value
+            ):
+                return None
+            if rec.result_status == PublishRecordResult.FAILED.value:
+                if not is_cleanup_record(rec):
+                    return None
+                if rec.batch_id in pending:
+                    requeue.append(rec.id)
+        return requeue
 
     @staticmethod
     def _resolve_reconcile_target(config: dict) -> str:
-        """Status to restore after a failure was recovered.
-
-        Falls back to ACTIVE when the recorded pre-failure status is missing or
-        is itself terminal.
-        """
+        """Fall back to ACTIVE for a missing or terminal pre-failure status."""
         restore_to = config.get("failed_from_status") or PublishStatus.ACTIVE.value
         terminal = (
             PublishStatus.FAILED.value,
@@ -5675,56 +5690,55 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     async def _reconcile_failed_stage(
         self, *, tenant: str, publish_id: int, operator: str
     ) -> None:
-        """Revive a FAILED publish once its real failures have all been recovered.
-
-        See :meth:`_stage_failures_recovered` for the recoverability rule and
-        :meth:`_resolve_reconcile_target` for where the publish returns to.
-        """
+        """Only the caller that restores FAILED can requeue work and advance."""
         env = get_current_env()
         try:
             publish = self._publish_repo.get_by_id(publish_id, tenant, env)
             if publish is None or publish.status != PublishStatus.FAILED.value:
                 return
-            if not self._stage_failures_recovered(tenant=tenant, publish_id=publish_id):
+            records = self._records_to_resume(
+                tenant=tenant, publish_id=publish_id, publish_type=publish.publish_type
+            )
+            if records is None:
                 return
 
-            raw = getattr(publish, "extra_config", None)
-            config = raw if isinstance(raw, dict) else {}
+            raw = publish.extra_config
+            config = dict(raw) if isinstance(raw, dict) else {}
             restore_to = self._resolve_reconcile_target(config)
-
-            # Remove the marker so a future failure records a fresh value.
-            updated_config = {
-                k: v for k, v in config.items() if k != "failed_from_status"
-            }
-            self._publish_repo.update_publish(
-                publish_id=publish_id,
-                tenant=tenant,
-                env=env,
-                extra_config=updated_config,
-                modifier=operator,
-            )
-            won = self._publish_repo.update_status(
-                publish_id=publish_id,
-                tenant=tenant,
-                env=env,
-                status=restore_to,
-                modifier=operator,
-                expected_status=PublishStatus.FAILED.value,
-            )
-            if not won:
-                logger.info(
-                    f"[reconcile] publish_id={publish_id} already reconciled by "
-                    f"another caller"
+            config.pop("failed_from_status", None)
+            if records:
+                won = self._publish_repo.resume_failed_update(
+                    publish_id=publish_id,
+                    tenant=tenant,
+                    env=env,
+                    modifier=operator,
+                    status=restore_to,
+                    record_ids=records,
                 )
+            else:
+                self._publish_repo.update_publish(
+                    publish_id=publish_id,
+                    tenant=tenant,
+                    env=env,
+                    extra_config=config,
+                    modifier=operator,
+                )
+                won = self._publish_repo.update_status(
+                    publish_id=publish_id,
+                    tenant=tenant,
+                    env=env,
+                    status=restore_to,
+                    modifier=operator,
+                    expected_status=PublishStatus.FAILED.value,
+                )
+            if not won:
+                logger.info(f"[reconcile] publish_id={publish_id} already resumed")
                 return
             logger.warning(
-                f"[reconcile] publish_id={publish_id} FAILED -> {restore_to}: "
-                f"all stage failures recovered"
+                f"[reconcile] publish_id={publish_id} FAILED -> {restore_to} requeued={len(records)}"
             )
             await self._advance_after_stage(
-                tenant=tenant,
-                publish_id=publish_id,
-                modifier=operator,
+                tenant=tenant, publish_id=publish_id, modifier=operator
             )
         except Exception as exc:
             logger.exception(f"[reconcile] failed for publish_id={publish_id}: {exc}")
