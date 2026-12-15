@@ -141,7 +141,7 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                     let value = content(&event.payload)?;
                     match &event.kind {
                         AgentEventKind::Delta | AgentEventKind::Tool | AgentEventKind::Snapshot => {
-                            state.artifacts.update(tid, &event.kind, value, &mut actions)?;
+                            state.artifacts.update(tid, event, value, &mut actions)?;
                             // A whole-task snapshot can confirm an out-of-band
                             // authorization/input completion without HumanReply.
                             if event.kind == AgentEventKind::Snapshot && state.awaiting.is_some()

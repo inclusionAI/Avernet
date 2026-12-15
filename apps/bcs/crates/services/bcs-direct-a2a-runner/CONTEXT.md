@@ -11,7 +11,7 @@ The Runner projects text chunks, authoritative replacements, tool records and
 snapshots from [A2A client events](../../application/bcs-app-a2a-delivery/src/dist_agent/events.rs).
 Each Delta requires boolean `append` and `last_chunk` fields after Connector
 decoding. The Runner maps the second flag to `InProgress` or `Completed`
-independently of the edit operation. A later Delta for a completed ID is invalid.
+independently of the edit operation. A completed ID cannot receive further edits.
 Tool start and result share one ID and respectively open and close the unit.
 Each matching user reply continues the original remote task with the next
 input sequence number. Waiting for input or authorization preserves open units.
@@ -19,6 +19,12 @@ input sequence number. Waiting for input or authorization preserves open units.
 The checkpoint records each output slot's origin alongside its parts format.
 A working Snapshot can establish a baseline or refresh an open slot. It cannot
 reopen a completed slot or clear the obligation to finish an explicit Delta.
+When the Connector [reattaches](../bcs-dist-connector/src/send.rs), it has no
+remote replay cursor. A new holder epoch or a subsequent working Snapshot lets
+each previously completed slot receive one complete replacement for comparison.
+The Runner rejects appends, reopening and a second completion on the same stream.
+The Worker checks the full replacement against the committed display before
+suppressing the duplicate. An unequal replacement fails the task.
 At successful Final, the Runner requests `CompleteArtifact` for slots supplied
 only by snapshots and absent from the final result. The Worker already has
 their content. A status-only Final with an unfinished Delta fails the task.

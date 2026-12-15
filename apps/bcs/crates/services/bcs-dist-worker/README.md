@@ -30,9 +30,11 @@ and sequence. It completes immediately and stays out of the display.
 `CompleteArtifact` closes a known open unit using its existing content. The
 Worker marks the last pending update complete in the same decision or publishes
 the stored value as a complete replacement. No extra remote query is needed.
-Only a successful Direct A2A final confirmation with identical identity, format,
-content and completed state is suppressed. The projection still validates and
-charges that confirmation. The first transition to `Completed` is observable
+Direct A2A can confirm an already committed unit after [reattachment](tests/direct_a2a_chain/output.rs)
+or confirm a unit at successful Final. Only the latter may confirm an update
+in the same decision. The projection checks identity, format, content and
+completed state and charges the confirmation without publishing it again.
+The first transition to `Completed` is observable
 even with unchanged content. Success requires every persistent unit to be
 complete. Failure and cancellation preserve the last confirmed display.
 
