@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bindAssessmentReview, currentAssessmentReviews, validateAssessmentReviewReference } from "../assessment-review.js";
+import { bindAssessmentReview, currentAssessmentReviews, parseAssessmentReview, validateAssessmentReviewReference } from "../assessment-review.js";
 import type { AgentToolCall } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
 
@@ -272,6 +272,15 @@ it("binds the latest read without requiring over twenty historical pages or unre
 
 describe("independent review progress", () => {
   const resolution = { decision: "no_recovery_needed", no_recovery_reason: "diagnosis_unfounded", final_summary: "Verified result" };
+
+  it("uses the final report limit in UTF-16 units when registering a decision", () => {
+    const body = fixture().body.assessmentReview;
+    const summary = "🙂".repeat(1000);
+    const review = { ...body, resolution: { ...resolution, final_summary: summary } };
+    expect(parseAssessmentReview(review).resolution?.final_summary).toBe(summary);
+    review.resolution.final_summary += "a";
+    expect(() => parseAssessmentReview(review)).toThrow();
+  });
 
   it("keeps partial checks in the ledger without allowing a final assessment", async () => {
     const f = fixture();
