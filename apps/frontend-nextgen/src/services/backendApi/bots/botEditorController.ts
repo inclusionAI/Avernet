@@ -109,6 +109,8 @@ export interface SkillSetResourceDto extends SkillSetDto {
   mcps: Array<{ server_code: string; name?: string; description?: string }>;
   clis: Array<{
     cli_code?: string;
+    cli_name?: string;
+    cli_desc?: string;
     resource_code?: string;
     command?: string | null;
     code?: string;

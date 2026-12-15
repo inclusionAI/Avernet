@@ -1,56 +1,55 @@
-/** 单聊输入框 /命令面板的命令项装配（自 useBotSessionFilesFeature 抽取，行为不变）。 */
 import type { CommandItem } from '@tc-chat/ui/es/Sender';
-import { Eraser, FileIcon, Zap } from 'lucide-react';
+import { Eraser, FileIcon, Plug, Terminal, Zap } from 'lucide-react';
+import type { CommandKind, useBotCommandChips } from './useBotCommandChips';
 
-export interface BuildBotSessionCommandItemsParams {
+const labels = { skill: '技能', mcp: 'MCP', cli: 'CLI' };
+const icons = { skill: Zap, mcp: Plug, cli: Terminal };
+
+interface Options {
   canUseFiles: boolean;
-  /** 好友 Bot 不开放 skill 命令。 */
   canUseSkills: boolean;
-  skillItems: CommandItem[];
-  /** 宿主在进入子面板时刷新，SDK 在当前候选中本地过滤。 */
   fileItems: CommandItem[];
-  skillsLoading: boolean;
   filesLoading: boolean;
+  submenu?: { kind: CommandKind; items: CommandItem[]; loading: boolean; error?: string };
+  skillsError?: string | null;
   onClear: () => void;
-  onSelectSkill: (skillName: string) => void;
+  select: ReturnType<typeof useBotCommandChips>['select'];
 }
 
-/** /skill（二级技能面板）+ /file（引用会话文件）+ /clear（清空上下文）三个命令项。 */
 export function buildBotSessionCommandItems({
-  canUseFiles,
-  canUseSkills,
-  skillItems,
-  fileItems,
-  skillsLoading,
-  filesLoading,
-  onClear,
-  onSelectSkill,
-}: BuildBotSessionCommandItemsParams): CommandItem[] {
-  const skillCommand: CommandItem = {
-    id: '__skill_entry__',
-    name: 'skill',
-    description: '唤起技能面板',
-    icon: <Zap className="h-3.5 w-3.5 text-muted-foreground" />,
-    preventInsert: true,
-    subConfig: {
-      label: '技能',
-      categories: [
-        {
-          key: '__skill_list__',
-          label: '技能',
-          icon: <Zap className="h-3.5 w-3.5" />,
-          items: skillItems,
-          emptyText: skillsLoading ? '加载中…' : '暂无可用技能',
-        },
-      ],
-      onSelect: (item) => {
-        if (item.name) onSelectSkill(item.name);
+  canUseFiles, canUseSkills, fileItems, filesLoading, submenu, skillsError, onClear, select,
+}: Options): CommandItem[] {
+  function entry(kind: CommandKind): CommandItem {
+    const label = labels[kind];
+    const Icon = icons[kind];
+    const current = submenu?.kind === kind ? submenu : undefined;
+    const error = current?.error ?? (kind === 'skill' ? skillsError : undefined);
+    return {
+      id: `__${kind}_entry__`,
+      name: kind,
+      description: `调用${label}`,
+      icon: <Icon className="h-3.5 w-3.5 text-muted-foreground" />,
+      preventInsert: true,
+      subConfig: {
+        label,
+        categories: [{
+          key: `__${kind}_list__`,
+          label,
+          icon: <Icon className="h-3.5 w-3.5" />,
+          items: current?.items ?? [],
+          emptyText: current?.loading
+            ? '加载中…'
+            : error
+              ? `${error}，请重新打开重试`
+              : `暂无已激活的${kind === 'skill' ? '' : ' '}${label}`,
+        }],
+        onSelect: ({ id, name }) => select({ kind, id, name }),
+        format: () => '',
       },
-      format: (item) => `/${item.name}`,
-    },
-  };
+    };
+  }
   return [
-    ...(canUseSkills ? [skillCommand] : []),
+    ...(canUseSkills ? [entry('skill'), entry('mcp'), entry('cli')] : []),
     ...(canUseFiles ? [{
       id: '__file_entry__',
       name: 'file',
