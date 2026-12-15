@@ -112,14 +112,20 @@ class _SessionPortMixin:
     async def sessions_batch_delete(
         self,
         token: str | None = None,
+        user_id: str = "",
+        agent_id: str = "",
         query: str | None = None,
         match_mode: str = "substring",
         keys: list[str] | None = None,
         dry_run: bool = True,
         max_deletes: int = 100,
     ) -> dict:
+        if not (user_id or "").strip() or not (agent_id or "").strip():
+            raise ValueError("user_id and agent_id are required for batch delete")
         client = await self._relay()
         params: dict[str, Any] = {
+            "userId": user_id.strip(),
+            "agentId": agent_id.strip(),
             "matchMode": match_mode or "substring",
             "dryRun": dry_run,
             "maxDeletes": max_deletes,

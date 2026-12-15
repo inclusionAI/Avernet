@@ -1115,6 +1115,7 @@ class TestSessionMixin:
         impl, _ = _impl(c)
 
         out = await impl.sessions_batch_delete(
+            user_id="user-1", agent_id="agent-1",
             query="temp", match_mode="suffix", keys=["temp-1"],
             dry_run=False, max_deletes=5,
         )
@@ -1123,6 +1124,8 @@ class TestSessionMixin:
         _, args, kw = _last_call(c)
         assert args[0] == "sessions.batchDelete"
         assert kw["params"] == {
+            "userId": "user-1",
+            "agentId": "agent-1",
             "matchMode": "suffix",
             "dryRun": False,
             "maxDeletes": 5,
@@ -1130,19 +1133,30 @@ class TestSessionMixin:
             "keys": ["temp-1"],
         }
 
+    async def test_batch_delete_requires_scope(self):
+        c = _FakeRelayClient()
+        impl, _ = _impl(c)
+        with pytest.raises(ValueError, match="user_id and agent_id are required"):
+            await impl.sessions_batch_delete(user_id="", agent_id="agent-1", query="temp")
+        assert c.calls == []
+
     async def test_batch_delete_error_raises(self):
         c = _FakeRelayClient()
         c.set_response("sessions.batchDelete", _err("X", "y"))
         impl, _ = _impl(c)
         with pytest.raises(RuntimeError, match="sessions.batchDelete failed: y"):
-            await impl.sessions_batch_delete(query="temp", dry_run=False)
+            await impl.sessions_batch_delete(
+                user_id="user-1", agent_id="agent-1", query="temp", dry_run=False,
+            )
 
     async def test_batch_delete_non_dict_payload_raises(self):
         c = _FakeRelayClient()
         c.set_response("sessions.batchDelete", _ok(["oops"]))
         impl, _ = _impl(c)
         with pytest.raises(RuntimeError, match="unexpected payload type"):
-            await impl.sessions_batch_delete(query="temp")
+            await impl.sessions_batch_delete(
+                user_id="user-1", agent_id="agent-1", query="temp",
+            )
 
 
 # ── _chat.py ─────────────────────────────────────────────────────────────────

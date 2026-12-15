@@ -128,7 +128,10 @@ def _session_to_dict(session) -> Dict:
         result["last_message"] = _build_message_dict(session.last_message)
     if session.ext_info:
         result["ext_info"] = session.ext_info
-    result["has_active_run"] = session.has_active_run
+    # NOTE: engine-specific, additive fields (e.g. ``has_active_run``) must not
+    # leak into this shared serializer: it also backs /api/session-favorites and
+    # /api/aicoding/sessions, whose response contracts are frozen. Read them
+    # defensively where they are actually needed (or in the dedicated router).
     return _sanitize_surrogates(result)
 
 
@@ -169,9 +172,19 @@ async def list_sessions(
             match_mode=match_mode,
         ))
         log.info(f"[list_sessions] 查询完成, 返回 {len(sessions)} 条会话")
+        data = [_session_to_dict(s) for s in sessions]
+        # Fuzzy-name search is the bulk-cleanup preview path and needs to know
+        # which hits are still running. Expose the flag only on this new query
+        # path, and only when the engine actually provides it — the shared
+        # serializer (and therefore /api/session-favorites) stays untouched.
+        if q and q.strip():
+            for item, session in zip(data, sessions):
+                has_active_run = getattr(session, "has_active_run", None)
+                if has_active_run is not None:
+                    item["has_active_run"] = bool(has_active_run)
         return ApiResponse(
             success=True,
-            data=[_session_to_dict(s) for s in sessions],
+            data=data,
             warning=warning,
         )
     except (ConnectionError, TimeoutError) as e:
@@ -216,6 +229,25 @@ async def batch_delete_sessions(body: BatchDeleteSessionsBody) -> ApiResponse:
     warning = check_capability(Capability.SESSION_DELETE)
     has_query = bool(body.query and body.query.strip())
     has_keys = bool(body.keys)
+    # Ownership boundary: a bulk delete is only ever allowed inside the
+    # caller's own user+agent scope. Missing scope is a hard 400 — never fall
+    # back to an unscoped sweep.
+    user_id = (body.user_id or "").strip()
+    agent_id = (body.agent_id or "").strip()
+    if not user_id:
+        raise HTTPException(
+            status_code=400, detail="user_id is required for batch delete"
+        )
+    if not agent_id:
+        raise HTTPException(
+            status_code=400, detail="agent_id is required for batch delete"
+        )
+    # Fail closed on a non-boolean dry_run: a string like "false" must never be
+    # coerced into an executable delete.
+    if not isinstance(body.dry_run, bool):
+        raise HTTPException(
+            status_code=400, detail="dry_run must be a boolean"
+        )
     if not has_query and not has_keys:
         raise HTTPException(
             status_code=400, detail="query or keys is required for batch delete"
@@ -230,6 +262,8 @@ async def batch_delete_sessions(body: BatchDeleteSessionsBody) -> ApiResponse:
         if batch_delete is None:
             raise NotImplementedError("session engine has no batch_delete")
         result = await batch_delete(SessionBatchDeleteRequest(
+            user_id=user_id,
+            agent_id=agent_id,
             query=body.query,
             match_mode=body.match_mode,
             keys=body.keys,

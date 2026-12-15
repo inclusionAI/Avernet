@@ -46,14 +46,26 @@ class UpdateSessionBody(BaseModel):
 class BatchDeleteSessionsBody(BaseModel):
     """按名称模式预览 / 执行批量清理的请求体。
 
-    ``dry_run`` 默认 True：调用方必须显式传 False 才会真正删除。
+    ``user_id`` / ``agent_id`` 必填，且只允许删除该 user+agent 名下的会话：
+
+    * 缺失或空白 → 400，请求被拒绝；
+    * 只有 key 中能解析出同名 user 与 agent 的会话才进入候选。
+
+    ``dry_run`` 必须是 JSON 布尔值（默认 True）：调用方必须显式传 False
+    才会真正删除；字符串 / 数字 / null 等非布尔值一律 400 fail-closed，
+    绝不做 truthy 强转，避免 ``"false"`` 被当成可执行删除。
+
     ``query`` 与 ``keys`` 至少提供一个；同时提供时取交集。
     """
 
+    user_id: Optional[str] = None
+    agent_id: Optional[str] = None
     query: Optional[str] = None
     match_mode: SessionMatchMode = "substring"
     keys: Optional[list[str]] = None
-    dry_run: bool = True
+    # Any + explicit isinstance check in the router so a non-boolean value is
+    # rejected with a 400 instead of being Pydantic-coerced into a bool.
+    dry_run: Any = True
     max_deletes: int = 100
     engine: Optional[str] = None
 

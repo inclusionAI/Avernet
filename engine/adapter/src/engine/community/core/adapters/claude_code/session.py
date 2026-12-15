@@ -299,16 +299,22 @@ class ClaudeCodeSessionAdapter(SessionService):
             {"source": request.source, "user_id": request.user_id}
             if request.source is not None else {}
         )
-        raw_sessions = await self._port.sessions_list(
-            token=token,
-            offset=request.offset,
-            limit=request.limit,
-            agent_id=request.agent_id,
-            session_key=request.session_key,
-            q=request.q,
-            match_mode=request.match_mode,
+        list_params: dict[str, Any] = {
+            "token": token,
+            "offset": request.offset,
+            "limit": request.limit,
+            "agent_id": request.agent_id,
+            "session_key": request.session_key,
             **source_params,
-        )
+        }
+        # Only forward the fuzzy-name keywords when a query was actually
+        # supplied. Ports written before fuzzy search existed don't accept
+        # them, and passing ``q=None`` unconditionally breaks those
+        # implementations (and third-party engines).
+        if request.q and request.q.strip():
+            list_params["q"] = request.q.strip()
+            list_params["match_mode"] = request.match_mode
+        raw_sessions = await self._port.sessions_list(**list_params)
 
         sessions: list[Session] = []
         for raw in raw_sessions:
@@ -336,7 +342,9 @@ class ClaudeCodeSessionAdapter(SessionService):
         """Preview or execute a fuzzy-name bulk cleanup via the gateway port."""
         token = auth.token if auth is not None else None
         log.info(
-            "[batch_delete] has_query=%s keys=%s dry_run=%s max_deletes=%s",
+            "[batch_delete] user_id=%s agent_id=%s has_query=%s keys=%s dry_run=%s max_deletes=%s",
+            request.user_id,
+            request.agent_id,
             bool(request.query and request.query.strip()),
             len(request.keys or []),
             request.dry_run,
@@ -344,6 +352,8 @@ class ClaudeCodeSessionAdapter(SessionService):
         )
         return await self._port.sessions_batch_delete(
             token=token,
+            user_id=request.user_id,
+            agent_id=request.agent_id,
             query=request.query,
             match_mode=request.match_mode,
             keys=request.keys,

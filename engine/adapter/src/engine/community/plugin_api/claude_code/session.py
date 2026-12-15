@@ -68,6 +68,8 @@ class ClaudeCodeSessionPort(Protocol):
     async def sessions_batch_delete(
         self,
         token: str | None = None,
+        user_id: str = "",
+        agent_id: str = "",
         query: str | None = None,
         match_mode: str = "substring",
         keys: list[str] | None = None,
@@ -75,6 +77,9 @@ class ClaudeCodeSessionPort(Protocol):
         max_deletes: int = 100,
     ) -> dict:
         """Preview or execute fuzzy-name bulk cleanup via ``sessions.batchDelete``.
+
+        ``user_id`` / ``agent_id`` are mandatory caller identity; the gateway
+        refuses the call without them and only deletes sessions in that scope.
 
         Returns the gateway summary dict. ``dry_run`` defaults to True; a
         caller must pass ``dry_run=False`` to actually delete sessions.

@@ -88,11 +88,15 @@ class SessionDeleteRequest(BaseModel):
 class SessionBatchDeleteRequest(BaseModel):
     """Fuzzy-name bulk cleanup request.
 
-    ``dry_run`` defaults to True so a caller must explicitly opt in to
-    deletion; exactly one of ``query`` / ``keys`` is normally supplied, and
-    providing both intersects them.
+    ``user_id`` / ``agent_id`` are the caller's own identity and form a hard
+    ownership boundary: only sessions whose key carries the same user+agent may
+    ever be deleted. ``dry_run`` defaults to True so a caller must explicitly
+    opt in to deletion; exactly one of ``query`` / ``keys`` is normally
+    supplied, and providing both intersects them.
     """
 
+    user_id: str
+    agent_id: str
     query: str | None = None
     match_mode: SessionMatchMode = "substring"
     keys: list[str] | None = None

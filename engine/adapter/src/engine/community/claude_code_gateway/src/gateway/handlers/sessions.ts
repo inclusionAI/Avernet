@@ -228,6 +228,39 @@ export function isSystemSessionKey(key: string): boolean {
   return SYSTEM_SESSION_KEYS.has(key) || /^agent:[^:]+:main$/.test(key);
 }
 
+export interface SessionKeyScope {
+  userId?: string;
+  agentId?: string;
+}
+
+/**
+ * Extract the owning user / agent from a canonical session key.
+ *
+ * Recognises both long forms in circulation:
+ *   - `agent:<a>:session:<s>:user:<u>` (current relay form)
+ *   - `user:<u>:session:<s>:agent:<a>` (legacy form)
+ *
+ * Short / unparseable keys (`session:<uuid>`) yield `{}` — bulk cleanup treats
+ * them as out of scope and never deletes them.
+ */
+export function parseSessionKeyScope(key: string): SessionKeyScope {
+  const agentFirst = /^agent:([^:]+):session:.*:user:([^:]+)$/.exec(key);
+  if (agentFirst) return { agentId: agentFirst[1], userId: agentFirst[2] };
+  const userFirst = /^user:([^:]+):session:.*:agent:([^:]+)$/.exec(key);
+  if (userFirst) return { userId: userFirst[1], agentId: userFirst[2] };
+  return {};
+}
+
+/**
+ * A binding is in the caller's scope only when BOTH the user and the agent
+ * segment parse and match exactly. Anything unparseable is out of scope so an
+ * unscoped/legacy key can never be swept up by a fuzzy-name delete.
+ */
+export function isSessionInScope(key: string, userId: string, agentId: string): boolean {
+  const scope = parseSessionKeyScope(key);
+  return Boolean(scope.userId && scope.agentId && scope.userId === userId && scope.agentId === agentId);
+}
+
 export function normalizeSessionMatchMode(raw: unknown): SessionMatchMode | null {
   if (raw === undefined || raw === null || raw === '') return 'substring';
   if (raw === 'substring' || raw === 'prefix' || raw === 'suffix') return raw;
@@ -479,7 +512,10 @@ export const handleSessionsDelete: SessionsHandler = async (ctx, frame, deps) =>
  *
  * Safety contract:
  *  - a non-empty `query` or an explicit `keys` list is mandatory;
- *  - `dryRun` defaults to **true**, so callers must opt in to deletion;
+ *  - `userId` + `agentId` are mandatory and bound the delete to the caller's
+ *    own sessions (unparseable/foreign keys are skipped as out-of-scope);
+ *  - `dryRun` must be a boolean and defaults to **true**, so callers must opt
+ *    in to deletion;
  *  - main/global/unknown sessions are never deletable;
  *  - sessions with an active run are skipped;
  *  - at most `maxDeletes` sessions are removed per call (default 100, hard cap 1000).
@@ -489,14 +525,32 @@ export const handleSessionsBatchDelete: SessionsHandler = async (ctx, frame, dep
   const query = typeof params.query === 'string' ? params.query.trim() : '';
   const matchMode = normalizeSessionMatchMode(params.matchMode ?? params.match_mode);
   const keys = readStringArray(params.keys);
+  const userId = typeof params.userId === 'string' ? params.userId.trim() : '';
+  const agentId = typeof params.agentId === 'string' ? params.agentId.trim() : '';
   const dryRunRaw = params.dryRun ?? params.dry_run;
-  const dryRun = dryRunRaw === undefined ? true : dryRunRaw === true;
   const maxDeletesRaw = params.maxDeletes ?? params.max_deletes;
   const maxDeletes = maxDeletesRaw === undefined ? DEFAULT_BATCH_DELETE_LIMIT : Number(maxDeletesRaw);
 
   if (matchMode === null) {
     ctx.response(frame.id, false, undefined, {
       message: 'matchMode must be one of substring, prefix, suffix',
+      code: 'INVALID_REQUEST',
+    });
+    return;
+  }
+  // Fail closed on a non-boolean dryRun. A truthy/falsy string such as
+  // "false" must never be silently coerced into a destructive execution.
+  if (dryRunRaw !== undefined && typeof dryRunRaw !== 'boolean') {
+    ctx.response(frame.id, false, undefined, {
+      message: 'dryRun must be a boolean',
+      code: 'INVALID_REQUEST',
+    });
+    return;
+  }
+  const dryRun = dryRunRaw === undefined ? true : dryRunRaw;
+  if (!userId || !agentId) {
+    ctx.response(frame.id, false, undefined, {
+      message: 'userId and agentId are required for batch delete',
       code: 'INVALID_REQUEST',
     });
     return;
@@ -518,7 +572,13 @@ export const handleSessionsBatchDelete: SessionsHandler = async (ctx, frame, dep
 
   const keyFilter = keys && keys.length > 0 ? new Set(keys) : undefined;
   const allSessions = deps.store.list();
-  const matched = allSessions.filter(binding => {
+  // Hard ownership boundary: only the caller's own user/agent sessions are
+  // ever candidates, regardless of how the key/name filter was supplied.
+  const scopedSessions = allSessions.filter(binding =>
+    isSessionInScope(binding.gatewaySessionKey, userId, agentId),
+  );
+  const skippedOutOfScope = allSessions.length - scopedSessions.length;
+  const matched = scopedSessions.filter(binding => {
     if (query && !sessionMatchesName(binding, query, matchMode)) return false;
     if (keyFilter && !keyFilter.has(binding.gatewaySessionKey)) return false;
     return true;
@@ -589,7 +649,10 @@ export const handleSessionsBatchDelete: SessionsHandler = async (ctx, frame, dep
     failed: failures.length,
     skippedActive,
     skippedSystem,
-    skippedNonMatch: allSessions.length - matched.length,
+    skippedNonMatch: scopedSessions.length - matched.length,
+    skippedOutOfScope,
+    userId,
+    agentId,
     limitReached,
     maxDeletes,
     failures,

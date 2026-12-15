@@ -66,8 +66,13 @@ class SessionService(Protocol):
 
         Returns the engine's summary dict (``scanned`` / ``matched`` /
         ``candidates`` / ``deleted`` / ``failed`` / ``skippedActive`` /
-        ``skippedSystem`` / ``skippedNonMatch`` / ``failures``). Engines that
-        do not implement bulk cleanup may raise ``NotImplementedError``.
+        ``skippedSystem`` / ``skippedNonMatch`` / ``skippedOutOfScope`` /
+        ``failures``). Engines that do not implement bulk cleanup may raise
+        ``NotImplementedError``.
+
+        ``user_id`` / ``agent_id`` are the caller's own identity and MUST be
+        enforced by the implementation: only sessions owned by the same
+        user+agent may be deleted.
         """
         ...
 

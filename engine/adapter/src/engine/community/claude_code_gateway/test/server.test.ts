@@ -412,21 +412,29 @@ describe('Gateway server (E2E)', () => {
     }
   });
 
-  it('sessions.batchDelete defaults to preview and protects system sessions', async () => {
+  it('sessions.batchDelete defaults to preview and scopes deletes to the caller', async () => {
     const { server, store, storePath } = await bootServer([{ kind: 'done' }]);
+
+    const USER = 'user-1';
+    const AGENT = 'agent-1';
+    const k = (name: string, user = USER, agent = AGENT) =>
+      `agent:${agent}:session:${name}:user:${user}`;
 
     try {
       const client = await connectedClient(server.port);
       for (const [ sessionKey, label ] of [
-        [ 'session:temp-a', 'temp-a' ],
-        [ 'session:temp-b', 'temp-b' ],
-        [ 'session:keep', 'keep' ],
+        [ k('temp-a'), 'temp-a' ],
+        [ k('temp-b'), 'temp-b' ],
+        [ k('keep'), 'keep' ],
+        [ k('temp-foreign', 'user-2'), 'temp-foreign' ],
         [ 'main', 'temp-main' ],
       ] as const) {
         await client.request('session.new', { sessionKey, label });
       }
 
       const preview = await client.request('sessions.batchDelete', {
+        userId: USER,
+        agentId: AGENT,
         query: 'temp',
         matchMode: 'prefix',
       });
@@ -436,22 +444,20 @@ describe('Gateway server (E2E)', () => {
         matched: number;
         candidates: number;
         deleted: number;
-        skippedSystem: number;
+        skippedOutOfScope: number;
         sessions: Array<{ key: string; isSystem: boolean; deletable: boolean }>;
       };
       assert.equal(previewPayload.dryRun, true);
-      assert.equal(previewPayload.scanned, 4);
-      assert.equal(previewPayload.matched, 3);
+      assert.equal(previewPayload.scanned, 5);
+      assert.equal(previewPayload.matched, 2);
       assert.equal(previewPayload.candidates, 2);
       assert.equal(previewPayload.deleted, 0);
-      assert.equal(previewPayload.skippedSystem, 1);
-      assert.equal(
-        previewPayload.sessions.find(s => s.key === 'main')?.deletable,
-        false,
-      );
-      assert(store.getByGatewaySessionKey('session:temp-a'));
+      assert.equal(previewPayload.skippedOutOfScope, 2);
+      assert(store.getByGatewaySessionKey(k('temp-a')));
 
       const execute = await client.request('sessions.batchDelete', {
+        userId: USER,
+        agentId: AGENT,
         query: 'temp',
         matchMode: 'prefix',
         dryRun: false,
@@ -461,16 +467,36 @@ describe('Gateway server (E2E)', () => {
         candidates: number;
         deleted: number;
         limitReached: boolean;
-        skippedSystem: number;
+        skippedOutOfScope: number;
       };
       assert.equal(executePayload.candidates, 1);
       assert.equal(executePayload.deleted, 1);
       assert.equal(executePayload.limitReached, true);
-      assert.equal(executePayload.skippedSystem, 1);
+      assert.equal(executePayload.skippedOutOfScope, 2);
       assert(store.getByGatewaySessionKey('main'), 'system session must survive');
-      assert(store.getByGatewaySessionKey('session:keep'));
+      assert(store.getByGatewaySessionKey(k('temp-foreign', 'user-2')), 'foreign user session must survive');
+      assert(store.getByGatewaySessionKey(k('keep')));
 
-      const noCriteria = await client.request('sessions.batchDelete', {});
+      const unscoped = await client.request('sessions.batchDelete', {
+        query: 'temp',
+        dryRun: false,
+      });
+      assert.equal(unscoped.ok, false);
+      assert.equal(unscoped.error?.code, 'INVALID_REQUEST');
+
+      const nonBooleanDryRun = await client.request('sessions.batchDelete', {
+        userId: USER,
+        agentId: AGENT,
+        query: 'temp',
+        dryRun: 'false',
+      });
+      assert.equal(nonBooleanDryRun.ok, false);
+      assert.equal(nonBooleanDryRun.error?.code, 'INVALID_REQUEST');
+
+      const noCriteria = await client.request('sessions.batchDelete', {
+        userId: USER,
+        agentId: AGENT,
+      });
       assert.equal(noCriteria.ok, false);
       assert.equal(noCriteria.error?.code, 'INVALID_REQUEST');
 

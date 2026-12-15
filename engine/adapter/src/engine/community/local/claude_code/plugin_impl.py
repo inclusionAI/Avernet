@@ -235,9 +235,28 @@ class LocalClaudeCodePluginImpl(ClaudeCodePlugin):
             ]
         return items[offset: offset + limit]
 
+    @staticmethod
+    def _session_key_scope(key: str) -> tuple[str | None, str | None]:
+        """Return ``(user_id, agent_id)`` parsed from a canonical session key.
+
+        Mirrors the relay gateway parser: supports both
+        ``agent:<a>:session:<s>:user:<u>`` and the legacy
+        ``user:<u>:session:<s>:agent:<a>``. Short/unparseable keys yield
+        ``(None, None)`` and are therefore outside every caller's scope.
+        """
+        agent_first = re.match(r"^agent:([^:]+):session:.*:user:([^:]+)$", key)
+        if agent_first:
+            return agent_first.group(2), agent_first.group(1)
+        user_first = re.match(r"^user:([^:]+):session:.*:agent:([^:]+)$", key)
+        if user_first:
+            return user_first.group(1), user_first.group(2)
+        return None, None
+
     async def sessions_batch_delete(
         self,
         token: str | None = None,
+        user_id: str = "",
+        agent_id: str = "",
         query: str | None = None,
         match_mode: str = "substring",
         keys: list[str] | None = None,
@@ -245,16 +264,28 @@ class LocalClaudeCodePluginImpl(ClaudeCodePlugin):
         max_deletes: int = 100,
     ) -> dict:
         """Local-mode equivalent of the gateway's ``sessions.batchDelete``."""
+        scope_user = (user_id or "").strip()
+        scope_agent = (agent_id or "").strip()
+        if not scope_user or not scope_agent:
+            raise ValueError("user_id and agent_id are required for batch delete")
+        if not isinstance(dry_run, bool):
+            raise ValueError("dry_run must be a boolean")
         system_keys = {"main", "global", "unknown"}
 
         def _is_system(key: str) -> bool:
             return key in system_keys or bool(re.match(r"^agent:[^:]+:main$", key))
 
+        def _in_scope(key: str) -> bool:
+            owner, agent = self._session_key_scope(key)
+            return owner == scope_user and agent == scope_agent
+
         needle = (query or "").strip().lower()
         key_filter = set(keys or [])
         scanned = len(self._sessions)
+        in_scope = [(key, item) for key, item in self._sessions.items() if _in_scope(key)]
+        skipped_out_of_scope = scanned - len(in_scope)
         matched: list[tuple[str, dict]] = []
-        for key, item in self._sessions.items():
+        for key, item in in_scope:
             if needle:
                 label = item.get("label")
                 haystack = label.lower() if isinstance(label, str) else ""
@@ -291,7 +322,10 @@ class LocalClaudeCodePluginImpl(ClaudeCodePlugin):
             "failed": 0,
             "skippedActive": 0,
             "skippedSystem": skipped_system,
-            "skippedNonMatch": max(0, scanned - len(matched)),
+            "skippedNonMatch": len(in_scope) - len(matched),
+            "skippedOutOfScope": skipped_out_of_scope,
+            "userId": scope_user,
+            "agentId": scope_agent,
             "limitReached": len(deletable) > len(planned),
             "maxDeletes": max_deletes,
             "failures": [],
