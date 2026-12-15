@@ -4,6 +4,7 @@ import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalT
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Textarea } from '@/components/ui/Textarea';
 import type { CreateTodoInput, TodoExecutor, TodoExecutorOption, TodoOwner } from '@/domain/todos/models';
+import { getCapabilities } from '@/capabilities';
 import { useEffect, useState } from 'react';
 import { TodoExecutorSelect } from './TodoExecutorSelect';
 
@@ -34,7 +35,9 @@ export function TodoCreateModal({
   const [description, setDescription] = useState('');
   const [executor, setExecutor] = useState<TodoExecutor | undefined>();
   const [ownerId, setOwnerId] = useState('');
-  const platformAuto = executionMode === 'platform';
+  // 平台代理仅在非生产联调环境暴露；线上保持小队/手动执行流程。
+  const showPlatformAuto = getCapabilities().getRuntimeEnvironment().value !== 'PROD';
+  const platformAuto = showPlatformAuto && executionMode === 'platform';
 
   // 默认负责人优先当前登录者；若登录者不在空间成员候选中，回退首位可选负责人，避免卡死创建。
   const defaultOwnerId =
@@ -138,22 +141,24 @@ export function TodoCreateModal({
                   <span className="block text-xs text-muted-foreground">由用户指定小队执行该待办</span>
                 </span>
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-pressed={executionMode === 'platform'}
-                onClick={() => setExecutionMode('platform')}
-                className={`h-auto min-w-0 flex-1 items-start justify-start whitespace-normal rounded-lg border px-3 py-2 text-left text-sm font-normal transition-all ${
-                  executionMode === 'platform'
-                    ? 'border-primary bg-primary/5 ring-1 ring-primary text-foreground'
-                    : 'border-border bg-card text-muted-foreground hover:bg-accent'
-                }`}
-              >
-                <span className="min-w-0 space-y-0.5">
-                  <span className="block font-medium">代理模式</span>
-                  <span className="block text-xs text-muted-foreground">由平台代理用户执行该待办</span>
-                </span>
-              </Button>
+              {showPlatformAuto ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={executionMode === 'platform'}
+                  onClick={() => setExecutionMode('platform')}
+                  className={`h-auto min-w-0 flex-1 items-start justify-start whitespace-normal rounded-lg border px-3 py-2 text-left text-sm font-normal transition-all ${
+                    executionMode === 'platform'
+                      ? 'border-primary bg-primary/5 ring-1 ring-primary text-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:bg-accent'
+                  }`}
+                >
+                  <span className="min-w-0 space-y-0.5">
+                    <span className="block font-medium">代理模式</span>
+                    <span className="block text-xs text-muted-foreground">由平台代理用户执行该待办</span>
+                  </span>
+                </Button>
+              ) : null}
             </div>
           </div>
           <div className="space-y-1.5 text-sm font-medium text-foreground">

@@ -857,11 +857,13 @@ and [editor save/publish boundaries](docs/task-escort-authoring.md).
 ## Todo platform-auto creation
 
 The Lab Todo creation dialog offers the execution-mode cards “小队模式” and
-“代理模式” in every runtime environment. It selects “小队模式” by default;
-selecting “代理模式” hides the executor selector and submits `mode=platform_auto`
-without an executor or Bot ID, retaining the selected responsible Human. It can
-be used even when no BotTeam is available; reopening the dialog resets it to
-“小队模式”. Lists and details label these tasks “平台代理”. The backend persists
+“代理模式” outside production (`LOCAL`/`DEV`/`PRE`). It selects “小队模式”
+by default; selecting “代理模式” hides the executor selector and submits
+`mode=platform_auto` without an executor or Bot ID, retaining the selected
+responsible Human. The mode can be used even when no BotTeam is available;
+reopening the dialog resets it to “小队模式”. In `PROD` the
+“代理模式” card is hidden, the dialog stays on “小队模式”, and creation submits
+the selected executor. Lists and details label these tasks “平台代理”. The backend persists
 and asynchronously decides the
 collaboration mode; the UI does not call the assistant or infer a mode itself.
 See the [backend delegation contract](../backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
