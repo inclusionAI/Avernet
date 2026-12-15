@@ -1,0 +1,60 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/evolution_dispatch.py
+  h_7a798d84ef6599 16,20,84,102,125-130,144-153
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/clawevolve.py
+  h_7a798d84ef6599 1-76
+apps/backend/src/agentclaw/corp/plugins/prod/clawevolve_dispatch.py
+  h_7a798d84ef6599 1-59
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_arca_dispatch.py
+  h_7a798d84ef6599 201-202,213-216
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_7a798d84ef6599 559-593
+apps/evolution/ci/rsi/delegation_probe.py
+  h_7a798d84ef6599 1-44
+apps/evolution/ci/rsi/release.py
+  h_7a798d84ef6599 224-233,237-239
+apps/evolution/ci/rsi/test_pipeline.py
+  h_7a798d84ef6599 238-259
+apps/evolution/plugins/releases.json
+  h_7a798d84ef6599 2
+apps/evolution/plugins/strategies/clawevolve/client.py
+  h_7a798d84ef6599 1-44
+apps/evolution/plugins/strategies/clawevolve/fixtures.json
+  h_7a798d84ef6599 1-25
+apps/evolution/plugins/strategies/clawevolve/strategy.json
+  h_7a798d84ef6599 1-13
+apps/evolution/plugins/strategies/clawevolve/strategy.py
+  h_7a798d84ef6599 1-59
+apps/evolution/tests/test_clawevolve_client.py
+  h_7a798d84ef6599 1-71
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/simulator-oss.test.ts
+  h_7a798d84ef6599 1-25
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/simulator-rsi-auth.test.ts
+  h_7a798d84ef6599 1-112
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_7a798d84ef6599 128-129,524,634-635,640,750-754
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/simulator-oss.ts
+  h_7a798d84ef6599 1-21
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/simulator-rsi-auth.ts
+  h_7a798d84ef6599 1-97
+simulator/modules/backend/rsi_local_runner.py
+  h_7a798d84ef6599 1-83
+simulator/modules/clawweb/docker/Dockerfile
+  h_7a798d84ef6599 109-110
+simulator/modules/clawweb/docker/gateway-trust.mjs
+  h_7a798d84ef6599 1-33
+simulator/modules/clawweb/manifest/pod.yaml
+  h_7a798d84ef6599 87-89
+simulator/modules/frontend-nextgen/docker/nginx.conf
+  h_7a798d84ef6599 127-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "edb8213a93c98951edf33d31b88f181ee20065be",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
