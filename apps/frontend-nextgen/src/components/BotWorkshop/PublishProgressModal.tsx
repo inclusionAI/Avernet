@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { PublishProgressDeviceRetryReport } from './PublishProgressDeviceRetryReport';
 import { PublishProgressSection } from './PublishProgressSection';
+import { deviceRetryEnabled } from './deviceRetryFeature';
 
 function formatTime(value?: string): string | null {
   if (!value) return null;
@@ -297,8 +298,14 @@ export function PublishProgressModal({
   // —— 设备级失败重试（service-bot-retry-failed-devices）——
   // 显隐唯一判定源 = BaaS 工作流状态 FAILED（候选入口,无资格契约,服务端 409 兜底;progress
   // 拿不到即无工作流,不显示——构建前失败没有可重试的设备）。受理窗口期不闪回可点。
+  // deviceRetryEnabled=false（2026-12-15 服务端问题联调期暂停）：入口整体隐藏,
+  // 提交链/受理窗口/分流逻辑保留,恢复时翻回 true。
   const showDeviceRetryButton =
-    progressStatus === 'FAILED' && !deviceRetryWindow && !deviceRetryPending && Boolean(bot?.id && polledPublicationId);
+    deviceRetryEnabled &&
+    progressStatus === 'FAILED' &&
+    !deviceRetryWindow &&
+    !deviceRetryPending &&
+    Boolean(bot?.id && polledPublicationId);
 
   useEffect(() => {
     if (!deviceRetryWindow) return;

@@ -3,6 +3,7 @@ import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { usePublishProgress } from '@/hooks/usePublishProgress';
 import { botContainerService, type ContainerInstance } from '@/services/botWorkshop/botContainerService';
+import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
@@ -71,6 +72,25 @@ const PUBLISH_STATUS_LABEL: Record<string, string> = {
   ROLLED_BACK: '已回滚',
 };
 
+/** 失败实例行（双数据源统一形态）：实例标签 + 逐台原因文本 */
+type FailureLine = { key: string; label: string; detail?: string };
+
+/** 失败实例块（progress 不可读、仅 lifecycle 有明细的场景同样渲染） */
+const renderFailureBlock = (lines: FailureLine[]) =>
+  lines.length > 0 ? (
+    <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-destructive">
+      <p className="m-0 text-sm font-medium">失败实例（{lines.length}）</p>
+      <ul className="m-0 mt-1 list-inside list-disc text-xs">
+        {lines.slice(0, 10).map((line, index) => (
+          <li key={`${line.key || index}`} className="break-all">
+            {line.label}
+            {line.detail ? ` · ${line.detail}` : ''}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
+
 /**
  * Read-only batched publish progress section. Polls BaaS progress for one
  * publication and renders the overall bar plus per-batch device tables.
@@ -111,6 +131,33 @@ export function PublishProgressSection({
   // 关联容器实例:progress 的 device_uuid 与容器实例 id 同源(均为 BaaS device uuid),
   // 用容器实例的 providerInstanceId/id 作为实例名,与「容器实例」页展示一致。
   const [instanceByName, setInstanceByName] = useState<Record<string, ContainerInstance>>({});
+  // lifecycle 的 deployment.failure.devices（2026-12-15）：失败实例逐台 code+message 的
+  // 优先数据源——progress.failed_devices 的 result_message 只有笼统兜底文本,而 lifecycle
+  // 会给出 HOOK_FAILED 等结构化错误码。弹窗打开即拉（不看 progress 状态）:陈年失败单
+  // （lifecycle status 仍为 deploying 的 internal failed）BaaS workflow 常不可读,progress
+  // 409/无数据时 lifecycle 是失败明细唯一数据源——spec 要求进度失败不清生命周期的失败
+  // 信息。接口失败/该卡无设备级明细时 fallback 回 progress.failed_devices,渲染形态一致。
+  const [lifecycleFailureDevices, setLifecycleFailureDevices] = useState<
+    { instanceId?: string; code?: string; message?: string }[] | undefined
+  >();
+  useEffect(() => {
+    if (!botId || !publicationId) return;
+    let active = true;
+    botEditorService
+      .listLifecycle(botId, ownerId, { suppressErrorNotification: true })
+      .then((items) => {
+        if (!active) return;
+        const current = items.find((item) => String(item.publicationId) === String(publicationId));
+        setLifecycleFailureDevices(current?.deployment?.failure?.devices);
+      })
+      .catch(() => {
+        // 拉取失败不阻塞展示:留空走 progress.failed_devices 降级,不报错打扰。
+        if (active) setLifecycleFailureDevices(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [botId, ownerId, publicationId]);
   const [copiedKey, setCopiedKey] = useState<string>();
   const copyValue = useCallback(async (key: string, value: string) => {
     if (!value || !navigator.clipboard) return;
@@ -155,8 +202,22 @@ export function PublishProgressSection({
   if (loading && !progress) {
     return <p className="m-0 text-xs text-[var(--color-muted)]">加载分批进度…</p>;
   }
+  // 进度不可读（409 发布单创建中/网络错误）：lifecycle 的失败明细是唯一展示面,
+  // spec 要求不得因进度失败清空失败信息（specs/service-bot-publish-ticket-modal）。
+  const lifecycleFailureLines = (lifecycleFailureDevices ?? []).map((device) => ({
+    key: device.instanceId ?? '',
+    label: instanceLabel({ device_uuid: device.instanceId }),
+    detail: device.code
+      ? `${device.code}${device.message ? `：${device.message}` : ''}`
+      : device.message,
+  }));
   if (error && !progress) {
-    return <p className="m-0 text-xs text-destructive">{error}</p>;
+    return (
+      <div>
+        <p className="m-0 text-xs text-destructive">{error}</p>
+        {renderFailureBlock(lifecycleFailureLines)}
+      </div>
+    );
   }
   if (!progress) return null;
   const batches = progress.device_details ?? [];
@@ -169,6 +230,17 @@ export function PublishProgressSection({
   const completedBatches = batches.filter((b) => b.status === 'COMPLETED' || b.status === 'SUCCESS').length;
   const totalBatches = batches.length || progress.overall_progress.total_batches;
   const customPct = totalBatches > 0 ? Math.min(100, (completedBatches / totalBatches) * 100) : 0;
+  // 失败实例列表数据源（2026-12-15）：lifecycle deployment.failure.devices 优先（逐台
+  // code+message，如 HOOK_FAILED：The instance startup hook failed.），progress.failed_devices
+  // 作兜底（result_message 常为笼统文本）。两源渲染统一为「实例 · 原因」。
+  const failureLines: { key: string; label: string; detail?: string }[] =
+    lifecycleFailureLines.length > 0
+      ? lifecycleFailureLines
+      : (progress.failed_devices ?? []).map((device) => ({
+          key: device.device_uuid ?? '',
+        label: instanceLabel(device),
+        detail: device.result_message ?? undefined,
+      }));
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -212,19 +284,7 @@ export function PublishProgressSection({
         </div>
         <progress className="h-2 w-full" max={100} value={customPct} aria-label="发布进度" />
       </div>
-      {progress.failed_devices && progress.failed_devices.length > 0 ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-destructive">
-          <p className="m-0 text-sm font-medium">失败实例（{progress.failed_devices.length}）</p>
-          <ul className="m-0 mt-1 list-inside list-disc text-xs">
-            {progress.failed_devices.slice(0, 10).map((device, index) => (
-              <li key={`${device.device_uuid ?? index}`} className="break-all">
-                {instanceLabel(device)}
-                {device.result_message ? ` · ${device.result_message}` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {renderFailureBlock(failureLines)}
       {batches.length > 0 ? (
         <div className="space-y-4">
           {batches.map((batch) => (
