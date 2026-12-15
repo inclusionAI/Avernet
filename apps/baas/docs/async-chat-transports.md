@@ -192,6 +192,15 @@ limit. The temporary Golden policy Bot explicitly selects
 `bot_run.dispatcher_route.<bot_id>=QueueTaskMessageDispatcher` and deletes that
 configuration during registry cleanup; global routing defaults remain unchanged.
 
-Regression evidence: `tests/unit/core/service/bot_run/test_exact_run_abort.py`,
+Direct SSE streams use the same per-run distributed lock for disconnects.
+Closing the iterator or cancelling the heartbeat producer waits for
+`BotService.abort` while the active chat client still owns the session. The
+dispatcher then records ABORTED and marks the dispatch attempt. A request
+still waiting for session admission can only cancel its own local run.
+A delivered terminal frame keeps its original outcome even on immediate close.
+Only the engine can confirm cancellation and close the transcript.
+
+Regression evidence: `tests/unit/core/service/bot_run/test_stream_disconnect.py`,
+`test_exact_run_abort.py`,
 `test_abort_session_fence.py`, `test_async_chat_events.py`, and
 `tests/e2e/contracts/test_runtime_policy_golden.py`.

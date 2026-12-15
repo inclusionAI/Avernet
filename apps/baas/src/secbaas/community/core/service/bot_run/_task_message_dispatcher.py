@@ -18,15 +18,15 @@ from typing import TYPE_CHECKING, Any
 
 from secbaas.community.api.bot_runtime import BotBindingInfo, BotChatContext
 from secbaas.community.api.sse import StreamChunk
-from secbaas.community.core.repository.bot_run import (
-    TERMINAL_STATUSES,
-    BotRunRepository,
-)
+from secbaas.community.core.repository.bot_run import BotRunRepository
 from secbaas.community.logger import get_logger
 
 from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
+from ._stream_disconnect import DirectStream, abort_stream
 
 if TYPE_CHECKING:
+    from secbaas.community.core.service.distributed_lock import DistributedLockService
+
     from ._task_concurrency_pool import TaskConcurrencyPool, TaskConcurrencySlot
 
 logger = get_logger("core-bot-run")
@@ -44,9 +44,11 @@ class TaskMessageDispatcher:
         run_repository: BotRunRepository,
         task_pool: TaskConcurrencyPool | None = None,
         post_run_callback_factories: dict[str, Any] | None = None,
+        lock_service: DistributedLockService | None = None,
     ):
         self._run_repository = run_repository
         self._task_pool = task_pool
+        self._lock_service = lock_service
         self._callback_factories = post_run_callback_factories or {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -152,50 +154,51 @@ class TaskMessageDispatcher:
         attachments: list[Any] | None = None,
         session_pending: bool = False,
     ) -> AsyncIterator[StreamChunk]:
-        """流式直传：直接 yield bot_service.send_message_stream 的 chunk。
+        """Direct streaming owns engine cancellation until the terminal frame."""
+        if not self._run_repository.mark_running(run_id):
+            return
+        tracker = StreamRunOutcomeTracker()
+        extra = {"session_id": session_id}
+        direct = None
 
-        与 dispatch_send 不同：
-        - 不创建后台 Task，不使用 fire-and-forget
-        - 不写 chunk 表，直接透传
-        - 在流结束时更新 run 状态（final → update_result, error → update_error）
-        - 客户端断连时通过 GeneratorExit 自然终止
+        async def disconnect() -> None:
+            await abort_stream(
+                self._run_repository,
+                self._lock_service,
+                run_id,
+                lambda: bot_service.abort(
+                    session_id=session_id, binding_info=binding_info, context=context
+                ),
+            )
 
-        yield:
-            StreamChunk: 流式 chunk
-        """
-
-        async def _stream_with_status() -> AsyncIterator[StreamChunk]:
-            if not self._run_repository.mark_running(run_id):
-                return
-            tracker = StreamRunOutcomeTracker()
-            try:
-                async for chunk in bot_service.send_message_stream(
-                    session_id=session_id,
-                    message=message,
-                    binding_info=binding_info,
-                    context=context,
-                    timeout=timeout,
-                    chat_metadata=chat_metadata,
-                    attachments=attachments,
-                    session_pending=session_pending,
-                ):
-                    tracker.observe(chunk)
-                    yield chunk
-                tracker.finalize(
-                    self._run_repository, run_id, extra={"session_id": session_id}
-                )
-            except Exception as e:
-                record_run_failure(self._run_repository, run_id, e)
-                yield StreamChunk(type="error", content=str(e))
-            finally:
-                run = self._run_repository.get_by_run_id(run_id)
-                if run and run.status not in TERMINAL_STATUSES:
-                    self._run_repository.update_error(
-                        run_id=run_id, error="stream interrupted"
-                    )
-
-        async for chunk in _stream_with_status():
-            yield chunk
+        try:
+            stream = bot_service.send_message_stream(
+                session_id=session_id,
+                message=message,
+                binding_info=binding_info,
+                context=context,
+                timeout=timeout,
+                chat_metadata=chat_metadata,
+                attachments=attachments,
+                session_pending=session_pending,
+            )
+            direct = DirectStream(stream, disconnect)
+            async for chunk in direct:
+                tracker.observe(chunk)
+                yield chunk
+            tracker.finalize(self._run_repository, run_id, extra=extra)
+        except (GeneratorExit, asyncio.CancelledError):
+            if direct is not None and direct.terminal:
+                tracker.finalize(self._run_repository, run_id, extra=extra)
+            elif direct is None or (not direct.started and not direct.handled):
+                # A waiting request does not own the session.
+                self._run_repository.update_aborted(run_id, "stream interrupted")
+            elif not direct.handled:
+                await direct.disconnect()
+            raise
+        except Exception as e:
+            record_run_failure(self._run_repository, run_id, e)
+            yield StreamChunk(type="error", content=str(e))
 
     async def dispatch_inject(
         self,
