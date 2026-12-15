@@ -673,7 +673,7 @@ class TestSweepLockLogging:
         assert "reaper lock unavailable" in lines[0]
         assert "locked=False" in lines[1] and "sweep started" in lines[1]
 
-    def test_expired_lease_is_reported_at_release(self, db, caplog):
+    def test_unreleased_lock_is_reported_with_both_causes(self, db, caplog):
         env, _run = self._env(db)
 
         with caplog.at_level(logging.INFO, logger="agentswarm"):
@@ -681,4 +681,7 @@ class TestSweepLockLogging:
                 self._worker(env, _LockCache(released=False))._sweep_once()
             )
 
-        assert "reaper lock expired before release" in _reaper_lines(caplog)[-1]
+        assert (
+            "reaper lock not released (lease expired or cache error)"
+            in _reaper_lines(caplog)[-1]
+        )

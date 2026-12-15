@@ -530,12 +530,15 @@ class AgentSwarmWorker(LifecycleBase):
                         "worker_id=%s", key, self._worker_id,
                     )
                 else:
-                    # The lease expired mid-sweep (sweep outran the ttl) and
-                    # another worker may have swept alongside: harmless, as
-                    # every step is idempotent, but worth seeing.
+                    # release_lock's bool cannot say why: either the lease
+                    # expired mid-sweep (the sweep outran the ttl, and another
+                    # worker may have swept alongside, harmless as every step
+                    # is idempotent), or the cache failed the release (the
+                    # cache logs that itself, and the lock lapses at its ttl).
                     logger.warning(
-                        "[agentswarm][worker] reaper lock expired before "
-                        "release key=%s worker_id=%s", key, self._worker_id,
+                        "[agentswarm][worker] reaper lock not released (lease "
+                        "expired or cache error) key=%s worker_id=%s",
+                        key, self._worker_id,
                     )
 
     async def _logged_sweep(self, key: str, *, locked: bool) -> int:
