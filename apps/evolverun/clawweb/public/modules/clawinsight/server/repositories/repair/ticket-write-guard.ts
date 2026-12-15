@@ -9,7 +9,7 @@ function busy(): never {
 }
 
 /** The caller owns the entire transaction, including the pending ledger insert. */
-export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, tool: string) {
+export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, tool: string, requestJson?: string) {
   const { request, runtimeTarget } = task;
   if (!runtimeTarget || task.simulation) return;
   const ticket = request.ticket;
@@ -53,13 +53,22 @@ export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, 
     " AND " + receipt("outcome") + (notAppliedOnly ? " = 'not_applied'" : " IN ('applied','not_applied')") +
     " AND " + receipt("sourceToolCallId") + " = c.call_id)";
   if (same.length) {
+    const action = tool === "apply_action" && requestJson ? JSON.parse(requestJson).approvedScope : undefined;
+    const scopeField = (key: string) => {
+      const json = "JSON_EXTRACT(c.request_json, '$.approvedScope." + key + "')";
+      return exactRecoveryIdentity(db, db.dbType === "sqlite" ? json : "JSON_UNQUOTE(" + json + ")");
+    };
+    // Older receipts lack a declared scope. Keep them conservative until verified.
+    const scoped = action?.operation && action.target;
+    const sameAction = scoped ? " AND (" + scopeField("target") + " IS NULL OR (" +
+      scopeField("operation") + " = ? AND " + scopeField("target") + " = ?))" : "";
     const [prior] = await db.query("SELECT task_id" + scope +
       " AND id < (SELECT id FROM ce_tasks WHERE task_id = ?) AND (" + same.join(" OR ") + ")" +
       " AND (status IN ('pending','running','waiting_owner','waiting_effect')" +
       " OR EXISTS (SELECT 1 FROM ce_repair_tool_calls c WHERE c.task_id = ce_tasks.task_id" +
       " AND c.is_write = 1 AND c.tool_name = ? AND c.status IN ('pending','executing','succeeded','unknown')" +
-      (tool === "apply_action" ? " AND (c.status <> 'unknown' OR NOT " + reconciled(true) + ")" : "") + ")) LIMIT 1",
-      [...params, ...bindings, tool]);
+      " AND (c.status <> 'unknown' OR NOT " + reconciled(true) + ")" + sameAction + ")) LIMIT 1",
+      [...params, ...bindings, tool, ...(scoped ? [action.operation, action.target] : [])]);
     if (prior) throw new SessionRecoveryError(409, "related_repair",
       "同一现场已有处理任务。核实已有进展，不重复发送消息或执行变更。");
   }

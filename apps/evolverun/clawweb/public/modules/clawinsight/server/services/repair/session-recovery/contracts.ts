@@ -3,7 +3,7 @@ import type { AisStatusHandler } from "@avernet/clawevolve/server/services/ais/s
 import type { RecoveryStoredTask, RecoveryJudgment, RecoveryPlan, RecoveryEvidence, RecoveryOwnerHandoffContent, RecoveryReportSource } from "./task-contracts.js";
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-record.js";
 export type RecoveryRequest = {
-  /** Set only by the authenticated ticket adapter. Excluded from diagnosis and simulation input. */
+  /** Persisted V2 marker. Set only by the authenticated Repair adapter. Excluded from diagnosis and simulation input. */
   ticket?: import("../repair-v2/ticket.js").RepairTicket;
   event_id: string;
   tc_fault_label: string | null;
@@ -106,7 +106,7 @@ export interface RecoveryLogger { log(result: RecoveryDeliveryLog): void }
 /** Service assembly contract; HTTP authentication belongs to the router adapter. */
 export type SessionRecoveryRuntime = {
   service: SessionRecoveryApi;
-  ticketRouter?: import("express").Router;
+  repairRouter?: import("express").Router;
   reconcileStoppedWrite?: ReturnType<typeof import("../repair-v2/stopped-write.js").stoppedWriteReconciler>;
   tasks?: SessionRecoveryTaskApi;
   agent?: SessionRecoveryAgentApi;

@@ -6,10 +6,12 @@ import type { RecoveryStoredTask, RecoveryTaskDuplicate } from '../../services/r
 import { SessionRecoveryError, scheduleUnavailable } from '../../services/repair/session-recovery/errors.js';
 import { SESSION_RECOVERY_QUOTA_KEY, invalidQuotaConfiguration, parseRecoveryQuota,
   RecoveryAdmissionError } from '../../services/repair/session-recovery/quota.js';
-import { recoveryCreationQueue, type RecoveryCreationQueue } from '../../services/repair/session-recovery/creation-queue.js';
+import { recoveryCreationQueue, RecoveryCreationQueue } from '../../services/repair/session-recovery/creation-queue.js';
 import { sameRecoveryCreation } from '../../services/repair/session-recovery/task-identity.js';
 import { readRecoveryQuotaUsage, resolveLegacyRecoveryPool } from './session-recovery-quota-usage.js';
 import { logRepairEvent } from '../../services/repair/common/logging.js';
+
+const repairQueue = new RecoveryCreationQueue();
 
 /** One process worker covers checking, preparation, persistence and uncertain-result verification. */
 export class SessionRecoveryAdmissionRepository {
@@ -48,9 +50,9 @@ export class SessionRecoveryAdmissionRepository {
       const current = await this.configuration();
       if ((!row || row.capacity_state === 'free') && current) {
         const pool = task.quotaPool ?? await resolveLegacyRecoveryPool(this.db, task.request.target);
-        if (pool !== 'high' && pool !== 'normal') return invalidQuotaConfiguration();
+        if (pool !== 'high' && pool !== 'normal' && pool !== 'repair') return invalidQuotaConfiguration();
         const usage = await readRecoveryQuotaUsage(this.db, task.request.target, pool, route);
-        const limits = current[pool];
+        const limits = current[pool === "repair" ? "normal" : pool];
         const reason = usage.botUsed >= limits.bot ? 'bot_full' : usage.poolUsed >= limits.total ? 'pool_full' : undefined;
         if (reason) {
           if (rejectWhenFull) throw new RecoveryAdmissionError(reason);
@@ -61,7 +63,7 @@ export class SessionRecoveryAdmissionRepository {
       try { return await save(route); }
       catch (error) { const committed = await verify(); if (committed) return committed; throw error; }
     };
-    try { return config ? await this.queue.run(config.admission, work) : await work(); }
+    try { return config ? await (task.quotaPool === "repair" ? repairQueue : this.queue).run(config.admission, work) : await work(); }
     catch (error) {
       if (error instanceof SessionRecoveryError && error.code === 'recovery_schedule_conflict') return null;
       if (!rejectWhenFull && error instanceof RecoveryAdmissionError) {
@@ -90,7 +92,7 @@ export class SessionRecoveryAdmissionRepository {
     let check: { botUsed: number; poolUsed: number; botLimit: number; poolLimit: number; elapsedMs: number; reason?: string } | undefined;
     let failure: unknown, failed = false, workStarted = false, existingTask = false;
     try {
-      return await this.queue.run(config.admission, async waited => {
+      return await (task.quotaPool === "repair" ? repairQueue : this.queue).run(config.admission, async waited => {
         workStarted = true; queueWaitMs = waited;
         const creationStarted = performance.now();
         try {
@@ -100,10 +102,10 @@ export class SessionRecoveryAdmissionRepository {
             const schedules = new SessionRecoveryScheduleRepository(this.db);
             const route = await readRecoveryScheduleRouting(this.db);
             if (current) {
-              if (task.quotaPool !== 'high' && task.quotaPool !== 'normal') return invalidQuotaConfiguration();
+              if (task.quotaPool !== 'high' && task.quotaPool !== 'normal' && task.quotaPool !== 'repair') return invalidQuotaConfiguration();
               const queryStarted = performance.now();
               const usage = await readRecoveryQuotaUsage(this.db, task.request.target, task.quotaPool, route);
-              const limits = current[task.quotaPool];
+              const limits = current[task.quotaPool === "repair" ? "normal" : task.quotaPool];
               const reason = usage.botUsed >= limits.bot ? 'bot_full' : usage.poolUsed >= limits.total ? 'pool_full' : undefined;
               check = { ...usage, botLimit: limits.bot, poolLimit: limits.total, reason,
                 elapsedMs: Math.round(performance.now() - queryStarted) };

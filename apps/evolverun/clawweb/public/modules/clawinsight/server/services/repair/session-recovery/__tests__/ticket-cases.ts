@@ -4,11 +4,22 @@ import { createSessionRecoveryRouter } from "../../../../routes/session-recovery
 import type { ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { expect, it, vi } from "vitest";
 import { guardTicketWrite } from "../../../../repositories/repair/ticket-write-guard.js";
-import { parseTicket, ticketView } from "../../repair-v2/ticket.js";
+import { parseRequest } from "../validation.js";
+import { ticketView } from "../../repair-v2/ticket.js";
 import type { SessionRecoveryTaskService } from "../task-service.js";
 import type { SessionRecoveryAgentService } from "../agent-service.js";
 import type { RecoveryStoredTask, RecoveryPlan } from "../task-contracts.js";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+
+// Stored V2 tasks must still be executable after retiring the old HTTP transport.
+function storedRepair(input: { ticketId: string; target: unknown; description: string; occurredAt: number;
+  sessionKey?: string; diagnosisEventId?: string }) {
+  const key = "rv2-" + input.ticketId;
+  return { ...parseRequest({ event_id: key, delivery_key: key, tc_fault_label: null, target: input.target,
+    session_key: input.sessionKey, diagnosis: input.description, fault_at_ms: input.occurredAt, execution_level: "approval" },
+    { allowMissingSession: true }),
+    ticket: { ticketId: input.ticketId, description: input.description, diagnosisEventId: input.diagnosisEventId } };
+}
 
 export function registerTicketTests(fixture: () => {
   service: SessionRecoveryTaskService;
@@ -22,15 +33,32 @@ export function registerTicketTests(fixture: () => {
   plan: RecoveryPlan;
   submissions: unknown[];
   callbacks: unknown[];
-  ticketUpdates: RecoveryStoredTask[];
   create: () => Promise<RecoveryStoredTask>;
   db: IDatabase;
   target: ResolvedBotTarget;
   request: { session_key: string; event_id: string; target: unknown };
 }) {
+  it("requires a new successful runtime check after permission confirmation without a session", async () => {
+    const { service, agent, current, actor, now, request } = fixture();
+    const repair = storedRepair({ ticketId: "permission", target: request.target, description: "启动故障", occurredAt: now });
+    const { task_id: id } = await service.submitTicket({ ...repair, ticket: { ...repair.ticket, inputDigest: "permission" } }, new AbortController().signal);
+    await vi.waitFor(async () => expect((await current(id)).execution?.jobId).toBeTruthy());
+    const probe = { operation: "process_list", purpose: "核实启动状态", clientRequestId: "before" };
+    const first = await agent.inspect(await current(id), probe);
+    await agent.report(await current(id), { phase: "assess", kind: "owner_handoff", summary: "需要权限", evidence_ids: [first.evidenceId],
+      owner_request: { reason: "permission", instructions: "请申请权限后确认" } });
+    await service.confirmOwner(id, (await current(id)).ownerRequest!.requestId, actor);
+    expect((await current(id)).requiresFreshObservation).toBe(true);
+    const check = await agent.inspect(await current(id), { ...probe, clientRequestId: "after" });
+    expect((await current(id)).requiresFreshObservation).toBe(false);
+    await agent.report(await current(id), { phase: "assess", kind: "assessment", decision: "observe", summary: "已核实权限反馈",
+      evidence_ids: [check.evidenceId], goals: { runtime: { effect: "unknown", evidence_ids: [] } } });
+    expect((await current(id)).phase).toBe("observe");
+  });
+
   it("runs a sessionless V2 environment repair with real storage and the existing approval and action gates", async () => {
-    const { service, agent, current, inspect, now, notifier, actor, runtime, plan, submissions, callbacks, ticketUpdates, request } = fixture();
-    const ticket = parseTicket({ source: "logs", ticketId: "test-1", target: request.target, description: "启动故障", occurredAt: now }, "host");
+    const { service, agent, current, inspect, now, notifier, actor, runtime, plan, submissions, callbacks, request } = fixture();
+    const ticket = storedRepair({ ticketId: "test-1", target: request.target, description: "启动故障", occurredAt: now });
     const signal = new AbortController().signal;
     const { task_id: id } = await service.submitTicket(ticket, signal);
     await vi.waitFor(async () => expect((await current(id)).execution?.jobId).toBeTruthy());
@@ -81,15 +109,14 @@ export function registerTicketTests(fixture: () => {
     await service.annotate(id, actor, review);
     const view = ticketView(await current(id), "https://host.invalid");
     expect(view.ownerReview).toMatchObject({ correct: false, reason: review.reason, evidenceIds: review.evidence_ids });
-    expect(ticketView(ticketUpdates.at(-1)!, "https://host.invalid")).toEqual(view);
     expect(callbacks).toEqual([]);
   });
 
   it.each(["applied", "not_applied"])("reconciles a stopped environment write as %s without replay or revival", async outcome => {
     const { service, agent, current, now, actor, runtime, plan, request, db, target } = fixture();
     async function approved(ticketId: string) {
-      const ticket = parseTicket({ source: "logs", ticketId, diagnosisEventId: ticketId === "second" ? "different" : "same", target: request.target,
-        description: "启动异常", occurredAt: now }, "host");
+      const ticket = storedRepair({ ticketId, diagnosisEventId: ticketId === "second" ? "different" : "same", target: request.target,
+        description: "启动异常", occurredAt: now });
       const { task_id: id } = await service.submitTicket(ticket, new AbortController().signal);
       await vi.waitFor(async () => expect((await current(id)).execution?.jobId).toBeTruthy());
       const read = await agent.inspect(await current(id), { operation: "process_list", clientRequestId: "inspect", purpose: "核实进程" });
@@ -170,17 +197,26 @@ export function registerTicketTests(fixture: () => {
 
   it("keeps a mixed V2 ticket open after a workaround and routes a proven code defect upstream", async () => {
     const { service, agent, current, inspect, now, runtime, request } = fixture();
-    const ticket = parseTicket({ source: "feedback", ticketId: "mixed", target: request.target, sessionKey: request.session_key,
-      description: "查询结果并修复 CLI", occurredAt: now }, "host");
+    const mixed = storedRepair({ ticketId: "mixed", target: request.target, sessionKey: request.session_key,
+      description: "查询结果并修复 CLI", occurredAt: now });
+    const ticket = { ...mixed, ticket: { ...mixed.ticket, inputDigest: "fixture" } };
     const { task_id: id } = await service.submitTicket(ticket, new AbortController().signal);
     await vi.waitFor(async () => expect((await current(id)).execution?.jobId).toBeTruthy());
     const read = await inspect(await current(id));
     const sent = await agent.retryMessage(await current(id), { clientRequestId: "advice", purpose: "继续查询", message: "使用备用入口查询" });
     await agent.report(await current(id), { kind: "assessment", phase: "assess", decision: "message",
+      goals: { session: { effect: "unknown", evidence_ids: [] }, runtime: { effect: "unknown", evidence_ids: [] } },
       summary: "先恢复查询", evidence_ids: [read.evidenceId, sent.evidenceId] });
     const record = await inspect(await current(id), "after");
+    const session = { effect: "recovered", evidence_ids: [record.evidenceId] };
+    const runtimeGoal = { effect: "not_recovered", evidence_ids: [record.evidenceId] };
+    for (const goals of [{ session }, { session, runtime: runtimeGoal }]) {
+      await expect(agent.report(await current(id), { kind: "observation", phase: "observe", judgment: {
+        delivery: "confirmed", response: "acted", effect: "recovered", summary: "只完成查询", evidence_ids: [record.evidenceId], goals } }))
+        .rejects.toMatchObject({ status: 422 });
+    }
     await agent.report(await current(id), { kind: "observation", phase: "observe", judgment: { delivery: "confirmed",
-      response: "acted", effect: "not_recovered", summary: "数据已交付，CLI 仍失败", evidence_ids: [record.evidenceId] } });
+      response: "acted", effect: "not_recovered", summary: "数据已交付，CLI 仍失败", goals: { session, runtime: runtimeGoal }, evidence_ids: [record.evidenceId] } });
     const task = await current(id);
     expect(ticketView(task, "https://host.invalid")).toMatchObject({ outcome: "processing", phase: "plan", summary: "数据已交付，CLI 仍失败" });
     const blocked = { kind: "blocked", phase: "plan", reason: "code_defect", summary: "CLI 固定参数有误，交由上游修复" };
@@ -193,8 +229,8 @@ export function registerTicketTests(fixture: () => {
   it("guards two V2 tickets for one diagnosis without a trace or matching timestamps", async () => {
     const { service, current, now, db, request, agent } = fixture();
     const submit = async (ticketId: string, occurredAt: number) => {
-      const ticket = parseTicket({ source: "feedback", ticketId, target: request.target, occurredAt,
-        sessionKey: request.session_key, diagnosisEventId: "diag-1", description: "同一故障" }, "host");
+      const ticket = storedRepair({ ticketId, target: request.target, occurredAt,
+        sessionKey: request.session_key, diagnosisEventId: "diag-1", description: "同一故障" });
       const { task_id } = await service.submitTicket(ticket, new AbortController().signal);
       await vi.waitFor(async () => expect((await current(task_id)).execution?.jobId).toBeTruthy());
       return current(task_id);
@@ -206,6 +242,7 @@ export function registerTicketTests(fixture: () => {
     await expect(guardTicketWrite(db, later, "apply_action")).rejects.toMatchObject({ code: "related_repair" });
     const sent = await agent.retryMessage(earlier, { clientRequestId: "m", message: "继续查询", purpose: "恢复查询" });
     await agent.report(await current(earlier.taskId), { kind: "assessment", phase: "assess", decision: "message",
+      goals: { session: { effect: "unknown", evidence_ids: [] }, runtime: { effect: "unknown", evidence_ids: [] } },
       summary: "先恢复查询", evidence_ids: [sent.evidenceId] });
     const read = await agent.sessionRead(await current(earlier.taskId), { clientRequestId: "read", purpose: "核实验效" });
     await agent.report(await current(earlier.taskId), { kind: "observation", phase: "observe", judgment: {
@@ -218,8 +255,8 @@ export function registerTicketTests(fixture: () => {
   it("blocks duplicate V2 intervention for an active diagnosis on the exact runtime", async () => {
     const { service, agent, current, now, runtime, create, db, request } = fixture();
     const first = await create();
-    const ticket = parseTicket({ source: "feedback", ticketId: "case-2", target: request.target,
-      sessionKey: request.session_key, diagnosisEventId: request.event_id, description: "查询失败", occurredAt: now }, "host");
+    const ticket = storedRepair({ ticketId: "case-2", target: request.target,
+      sessionKey: request.session_key, diagnosisEventId: request.event_id, description: "查询失败", occurredAt: now });
     const { task_id } = await service.submitTicket(ticket, new AbortController().signal);
     await vi.waitFor(async () => expect((await current(task_id)).execution?.jobId).toBeTruthy());
     const later = await current(task_id);

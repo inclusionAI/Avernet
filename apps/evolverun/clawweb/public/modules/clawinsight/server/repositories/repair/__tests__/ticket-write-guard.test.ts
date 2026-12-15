@@ -123,3 +123,26 @@ it("respects a contended instance lock even before the other ledger insert is vi
   expect(await locks.release(lease!)).toBe(true);
   expect((await store().createToolCall(a.input)).created).toBe(true);
 });
+
+it("releases a verified non-delivery for a later diagnosis and separates different action targets", async () => {
+  const prior = await task("prior"), later = await task("event-prior", false);
+  await prior.approve(); await later.approve();
+  const ledger = store();
+  const lease = { leaseOwner: "worker", now: 100, leaseExpiresAt: 110 };
+  const finish = async (toolName: string, status: "unknown" | "succeeded", result: object) => {
+    const input = { ...prior.input, toolName, callId: toolName, clientRequestId: toolName,
+      isWrite: toolName !== "reconcile_write", request: { approvedScope: { operation: "file.write", target: "/a" } } };
+    await ledger.createToolCall(input);
+    await ledger.claimToolCall({ ...input, ...lease });
+    await ledger.completeToolCall({ ...input, ...lease, status, result });
+  };
+  await finish("retry_message", "unknown", {});
+  await finish("reconcile_write", "succeeded", { sourceToolCallId: "retry_message", outcome: "not_applied" });
+  await finish("apply_action", "succeeded", {});
+  await db.exec("UPDATE ce_tasks SET status='completed' WHERE task_id='prior'");
+  const current = JSON.parse((await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id=?", [later.input.taskId]))[0].config_json);
+  await guardTicketWrite(db, current, "retry_message");
+  const scope = (target: string) => JSON.stringify({ approvedScope: { operation: "file.write", target } });
+  await expect(guardTicketWrite(db, current, "apply_action", scope("/a"))).rejects.toMatchObject({ code: "related_repair" });
+  await guardTicketWrite(db, current, "apply_action", scope("/b"));
+});

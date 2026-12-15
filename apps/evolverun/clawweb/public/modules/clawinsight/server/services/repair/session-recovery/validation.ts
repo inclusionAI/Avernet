@@ -150,3 +150,12 @@ export async function validateCronWaitEvidence(task: RecoveryStoredTask, findCal
       "运行中的 Cron 启动时间晚于原故障，属于后续轮次，不能据此 wait_cron。核实原故障轮次的实际输出及剩余步骤；原会话仍不可续接时按真实限制收口，不绕过发送并发或会话定位校验。");
   }
 }
+
+export function validateNoInterventionRead(value: RecoveryStoredTask, input: { evidence_ids: string[] }) {
+  const reads = new Set(value.timeline.filter(event => event.kind === "operation" && event.payload.status === "succeeded")
+    .map(event => event.payload.raw_tool_call_id ?? event.payload.tool_call_id));
+  if (!value.evidence.some(item => input.evidence_ids.includes(item.evidence_id)
+    && ["session_read", "trajectory_read", "runtime_inspect"].includes(item.source) && reads.has(item.tool_call_id))) {
+    invalid( "无需自愈需引用成功的现场读取，说明正常业务状态或适用的排除条件");
+  }
+}

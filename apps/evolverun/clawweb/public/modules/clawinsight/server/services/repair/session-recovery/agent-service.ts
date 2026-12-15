@@ -525,8 +525,6 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         request = { ...request, path: mcpOrigin.explicit };
       }
       const result = await this.runtimeTool.inspect(context, request, { allowSessionHistory: !task.simulation && !!task.request.session_key, mcpOrigin });
-      if (task.request.ticket && !task.request.session_key && !task.execution?.effectRecheck && task.requiresFreshObservation && result.status === "succeeded")
-        await this.save(task, value => ({ ...value, requiresFreshObservation: false, observationDeadlineAt: this.now() + this.deps.observationMs }), task.execution!.executionId);
       return task.simulation ? { ...result, temporal_context: "current_environment", observed_at_ms: this.now() } : result;
     });
   }
@@ -572,7 +570,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
     const current = await this.deps.targets.resolve({ environment: task.request.target.env, ownerId: task.request.target.entity_id, botId: task.request.target.bot_id, ...(task.request.target.runtime_identity ? { runtimeIdentity: task.request.target.runtime_identity } : {}) });
     if (recoveryTargetSnapshot(current).fingerprint !== task.runtimeTarget!.fingerprint) fail(409, "目标现场已变化，需上报方案不再适用");
     // Approval identifies the business action; actual transport details are audited, not equality-fenced.
-    return this.tool(task, actualRequest, "apply_action", true, markDispatched => { markDispatched(); return this.runtimeTool.applyApprovedAction(this.context(task), actualAction); });
+    return this.tool(task, { ...actualRequest, approvedScope: action.operationScope ?? (action.engineOperation && engineActionScope(action.engineOperation)) ?? null }, "apply_action", true, markDispatched => { markDispatched(); return this.runtimeTool.applyApprovedAction(this.context(task), actualAction); });
   }
   async retryMessage(task: RecoveryStoredTask, body: Record<string, unknown>) {
     this.requireLiveTask(task);
@@ -596,7 +594,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       let deliveryTarget: ResolvedBotTarget = frozen.target;
       if (recoveryTargetFingerprint(currentTarget) !== frozen.fingerprint) {
         const versionChanged = currentTarget.runtimeIdentity?.version !== frozen.target.runtimeIdentity?.version;
-        if (!initial || task.phase !== "assess" || task.request.target.runtime_identity?.version || !versionChanged
+        if (task.request.ticket || !initial || task.phase !== "assess" || task.request.target.runtime_identity?.version || !versionChanged
           || recoveryTargetFingerprint(currentTarget, true) !== recoveryTargetFingerprint(frozen.target, true)) {
           fail(409, messageTargetChange(frozen.target, currentTarget));
         }
@@ -725,6 +723,7 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
       if (task.simulation) await this.deps.business().assessSimulation(task.taskId, task.version,
         { decision: body.decision, summary: body.summary, evidence_ids: body.evidence_ids, assessment_review_id: body.assessment_review_id, ...(body.knowledge === undefined ? {} : { knowledge: body.knowledge }), ...(body.message === undefined ? {} : { message: body.message }) } as RecoverySimulationAssessment, body.final_summary, source);
       else await this.deps.business().assess(task.taskId, task.version, { decision: body.decision as RecoveryAssessment["decision"], summary: body.summary as string, evidence_ids: body.evidence_ids as string[], assessment_review_id: body.assessment_review_id as string | undefined,
+        ...(task.request.ticket?.inputDigest && { goals: body.goals as RecoveryAssessment["goals"] }),
         ...(body.no_recovery_reason === undefined ? {} : { no_recovery_reason: body.no_recovery_reason as RecoveryAssessment["no_recovery_reason"] }),
         ...(body.self_recovery_timing === undefined ? {} : { self_recovery_timing: body.self_recovery_timing as RecoveryAssessment["self_recovery_timing"] }) }, body.final_summary, source);
     } else if (body.kind === "observation") {
@@ -918,6 +917,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         toolCallId: reconciled.sourceToolCallId, requestId: call.callId, operation: name, outcome: reconciled.outcome });
     }
     const evidenceId = await this.recordToolEvidence(task.taskId, call.callId, name, body, status, result);
+    if (name === "runtime_inspect" && status === "succeeded" && task.request.ticket && !task.request.session_key && task.requiresFreshObservation && !execution.effectRecheck)
+      await this.save(await this.required(task.taskId), value => ({ ...value, requiresFreshObservation: false, observationDeadlineAt: this.now() + this.deps.observationMs }), execution.executionId);
     return { toolCallId: call.callId, status, result, evidenceId };
   }
   private async recordToolEvidence(taskId: string, callId: string, name: string, body: Record<string, unknown>, status: string, result: unknown) {

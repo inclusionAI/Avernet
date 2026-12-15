@@ -3,6 +3,8 @@ import type { RecoveryTaskDuplicate } from './task-contracts.js';
 /** Keep the existing diagnostic-hint compatibility and simulation digest checks. */
 export function sameRecoveryCreation(stored: RecoveryTaskDuplicate, incoming: RecoveryTaskDuplicate): boolean {
   if (stored.request.ticket || incoming.request.ticket) {
+    if (stored.request.ticket?.inputDigest) return stored.request.ticket.inputDigest === incoming.request.ticket?.inputDigest
+      && stored.request.ticket.caller === incoming.request.ticket.caller && stored.request.event_id === incoming.request.event_id;
     return !!stored.request.ticket && !!incoming.request.ticket
       && JSON.stringify(stored.request) === JSON.stringify(incoming.request);
   }
