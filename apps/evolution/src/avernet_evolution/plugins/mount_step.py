@@ -25,9 +25,9 @@ from avernet_evolution.core.evolution_strategy import (
     LocalTaskArchive,
     RepoMutationScope,
     RunSummary,
-    StaticRevision,
     build_context,
     candidate_id_of,
+    load_parent_genome,
 )
 from avernet_evolution.core.evolution_strategy.image_manifest import StrategyImageManifest
 from avernet_evolution.core.evolution_strategy.params_schema import validate as validate_params
@@ -195,15 +195,26 @@ async def execute_mounted(
         granted = sorted(set(manifest.needs) | {"candidates@1"})
         state = LocalStateStore(input_dir=run_input_dir / "state", output_dir=output_dir / "state")
         artifacts = LocalArtifacts(output_dir=output_dir / "artifacts")
-        experience = LocalTaskArchive(archive_dir) if "experience.tasks@1" in granted else None
+        needs_experience = bool(
+            {"experience.tasks@1", "experience.sessions@1", "experience.feedback@1"} & set(granted)
+        )
+        experience = (
+            LocalTaskArchive(archive_dir, experience_dir=run_input_dir / "experience")
+            if needs_experience
+            else None
+        )
         repos = (
             LocalRepoFactory(repo_sources, work_dir / "repos", scope=repo_scope)
             if "repos.readonly@1" in granted
             else None
         )
+        parent_revision = load_parent_genome(
+            run_input_dir / "parent_genome",
+            default_revision=job.revision,
+        )
 
         ctx = build_context(
-            parent=StaticRevision(id=job.revision, seq="1", files={}),
+            parent=parent_revision,
             run_id=job.run_id,
             params=job.params,
             attempt=job.attempt,

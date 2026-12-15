@@ -47,6 +47,7 @@ from .local_v2 import (
     LocalTaskArchive,
     SubagentCall,
     compute_evidence_fingerprint,
+    load_parent_genome,
 )
 from .models import (
     AgentResult,
@@ -170,6 +171,7 @@ __all__ = [
     "check_params",
     "compute_evidence_fingerprint",
     "derive_engines",
+    "load_parent_genome",
     "registration_from_json",
     "run_conformance",
     "run_once",

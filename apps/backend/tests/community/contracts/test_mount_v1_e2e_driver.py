@@ -492,3 +492,92 @@ def test_mount_driver_forwards_outbound_rule_and_runtime_overlay(tmp_path: Path)
     )
     with pytest.raises(ValueError, match="runtime_overlay_sha256 is required"):
         driver.start_strategy(missing_sha, now=100.0)
+
+
+def test_bot_experience_exporter_and_mount_driver_staging(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from agentclaw.community.core.content_store.tree import canonical_tree_bytes
+    from agentclaw.community.core.evolution_runs.experience_exporter import (
+        BotExperienceSnapshotSpec,
+        DefaultBotExperienceExporter,
+    )
+
+    class _FakeChatRepo:
+        def list_ocb_traces(self, **kwargs):
+            return ([{"trace_id": "tr_1", "bot_id": kwargs["bot_id"], "timestamp": "2026-12-15T10:00:00Z"}], 1)
+
+        def list_ocb_observations(self, trace_id: str):
+            return [{"trace_id": trace_id, "name": "reply", "output": "hello"}]
+
+    skill_tree = canonical_tree_bytes([("SKILL.md", b"# Helper Skill\n")])
+
+    class _FakeGenomeRegistry:
+        def get_revision(self, bot, rev: str):
+            return SimpleNamespace(
+                id="sha256:" + "c" * 64,
+                seq=3,
+                spec=SimpleNamespace(
+                    persona=[SimpleNamespace(type="soul", digest="sha256:soul")],
+                    skills=[SimpleNamespace(origin="local", name="helper", digest="sha256:skill")],
+                    model_dump=lambda **kw: {"persona": ["soul"]},
+                ),
+            )
+
+        def read_content(self, bot, digest: str) -> bytes:
+            return b"You are a helpful Bot.\n" if digest == "sha256:soul" else skill_tree
+
+    exporter = DefaultBotExperienceExporter(
+        chat_repo=_FakeChatRepo(),  # type: ignore[arg-type]
+        genome_registry=_FakeGenomeRegistry(),  # type: ignore[arg-type]
+        feedback_loader=lambda spec: [
+            {"id": "fb_1", "feedback_type": "thumbs_down", "bot_id": spec.bot_id}
+        ],
+    )
+    store = _LocalDirObjectStore(tmp_path / "oss")
+    sandbox = _FakeAsyncSandbox()
+    coord, _ = _make_coordinator()
+    bot_exp = BotExperienceSnapshotSpec(bot_id="bot-42", owner_id="u-1", days=7, limit=20)
+    spec = MountRunSpec(
+        scope="bot-42",
+        run_id="run_bot_exp_stage",
+        profile="bot-rsi@1",
+        strategy_ref="examples/bot-exp@1.0.0",
+        strategy_image="registry.test/rsi/base@sha256:" + "a" * 64,
+        evaluator_ref="examples/bot-eval@1.0.0",
+        oss_mount_id="OSS_test_bucket",
+        bot_experience=bot_exp,
+    )
+
+    # Without experience_exporter -> fail closed.
+    driver_no_exp = MountRunDriver(coordinator=coord, store=store, sandbox=sandbox)
+    with pytest.raises(ValueError, match="experience_exporter"):
+        driver_no_exp.start_strategy(spec, now=100.0)
+
+    # With experience_exporter -> sessions, feedback, and parent_genome staged to OSS input/.
+    driver = MountRunDriver(
+        coordinator=coord,
+        store=store,
+        sandbox=sandbox,
+        experience_exporter=exporter,
+    )
+    state = driver.start_strategy(spec, now=100.0)
+    assert state.phase == "strategy_running"
+    sess_raw = store.read_bytes("rsi/runs/run_bot_exp_stage/input/experience/sessions.jsonl")
+    assert sess_raw is not None
+    sess_rec = json.loads(sess_raw.decode("utf-8").strip())
+    assert sess_rec["trace_id"] == "tr_1"
+    assert sess_rec["observations"][0]["name"] == "reply"
+
+    fb_raw = store.read_bytes("rsi/runs/run_bot_exp_stage/input/experience/feedback.jsonl")
+    assert fb_raw is not None
+    assert json.loads(fb_raw.decode("utf-8").strip())["feedback_type"] == "thumbs_down"
+
+    soul_raw = store.read_bytes(
+        "rsi/runs/run_bot_exp_stage/input/parent_genome/files/persona/soul"
+    )
+    assert soul_raw == b"You are a helpful Bot.\n"
+    skill_raw = store.read_bytes(
+        "rsi/runs/run_bot_exp_stage/input/parent_genome/files/skills/helper/SKILL.md"
+    )
+    assert skill_raw == b"# Helper Skill\n"

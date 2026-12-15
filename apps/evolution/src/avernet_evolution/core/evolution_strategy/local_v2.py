@@ -14,6 +14,7 @@ import json
 import subprocess
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -195,19 +196,135 @@ class LocalStateStore:
             path.write_text(serialized + "\n", encoding="utf-8")
 
 
-class LocalTaskArchive:
-    """Lazy, read-only task archive backed by ``tasks/<app>/<space>/<dima>/``."""
+def _parse_record_timestamp(record: dict[str, Any]) -> datetime | None:
+    for key in ("timestamp", "started_at", "created_at", "gmt_create"):
+        val = record.get(key)
+        if val is None or isinstance(val, bool):
+            continue
+        if isinstance(val, (int, float)):
+            sec = float(val) / 1000.0 if abs(float(val)) >= 1e12 else float(val)
+            return datetime.fromtimestamp(sec, tz=UTC)
+        if isinstance(val, str) and val.strip():
+            raw = val.strip()
+            if raw.endswith("Z"):
+                raw = raw[:-1] + "+00:00"
+            try:
+                dt = datetime.fromisoformat(raw)
+                return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+            except ValueError:
+                continue
+    return None
 
-    def __init__(self, root: Path, *, index_path: Path | None = None) -> None:
+
+def _load_experience_records(base_dir: Path | None, stem: str) -> list[dict[str, Any]]:
+    if base_dir is None or not base_dir.is_dir():
+        return []
+    jsonl_path = base_dir / f"{stem}.jsonl"
+    if jsonl_path.is_file():
+        records: list[dict[str, Any]] = []
+        for line in jsonl_path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped:
+                continue
+            item = json.loads(stripped)
+            if isinstance(item, dict):
+                records.append(item)
+        return records
+    json_path = base_dir / f"{stem}.json"
+    if json_path.is_file():
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+        if isinstance(payload, list):
+            return [item for item in payload if isinstance(item, dict)]
+        if isinstance(payload, dict) and isinstance(payload.get("items"), list):
+            return [item for item in payload["items"] if isinstance(item, dict)]
+    return []
+
+
+def load_parent_genome(parent_dir: Path, *, default_revision: str) -> Any:
+    """Load an optional pre-exported Bot genome snapshot from ``run_input_dir/parent_genome``."""
+
+    from .local import StaticRevision
+
+    if not parent_dir.is_dir():
+        return StaticRevision(id=default_revision, seq="1", files={})
+    resolved_root = parent_dir.resolve()
+    rev_id = default_revision
+    seq = "1"
+    spec: dict[str, Any] = {}
+    manifest_path = resolved_root / "manifest.json"
+    if manifest_path.is_file() and not manifest_path.is_symlink():
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if isinstance(raw, dict):
+            if isinstance(raw.get("id"), str) and raw["id"].strip():
+                rev_id = raw["id"].strip()
+            if raw.get("seq") is not None:
+                seq = str(raw["seq"])
+            if isinstance(raw.get("spec"), dict):
+                spec = dict(raw["spec"])
+    files_root = resolved_root / "files" if (resolved_root / "files").is_dir() else resolved_root
+    files: dict[str, str] = {}
+    for entry in sorted(files_root.rglob("*")):
+        if entry.is_symlink() or not entry.is_file():
+            continue
+        if files_root == resolved_root and entry.name == "manifest.json":
+            continue
+        resolved = entry.resolve()
+        if not resolved.is_relative_to(files_root):
+            raise ValueError(f"parent genome file escapes snapshot root: {entry}")
+        rel = entry.relative_to(files_root).as_posix()
+        files[rel] = resolved.read_text(encoding="utf-8")
+    return StaticRevision(id=rev_id, seq=seq, spec=spec, files=files)
+
+
+class LocalTaskArchive:
+    """Lazy, read-only task & Bot experience archive backed by mounted snapshots."""
+
+    def __init__(
+        self,
+        root: Path,
+        *,
+        index_path: Path | None = None,
+        experience_dir: Path | None = None,
+    ) -> None:
         self._root = root.resolve()
         self._tasks_root = (self._root / "tasks") if (self._root / "tasks").is_dir() else self._root
         self._index_path = index_path or (self._root / "tasks-index.json")
+        self._experience_dir = experience_dir.resolve() if experience_dir is not None else None
 
     async def sessions(self, *, days: int, limit: int = 500, revision: str | None = None) -> list[Any]:
-        return []
+        records = _load_experience_records(self._experience_dir, "sessions")
+        cutoff = datetime.now(UTC) - timedelta(days=days) if days > 0 else None
+        out: list[dict[str, Any]] = []
+        for rec in records:
+            if revision is not None and rec.get("revision") != revision:
+                continue
+            if cutoff is not None:
+                ts = _parse_record_timestamp(rec)
+                if ts is not None and ts < cutoff:
+                    continue
+            out.append(rec)
+            if len(out) >= max(0, limit):
+                break
+        return out
 
     async def feedback(self, *, days: int, kinds: list[str] | None = None, limit: int = 500) -> list[Any]:
-        return []
+        records = _load_experience_records(self._experience_dir, "feedback")
+        cutoff = datetime.now(UTC) - timedelta(days=days) if days > 0 else None
+        wanted_kinds = set(kinds) if kinds is not None else None
+        out: list[dict[str, Any]] = []
+        for rec in records:
+            if wanted_kinds is not None:
+                kind = rec.get("kind") or rec.get("feedback_type")
+                if kind not in wanted_kinds:
+                    continue
+            if cutoff is not None:
+                ts = _parse_record_timestamp(rec)
+                if ts is not None and ts < cutoff:
+                    continue
+            out.append(rec)
+            if len(out) >= max(0, limit):
+                break
+        return out
 
     async def list_tasks(self, *, ids: list[str] | None = None) -> list[TaskSummary]:
         summaries = self._load_from_index() if self._index_path.is_file() else self._scan_tasks()

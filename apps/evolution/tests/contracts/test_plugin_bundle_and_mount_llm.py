@@ -414,3 +414,106 @@ def test_arca_start_dynamic_outbound_rule_and_runtime_overlay(tmp_path: Path) ->
         # Traversal in runtime overlay dir must fail closed.
         with pytest.raises(ValueError, match="invalid runtime_overlay dir"):
             arca.start(claim | {"runtime_overlay": {"dir": "/mnt/rsi/shared/../tmp", "sha256": valid_sha}})
+
+
+def test_mount_v1_bot_experience_sessions_feedback_and_parent_genome(tmp_path: Path) -> None:
+    import asyncio
+    from datetime import UTC, datetime, timedelta
+
+    from avernet_evolution.plugins.mount_step import execute_mounted
+
+    plugin_src = tmp_path / "bot_plugin"
+    plugin_src.mkdir()
+    (plugin_src / "strategy.json").write_text(
+        json.dumps(
+            {
+                "sdk": 1,
+                "id": "examples/bot-exp-smoke",
+                "version": "1.0.0",
+                "entrypoint": "bot_exp_strategy:BotExpStrategy",
+                "needs": {"experience.sessions@1": {}, "experience.feedback@1": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (plugin_src / "bot_exp_strategy.py").write_text(
+        "from avernet_evolution.core.evolution_strategy import RunSummary\n"
+        "class BotExpStrategy:\n"
+        "    async def run(self, ctx):\n"
+        "        sessions = await ctx.experience.sessions(days=7, limit=10)\n"
+        "        rev_sessions = await ctx.experience.sessions(days=7, revision='r2')\n"
+        "        down = await ctx.experience.feedback(days=7, kinds=['thumbs_down'])\n"
+        "        soul = (await ctx.parent.read('SOUL.md')).decode('utf-8')\n"
+        "        return RunSummary(\n"
+        "            summary=f'soul={soul.strip()}',\n"
+        "            metrics={\n"
+        "                'sessions': float(len(sessions)),\n"
+        "                'rev_sessions': float(len(rev_sessions)),\n"
+        "                'thumbs_down': float(len(down)),\n"
+        "            },\n"
+        "        )\n",
+        encoding="utf-8",
+    )
+    staged = tmp_path / "staged_plugin"
+    _, plugin_sha, _ = stage_plugin_bundle(plugin_src, staged)
+
+    shared_dir = tmp_path / "shared"
+    (shared_dir / "aicoding").mkdir(parents=True)
+    run_input = tmp_path / "input"
+    exp_dir = run_input / "experience"
+    exp_dir.mkdir(parents=True)
+    now = datetime.now(UTC)
+    recent_ts = (now - timedelta(days=1)).isoformat()
+    old_ts = (now - timedelta(days=30)).isoformat()
+    (exp_dir / "sessions.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"trace_id": "t1", "timestamp": recent_ts, "revision": "r1"}),
+                json.dumps({"trace_id": "t2", "timestamp": recent_ts, "revision": "r2"}),
+                json.dumps({"trace_id": "t_old", "timestamp": old_ts, "revision": "r2"}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (exp_dir / "feedback.jsonl").write_text(
+        "\n".join(
+            [
+                json.dumps({"id": "f1", "feedback_type": "thumbs_down", "timestamp": recent_ts}),
+                json.dumps({"id": "f2", "feedback_type": "thumbs_up", "timestamp": recent_ts}),
+                json.dumps({"id": "f3", "feedback_type": "thumbs_down", "timestamp": old_ts}),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    genome_files = run_input / "parent_genome/files"
+    genome_files.mkdir(parents=True)
+    (run_input / "parent_genome/manifest.json").write_text(
+        json.dumps({"id": "sha256:" + "b" * 64, "seq": "5", "spec": {}}),
+        encoding="utf-8",
+    )
+    (genome_files / "SOUL.md").write_text("Be concise and helpful.\n", encoding="utf-8")
+
+    out_dir = tmp_path / "output"
+    job = {
+        "io_mode": "mount_v1",
+        "profile": "bot-exp@1",
+        "stage": "strategy",
+        "run_id": "run_bot_exp_01",
+        "attempt": 1,
+        "ref": "examples/bot-exp-smoke@1.0.0",
+        "paths": {
+            "shared_dir": str(shared_dir),
+            "run_input_dir": str(run_input),
+            "work_dir": str(tmp_path / "work"),
+            "output_dir": str(out_dir),
+            "plugin_dir": str(staged),
+        },
+        "plugin_sha256": plugin_sha,
+    }
+    receipt = asyncio.run(execute_mounted(job))
+    assert receipt["status"] == "ok"
+    summary = json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["summary"] == "soul=Be concise and helpful."
+    assert summary["metrics"] == {"sessions": 2.0, "rev_sessions": 1.0, "thumbs_down": 1.0}

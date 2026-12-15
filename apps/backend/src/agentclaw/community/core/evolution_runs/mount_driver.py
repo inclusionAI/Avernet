@@ -19,6 +19,10 @@ from avernet_evolution.core.evolution_verify.rsi_gate import (
     PromotionCeiling,
 )
 
+from agentclaw.community.core.evolution_runs.experience_exporter import (
+    BotExperienceSnapshotSpec,
+    ExperienceExporterProtocol,
+)
 from agentclaw.community.core.evolution_runs.mount_run_coordinator import (
     EvaluationSettlement,
     MountRunCoordinator,
@@ -88,6 +92,7 @@ class MountRunSpec:
     runtime_overlay_rel_dir: str | None = None
     runtime_overlay_sha256: str | None = None
     env_vars: dict[str, str] = field(default_factory=dict)
+    bot_experience: BotExperienceSnapshotSpec | None = None
     max_wall_clock_s: int = 3600
     eval_timeout_s: int = 21600
     attempt: int = 1
@@ -166,10 +171,12 @@ class MountRunDriver:
         coordinator: MountRunCoordinator,
         store: ObjectStoreBridgeProtocol,
         sandbox: AsyncSandboxRunnerProtocol,
+        experience_exporter: ExperienceExporterProtocol | None = None,
     ) -> None:
         self._coordinator = coordinator
         self._store = store
         self._sandbox = sandbox
+        self._experience_exporter = experience_exporter
 
     def _freeze_repos(self, spec: MountRunSpec) -> dict[str, dict[str, str]]:
         latest_rel = f"{spec.shared_remote_dir.strip('/')}/repos/latest.json"
@@ -204,6 +211,14 @@ class MountRunDriver:
         with tempfile.TemporaryDirectory(prefix=f"rsi-in-{spec.run_id}-") as tmp:
             input_dir = Path(tmp) / "input"
             self._coordinator.prepare_strategy_input(spec.scope, input_dir)
+            if spec.bot_experience is not None:
+                if self._experience_exporter is None:
+                    raise ValueError(
+                        "bot_experience requires MountRunDriver.experience_exporter"
+                    )
+                self._experience_exporter.export_to_input_dir(
+                    spec.bot_experience, input_dir
+                )
             self._store.upload_dir(input_dir, f"{run_prefix}/input")
 
         paths: dict[str, str] = {

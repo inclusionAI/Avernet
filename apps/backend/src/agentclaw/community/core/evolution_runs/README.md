@@ -28,6 +28,9 @@ provides:
   - MountRunDriver
   - MountRunSpec
   - MountRunState
+  - BotExperienceSnapshotSpec
+  - ExperienceExporterProtocol
+  - DefaultBotExperienceExporter
   - ObjectStoreBridgeProtocol
   - AsyncSandboxRunnerProtocol
   - EvalTargetRuntimeProtocol
