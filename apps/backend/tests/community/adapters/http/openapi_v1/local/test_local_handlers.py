@@ -253,7 +253,7 @@ def test_local_auth_status_completes_creation(client, auth_rel):
     auth_rel.create_relationship.assert_called_once()
 
 
-def test_local_auth_status_normalizes_relationship_write_failure(client, auth_rel):
+def test_local_auth_status_acks_bot_on_relationship_write_failure(client, auth_rel):
     auth_rel.create_relationship.side_effect = RuntimeError("relationship write failed")
 
     response = client.get(
@@ -284,7 +284,7 @@ def test_local_auth_status_rejects_missing_agent_code(client, desktop_service, a
     auth_rel.create_relationship.assert_not_called()
 
 
-def test_local_auth_status_rejects_empty_relationship_result(client, auth_rel):
+def test_local_auth_status_acks_bot_on_empty_relationship_result(client, auth_rel):
     auth_rel.create_relationship.return_value = None
 
     response = client.get(
