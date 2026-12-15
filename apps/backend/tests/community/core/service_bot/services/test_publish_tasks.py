@@ -1,5 +1,6 @@
 """Unit tests for the durable publish task handlers (Task 11)."""
 
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -8,6 +9,8 @@ import pytest
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.core.task_queue.types import Complete, Fail, Reschedule
 from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
+    _EVAL_READY_MAX_WAIT_SECONDS,
+    _EVAL_READY_POLL_SECONDS,
     PROGRESS_POLL_TASK,
     RESTART_POLL_TASK,
     PublishEvalTeardownHandler,
@@ -675,3 +678,145 @@ def test_projection_uses_identity_observed_before_native_sync_not_late_re_read()
     assert isinstance(handler.handle({"publish_id": 1}), Complete)
     selection.observe_online_selection.assert_called_once_with(publication_id=1)
     selection.project_online_selection.assert_called_once_with(publication_id=1, observed=original)
+
+
+# ── PublishEvalTeardownHandler readiness-gated safety net ────────────────
+
+
+class _FakeReadyWatchFlow:
+    """Flow stand-in that serves a scripted sequence of BaaS progress reads."""
+
+    def __init__(self, progresses, *, teardown_success=True):
+        self._progresses = list(progresses)
+        self.progress_calls: list[tuple[int, bool]] = []
+        self.teardown_called = False
+        self._teardown_success = teardown_success
+
+        class _BaasService:
+            def get_bot(self, *, bot_uuid):
+                return {"bot_uuid": bot_uuid}
+
+        self._baas_service = _BaasService()
+
+    def get_baas_publish_progress(self, *, baas_publish_id, include_devices):
+        self.progress_calls.append((baas_publish_id, include_devices))
+        item = self._progresses.pop(0) if len(self._progresses) > 1 else self._progresses[0]
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    async def execute_eval_teardown(self, *, publish_id, bot_uuid, operator):
+        self.teardown_called = True
+        if self._teardown_success:
+            return {"success": True, "message": "ok"}
+        return {"success": False, "message": "destroy failed"}
+
+
+def _watch_payload(*, ttl_seconds=7200, baas_publish_id=77):
+    return {
+        "publish_id": 9,
+        "bot_uuid": "BOT-WATCH",
+        "operator": "op",
+        "ttl_seconds": ttl_seconds,
+        "baas_publish_id": baas_publish_id,
+    }
+
+
+def test_eval_teardown_watch_reschedules_until_ready():
+    """Not ready yet → poll again, and remember when the watch started."""
+    flow = _FakeReadyWatchFlow([{"status": "RUNNING"}])
+    handler = PublishEvalTeardownHandler(flow=flow, task_queue_service=Mock())
+
+    outcome = handler.handle(_watch_payload())
+
+    assert isinstance(outcome, Reschedule)
+    assert outcome.delay_seconds == _EVAL_READY_POLL_SECONDS
+    assert outcome.business_ext is not None
+    assert "ready_wait_started_at" in outcome.business_ext
+    assert flow.progress_calls == [(77, False)]
+    assert flow.teardown_called is False
+
+
+def test_eval_teardown_watch_arms_ttl_once_ready():
+    """Ready → the next run is the TTL from this observation, not from enqueue."""
+    flow = _FakeReadyWatchFlow([{"status": "SUCCESS"}])
+    handler = PublishEvalTeardownHandler(flow=flow, task_queue_service=Mock())
+
+    outcome = handler.handle(_watch_payload(ttl_seconds=7200))
+
+    assert isinstance(outcome, Reschedule)
+    assert outcome.delay_seconds == 7200
+    assert outcome.business_ext["armed"] is True
+    assert "ready_observed_at" in outcome.business_ext
+    assert flow.teardown_called is False
+
+
+def test_eval_teardown_watch_destroys_once_ttl_elapsed():
+    """Armed task runs again after the TTL → destroy."""
+    flow = _FakeReadyWatchFlow([{"status": "SUCCESS"}])
+    handler = PublishEvalTeardownHandler(flow=flow, task_queue_service=Mock())
+    task = SimpleNamespace(payload=_watch_payload(), business_ext={"armed": True})
+
+    outcome = handler.handle_task(task)
+
+    assert isinstance(outcome, Complete)
+    assert flow.teardown_called is True
+    assert flow.progress_calls == []
+
+
+def test_eval_teardown_watch_destroys_failed_deployment():
+    """A failed deployment is cleaned up immediately (safety net still applies)."""
+    flow = _FakeReadyWatchFlow([{"status": "FAILED"}])
+    handler = PublishEvalTeardownHandler(flow=flow, task_queue_service=Mock())
+
+    outcome = handler.handle(_watch_payload())
+
+    assert isinstance(outcome, Complete)
+    assert flow.teardown_called is True
+
+
+def test_eval_teardown_watch_gives_up_after_deployment_grace():
+    """Never-ready environments are still reaped after the grace window."""
+    flow = _FakeReadyWatchFlow([{"status": "RUNNING"}])
+    handler = PublishEvalTeardownHandler(flow=flow, task_queue_service=Mock())
+    started = datetime.now(timezone.utc) - timedelta(
+        seconds=_EVAL_READY_MAX_WAIT_SECONDS + 1
+    )
+    task = SimpleNamespace(
+        payload=_watch_payload(ttl_seconds=60),
+        business_ext={"ready_wait_started_at": started.isoformat()},
+    )
+
+    outcome = handler.handle_task(task)
+
+    assert isinstance(outcome, Complete)
+    assert flow.teardown_called is True
+
+
+def test_eval_teardown_watch_keeps_watching_on_probe_error():
+    """A transient progress read failure must not end the watch."""
+    flow = _FakeReadyWatchFlow([RuntimeError("baas unreachable")])
+    handler = PublishEvalTeardownHandler(flow=flow, task_queue_service=Mock())
+
+    outcome = handler.handle(_watch_payload())
+
+    assert isinstance(outcome, Reschedule)
+    assert outcome.delay_seconds == _EVAL_READY_POLL_SECONDS
+    assert "baas unreachable" in outcome.business_ext["last_probe_error"]
+    assert flow.teardown_called is False
+
+
+def test_eval_teardown_legacy_payload_destroys_immediately():
+    """Payload without ttl_seconds keeps the pre-rollout fixed-delay semantics."""
+    flow = _FakeReadyWatchFlow([{"status": "RUNNING"}])
+    handler = PublishEvalTeardownHandler(flow=flow, task_queue_service=Mock())
+    task = SimpleNamespace(
+        payload={"publish_id": 9, "bot_uuid": "BOT-WATCH", "operator": "op"},
+        business_ext=None,
+    )
+
+    outcome = handler.handle_task(task)
+
+    assert isinstance(outcome, Complete)
+    assert flow.teardown_called is True
+    assert flow.progress_calls == []

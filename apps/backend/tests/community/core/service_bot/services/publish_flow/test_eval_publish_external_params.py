@@ -435,29 +435,47 @@ async def test_eval_publish_without_artifact_ext_falls_back_to_stored_manifest()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("ttl_seconds,expected_delay,expected_deadline", [
-    (None, 86400, 90000),
-    (1, 1, 90000),
-    (7200, 7200, 90000),
-    (86400, 86400, 90000),
-    (172800, 172800, 176400),
-    (604800, 604800, 608400),
+@pytest.mark.parametrize("ttl_seconds,effective_ttl,expected_deadline", [
+    # The safety net is now readiness-gated: it is due immediately and the
+    # handler arms the TTL once BaaS reports the container ready.
+    (None, 86400, 176400),
+    (1, 1, 7201),
+    (7200, 7200, 18000),
+    (86400, 86400, 176400),
+    (172800, 172800, 349200),
+    (604800, 604800, 1213200),
 ])
-async def test_eval_publish_schedules_teardown_after_effective_ttl(
-    ttl_seconds, expected_delay, expected_deadline,
+async def test_eval_publish_schedules_ready_gated_teardown(
+    ttl_seconds, effective_ttl, expected_deadline,
 ):
-    """Exercise real enqueue logic, including TTLs beyond the old queue deadline."""
+    """The safety net is enqueued due now with the TTL carried in the payload."""
     svc = _FakeEvalPublishService()
     result = await svc.eval_publish(42, "tester", ttl_seconds=ttl_seconds)
 
     assert result["success"] is True
     svc._task_queue_service.enqueue.assert_called_once_with(
         "service_bot.publish.eval_teardown",
-        {"publish_id": 42, "bot_uuid": "eval-uuid", "operator": "tester"},
-        delay_seconds=expected_delay,
+        {
+            "publish_id": 42,
+            "bot_uuid": "eval-uuid",
+            "operator": "tester",
+            "ttl_seconds": effective_ttl,
+            "baas_publish_id": 99,
+        },
+        delay_seconds=0,
         deadline_seconds=expected_deadline,
         idempotency_key="eval_teardown:42:eval-uuid",
     )
+
+
+@pytest.mark.asyncio
+async def test_eval_publish_with_zero_ttl_disables_safety_net() -> None:
+    """ttl_seconds=0 means no safety net; no teardown task is enqueued."""
+    svc = _FakeEvalPublishService()
+    result = await svc.eval_publish(42, "tester", ttl_seconds=0)
+
+    assert result["success"] is True
+    svc._task_queue_service.enqueue.assert_not_called()
 
 
 def test_explicit_eval_teardown_retains_existing_deadline():
@@ -470,5 +488,5 @@ def test_explicit_eval_teardown_retains_existing_deadline():
         {"publish_id": 42, "bot_uuid": "eval-uuid", "operator": "tester"},
         delay_seconds=0,
         deadline_seconds=90000,
-        idempotency_key="eval_teardown:42:eval-uuid",
+        idempotency_key="eval_teardown:explicit:42:eval-uuid",
     )

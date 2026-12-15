@@ -54,8 +54,11 @@ async def publish_eval_env(
     ttl_seconds: Annotated[
         int | None,
         Query(
-            gt=0,
-            description="Safety-net teardown delay in seconds from task enqueue; omitted uses 86400 (24 hours).",
+            ge=0,
+            description=(
+                "Safety-net teardown delay in seconds counted from container ready; "
+                "0 disables the safety net; omitted uses 86400 (24 hours)."
+            ),
         ),
     ] = None,
     cpu: Annotated[int | None, Query(gt=0, description="CPU cores; requires memory.")] = None,
@@ -77,9 +80,11 @@ async def publish_eval_env(
     - `owner_id`、`operator` 必填。
     - `device_count` 可选，默认 1，表示本次评估环境要创建的实例数量。
       只接受正整数；超出提供方上限时由 BaaS 直接返回错误。
-    - `ttl_seconds` 可选，单位秒，必须为正整数；不传默认 86400（24 小时）。
-      例如追加 `&ttl_seconds=172800` 表示 48 小时后触发兜底销毁。
-      从清理任务入队时起算，不是从容器就绪时起算；不支持用 0 禁用销毁。
+    - `ttl_seconds` 可选，单位秒，必须为非负整数；不传默认 86400（24 小时）。
+      倒计时从容器就绪（BaaS 发布成功）时起算，而不是从发布任务入队时起算；
+      部署耗时不再占用调用方的可用时长。例如追加 `&ttl_seconds=172800`
+      表示容器就绪 48 小时后触发兜底销毁。传 `ttl_seconds=0` 表示不启用兜底
+      销毁安全网，容器生命周期由调用方管理。
       仅覆盖本次环境的兜底清理延迟，不代表底层容器租约续期。
     - 可选资源覆盖示例：在上述 URL 后追加 `&cpu=4&memory=8&disk=200`。
       `cpu`、`memory` 必须同时提供且为正整数；`disk` 可选且为正整数，不能单独传。
@@ -124,6 +129,7 @@ async def publish_eval_env(
             "bot_uuid": deployment["bot_uuid"],
             "baas_publish_id": deployment["baas_publish_id"],
             "operator": operator,
+            **({"ttl_seconds": ttl_seconds} if ttl_seconds is not None else {}),
         },
         operator_id=operator,
         uuid=biz_id,

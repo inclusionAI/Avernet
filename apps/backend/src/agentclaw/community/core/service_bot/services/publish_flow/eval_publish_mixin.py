@@ -69,8 +69,11 @@ class EvalPublishMixin:
             default_tag: 评测标签
             template_uuid: 显式模板 UUID（可选）。非空时跳过
                 _resolve_baas_template_uuid 路由，用于评测沙箱强制注入评测模板。
-            ttl_seconds: TTL 安全网延迟秒数。未指定时使用默认值 86400（24h），
-                对应 Default 区常驻场景。Eval 区（即拉即销）应传 7200（120min）。
+            ttl_seconds: 兜底销毁安全网的延迟秒数，从容器就绪（BaaS 发布成功）
+                时起算，而不是从发布任务入队时起算。未指定时使用默认值 86400
+                （24h），对应 Default 区常驻场景。Eval 区（即拉即销）应传
+                7200（120min）。传 0 表示不启用兜底销毁安全网，容器生命周期
+                完全由调用方管理。
             migration_path: 外部传入的构建产物路径（可选）。优先级高于
                 publish_record.ext 中的值，用于 Eval DRAFT 构建路径。
             config_artifact: 外部传入的 config_artifact（可选）。优先级高于
@@ -226,13 +229,18 @@ class EvalPublishMixin:
         )
 
         effective_ttl = ttl_seconds if ttl_seconds is not None else _EVAL_TEARDOWN_TTL_SECONDS
-        enqueue_eval_teardown(
-            self._task_queue_service,
-            publish_id=publish_id,
-            bot_uuid=bot_uuid,
-            operator=operator,
-            delay_seconds=effective_ttl,
-        )
+        if effective_ttl > 0:
+            # Readiness-gated: the safety net watches the BaaS workflow and
+            # arms the TTL once the container is ready, so a slow deployment
+            # does not consume the caller's usable window.
+            enqueue_eval_teardown(
+                self._task_queue_service,
+                publish_id=publish_id,
+                bot_uuid=bot_uuid,
+                operator=operator,
+                ready_based_ttl_seconds=effective_ttl,
+                baas_publish_id=baas_publish_id,
+            )
 
         # All-auto approval (#197): the eval CREATE workflow is auto-approved
         # server-side — no client approve.
@@ -284,10 +292,10 @@ class EvalPublishMixin:
             raise PublishFlowServiceError("bot_uuid must not be empty")
 
         from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
-            enqueue_eval_teardown,
+            enqueue_explicit_eval_teardown,
         )
 
-        enqueue_eval_teardown(
+        enqueue_explicit_eval_teardown(
             self._task_queue_service,
             publish_id=publish_id,
             bot_uuid=bot_uuid,

@@ -80,11 +80,39 @@ def test_openapi_contract():
     assert params["ttl_seconds"]["required"] is False
     ttl_schema = params["ttl_seconds"]["schema"]
     integer_schema = next(item for item in ttl_schema["anyOf"] if item["type"] == "integer")
-    assert integer_schema["exclusiveMinimum"] == 0
+    assert integer_schema["minimum"] == 0
+    assert "exclusiveMinimum" not in integer_schema
     assert "86400" in params["ttl_seconds"]["description"]
+    assert "container ready" in params["ttl_seconds"]["description"]
+    assert "0 disables" in params["ttl_seconds"]["description"]
     assert "ttl_seconds=172800" in operation["description"]
+    assert "容器就绪" in operation["description"]
+    assert "ttl_seconds=0" in operation["description"]
     publication = next(p for p in operation["parameters"] if p["name"] == "publication_id")
     assert publication["schema"]["minimum"] == 1
+
+
+@pytest.mark.asyncio
+async def test_publish_eval_env_forwards_ttl_and_records_it(resource_services):
+    """ttl_seconds reaches eval_publish and is persisted on the quality task."""
+    service = Mock()
+    service.eval_publish = AsyncMock(return_value={
+        "success": True, "publish_id": 7, "stage": "eval", "bot_uuid": "eval-bot",
+        "baas_publish_id": 42,
+    })
+    request = Request({"type": "http", "method": "POST", "path": "/"})
+    quality_tasks = FakeQualityTaskService()
+    result = await publish_eval_env(
+        "bot-1", 7, request, "actor", "owner", service, *resource_services,
+        quality_tasks, ttl_seconds=7200,
+    )
+    assert result.code == 202000
+    service.eval_publish.assert_awaited_once_with(
+        publish_id=7, operator="actor", biz_id=result.data.quality_task_uuid,
+        default_tag="eval", ttl_seconds=7200, device_count=1, resource_spec=None,
+    )
+    task = quality_tasks.get_task_by_uuid(result.data.quality_task_uuid)
+    assert task.ext["ttl_seconds"] == 7200
 
 
 @pytest.mark.asyncio

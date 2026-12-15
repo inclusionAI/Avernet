@@ -177,6 +177,7 @@ class TestTaskProcessor:
                 operator="operator-001",
                 biz_id="task-uuid-123",
                 default_tag="eval",
+                ttl_seconds=None,
             )
         finally:
             task_processor_module.logger.removeHandler(caplog.handler)
@@ -550,6 +551,7 @@ class TestTaskProcessor:
             operator="operator-001",
             biz_id="task-uuid-123",
             default_tag="eval",
+            ttl_seconds=None,
         )
         # Verify bot_uuid and baas_publish_id are saved to ext (first update_status call)
         call_args = mock_repo.update_status.call_args_list[0]
@@ -559,6 +561,44 @@ class TestTaskProcessor:
         assert ext_update["bot_uuid"] == "test-bot-uuid-123"
         assert ext_update["baas_publish_id"] == "baas-publish-456"
         assert ext_update["source_status"] == "init"
+
+    @pytest.mark.asyncio
+    async def test_to_env_preparing_forwards_requested_ttl(
+        self, processor, mock_repo, mock_publish_flow_service
+    ):
+        """A ttl_seconds pinned on the quality task reaches eval_publish."""
+        task_init = make_task(
+            id=1,
+            status="init",
+            uuid="task-uuid-123",
+            operator_id="operator-001",
+            ext={"publish_id": "100", "ttl_seconds": 7200},
+        )
+        task_env_preparing = make_task(
+            id=1,
+            status="env_preparing",
+            uuid="task-uuid-123",
+            ext={"publish_id": "100", "ttl_seconds": 7200, "baas_publish_id": "42"},
+        )
+        mock_repo.get_by_id.side_effect = [
+            task_init,
+            task_init,
+            task_env_preparing,
+        ]
+        mock_repo.update_status.return_value = task_env_preparing
+        mock_publish_flow_service.get_baas_publish_progress.return_value = {
+            "status": "RUNNING"
+        }
+
+        await processor.to_env_preparing(1)
+
+        mock_publish_flow_service.eval_publish.assert_called_once_with(
+            publish_id=100,
+            operator="operator-001",
+            biz_id="task-uuid-123",
+            default_tag="eval",
+            ttl_seconds=7200,
+        )
 
     @pytest.mark.asyncio
     async def test_to_env_preparing_missing_publish_id_raises_error(
@@ -672,6 +712,7 @@ class TestTaskProcessor:
             operator="",  # Empty string when None
             biz_id="task-uuid-123",
             default_tag="eval",
+            ttl_seconds=None,
         )
 
     @pytest.mark.asyncio

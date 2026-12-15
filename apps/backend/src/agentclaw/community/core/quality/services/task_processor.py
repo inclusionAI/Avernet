@@ -164,11 +164,20 @@ class TaskProcessor:
             publish_id, biz_id, operator
         )
 
+        # The caller may have pinned a TTL when the task was created (e.g. the
+        # env-publish API stores the requested ttl_seconds in ext). Forward it
+        # so this path arms the same readiness-gated safety net.
+        requested_ttl = ext.get("ttl_seconds")
         result = await self._publish_flow_service.eval_publish(
             publish_id=int(publish_id),
             operator=operator,
             biz_id=biz_id,
             default_tag="eval",
+            ttl_seconds=(
+                requested_ttl
+                if isinstance(requested_ttl, int) and not isinstance(requested_ttl, bool)
+                else None
+            ),
         )
 
         logger.info("[to_env_preparing] eval_publish completed: result=%s", result)
