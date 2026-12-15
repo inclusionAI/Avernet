@@ -49,7 +49,8 @@ export type { AgentToolCallStatus, AgentToolCallTerminalStatus, AgentToolCall, A
 
 /** Scoped idempotency, leased execution and immutable audit receipts for both repair flows. */
 export class AgentToolCallRepository {
-  constructor(protected readonly db: IDatabase, protected readonly taskType: "repair" | "session_recovery") {}
+  constructor(protected readonly db: IDatabase, protected readonly taskType: "repair" | "session_recovery",
+    private readonly guardWrite?: typeof import("./ticket-write-guard.js").guardTicketWrite) {}
 
   async createToolCall(input: CreateAgentToolCallInput): Promise<CreateAgentToolCallResult> {
     const normalized = {
@@ -104,6 +105,7 @@ export class AgentToolCallRepository {
           if (prior) return { call: prior, created: false };
         }
         if (normalized.isWrite) {
+          if (this.guardWrite) await this.guardWrite(tx, config, normalized.toolName);
           const active = (await tx.query<{ call_id: string }>(
             `SELECT call_id FROM ce_repair_tool_calls
               WHERE task_id = ? AND is_write = 1 AND status IN ('pending', 'executing')

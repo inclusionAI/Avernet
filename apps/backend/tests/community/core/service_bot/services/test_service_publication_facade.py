@@ -494,7 +494,11 @@ async def test_rollback_publish_delegates_to_domain_service(deps, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_rollback_publish_rejects_non_success_publication(deps, monkeypatch):
+async def test_rollback_publish_delegates_failed_publication_to_domain(
+    deps, monkeypatch
+):
+    """FAILED(online 灰度失败)须透传给 domain 六条件裁决,由 domain 挡
+    verify 失败(source_status=BUILT)。facade 不在 seam 层复制状态过滤。"""
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
         lambda: "dev",
@@ -502,6 +506,36 @@ async def test_rollback_publish_rejects_non_success_publication(deps, monkeypatc
     failed = record(2, PublishStatus.FAILED, version=2)
     deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
     deps.publish_repo.get_by_id.return_value = failed
+    deps.publish_service.rollback_publish = AsyncMock(
+        return_value={
+            "rolled_back_publish_id": 2,
+            "target_publish_id": 1,
+            "target_version": 1,
+            "target_status": "online_pub",
+        }
+    )
+
+    result = await deps.facade.rollback_publish(
+        "bot-1", 2, actor_id="admin", owner_id="owner"
+    )
+
+    assert result["target_publish_id"] == 1
+    deps.publish_service.rollback_publish.assert_awaited_once_with(
+        publish_id=2, operator="admin"
+    )
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_rejects_non_rollbackable_status_publication(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    draft = record(2, PublishStatus.DRAFT, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = draft
     deps.publish_service.rollback_publish = AsyncMock()
 
     with pytest.raises(ServicePublicationConflictError):

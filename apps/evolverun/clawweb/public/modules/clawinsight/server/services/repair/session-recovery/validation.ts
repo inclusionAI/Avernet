@@ -33,7 +33,7 @@ export function isRecoveryTraceId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
-export function parseRequest(raw: unknown): RecoveryRequest {
+export function parseRequest(raw: unknown, options: { allowMissingSession?: boolean } = {}): RecoveryRequest {
   const body = object(raw), target = object(body.target);
   for (const key of Object.keys(body)) if (!["event_id", "tc_fault_label", "diagnosis", "target", "session_key", "session_id", "trace_id", "fault_at_ms", "diagnosed_at_ms", "delivery_key", "error_location", "execution_level"].includes(key)) invalid(`未知字段 ${key}`);
   for (const key of Object.keys(target)) if (!["bot_id", "entity_id", "env", "engine", "runtime_identity"].includes(key)) invalid(`未知 target 字段 ${key}`);
@@ -46,9 +46,11 @@ export function parseRequest(raw: unknown): RecoveryRequest {
   const label = body.tc_fault_label === null ? null : text(body.tc_fault_label, "tc_fault_label", 128);
   const deliveryKey = text(body.delivery_key, "delivery_key", 128);
   if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/.test(deliveryKey)) invalid("delivery_key 必须为 1–128 位字母、数字或 _ . : -");
-  const sessionKey = text(body.session_key, "session_key", 1024);
+  const sessionKey = options.allowMissingSession && body.session_key === undefined
+    ? "" : text(body.session_key, "session_key", 1024);
+  if (!sessionKey && body.session_id !== undefined) invalid("session_id 需要 session_key");
   if (/[^\S ]/.test(sessionKey) || /[\r\n]/.test(sessionKey)) invalid("session_key 不得包含控制字符");
-  if (target.engine === "OC" && !/^agent:[a-zA-Z0-9_-]+:.+/.test(sessionKey)) invalid("需要完整 session_key");
+  if (sessionKey && target.engine === "OC" && !/^agent:[a-zA-Z0-9_-]+:.+/.test(sessionKey)) invalid("需要完整 session_key");
   const sessionId = body.session_id === undefined ? undefined : text(body.session_id, "session_id", 255);
   if (sessionId !== undefined && !/^[A-Za-z0-9_-]+$/.test(sessionId)) invalid("session_id 无效");
   const cronId = target.engine === "OC" ? cronRunSessionId(sessionKey) : undefined;

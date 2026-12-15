@@ -14,6 +14,10 @@ import { AgentToolCallRepository } from "../../../repositories/repair/agent-tool
 import type { BotRuntime, BotTargetResolver, BotSessionTrajectoryReader } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskService } from "./task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "./agent-service.js";
+import { guardTicketWrite } from "../../../repositories/repair/ticket-write-guard.js";
+import { createRepairTicketRouter } from "../../../routes/repair-v2.js";
+import { stoppedWriteReconciler } from "../repair-v2/stopped-write.js";
+import { TicketDelivery } from "../repair-v2/delivery.js";
 import { HttpRecoveryResultReporter } from "./result-reporter.js";
 
 import type { SessionRecoveryRuntime } from "./contracts.js";
@@ -28,6 +32,8 @@ export const SESSION_RECOVERY_MAINTENANCE_INTERVAL_MS = 120_000;
 export function createSessionRecoveryRuntime(options: {
   db: IDatabase; repo: EvolveRepository; runtime: BotRuntime; targets: BotTargetResolver; ais: AisExecutor;
   publicBaseUrl: string; snapshotId: number; artifactStore: RecoveryArtifactStore;
+  ticketCaller?: Parameters<typeof createRepairTicketRouter>[0]["caller"];
+  ticketCallback?: ConstructorParameters<typeof TicketDelivery>[1];
   notificationSender?: RecoveryNotificationSender | null; logs?: AgentLogTool; runtimeTool?: AgentRuntimeTool;
   bcsSessionLookup?: import("./bcs-session.js").BcsSessionLookup;
   resolveSessionUrl?: ConstructorParameters<typeof SessionRecoveryNotifier>[5];
@@ -54,16 +60,17 @@ export function createSessionRecoveryRuntime(options: {
   const botConfigurations = new BotDiagnosisRecoveryConfigRepository(options.db);
   const actionNotifier = new SessionRecoveryGroupNotifier({ controlPlaneEnvironment, tasks: store,
     config: notificationConfig, botConfigurations, sender: new DingTalkWebhookSender(), publicBaseUrl: options.publicBaseUrl });
+  const delivery = options.ticketCaller && options.ticketCallback && new TicketDelivery(options.publicBaseUrl, options.ticketCallback);
   const reporter = new HttpRecoveryResultReporter({ baseUrl: options.publicBaseUrl });
   let tasks: SessionRecoveryTaskService;
   const notifier = new SessionRecoveryNotifier(options.notificationSender, options.publicBaseUrl, notificationConfig, controlPlaneEnvironment, botConfigurations, options.resolveSessionUrl);
   const agent = new SessionRecoveryAgentService({ controlPlaneEnvironment, tasks: store, repo: options.repo,
-    audit: new AgentToolCallRepository(options.db, "session_recovery"), ais: options.ais, runtime: options.runtime,
+    audit: new AgentToolCallRepository(options.db, "session_recovery", delivery ? guardTicketWrite : undefined), ais: options.ais, runtime: options.runtime,
     targets: options.targets, trajectory: options.trajectory, logs: options.logs, runtimeTool: options.runtimeTool,
     bcsSessionLookup: options.bcsSessionLookup, business: () => tasks, publicBaseUrl: options.publicBaseUrl,
     snapshotId: options.snapshotId, nasRoots: options.nasRoots, leaseSeconds: options.leaseSeconds ?? 120,
     launchGraceSeconds: options.launchGraceSeconds ?? 1800, observationMs, resolveModelApiKey: options.resolveModelApiKey, actionNotifier });
-  tasks = new SessionRecoveryTaskService({ controlPlaneEnvironment, tasks: store, agent, notifier, reporter, observationMs, actionNotifier,
+  tasks = new SessionRecoveryTaskService({ controlPlaneEnvironment, tasks: store, agent, notifier, reporter, observationMs, actionNotifier, ticketChanged: task => delivery?.send(task),
     handbookConfig: notificationConfig, botConfigurations, canReadAsBotCollaborator: options.canReadAsBotCollaborator,
     resolveSpaceTaskTargets: options.resolveSpaceTaskTargets, resolveBotName: options.resolveBotName,
     authorizeCreation: request => requireRecoveryEnabled(botConfigurations, request, notificationConfig),
@@ -102,5 +109,11 @@ export function createSessionRecoveryRuntime(options: {
       throw error;
     }
   };
-  return { service: tasks, tasks, agent, maintenance, dispose: () => tasks.dispose() };
+  return { service: tasks, tasks, agent, maintenance,
+    ...(delivery && { reconcileStoppedWrite: stoppedWriteReconciler(options.db, controlPlaneEnvironment, options.targets, tasks) }),
+    ...(delivery && options.ticketCaller && { ticketRouter: createRepairTicketRouter({
+      caller: options.ticketCaller, publicBaseUrl: options.publicBaseUrl,
+      api: { submit: (request, signal) => tasks.submitTicket(request, signal), find: id => store.find(id) },
+    }) }),
+    dispose: () => { delivery?.dispose(); return tasks.dispose(); } };
 }
