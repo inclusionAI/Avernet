@@ -8,6 +8,7 @@ import urllib.request
 
 DEDUP = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md'
 TOOLS = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v1.md'
+TOOLS_V2 = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v2.md'
 
 
 def registry_yaml(url):
@@ -27,6 +28,7 @@ def registry_yaml(url):
         extensions:
           - uri: {DEDUP}
           - uri: {TOOLS}
+          - uri: {TOOLS_V2}
           - uri: https://example.org/optional
       defaultInputModes: [text/plain]
       defaultOutputModes: [text/plain]
@@ -40,6 +42,13 @@ def registry_yaml(url):
             auth:
               list: []
 """
+
+
+def tool_message(phase):
+    record = {'toolCallId': 'lookup', 'phase': phase, 'name': 'search'}
+    if phase == 'result':
+        record['result'] = {'content': [{'type': 'text', 'text': 'found'}]}
+    return {'messageId': phase, 'role': 'ROLE_AGENT', 'extensions': [TOOLS_V2], 'parts': [{'data': record}]}
 
 
 class Agent(BaseHTTPRequestHandler):
@@ -109,6 +118,13 @@ class Agent(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         event({'task': {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_WORKING'}}})
+        if text in ('terminal-tool', 'polled-tool'):
+            event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                   'status': {'state': 'TASK_STATE_WORKING', 'message': tool_message('start')}}})
+            if text == 'terminal-tool':
+                event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                       'status': {'state': 'TASK_STATE_COMPLETED', 'message': tool_message('result')}}})
+            return
         if text in ('question', 'stop'):
             event({'statusUpdate': {'taskId': remote, 'contextId': context,
                    'status': {'state': 'TASK_STATE_INPUT_REQUIRED', 'message': {
@@ -181,7 +197,11 @@ class Agent(BaseHTTPRequestHandler):
         """The agent declared without streaming: one answer per SendMessage,
         then the Connector follows the task with GetTask."""
         params = request['params']
-        if request['method'] == 'GetTask':
+        if request['method'] == 'GetTask' and params['id'] == 'remote-polled-tool':
+            remote = params['id']
+            value = {'id': remote, 'contextId': self.server.tasks[remote]['context'],
+                     'status': {'state': 'TASK_STATE_COMPLETED', 'message': tool_message('result')}}
+        elif request['method'] == 'GetTask':
             remote = params['id']
             context = self.server.unary[remote]
             value = {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_COMPLETED'},
@@ -315,7 +335,13 @@ def run(host, checks):
         configured = base + '/analyst-yaml'
         configured_task = send('configured', target_url=configured)['result']['task']
         assert wait(configured_task['id'], 'TASK_STATE_COMPLETED', configured)
-        assert agent.headers_by_text['configured'] == ('Bearer dummy', f'{DEDUP},{TOOLS}')
+        assert agent.headers_by_text['configured'] == ('Bearer dummy', f'{DEDUP},{TOOLS},{TOOLS_V2}')
+        for text in ('terminal-tool', 'polled-tool'):
+            tool_tid = send(text, target_url=configured)['result']['task']['id']
+            artifacts = wait(tool_tid, 'TASK_STATE_COMPLETED', configured)['artifacts']
+            assert len(artifacts) == 1 and artifacts[0]['metadata']['class'] == 'tool', artifacts
+            assert artifacts[0]['parts'] == tool_message('result')['parts'], artifacts
+        checks.append('direct_terminal_tool_result_in_status_and_query')
         replayed_tid = reconnect_story(host, configured)
         assert agent.reconnect_methods == ['SendStreamingMessage', 'GetTask', 'SubscribeToTask'], agent.reconnect_methods
         recovered = wait(replayed_tid, 'TASK_STATE_COMPLETED', configured)

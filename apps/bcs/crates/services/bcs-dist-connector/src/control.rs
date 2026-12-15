@@ -253,7 +253,7 @@ impl Call {
             }
             // A terminal state reported earlier is reported again (same
             // identity); a non-terminal one is not repeated on every read.
-            if self.last_polled.as_ref().is_some_and(|(status, _)| {
+            if self.last_polled.as_ref().is_some_and(|(status, ..)| {
                 !matches!(status, TaskStatus::Submitted | TaskStatus::Working)
             }) {
                 self.last_polled = None;
