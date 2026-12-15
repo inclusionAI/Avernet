@@ -20,6 +20,7 @@ export const publicationActionLabel: Record<PublicationMenuAction, string> = {
   reset_to_draft: '退回草稿',
 };
 export type PublicationMenuRunResult = 'success' | 'blocked' | 'failed';
+export type ServicePublishMode = 'auto' | 'manual';
 
 export const publicationStatusLabel: Record<ServicePublication['status'], string> = {
   draft: '草稿',
@@ -90,6 +91,7 @@ export function useBotPublicationMenu(
   const run = async (
     action: PublicationMenuAction,
     item: ServicePublication,
+    options?: { publishMode?: ServicePublishMode },
   ): Promise<PublicationMenuRunResult> => {
     if (submitting.current) return 'failed';
     submitting.current = true;
@@ -115,7 +117,12 @@ export function useBotPublicationMenu(
           await botEditorService.advanceLifecycle(bot.id, 'prestable', bot.ownerId);
           break;
         case 'publish_online':
-          await botEditorService.advanceLifecycle(bot.id, 'online', bot.ownerId);
+          await botEditorService.advanceLifecycle(
+            bot.id,
+            'online',
+            bot.ownerId,
+            options?.publishMode ?? 'auto',
+          );
           break;
         case 'cancel_staging':
           await botEditorService.cancelStaging(bot.id, bot.ownerId);

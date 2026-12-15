@@ -101,6 +101,20 @@ def test_release_routes_teclaw_without_default_tag_is_unchanged():
 
 
 @pytest.mark.unit
+def test_release_teclaw_forwards_manual_mode_auto_approve_false():
+    svc, baas = _svc("teclaw")
+    svc.release(
+        _BOT,
+        user_id="u1",
+        migration_path="",
+        publish_stage=PublishStage.ONLINE,
+        delivery=DeliveryArtifact(_ARTIFACT),
+        auto_approve_publish=False,
+    )
+    assert baas.create_teclaw_bot.call_args.kwargs["auto_approve_publish"] is False
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "default_tag,engine_stage",
     [
@@ -268,6 +282,21 @@ def test_upgrade_routes_teclaw_to_update_teclaw_bot():
     svc._passport_plugin.query_token.assert_not_called()
     baas.update_teclaw_outbound_rule_by_bot_uuid.assert_not_called()
     baas.upgrade_bot.assert_not_called()
+
+
+@pytest.mark.unit
+def test_upgrade_teclaw_forwards_manual_mode_auto_approve_false():
+    svc, baas = _svc("teclaw")
+    svc.upgrade(
+        "BOT-t",
+        _BOT,
+        user_id="u1",
+        migration_path="",
+        publish_stage=PublishStage.ONLINE,
+        delivery=DeliveryArtifact(_ARTIFACT),
+        auto_approve_publish=False,
+    )
+    assert baas.update_teclaw_bot.call_args.kwargs["auto_approve_publish"] is False
 
 
 @pytest.mark.unit

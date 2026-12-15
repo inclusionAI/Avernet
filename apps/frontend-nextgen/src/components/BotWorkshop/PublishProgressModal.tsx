@@ -83,6 +83,8 @@ export function PublishProgressModal({
   >();
   const [rollbackPending, setRollbackPending] = useState(false);
   const [restartPending, setRestartPending] = useState(false);
+  const [approvePending, setApprovePending] = useState(false);
+  const [progressRefreshToken, setProgressRefreshToken] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restartConfirmOpen, setRestartConfirmOpen] = useState(false);
   const [restartBlocking, setRestartBlocking] = useState(false);
@@ -266,6 +268,22 @@ export function PublishProgressModal({
       setRestartPending(false);
     }
   };
+  // 手动模式：确认推进下一批。BaaS 负责 APPROVING→ACTIVE 及末批收尾，
+  // 后端只做授权代理；批准后重新拉取进度，让下一批或终态立刻可见。
+  const approveBatch = async () => {
+    if (!bot?.id || !polledPublicationId) return;
+    setApprovePending(true);
+    try {
+      await botEditorService.approvePublication(bot.id, polledPublicationId, bot.ownerId);
+      toast.success('已确认推进下一批');
+      setProgressRefreshToken((value) => value + 1);
+      window.setTimeout(() => setProgressRefreshToken((value) => value + 1), 1500);
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : '确认推进失败，请稍后重试');
+    } finally {
+      setApprovePending(false);
+    }
+  };
   return (
     <Modal open={Boolean(bot)} onOpenChange={(open) => { if (!open && !restartBlocking) onClose(); }}>
       <ModalContent size="xl" className="max-h-[85vh] max-w-[720px] p-0">
@@ -305,6 +323,9 @@ export function PublishProgressModal({
               userId={userId}
               publicationId={polledPublicationId}
               onProgress={handleProgress}
+              onApprove={approveBatch}
+              approvePending={approvePending}
+              refreshToken={progressRefreshToken}
               rollbackSlot={
                 showRestartPublishButton || showRollbackButton ? (
                   <div className="flex items-center justify-end gap-1">

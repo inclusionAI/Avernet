@@ -72,9 +72,10 @@ const PUBLISH_STATUS_LABEL: Record<string, string> = {
 };
 
 /**
- * Read-only batched publish progress section. Polls BaaS progress for one
- * publication and renders the overall bar plus per-batch device tables.
- * No action buttons.
+ * Batched publish progress section. Polls BaaS progress for one publication
+ * and renders the overall bar plus per-batch device tables. The only actions
+ * are the optional terminal rollback slot and the manual-mode stage-gate
+ * approval shown while BaaS reports APPROVING.
  */
 export function PublishProgressSection({
   botId,
@@ -83,6 +84,9 @@ export function PublishProgressSection({
   publicationId,
   onProgress,
   rollbackSlot,
+  onApprove,
+  approvePending,
+  refreshToken,
 }: {
   botId?: string;
   ownerId?: string;
@@ -92,8 +96,19 @@ export function PublishProgressSection({
   /** Optional rollback action rendered right after the publish-status badge.
    * Only shown when the publication has reached a SUCCESS terminal state. */
   rollbackSlot?: ReactNode;
+  /** Manual-mode action: approve the current BaaS stage gate. */
+  onApprove?: () => void | Promise<void>;
+  approvePending?: boolean;
+  /** Bumped by the caller after an approval to re-pull progress. */
+  refreshToken?: number;
 }) {
-  const { progress, loading, error, retry } = usePublishProgress(botId, publicationId, ownerId, Boolean(botId));
+  const { progress, loading, error, retry } = usePublishProgress(
+    botId,
+    publicationId,
+    ownerId,
+    Boolean(botId),
+    refreshToken,
+  );
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     onProgress?.(progress);
@@ -193,6 +208,18 @@ export function PublishProgressSection({
                 ? '即将完成'
                 : PUBLISH_STATUS_LABEL[progress.status] ?? progress.status}
             </Badge>
+            {progress.status === 'APPROVING' &&
+            progress.publish_mode === 'manual' &&
+            onApprove ? (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={approvePending}
+                onClick={() => void onApprove()}
+              >
+                {approvePending ? '推进中…' : '确认推进下一批'}
+              </Button>
+            ) : null}
             {progress.status === 'SUCCESS' && rollbackSlot ? rollbackSlot : null}
           </span>
         </div>

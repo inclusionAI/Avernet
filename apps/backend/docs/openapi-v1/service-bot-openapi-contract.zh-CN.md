@@ -23,6 +23,7 @@
 | GET | `/{bot_id}/lifecycle/approval` | 查询审批开关 |
 | PUT | `/{bot_id}/lifecycle/approval` | Owner 修改审批开关 |
 | POST | `/{bot_id}/lifecycle/advance` | 推进到预发或线上 |
+| POST | `/{bot_id}/lifecycle/{publication_id}/approve` | 手动模式确认推进下一批 |
 | POST | `/{bot_id}/lifecycle/restart` | 重启预发或线上运行时 |
 | POST | `/{bot_id}/lifecycle/cancel-staging` | 销毁预发并退回草稿 |
 | POST | `/{bot_id}/lifecycle/offline` | 下线线上版本 |
@@ -142,7 +143,10 @@ Content-Type: application/json
 ```
 
 `stage` 使用 `prestable` 或 `online`。为兼容已接入的旧客户端，后端仍接受
-`staging`，并按 `prestable` 处理。重启使用同样的 stage 枚举：
+`staging`，并按 `prestable` 处理。`stage=online` 可额外传可选的
+`publish_mode`：`auto`（默认，保持全自动批次推进）或 `manual`（每批完成后
+BaaS 停在 `APPROVING`，由用户显式确认后推进；末批确认后自动收尾为正式运行）。
+重启使用同样的 stage 枚举：
 
 ```http
 POST /openapi/v1/bots/{bot_id}/lifecycle/restart?user_id=165137
@@ -150,6 +154,16 @@ Content-Type: application/json
 
 {"stage":"online"}
 ```
+
+手动模式批次确认：
+
+```http
+POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve?user_id=165137
+```
+
+该接口仅对 `publish_mode=manual` 且处于线上发布中的版本生效，服务端校验发布单
+归属后代理调用 BaaS `POST /api/v1/publishes/{id}/approve`。BaaS 负责
+`APPROVING → ACTIVE` 及末批后的 `SUCCESS` 收尾；发布进度轮询继续观察工作流。
 
 动作成功返回 HTTP 202：
 

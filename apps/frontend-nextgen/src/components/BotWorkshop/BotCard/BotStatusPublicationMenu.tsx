@@ -8,6 +8,7 @@ import {
   publicationStatusLabel,
   useBotPublicationMenu,
   type PublicationMenuAction,
+  type ServicePublishMode,
 } from '@/hooks/useBotPublicationMenu';
 import type { BotDomain } from '@/services/botWorkshop';
 import { ChevronDown, ExternalLink } from 'lucide-react';
@@ -33,6 +34,8 @@ export function BotStatusPublicationMenu({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
+  /** Online publish batch strategy. Defaults to the existing all-auto mode. */
+  const [publishMode, setPublishMode] = useState<ServicePublishMode>('auto');
   /** publish_staging 确认后进入的发布文件数预检目标（OpenSpec add-servicebot-trial-publish-file-check-nextgen） */
   const [trialCheck, setTrialCheck] = useState<ServicePublication | undefined>();
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
@@ -182,6 +185,7 @@ export function BotStatusPublicationMenu({
                         setTrialCheck(item);
                         return;
                       }
+                      if (action === 'publish_online') setPublishMode('auto');
                       setSelection({ item, action });
                       setOpen(false);
                     }}
@@ -232,13 +236,56 @@ export function BotStatusPublicationMenu({
             : undefined
         }
         confirmText={selection ? publicationActionLabel[selection.action] : '确定'}
+        body={
+          selection?.action === 'publish_online' ? (
+            <fieldset className="space-y-2 rounded-lg border border-border p-3 text-left">
+              <legend className="px-1 text-sm font-medium">发布模式</legend>
+              <label className="flex cursor-pointer items-start gap-2 text-sm">
+                <input
+                  type="radio"
+                  className="mt-0.5"
+                  name="service-publish-mode"
+                  value="auto"
+                  checked={publishMode === 'auto'}
+                  onChange={() => setPublishMode('auto')}
+                />
+                <span>
+                  自动模式（默认）
+                  <span className="block text-xs text-muted-foreground">
+                    每批完成后自动推进，直至发布到正式运行。
+                  </span>
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2 text-sm">
+                <input
+                  type="radio"
+                  className="mt-0.5"
+                  name="service-publish-mode"
+                  value="manual"
+                  checked={publishMode === 'manual'}
+                  onChange={() => setPublishMode('manual')}
+                />
+                <span>
+                  手动模式
+                  <span className="block text-xs text-muted-foreground">
+                    每批完成后停在「待确认」，在发布进度弹窗确认推进下一批。
+                  </span>
+                </span>
+              </label>
+            </fieldset>
+          ) : undefined
+        }
         confirmVariant={
           selection?.action === 'offline' || selection?.action === 'cancel_staging' ? 'destructive' : 'primary'
         }
         onCancel={() => setSelection(undefined)}
         onConfirm={async () => {
           if (!selection) return;
-          const result = await menu.run(selection.action, selection.item);
+          const result = await menu.run(
+            selection.action,
+            selection.item,
+            selection.action === 'publish_online' ? { publishMode } : undefined,
+          );
           if (result === 'success' || result === 'blocked') setSelection(undefined);
           if (result === 'blocked') onPublicationGateBlocked?.(bot);
         }}

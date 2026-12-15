@@ -30,6 +30,7 @@ export function usePublishProgress(
   publicationId: number | undefined,
   ownerId: string | undefined,
   enabled: boolean,
+  refreshToken = 0,
 ) {
   const [progress, setProgress] = useState<PublishProgress | undefined>(undefined);
   const [loading, setLoading] = useState(Boolean(enabled && botId && publicationId));
@@ -64,7 +65,7 @@ export function usePublishProgress(
     return () => {
       active = false;
     };
-  }, [botId, publicationId, ownerId, enabled, revision]);
+  }, [botId, publicationId, ownerId, enabled, revision, refreshToken]);
 
   return { progress, loading, error, retry: () => setRevision((n) => n + 1) };
 }

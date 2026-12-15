@@ -23,19 +23,22 @@
 | 5 | GET | `/{bot_id}/lifecycle/approval` | 查询发布/下线审批开关 |
 | 6 | PUT | `/{bot_id}/lifecycle/approval` | Owner 修改发布/下线审批开关 |
 | 7 | POST | `/{bot_id}/lifecycle/advance` | 将当前版本推进到 `prestable` 或 `online` |
-| 8 | POST | `/{bot_id}/lifecycle/restart` | 重启 `prestable` 或 `online` 运行时 |
-| 9 | POST | `/{bot_id}/lifecycle/cancel-staging` | 销毁预发运行时并退回草稿 |
-| 10 | POST | `/{bot_id}/lifecycle/offline` | 下线当前线上版本 |
-| 11 | POST | `/{bot_id}/lifecycle/retry` | 重试最新失败的发布任务 |
-| 12 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
-| 13 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
-| 14 | DELETE | `/{bot_id}/edit-lock` | 释放自己持有的编辑锁 |
-| 15 | POST | `/{bot_id}/edit-lock/steal` | Bot Member 及以上抢占编辑锁 |
+| 8 | POST | `/{bot_id}/lifecycle/{publication_id}/approve` | 手动模式确认推进下一批 |
+| 9 | POST | `/{bot_id}/lifecycle/restart` | 重启 `prestable` 或 `online` 运行时 |
+| 10 | POST | `/{bot_id}/lifecycle/cancel-staging` | 销毁预发运行时并退回草稿 |
+| 11 | POST | `/{bot_id}/lifecycle/offline` | 下线当前线上版本 |
+| 12 | POST | `/{bot_id}/lifecycle/retry` | 重试最新失败的发布任务 |
+| 13 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
+| 14 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
+| 15 | DELETE | `/{bot_id}/edit-lock` | 释放自己持有的编辑锁 |
+| 16 | POST | `/{bot_id}/edit-lock/steal` | Bot Member 及以上抢占编辑锁 |
 
 ## 关键语义
 
 - 稳定产品状态：`draft/deploying/prestable/running/offline`。
 - `stage=staging` 作为旧客户端兼容别名继续接受，响应统一使用 `prestable`。
+- `stage=online` 的推进请求可带 `publish_mode`：默认 `auto`；`manual` 时每批完成后
+  停在 BaaS `APPROVING`，由 `/{bot_id}/lifecycle/{publication_id}/approve` 确认推进。
 - 服务 Bot 卡片以 `card_id=service:{bot_id}:{publication_id}` 作为稳定标识。
 - 同一 Bot 最多展示两张卡；`upgraded` 不展示，多个 `released` 只保留最新一个。
 - 存在 `success/upgraded/released` 历史时不允许删除 Bot。

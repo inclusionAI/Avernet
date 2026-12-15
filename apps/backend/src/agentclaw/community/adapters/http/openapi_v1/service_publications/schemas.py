@@ -115,6 +115,7 @@ class ServicePublicationOperation(ExtensibleResponse):
     action: Literal[
         "publish_staging",
         "publish_online",
+        "approve_publish",
         "restart_publish",
         "cancel_staging",
         "offline",
@@ -158,6 +159,13 @@ class LifecycleAdvanceRequest(BaseModel):
     stage: Literal["prestable", "staging", "online"] = Field(
         description="Advance draft to prestable or prestable to online. "
         "The legacy value 'staging' is accepted as an alias for 'prestable'."
+    )
+    publish_mode: Literal["auto", "manual"] | None = Field(
+        default=None,
+        description="Online release batch strategy. 'auto' keeps the existing "
+        "all-auto behaviour; 'manual' pauses at each BaaS stage gate so the "
+        "user can approve the next batch. Omitted means auto. Only meaningful "
+        "for stage='online'.",
     )
 
 

@@ -329,6 +329,7 @@ class PublishFlowService(
         self,
         publish_id: int,
         operator: str,
+        publish_mode: str = "auto",
     ) -> PublishFlowResult:
         """Advance the publish flow.
 
@@ -398,8 +399,28 @@ class PublishFlowService(
                 if not permitted:
                     return PublishFlowResult(publish_id=publish_id, status=current_status,
                                              message="数字员工审批中", data={"digital_employee_approval": True})
-            # Online gate: only the user's /process opens ONLINE_PUB.
-            if not self._advance_status(
+            # Online gate: only the user's /process opens ONLINE_PUB. Manual
+            # mode persists its strategy in the same optimistic-locked write as
+            # the status transition: the durable task payload carries only
+            # publish_id/operator and a crash-resume re-reads the record, so a
+            # second write after the CAS could strand ONLINE_PUB with no task.
+            # Auto writes nothing and keeps the pre-existing status-only CAS.
+            if publish_mode == "manual":
+                latest_ext = self._get_latest_ext(publish_id)
+                expected_ext = copy.deepcopy(latest_ext)
+                latest_ext["publish_mode"] = "manual"
+                try:
+                    self._update_publish_status(
+                        publish_id=publish_id,
+                        target_status=PublishStatus.ONLINE_PUB,
+                        source_status=PublishStatus.VALIDATING,
+                        ext=latest_ext,
+                        expected_ext=expected_ext,
+                        audit_operator_id=operator,
+                    )
+                except PublishNotFoundError:
+                    return self._describe_current_status(publish_id)
+            elif not self._advance_status(
                 publish_id, PublishStatus.ONLINE_PUB, PublishStatus.VALIDATING,
                 audit_operator_id=operator,
             ):

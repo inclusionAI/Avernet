@@ -12,6 +12,7 @@ from __future__ import annotations
 from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import project_failure
 
 import copy
+import asyncio
 import json
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -716,6 +717,7 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
         *,
         actor_id: str,
         owner_id: str,
+        publish_mode: str | None = None,
     ) -> dict[str, Any]:
         if stage in {"staging", "prestable"}:
             bot, record = self._resolve_action_record(
@@ -752,17 +754,110 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
                 actor_id=actor_id,
                 owner_id=owner_id,
             )
+            requested_mode = (
+                publish_mode if publish_mode in {"auto", "manual"} else None
+            )
+            if requested_mode is not None:
+                # Persist the explicit choice before the approval gate so a
+                # non-owner approval resume (which may omit the field) keeps the
+                # requested strategy instead of silently falling back to auto.
+                self._publish_service.mutate_publish_ext(
+                    record.id,
+                    lambda ext: ext.__setitem__("publish_mode", requested_mode),
+                )
+                current = self._publish_service.get_publish_by_id(record.id)
+                record = current or record
+            ext = record.ext or {}
+            stored_mode = str(ext.get("publish_mode") or "auto").lower()
+            effective_mode = requested_mode or (
+                stored_mode if stored_mode in {"auto", "manual"} else "auto"
+            )
             approval = await self._approval_service.check_and_process_should_approval(
                 record, actor_id
             )
             result: Any = None
             if not approval.should_approval:
-                flow_result = await self._flow_service.process(record.id, actor_id)
+                flow_result = await self._flow_service.process(
+                    record.id, actor_id, publish_mode=effective_mode
+                )
                 result = flow_result.model_dump()
             return self._operation(
                 record, action="publish_online", result=result, approval=approval
             )
         raise ServicePublicationConflictError("unsupported lifecycle stage")
+
+    async def approve_publication(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Approve the current stage gate of a manual-mode online publication.
+
+        Manual mode persists the BaaS publish workflow with
+        ``auto_approve_publish=False``. The release then parks in BaaS
+        ``APPROVING`` between stages; this operation forwards one explicit
+        approval so BaaS continues with the next batch. The final approval is
+        also handled here — BaaS closes the workflow to SUCCESS and the regular
+        progress poll moves the publication to ``SUCCESS``.
+        """
+        _, record, _ = self._resolve_publication(
+            bot_id,
+            publication_id,
+            actor_id=actor_id,
+            owner_id=owner_id,
+        )
+        if record.status != PublishStatus.ONLINE_PUB.value:
+            raise ServicePublicationConflictError(
+                "publication is not waiting for batch approval"
+            )
+        ext = record.ext or {}
+        if str(ext.get("publish_mode") or "").lower() != "manual":
+            raise ServicePublicationConflictError(
+                "publication is not in manual publish mode"
+            )
+        restart_info = ext.get("restart", {}) or {}
+        publish_info = ext.get("publish", {}) or {}
+        baas_publish_id = (
+            restart_info.get(PublishStage.ONLINE.value)
+            or publish_info.get(PublishStage.ONLINE.value)
+        )
+        if not baas_publish_id:
+            raise ServicePublicationConflictError(
+                "no BaaS publish workflow for this publication"
+            )
+        # Bind the approval to the gate the user is actually looking at. A
+        # duplicate/retried click after BaaS already moved past APPROVING must
+        # not approve the next gate; the deterministic gate key also keeps the
+        # BaaS request id stable for the same gate.
+        progress = await asyncio.to_thread(
+            self._flow_service.get_baas_publish_progress,
+            baas_publish_id=int(baas_publish_id),
+            include_devices=False,
+        )
+        if str(progress.get("status") or "").upper() != "APPROVING":
+            raise ServicePublicationConflictError(
+                "publication is not waiting for batch approval"
+            )
+        overall = progress.get("overall_progress") or {}
+        gate_key = ":".join(
+            str(part)
+            for part in (
+                publication_id,
+                int(baas_publish_id),
+                progress.get("current_stage") or "",
+                overall.get("completed_batches") or 0,
+            )
+        )
+        result = await asyncio.to_thread(
+            self._flow_service.approve_baas_publish,
+            baas_publish_id=int(baas_publish_id),
+            operator=actor_id,
+            gate_key=gate_key,
+        )
+        return self._operation(record, action="approve_publish", result=result)
 
     def restart(
         self,
@@ -838,10 +933,17 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             raise ServicePublicationConflictError(
                 "no BaaS publish workflow for this publication"
             )
-        return self._flow_service.get_baas_publish_progress(
+        progress = self._flow_service.get_baas_publish_progress(
             baas_publish_id=int(baas_publish_id),
             include_devices=True,
         )
+        # The UI needs the strategy to decide whether an APPROVING gate is
+        # actionable. Absence means the pre-existing all-auto behaviour.
+        if isinstance(progress, dict):
+            progress["publish_mode"] = str(
+                (publication.ext or {}).get("publish_mode") or "auto"
+            ).lower()
+        return progress
 
     async def cancel_staging(
         self, bot_id: str, *, actor_id: str, owner_id: str

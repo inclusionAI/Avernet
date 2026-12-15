@@ -1312,6 +1312,7 @@ async def test_online_owner_skips_approval_and_starts_flow(deps, monkeypatch):
     )
     row = record(2, PublishStatus.VALIDATING)
     deps.publish_repo.list_by_source_bot.return_value = [row]
+    deps.publish_service.get_publish_by_id.return_value = row
     deps.approval_service.check_and_process_should_approval = AsyncMock(
         return_value=ApprovalResult(False, "SKIP", None, "owner")
     )
@@ -1324,7 +1325,108 @@ async def test_online_owner_skips_approval_and_starts_flow(deps, monkeypatch):
     )
 
     assert result["operation_status"] == "pending"
-    deps.flow_service.process.assert_awaited_once_with(2, "owner")
+    deps.flow_service.process.assert_awaited_once_with(
+        2, "owner", publish_mode="auto"
+    )
+
+
+@pytest.mark.asyncio
+async def test_online_manual_mode_is_forwarded_to_the_publish_flow(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    row = record(2, PublishStatus.VALIDATING)
+    deps.publish_repo.list_by_source_bot.return_value = [row]
+    deps.publish_service.get_publish_by_id.return_value = row
+    deps.approval_service.check_and_process_should_approval = AsyncMock(
+        return_value=ApprovalResult(False, "SKIP", None, "owner")
+    )
+    deps.flow_service.process = AsyncMock(
+        return_value=SimpleNamespace(model_dump=lambda: {"status": "online_pub"})
+    )
+
+    await deps.facade.advance(
+        "bot-1",
+        "online",
+        actor_id="owner",
+        owner_id="owner",
+        publish_mode="manual",
+    )
+
+    deps.flow_service.process.assert_awaited_once_with(
+        2, "owner", publish_mode="manual"
+    )
+
+
+@pytest.mark.asyncio
+async def test_approve_publication_proxies_the_current_online_workflow(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    row = record(
+        2,
+        PublishStatus.ONLINE_PUB,
+        ext={"publish_mode": "manual", "publish": {"online": 321}},
+    )
+    deps.publish_repo.get_by_id.return_value = row
+    deps.flow_service.get_baas_publish_progress.return_value = {
+        "status": "APPROVING",
+        "current_stage": "GRAY",
+        "overall_progress": {"completed_batches": 1},
+    }
+    deps.flow_service.approve_baas_publish.return_value = {"status": "ACTIVE"}
+
+    result = await deps.facade.approve_publication(
+        "bot-1", 2, actor_id="owner", owner_id="owner"
+    )
+
+    assert result["action"] == "approve_publish"
+    deps.flow_service.approve_baas_publish.assert_called_once_with(
+        baas_publish_id=321,
+        operator="owner",
+        gate_key="2:321:GRAY:1",
+    )
+
+
+@pytest.mark.asyncio
+async def test_approve_publication_refuses_non_deploying_records(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(2, PublishStatus.SUCCESS)
+
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.approve_publication(
+            "bot-1", 2, actor_id="owner", owner_id="owner"
+        )
+
+    deps.flow_service.approve_baas_publish.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_approve_publication_refuses_a_gate_that_is_not_approving(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(
+        2,
+        PublishStatus.ONLINE_PUB,
+        ext={"publish_mode": "manual", "publish": {"online": 321}},
+    )
+    deps.flow_service.get_baas_publish_progress.return_value = {"status": "ACTIVE"}
+
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.approve_publication(
+            "bot-1", 2, actor_id="owner", owner_id="owner"
+        )
+
+    deps.flow_service.approve_baas_publish.assert_not_called()
 
 
 def test_restart_validates_status_and_domain_acceptance(deps, monkeypatch):

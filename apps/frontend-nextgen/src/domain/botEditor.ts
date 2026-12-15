@@ -153,6 +153,8 @@ export interface PublishProgressStage {
 export interface PublishProgress {
   publish_id: number;
   status: BaasPublishStatus | string;
+  /** Online release strategy persisted by the backend: auto | manual. */
+  publish_mode?: 'auto' | 'manual' | string;
   current_stage?: BaasPublishStage | string;
   overall_progress: {
     total_batches: number;

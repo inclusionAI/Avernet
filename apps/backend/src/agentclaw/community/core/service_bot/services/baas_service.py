@@ -1132,6 +1132,7 @@ class BaasService:  # pragma: no cover
         device_count: int = 1,
         ttl_in_minutes: Optional[int] = None,
         stage: str | None = None,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """Provision a **teclaw** (pull-based, non-mount) container via BaaS.
 
@@ -1178,6 +1179,7 @@ class BaasService:  # pragma: no cover
             device_count=device_count,
             ttl_in_minutes=ttl_in_minutes,
             stage=stage,
+            auto_approve_publish=auto_approve_publish,
         )
         return self._post_teclaw(
             path="/api/v1/bots",
@@ -1197,6 +1199,7 @@ class BaasService:  # pragma: no cover
         device_count: int = 1,
         ttl_in_minutes: Optional[int] = None,
         stage: str | None = None,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """Re-deliver a new frozen artifact to an existing **teclaw** container.
 
@@ -1221,6 +1224,7 @@ class BaasService:  # pragma: no cover
             device_count=device_count,
             ttl_in_minutes=ttl_in_minutes,
             stage=stage,
+            auto_approve_publish=auto_approve_publish,
         )
         return self._post_teclaw(
             path=f"/api/v1/bots/{bot_uuid}/update",
@@ -1239,6 +1243,7 @@ class BaasService:  # pragma: no cover
         device_count: int,
         ttl_in_minutes: Optional[int],
         stage: str | None = None,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """Shape the create/update body for a teclaw (non-mount) container.
 
@@ -1257,7 +1262,7 @@ class BaasService:  # pragma: no cover
             # load-bearing. Under all-auto, BaaS approves server-side and every
             # client approve call is removed, so this must be True for both the
             # teclaw create and update paths (both build through here).
-            auto_approve_publish=True,
+            auto_approve_publish=auto_approve_publish,
             deploy_config=deploy_config,
             publish_stage=stage,
         )
