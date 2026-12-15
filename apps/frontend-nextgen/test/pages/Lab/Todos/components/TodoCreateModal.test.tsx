@@ -62,7 +62,7 @@ it('没有小队时仍可选择平台代理创建；取消勾选恢复手动校�
   await waitFor(() => expect(submit).toHaveBeenCalled());
 });
 
-it('打开时默认选中当前登录者，未改动即按当前登录者提交', async () => {
+it('指定当前登录者时默认选中，未改动即按当前登录者提交', async () => {
   const submit = jest.fn().mockResolvedValue(true);
   render(
     <TodoCreateModal
@@ -85,7 +85,7 @@ it('打开时默认选中当前登录者，未改动即按当前登录者提交'
   );
 });
 
-it('当前登录者不在候选列表时回退首位可选负责人且仍可创建', async () => {
+it('指定当前登录者不在候选列表时回退首位可选负责人且仍可创建', async () => {
   const submit = jest.fn().mockResolvedValue(true);
   render(
     <TodoCreateModal
@@ -106,7 +106,7 @@ it('当前登录者不在候选列表时回退首位可选负责人且仍可创�
   );
 });
 
-it('候选列表异步到达后仍默认选中当前登录者', () => {
+it('指定当前登录者时候选列表异步到达后仍默认选中', () => {
   const props = {
     open: true,
     executorOptions,
@@ -120,7 +120,7 @@ it('候选列表异步到达后仍默认选中当前登录者', () => {
   expect(screen.getByRole('combobox', { name: '选择负责人' })).toHaveTextContent('当前登录者');
 });
 
-it('手动改选后按所选负责人提交，关闭重开重新默认当前登录者', async () => {
+it('指定当前登录者时手动改选后按所选负责人提交，关闭重开重新默认', async () => {
   const submit = jest.fn().mockResolvedValue(true);
   const close = jest.fn();
   const props = {

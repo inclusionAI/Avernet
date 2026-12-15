@@ -4,9 +4,11 @@ import type {
   BotEditorRoutineInput,
   BotEditorSkill,
   BotRenderScreen,
+  PublishFailure,
   ServicePublication,
 } from '@/domain/botEditor';
 import type {
+  PublishFailureDto,
   RenderScreenDto,
   ResourceDto,
   RoutineDto,
@@ -39,6 +41,28 @@ export const mapScreen = (item: RenderScreenDto): BotRenderScreen => ({
   updatedAt: item.updated_at,
 });
 
+export const mapPublishFailure = (item: PublishFailureDto): PublishFailure => ({
+  code: item.code,
+  message: item.message,
+  step: item.step,
+  action: item.action,
+  stage: item.stage,
+  occurredAt: item.occurred_at,
+  workflowId: item.workflow_id ?? null,
+  operationId: item.operation_id ?? null,
+  failedCount:
+    typeof item.failed_count === 'number' && item.failed_count >= 0
+      ? item.failed_count
+      : (item.devices?.length ?? 0),
+  devices: (item.devices ?? []).map((device) => ({
+    instanceId: device.instance_id,
+    code: device.code,
+    message: device.message,
+    execution: device.execution,
+    exitCode: device.exit_code ?? null,
+  })),
+});
+
 export const mapPublication = (item: ServicePublicationDto): ServicePublication => ({
   publicationId: item.publication_id,
   cardId: item.card_id,
@@ -53,6 +77,7 @@ export const mapPublication = (item: ServicePublicationDto): ServicePublication 
         target: String(item.deployment.target ?? ''),
         status: item.deployment.status === 'failed' ? 'failed' : 'running',
         errorMessage: typeof item.deployment.error_message === 'string' ? item.deployment.error_message : undefined,
+        failure: item.deployment.failure ? mapPublishFailure(item.deployment.failure) : undefined,
         startedAt: typeof item.deployment.started_at === 'string' ? item.deployment.started_at : undefined,
         finishedAt: typeof item.deployment.finished_at === 'string' ? item.deployment.finished_at : undefined,
       }
@@ -65,6 +90,7 @@ export const mapPublication = (item: ServicePublicationDto): ServicePublication 
         approvalUrl: typeof item.approval.approval_url === 'string' ? item.approval.approval_url : undefined,
       }
     : undefined,
+  ext: item.ext,
   createdAt: item.created_at,
   updatedAt: item.updated_at,
 });

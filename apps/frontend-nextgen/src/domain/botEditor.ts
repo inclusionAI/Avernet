@@ -81,6 +81,32 @@ export type ServicePublicationAction =
   | 'delete'
   | 'reset_to_draft';
 
+export type PublishFailureStep = 'build' | 'deploy' | 'start' | 'unknown';
+export type PublishFailureStage = 'verify' | 'online' | 'unknown';
+export type PublishFailureAction = 'publish_staging' | 'publish_online' | 'restart_publish';
+
+export interface PublishDeviceFailure {
+  instanceId: string;
+  code: string;
+  message: string;
+  execution: 'executed' | 'not_executed' | 'unknown';
+  exitCode?: number | null;
+}
+
+/** 发布失败摘要（后端 project_failure 投影后的安全结构）。 */
+export interface PublishFailure {
+  code: string;
+  message: string;
+  step: PublishFailureStep;
+  action: PublishFailureAction;
+  stage: PublishFailureStage;
+  occurredAt: string;
+  workflowId?: string | null;
+  operationId?: string | null;
+  failedCount: number;
+  devices: PublishDeviceFailure[];
+}
+
 export interface ServicePublication {
   publicationId: number;
   cardId: string;
@@ -94,12 +120,16 @@ export interface ServicePublication {
     target: string;
     status: 'running' | 'failed';
     errorMessage?: string;
+    /** 后端当前性校验后的结构化失败摘要；null/缺失表示无可展示的当前失败。 */
+    failure?: PublishFailure;
     /** 部署开始时间（失败详情展示用；后端可为空） */
     startedAt?: string;
     /** 部署失败完成时间（失败详情展示用；后端可为空） */
     finishedAt?: string;
   };
   approval?: { required: boolean; status?: string; approvalId?: string; approvalUrl?: string };
+  /** 原始发布单 ext（仅前端防御性当前性复核；不直接展示）。 */
+  ext?: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
 }
