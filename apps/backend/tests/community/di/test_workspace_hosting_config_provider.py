@@ -51,6 +51,56 @@ def test_staff_info_timeout_defaults_when_absent(monkeypatch):
     assert out.staff_info_timeout == 5.0
 
 
+# ── test/singlebox column provider (TestAppServicesModule) ─────────────────────
+
+
+def _test_profile_user_config(monkeypatch, user_config: dict):
+    """Point the test-profile provider at a stubbed ``sofa_config``."""
+    from types import SimpleNamespace
+
+    from agentclaw.community.core.config import sofa as sofa_module
+
+    monkeypatch.setattr(
+        sofa_module, "sofa_config", SimpleNamespace(user_config=dict(user_config))
+    )
+    from agentclaw.community.di.modules.infrastructure.test.app_services import (
+        TestAppServicesModule,
+    )
+
+    return TestAppServicesModule().workspace_hosting_config()
+
+
+def test_test_profile_forwards_staff_info_timeout(monkeypatch):
+    """test/singlebox 列同样转发 ``dima.staff_info_timeout``（overlay 调优不被静默忽略）。"""
+    out = _test_profile_user_config(
+        monkeypatch,
+        {
+            "dima": {
+                "base_url": "https://devapi",
+                "access_key": "ak",
+                "access_secret": "sk",
+                "staff_info_timeout": 2.5,
+            }
+        },
+    )
+    assert out.staff_info_timeout == 2.5
+
+
+def test_test_profile_staff_info_timeout_defaults_when_absent(monkeypatch):
+    """test/singlebox 列缺键时回落中性默认 5.0s（不退化生产 provider 的行为）。"""
+    out = _test_profile_user_config(
+        monkeypatch,
+        {
+            "dima": {
+                "base_url": "https://devapi",
+                "access_key": "ak",
+                "access_secret": "sk",
+            }
+        },
+    )
+    assert out.staff_info_timeout == 5.0
+
+
 def test_absent_block_uses_neutral_defaults(monkeypatch):
     out = _wh(monkeypatch, {})
     assert out.base_url == ""

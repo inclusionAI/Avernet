@@ -622,10 +622,11 @@ class WorkspaceHostingConfig:
     # Neutral defaults; corp env overlays supply real aixcore hosts via the
     # ``dima`` yaml block (OSS-0 #3).
     aixcore_base_url: str = ""
-    # Read timeout (seconds) for the auxiliary aixcore staff-info lookup in
-    # ``WorkspaceHostingClient.query_staff_department``. That call already has a
-    # graceful fallback (default department), so it must fail fast instead of
-    # blocking a web worker for the full main-API ``timeout``.
+    # Timeout (seconds) for the auxiliary aixcore staff-info lookup in
+    # ``WorkspaceHostingClient.query_staff_department``. The value bounds both
+    # the connect and the read phase (worst case ≈ 2× before the fallback). That
+    # call already has a graceful fallback (default department), so it must fail
+    # fast instead of blocking a web worker for the full main-API ``timeout``.
     staff_info_timeout: float = 5.0
     # Staff IDs auto-added as workspace admins after a bot workspace is created.
     # Neutral empty default — no employee IDs ship in community source (data-
