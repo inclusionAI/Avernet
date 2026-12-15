@@ -165,7 +165,6 @@ const BotWorkshopPage: React.FC = () => {
                       onEdit={(bot) =>
                         workshop.canEnterDetail(bot) ? workshop.openDetail(bot, 'edit') : setBasicInfoBot(bot)
                       }
-                      canEnterDetail={workshop.canEnterDetail}
                       onConversation={workshop.openConversation}
                       canOpenConversation={workshop.canOpenConversation}
                       onOpenLogs={showBotLogs ? workshop.openLogs : undefined}

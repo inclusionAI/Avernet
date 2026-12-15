@@ -1,7 +1,6 @@
 import { DataTable } from '@/components/ui/DataTable';
 import { useBotTableColumns } from '@/hooks/useBotTableColumns';
 import { useBotTableEngineVersions } from '@/hooks/useBotTableEngineVersions';
-import { getBotEntryAvailability, type BotDomain } from '@/services/botWorkshop';
 import React from 'react';
 import { DesktopOfflineNotice, DesktopStartProgress } from './DesktopStartProgress';
 import type { BotTableProps } from './botTableTypes';
@@ -11,12 +10,10 @@ export type { BotInventoryActions, BotTableProps } from './botTableTypes';
 const BotTable: React.FC<BotTableProps> = ({
   bots,
   ariaLabel = 'Bot 列表',
-  onRowClick,
   onView,
   onEdit,
   onConversation,
   canOpenConversation,
-  canEnterDetail,
   onOpenLogs,
   onOpenTaskInstances,
   canOpenTaskInstances,
@@ -102,34 +99,12 @@ const BotTable: React.FC<BotTableProps> = ({
     onOpenEngineInfo: engineVersions.openInfo,
     onUpdateEngineVersion: engineVersions.openUpdate,
   });
-  const handleRowClick = React.useCallback(
-    (bot: BotDomain) => {
-      if (!getBotEntryAvailability(bot).enabled) return;
-      if (onRowClick) {
-        onRowClick(bot);
-        return;
-      }
-      if (canEnterDetail && !canEnterDetail(bot)) {
-        onView(bot);
-        return;
-      }
-      if (bot.runtime.isAgentCodingBot && onConversation && (canOpenConversation?.(bot) ?? true)) {
-        onConversation(bot);
-        return;
-      }
-      onView(bot);
-    },
-    [onRowClick, onView, onConversation, canOpenConversation, canEnterDetail],
-  );
-
   return (
     <>
       <DataTable
         columns={columns}
         rows={bots}
         getRowKey={(bot) => bot.cardId ?? bot.entityKey}
-        onRowClick={handleRowClick}
-        isRowClickable={(bot) => getBotEntryAvailability(bot).enabled}
         rowHeight="h-18"
         renderExpandedRow={(bot) =>
           bot.deployment === 'local' &&
