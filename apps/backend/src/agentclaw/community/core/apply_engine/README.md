@@ -77,6 +77,11 @@ An unchanged Direct Skill installation still reaches the claim flow so Device
 delivery can retry runtime projection. The report keeps `unchanged` and exposes
 any pending/degraded projection; Platform delegates retain their no-projection
 behavior. Dry run stops after planning and can still fetch and cache sources.
+Platform-managed TeClaw file ownership follows compiled participation at closing
+delivery and the stored declaration at provision. Omitted file categories remain
+engine-owned; explicit empty targets are platform-owned. An apply with no
+category results does not redeliver. File collection uses the same category
+answer as the artifact ownership map.
 For a live platform-managed TeClaw Apply, the closing redelivery records the
 MCP codes in the artifact actually accepted by the runtime. The Passport-only
 projection returns the codes actually written to its scope; permission notes

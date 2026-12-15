@@ -31,9 +31,13 @@ async def compile_capabilities(
     resolver: DeclaredSourceResolver,
     content: ContentStoreProtocol,
     validator: SkillPackageValidator,
-) -> CapabilityDeclaration:
+) -> CapabilityDeclaration | None:
     kwargs = dict(resolver=resolver, content=content, validator=validator)
-    skills = await compile_skills(session, target.get("skills", []), **kwargs)
+    skills = (
+        await compile_skills(session, target["skills"], **kwargs)
+        if "skills" in target
+        else None
+    )
     sets: list[DesiredSkillSet | DefaultSkillSetRef] = []
     failures: list[EntryFailure] = []
     for entry in target.get("skill_sets", []):
@@ -69,15 +73,17 @@ async def compile_capabilities(
                 clis=tuple(member["cli_code"] for member in entry.get("clis", [])),
             )
         )
-    declaration = CapabilityDeclaration.from_target(
+    return CapabilityDeclaration.from_target(
         DesiredCapabilities(
             skills=skills,
-            skill_sets=Declaration(tuple(sets), tuple(failures)),
-            mcp=compile_mcp(target.get("mcp", [])),
-            clis=Declaration(tuple(DesiredMarketCli(row["cli_code"]) for row in target.get("clis", []))),
+            skill_sets=Declaration(tuple(sets), tuple(failures))
+            if "skill_sets" in target
+            else None,
+            mcp=compile_mcp(target["mcp"]) if "mcp" in target else None,
+            clis=Declaration(
+                tuple(DesiredMarketCli(row["cli_code"]) for row in target["clis"])
+            )
+            if "clis" in target
+            else None,
         )
     )
-    assert (
-        declaration is not None
-    )  # all Manifest scopes participate, including empty targets
-    return declaration

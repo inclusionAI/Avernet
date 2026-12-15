@@ -56,6 +56,7 @@ the factory is constructed, so a construct with no phase, or a family with no
 strategy, fails before an apply rather than ``KeyError``-ing mid-apply with the
 bot's lock held.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -83,7 +84,9 @@ from agentclaw.community.core.apply_engine.materialisers.bot_config_kind_registr
     BotConfigKindRegistry,
 )
 from agentclaw.community.core.apply_engine.context import ApplyContext
-from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult
+from agentclaw.community.core.skill_center.runtime_projection_contract import (
+    RuntimeProjectionResult,
+)
 from agentclaw.community.core.content_store import ContentReader
 from agentclaw.community.core.ports.identity_file_port import (
     IdentityFilePort,
@@ -103,11 +106,15 @@ from agentclaw.community.core.apply_engine.cli_tools.service import (
 from agentclaw.community.core.bot_startup_script.bot_startup_script_service_protocol import (
     BotStartupScriptServiceProtocol,
 )
-from agentclaw.community.core.mcp.mcp_auth_service_protocol import MCPAuthServiceProtocol
+from agentclaw.community.core.mcp.mcp_auth_service_protocol import (
+    MCPAuthServiceProtocol,
+)
 from agentclaw.community.core.mcp.mcp_config_service_protocol import (
     MCPConfigServiceProtocol,
 )
-from agentclaw.community.core.skill_center.skill_reference_contract import SkillReferenceServiceProtocol
+from agentclaw.community.core.skill_center.skill_reference_contract import (
+    SkillReferenceServiceProtocol,
+)
 from agentclaw.community.core.apply_engine.skill_set_apply_port import SkillSetApplyPort
 from agentclaw.community.core.skill_center.skill_package import SkillPackageValidator
 from agentclaw.community.core.apply_engine.order import (
@@ -132,6 +139,7 @@ from agentclaw.community.core.apply_engine.delivery_mode import (
 # vocabulary lives in its own leaf module, because the typed config cluster
 # reads it and cannot pull this graph in behind it, while the seam that turns a
 # mode into a strategy is here.
+
 
 class EngineFamily(StrEnum):
     """Which delivery mechanism a bot's engine boots from.
@@ -386,33 +394,35 @@ class DeliveryStrategy(Protocol):
 
 #: The container family's phase per construct. ``script`` is the only
 #: construct that needs no container; everything else lands after it is up.
-_ARCA_PHASES: Mapping[ApplyConstruct, ApplyPhase] = MappingProxyType({
-    Section.SCRIPT: ApplyPhase.PRE_CONTAINER,
-    Category.IDENTITY: ApplyPhase.ON_CONTAINER,
-    Category.RESOURCES: ApplyPhase.ON_CONTAINER,
-    # File sync runs after the device is up — it syncs another bot's workspace
-    # onto this one, which only makes sense once the target container is alive.
-    Section.BOT_FILE_SYNC: ApplyPhase.ON_CONTAINER,
-    Category.CAPABILITIES: ApplyPhase.ON_CONTAINER,
-    Category.ENGINE_CONFIG: ApplyPhase.ON_CONTAINER,
-    Category.CLI_TOOLS: ApplyPhase.ON_CONTAINER,
-    # bot_config runs on_container: the render-screen handler writes dst rows
-    # through RenderScreenService, whose owner/bot-existence checks need the
-    # dst ac_bots row — which only exists after _create_the_bot, in the
-    # on_container window. Engine-agnostic by the 2026-11-09 constraint, and
-    # the two teclaw phase maps below derive from this table, so they pick it
-    # up without a per-family row.
-    Category.BOT_CONFIG: ApplyPhase.ON_CONTAINER,
-})
+_ARCA_PHASES: Mapping[ApplyConstruct, ApplyPhase] = MappingProxyType(
+    {
+        Section.SCRIPT: ApplyPhase.PRE_CONTAINER,
+        Category.IDENTITY: ApplyPhase.ON_CONTAINER,
+        Category.RESOURCES: ApplyPhase.ON_CONTAINER,
+        # File sync runs after the device is up — it syncs another bot's workspace
+        # onto this one, which only makes sense once the target container is alive.
+        Section.BOT_FILE_SYNC: ApplyPhase.ON_CONTAINER,
+        Category.CAPABILITIES: ApplyPhase.ON_CONTAINER,
+        Category.ENGINE_CONFIG: ApplyPhase.ON_CONTAINER,
+        Category.CLI_TOOLS: ApplyPhase.ON_CONTAINER,
+        # bot_config runs on_container: the render-screen handler writes dst rows
+        # through RenderScreenService, whose owner/bot-existence checks need the
+        # dst ac_bots row — which only exists after _create_the_bot, in the
+        # on_container window. Engine-agnostic by the 2026-11-09 constraint, and
+        # the two teclaw phase maps below derive from this table, so they pick it
+        # up without a per-family row.
+        Category.BOT_CONFIG: ApplyPhase.ON_CONTAINER,
+    }
+)
 
 #: Platform-managed teclaw: the artifact is the delivery and it is composed
 #: before provisioning, so nothing waits for a container. ``script`` is
 #: unsupported on this family (the capability resolver refuses it); its phase
 #: is stated anyway, and stated as the ARCA one, so a declared script still
 #: walks the orchestrator's no-support path and is reported, not skipped.
-_TECLAW_PLATFORM_PHASES: Mapping[ApplyConstruct, ApplyPhase] = MappingProxyType({
-    construct: ApplyPhase.PRE_CONTAINER for construct in _ARCA_PHASES
-})
+_TECLAW_PLATFORM_PHASES: Mapping[ApplyConstruct, ApplyPhase] = MappingProxyType(
+    {construct: ApplyPhase.PRE_CONTAINER for construct in _ARCA_PHASES}
+)
 
 #: Device-backed teclaw: the ARCA table, with the two constructs that ignore
 #: the deployment's mode moved in front of the container.
@@ -423,11 +433,13 @@ _TECLAW_PLATFORM_PHASES: Mapping[ApplyConstruct, ApplyPhase] = MappingProxyType(
 #: existing bot, where the two phases run back to back; it decides something on
 #: exactly one path, the W13 creation whose platform-managed sequence has no
 #: phase B at all, where an ``ON_CONTAINER`` ``cli_tools`` would never run.
-_TECLAW_DEVICE_PHASES: Mapping[ApplyConstruct, ApplyPhase] = MappingProxyType({
-    **_ARCA_PHASES,
-    Section.SCRIPT: ApplyPhase.PRE_CONTAINER,
-    Category.CLI_TOOLS: ApplyPhase.PRE_CONTAINER,
-})
+_TECLAW_DEVICE_PHASES: Mapping[ApplyConstruct, ApplyPhase] = MappingProxyType(
+    {
+        **_ARCA_PHASES,
+        Section.SCRIPT: ApplyPhase.PRE_CONTAINER,
+        Category.CLI_TOOLS: ApplyPhase.PRE_CONTAINER,
+    }
+)
 
 # The no-drift assertion ``source_fetchers.FETCHER_TYPES`` and ``fetch/limits``
 # set the precedent for: adding a construct to APPLY_ORDER without giving a
@@ -545,7 +557,8 @@ class TeclawPlatformDelivery(_PhaseTableDelivery):
         *,
         ports: LazyPorts,
         redeliver: Redeliver,
-        passport: Callable[[ApplyContext], Awaitable[RuntimeProjectionResult]] | None = None,
+        passport: Callable[[ApplyContext], Awaitable[RuntimeProjectionResult]]
+        | None = None,
     ) -> None:
         self._ports = ports
         # Required, and it is the constructor that makes it so. The old shape
@@ -564,15 +577,39 @@ class TeclawPlatformDelivery(_PhaseTableDelivery):
         return self._ports()
 
     async def finish(self, ctx: ApplyContext, report: ApplyReport) -> Optional[str]:
+        if not report.categories:
+            return None
+        participating = {category.construct for category in report.categories}
+        ctx = replace(
+            ctx,
+            artifact_categories=ctx.artifact_categories
+            if ctx.artifact_categories is not None
+            else frozenset(
+                artifact
+                for construct, artifact in (
+                    (Category.IDENTITY, "identity_files"),
+                    (Category.RESOURCES, "resources"),
+                    (Category.CAPABILITIES, "skills"),
+                )
+                if construct in participating
+            ),
+        )
         deliver = getattr(self._redeliver, "deliver_with_receipt", None)
         if not callable(deliver) or report.state.kind != "manifest":
             return await self._redeliver(ctx)
         receipt = await deliver(ctx)
-        if receipt.status is not ManifestDeliveryStatus.CONFIRMED or receipt.delivered_mcp_codes is None:
+        if (
+            receipt.status is not ManifestDeliveryStatus.CONFIRMED
+            or receipt.delivered_mcp_codes is None
+        ):
             return receipt.note
         capability_applied = any(
-            category.construct is Category.CAPABILITIES and (
-                not category.aborted or category.confirmed_partial or bool(category.removals) or any(
+            category.construct is Category.CAPABILITIES
+            and (
+                not category.aborted
+                or category.confirmed_partial
+                or bool(category.removals)
+                or any(
                     entry.outcome in (EntryOutcome.CREATED, EntryOutcome.UPDATED)
                     for entry in category.entries
                 )
@@ -580,7 +617,8 @@ class TeclawPlatformDelivery(_PhaseTableDelivery):
             for category in report.categories
         )
         successful_candidates = any(
-            entry.outcome in (EntryOutcome.CREATED, EntryOutcome.UPDATED, EntryOutcome.UNCHANGED)
+            entry.outcome
+            in (EntryOutcome.CREATED, EntryOutcome.UPDATED, EntryOutcome.UNCHANGED)
             and ctx.capability_state.manifest_mcp_candidates.get(entry.identity)
             for entry in report.entries
         )
@@ -688,10 +726,12 @@ def family_from_engine_test(
     resolver and the CLI-tool surface take, so the three cannot disagree about
     what a bot is.
     """
-    families: Mapping[bool, EngineFamily] = MappingProxyType({
-        True: EngineFamily.TECLAW,
-        False: EngineFamily.ARCA,
-    })
+    families: Mapping[bool, EngineFamily] = MappingProxyType(
+        {
+            True: EngineFamily.TECLAW,
+            False: EngineFamily.ARCA,
+        }
+    )
     return lambda engine_type: families[bool(is_teclaw(engine_type))]
 
 
