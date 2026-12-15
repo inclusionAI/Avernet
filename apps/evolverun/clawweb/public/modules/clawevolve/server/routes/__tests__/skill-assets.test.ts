@@ -696,6 +696,35 @@ describe("durable manual Skill application", () => {
     expect((await submit("# Another candidate\n")).status).toBe(writeNotStarted ? 201 : 409);
   });
 
+  it("resumes a pending manual edit that differs only in files omitted by the host", async () => {
+    const test = await startRouter(true);
+    const installed = await zip("# Original\n");
+    const archive = await JSZip.loadAsync(installed);
+    archive.file("assets/.DS_Store", "before");
+    const base = await archive.generateAsync({ type: "nodebuffer" });
+    await test.store.putObject("retry/base.zip", base, "application/zip");
+    await test.repo.createAsset({ assetId: "RETRY", versionId: "V1", ownerUserId: "owner-1",
+      botId: "bot-1", externalSkillId: "47", displayName: "Retry",
+      packageRef: "oss://clawevolve-artifacts/retry/base.zip", packageSha256: "base-sha" });
+    test.exportLocalSkill.mockResolvedValue({ packageBytes: installed, sha256: "installed" });
+    const edit = (baseVersionId: string, path: string, content: string) =>
+      fetch(`${test.baseUrl}/skill-assets/RETRY/versions`, {
+        method: "POST", headers: { "X-User-Id": "owner-1", "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "edit", baseVersionId, edits: [{ path, content }] }),
+      });
+    const retry = () => edit("V1", "assets/.DS_Store", "after");
+    vi.spyOn(test.repo, "createManualVersion").mockRejectedValueOnce(new Error("database unavailable"));
+    expect((await retry()).status).toBe(500);
+    expect((await test.repo.findAsset("RETRY"))?.pending_application_json).toBeTruthy();
+    expect((await retry()).status).toBe(201);
+    expect((await retry()).status).toBe(200);
+    expect(test.replaceLocalSkill).not.toHaveBeenCalled();
+    expect((await test.repo.findAsset("RETRY"))?.pending_application_json).toBeNull();
+    const [current] = await test.repo.listVersions("RETRY");
+    expect((await edit(current.version_id, "SKILL.md", "# Next\n")).status).toBe(201);
+    expect(test.replaceLocalSkill).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["response_lost", "database_failed"])("recovers %s without applying twice or losing version history", async failure => {
     const test = await startRouter(true);
     const baseline = await zip("# Original\n");
