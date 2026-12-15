@@ -36,3 +36,9 @@ it("keeps locator and event projections independent of the upstream diagnosis", 
     kind: "created", actor: "service", summary: request.diagnosis, payload: { request } });
   expect(bootstrapCreatedEvent(event(base), base)).toEqual(bootstrapCreatedEvent(event(changed), changed));
 });
+
+it("redacts partially masked email addresses without hiding the surrounding business issue", () => {
+  const diagnosis = "收件人 h***@example.org、***p@example.org 未收到第二份报告";
+  const projected = bootstrapRequest({ diagnosis } as RecoveryRequest, true);
+  expect(projected).toHaveProperty("diagnosis", "收件人 [REDACTED_EMAIL]、[REDACTED_EMAIL] 未收到第二份报告");
+});

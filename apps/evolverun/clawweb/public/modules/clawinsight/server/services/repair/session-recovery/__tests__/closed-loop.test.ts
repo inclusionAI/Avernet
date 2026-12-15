@@ -556,7 +556,21 @@ it("accepts internal requests without independent tokens while execution tickets
     expect(created.status).toBe(202);
     const ack = await created.json();
     await vi.waitFor(async () => expect((await current(ack.task_id)).execution?.jobId).toBeTruthy());
-    const task = await toObserve(await current(ack.task_id)), input = submissions[0].input, worker = `${origin}/internal/monitoring/session-recoveries/${task.taskId}/executions/${task.execution!.executionId}`;
+    const assessing = await current(ack.task_id), input = submissions[0].input;
+    const worker = `${origin}/internal/monitoring/session-recoveries/${assessing.taskId}/executions/${assessing.execution!.executionId}`;
+    const auth = { Authorization: `Bearer ${input.credentials.executionTicket}` };
+    const readBootstrap = async (query: string) => {
+      const response = await fetch(`${worker}/bootstrap${query}`, { headers: auth });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const legacy = await readBootstrap("");
+    expect(JSON.stringify(legacy)).not.toContain(request.diagnosis);
+    expect((await readBootstrap("?assessment_hint=0")).task.request).toEqual(legacy.task.request);
+    const optedIn = await readBootstrap("?assessment_hint=1");
+    expect(optedIn.task.request).toEqual({ ...legacy.task.request, diagnosis: request.diagnosis });
+    const task = await toObserve(assessing);
+    expect(JSON.stringify(await readBootstrap("?assessment_hint=1"))).not.toContain(request.diagnosis);
     expect((await fetch(`${origin}/internal/monitoring/session-recoveries/${task.taskId}/continue`, { method: "POST" })).status).toBe(409);
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${input.credentials.executionTicket}` };
     expect((await fetch(`${worker}/bootstrap`)).status).toBe(401);

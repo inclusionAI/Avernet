@@ -98,7 +98,7 @@ it.each([
   const saved = (await tasks.find(ack.task_id))!;
   const before = structuredClone(saved);
   const source = recheck ? { ...saved, execution: { ...saved.execution!, effectRecheck: { requestId: "recheck", phase: "observe" as const } } } : saved;
-  const bootstrap = await agent.bootstrap({ ...source, phase });
+  const bootstrap = await agent.bootstrap({ ...source, phase }, true);
   const expected = phase === "assess" && !recheck;
   expect(JSON.stringify(bootstrap).split(diagnosis).length - 1).toBe(expected ? 1 : 0);
   if (expected) expect(bootstrap.task.request).toHaveProperty("diagnosis", diagnosis);
@@ -136,8 +136,7 @@ it("does not invent source times or positions when a request only identifies a s
   await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
   const input = (await agent.bootstrap((await tasks.find(ack.task_id))!)).task.request;
   expect(input.session_key).toBe(request.session_key);
-  expect(input).toHaveProperty("diagnosis", request.diagnosis);
-  for (const key of ["fault_at_ms", "diagnosed_at_ms", "error_location", "trace_id", "session_id"]) {
+  for (const key of ["diagnosis", "fault_at_ms", "diagnosed_at_ms", "error_location", "trace_id", "session_id"]) {
     expect(input).not.toHaveProperty(key);
   }
   expect(runtime.sendMessage).not.toHaveBeenCalled();
