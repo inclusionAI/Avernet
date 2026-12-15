@@ -197,7 +197,8 @@ export class SessionRecoveryAgentService implements RecoveryAgentExecutor, Sessi
         ...(task.simulation ? { simulation: true } : {}), ...(recheck ? { effectRecheck: true } : {}),
         toolsBaseUrl: `${this.deps.publicBaseUrl}/api/insight/v1/internal/monitoring/session-recoveries/${encodeURIComponent(task.taskId)}/executions/${issued.execution.executionId}`,
         credentials: { executionTicket: issued.ticket } },
-      runtime: { clawwebUrl: this.deps.publicBaseUrl, package: { packageId: this.deps.packageId ?? "clawevolve-session-recovery" }, llm: { max_tokens: 16384 } } };
+      runtime: { clawwebUrl: this.deps.publicBaseUrl, llm: { max_tokens: 16384 },
+        package: { packageId: task.request.ticket ? "clawevolve-repair-v2" : this.deps.packageId ?? "clawevolve-session-recovery" } } };
     let jobId: string;
     const dispatchStartedAt = this.now();
     logRepairEvent("session-recovery", "session_recovery_execution", "dispatching", { environment: this.deps.controlPlaneEnvironment,

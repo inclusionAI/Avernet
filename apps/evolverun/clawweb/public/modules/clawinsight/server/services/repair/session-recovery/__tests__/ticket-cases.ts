@@ -33,6 +33,8 @@ export function registerTicketTests(fixture: () => {
     await expect(service.submitTicket({ ...ticket, fault_at_ms: now + 1 }, signal)).rejects.toMatchObject({ status: 409 });
     const task = await current(id);
     expect(submissions).toHaveLength(1);
+    expect(submissions[0]).toMatchObject({ taskType: "session_recovery",
+      runtime: { package: { packageId: "clawevolve-repair-v2" } } });
     expect(await agent.bootstrap(task)).toMatchObject({ tools: { session_read: false, trajectory_read: false, retry_message: false },
       task: { request: { ticket: { description: "启动故障" } } } });
     await expect(agent.retryMessage(task, { clientRequestId: "message", purpose: "测试禁止发送", message: "继续" })).rejects.toMatchObject({ status: 403 });
