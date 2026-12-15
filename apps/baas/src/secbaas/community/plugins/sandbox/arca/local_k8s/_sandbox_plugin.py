@@ -68,7 +68,6 @@ from ._config import (
     _SHARED_BOT_DATA_PVC_SIZE,
     _SIDECAR_CONTAINER_NAME,
     _SIDECAR_HEADER_RULES_PATH,
-    _STORAGE_ID_ANNOTATION,
     ENV_A2A_URL_TEMPLATE,
     ENV_SHARED_PVC_HOST_MOUNT_PATH,
     _apparmor_profile_name,
@@ -78,6 +77,7 @@ from ._config import (
     _build_service_name,
     _container_port,
     _context,
+    _deployment_metadata,
     _env,
     _env_list_from_dict,
     _image_pull_policy,
@@ -97,6 +97,7 @@ from ._config import (
 )
 from ._resource_lookup import (
     deployment_storage_id,
+    deployment_template_id,
     read_deployment,
     sandbox_auxiliary_resources_exist,
 )
@@ -315,13 +316,9 @@ class LocalK8sArcaSandboxPlugin(ArcaSandboxPlugin):
         )
 
         namespace = _namespace()
-        labels = {
-            "app": deployment_name,
-            "sandbox-id": deployment_name,
-            "template-id": _sanitize_name(template_id),
-            "managed-by": "secbaas-local-k8s",
-        }
-        annotations = {_STORAGE_ID_ANNOTATION: storage_id} if storage_id else None
+        labels, annotations = _deployment_metadata(
+            deployment_name, template_id, storage_id
+        )
         cpu_request, cpu_limit, memory_request, memory_limit = _build_resources(
             resource_spec
         )
@@ -652,7 +649,7 @@ class LocalK8sArcaSandboxPlugin(ArcaSandboxPlugin):
             sandbox_id=sandbox_id,
             pod_name=pod_name,
             namespace=namespace,
-            template_id=sandbox_id,  # 重连时不知道原始 template_id，用 sandbox_id 占位
+            template_id=deployment_template_id(deployment, sandbox_id),
             client=client,
             container_name=self.CONTAINER_NAME,
             credentials=self._credentials,
