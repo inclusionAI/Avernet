@@ -906,3 +906,22 @@ The same transport covers messages, CRUD, favorites and session files. Deploy
 the compatible Backend first. See [the API contract](../backend/docs/openapi-v1/README.md#session-id-path-transport),
 [debug deletion tests](test/components/BotWorkshop/DebugChatPanel.header.test.tsx)
 and [controller tests](test/services/backendApi/privateBotSessionController.test.ts).
+
+## Coding Bot restart progress
+
+For personal Coding Bots and service drafts, Bot Workshop keeps “重启中” beside a
+“重启进度” hover/click/keyboard popover. The horizontal flow uses the existing
+status endpoint's matching operation: QUEUED → BACKING_UP → RESTARTING →
+WAITING_READY. A stage observed for over sixty seconds adds the backup/recovery
+hint, without an estimated completion time or invented percentage.
+
+Session storage preserves only operation identity and first-observed phase times
+across a same-tab reload; cached phases never establish current server state.
+Only tracked operations are polled, every five seconds while the page is visible;
+requests are cancelled and late responses fenced on target/identity changes.
+Inventory ACTIVE, missing extensions, errors and timeouts never complete an
+operation. Entry resumes only after matching success, readiness and a refreshed
+matching runtime detail. Ordinary Bots and published service instances keep their
+existing behavior. Regression tests cover [observation and refresh](test/services/botWorkshop/codingRestartProgress.test.ts),
+[polling](test/hooks/useCodingRestartProgress.test.tsx), and the
+[horizontal popover](test/components/BotWorkshop/CodingRestartProgress.test.tsx).
