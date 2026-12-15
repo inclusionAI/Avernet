@@ -11,6 +11,9 @@ from agentclaw.community.core.mcp.services._defaults import (
     get_default_mcp_server_codes,
     get_default_mcp_servers,
 )
+from agentclaw.community.core.mcp.services.native_hitl import (
+    ensure_platform_hitl_servers,
+)
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilitySnapshot,
 )
@@ -230,7 +233,11 @@ class SkillSetMcpCollection:
             f"[collect_bot_active_mcps] bot_id={bot_id}, engine_type={effective_engine}, "
             f"total_mcps={len(active_mcps)}, codes={[m.get('server_code') for m in active_mcps]}"
         )
-        return active_mcps
+        # ``hitl`` is a platform-owned capability, not a user-managed default
+        # that a Bot's exclusion list may silence. For a native engine the
+        # canonical entry is always present (and a colliding caller entry is
+        # replaced); for a non-native engine the reserved code is dropped.
+        return ensure_platform_hitl_servers(effective_engine, active_mcps)
 
     def _run_effective_mcp_stage(
         self,
@@ -575,7 +582,12 @@ class SkillSetMcpCollection:
             if code not in excluded_codes and code not in seen:
                 seen.add(code)
                 codes.append(code)
-        return codes
+        return [
+            entry["server_code"]
+            for entry in ensure_platform_hitl_servers(
+                effective_engine, [{"server_code": code} for code in codes]
+            )
+        ]
 
     def get_active_skill_sets_mcp_summary(
         self,

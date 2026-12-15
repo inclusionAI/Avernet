@@ -26,6 +26,22 @@ class MCPDetailResponse(BaseModel):
     data: Dict[str, Any]
 
 
+class MCPHitlCapabilityResponse(BaseModel):
+    """Canonical ``hitl_request`` capability verdict for one engine type.
+
+    ``guidance`` is non-empty exactly when the engine has not integrated the
+    capability; it names the engine and the feedback owner and never suggests
+    installing a same-named MCP.
+    """
+
+    engine_type: str
+    supported: bool
+    status: str
+    tool_name: str
+    server_code: str
+    guidance: Optional[str] = None
+
+
 class MCPPermissionResponse(BaseModel):
     success: bool
     has_permission: bool

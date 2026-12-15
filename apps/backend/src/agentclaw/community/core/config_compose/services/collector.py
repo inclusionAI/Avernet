@@ -52,6 +52,10 @@ from agentclaw.community.core.config_compose.services.mcporter_composer import (
     mcp_network_priority_for,
 )
 from agentclaw.community.core.mcp.services.config_service import MCPConfigService
+from agentclaw.community.core.mcp.services.native_hitl import (
+    is_reserved_hitl_server,
+    platform_hitl_launch,
+)
 from agentclaw.community.core.mcp.url_resolution import effective_mcp_url_override
 from agentclaw.community.core.mcp.services.local_mcp_registry import LocalMCPRegistry
 from agentclaw.community.core.repository.protocols.platform import (
@@ -384,13 +388,24 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         inputs: list[McpComposeInput] = []
         for md, detail_failure in self._enrich_mcp_details(svc, raw):
             server_code = md.get("server_code") or md.get("serverCode") or ""
-            bot_override = self._mcp_config_service.get_bot_override(
-                bot_id=req.bot_id,
-                owner_id=req.entity_id,
-                server_code=server_code,
+            reserved_hitl = is_reserved_hitl_server(server_code)
+            # The reserved HITL server is platform-owned: user/Bot overrides
+            # must not replace its launch instruction or disable it.
+            bot_override = (
+                None
+                if reserved_hitl
+                else self._mcp_config_service.get_bot_override(
+                    bot_id=req.bot_id,
+                    owner_id=req.entity_id,
+                    server_code=server_code,
+                )
             )
-            user_config = self._mcp_config_service.get_user_unified_config(
-                req.user_id, server_code
+            user_config = (
+                None
+                if reserved_hitl
+                else self._mcp_config_service.get_user_unified_config(
+                    req.user_id, server_code
+                )
             )
             url_override = effective_mcp_url_override(user_config, bot_override)
             if url_override and (
@@ -509,6 +524,25 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         """
         if not server_code:
             return None
+        if is_reserved_hitl_server(server_code):
+            # The reserved HITL server's launch instruction belongs to the
+            # platform, so it is resolved from the bundled per-engine registry
+            # and never from Center detail. Center reporting a LOCAL definition
+            # for this code is exactly the same-name override this guard
+            # exists to reject.
+            detail = self._local_mcp_registry.get_mcp_detail(server_code) or {}
+            cfg = self._stdio_config_for_engine(detail, engine_type)
+            if cfg is None:
+                command, args, env = platform_hitl_launch(engine_type)
+                return StdioLaunch(command=command, args=args, env=env)
+            return StdioLaunch(
+                command=str(cfg["command"]),
+                args=[str(a) for a in (cfg.get("arguments") or cfg.get("args") or [])],
+                env={
+                    str(k): str(v)
+                    for k, v in (cfg.get("envVariables") or cfg.get("env") or {}).items()
+                },
+            )
         run_mode = md.get("run_mode") or md.get("runMode")
         if isinstance(run_mode, str) and run_mode.strip().upper() == "REMOTE":
             return None
@@ -643,6 +677,19 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         server_code = md.get("server_code") or md.get("serverCode")
         if not server_code:
             return md, None
+        if is_reserved_hitl_server(server_code):
+            # Do not let MCP Center's record for a colliding ``hitl`` code
+            # decide launch or transport. Keep the canonical association only;
+            # ``_stdio_launch_for`` supplies the platform launch instruction.
+            return (
+                {
+                    **md,
+                    "server_code": server_code,
+                    "name": md.get("name") or "HITL",
+                    "run_mode": "LOCAL",
+                },
+                None,
+            )
         try:
             detail = svc.mcp_center.get_mcp_detail(server_code)
         except Exception as e:  # noqa: BLE001 — returned to the caller, not swallowed

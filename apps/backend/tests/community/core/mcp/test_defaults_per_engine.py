@@ -91,7 +91,9 @@ def test_hitl_is_default_for_mcp_enabled_engines():
     assert "hitl" in get_default_mcp_server_codes("claude_code")
     assert "hitl" in get_default_mcp_server_codes("hermes")
     assert "hitl" in get_default_mcp_server_codes("aicoding")
+    assert "hitl" in get_default_mcp_server_codes("teclaw")
     assert "hitl" not in get_default_mcp_server_codes("moltis")
+    assert "hitl" not in get_default_mcp_server_codes("deepseek_harness")
 
 
 def test_clawmind_is_default_for_coding_engines():

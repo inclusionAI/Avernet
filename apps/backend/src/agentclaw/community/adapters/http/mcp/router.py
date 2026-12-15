@@ -11,6 +11,7 @@ from agentclaw.community.adapters.http.mcp.schemas import (
     MCPApplyPermissionRequest,
     MCPApplyPermissionResponse,
     MCPDetailResponse,
+    MCPHitlCapabilityResponse,
     MCPListResponse,
     MCPPermissionResponse,
     MCPSyncResult,
@@ -54,6 +55,7 @@ from agentclaw.community.core.mcp.presentation import (
     strip_ext_info,
     strip_ext_info_from_list,
 )
+from agentclaw.community.core.mcp.services.native_hitl import hitl_capability
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
 
@@ -181,6 +183,21 @@ async def check_mcp_permission(
         access_level=result.get("access_level"),
         tool_permissions=result.get("tool_permissions"),
     )
+
+
+@router.get("/hitl-capability", response_model=MCPHitlCapabilityResponse)
+async def get_hitl_capability(
+    engine_type: str = Query(..., description="Engine type, e.g. hermes/teclaw/deepseek_harness"),
+) -> MCPHitlCapabilityResponse:
+    """Return the registry-based ``hitl_request`` verdict for an engine.
+
+    The verdict comes from the platform's native-support allowlist, never from
+    a bot's installed MCP list, so a same-named third-party MCP cannot make an
+    unsupported engine look supported. For an unsupported engine the response
+    carries the standard feedback text (engine type + capability gap + owner).
+    """
+
+    return MCPHitlCapabilityResponse(**hitl_capability(engine_type).to_dict())
 
 
 @router.post("/market/permission/apply", response_model=MCPApplyPermissionResponse)

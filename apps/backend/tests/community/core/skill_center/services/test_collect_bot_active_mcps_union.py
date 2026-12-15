@@ -480,6 +480,9 @@ def test_skill_only_compose_matches_complete_artifact_with_precollected_mcps(tmp
     precollected_mcps = (
         {"server_code": "a.direct", "name": "a.direct"},
         {"server_code": "z.weather", "name": "z.weather"},
+        # ``collect_bot_active_mcps`` always carries the platform HITL entry;
+        # a precollected set must mirror that source.
+        {"server_code": "hitl", "name": "HITL"},
     )
 
     artifact = composer.compose(ComposeRequest(**request))
@@ -487,4 +490,4 @@ def test_skill_only_compose_matches_complete_artifact_with_precollected_mcps(tmp
 
     assert artifact.to_dict() == expected.to_dict()
     assert [skill.name for skill in artifact.skills] == ["weather"]
-    assert [server.server_code for server in artifact.mcp.servers] == ["a.direct", "z.weather"]
+    assert [server.server_code for server in artifact.mcp.servers] == ["a.direct", "z.weather", "hitl"]

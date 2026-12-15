@@ -678,8 +678,8 @@ def test_mcps_pick_the_launch_instruction_for_this_engine(engine_type, expected_
 @pytest.mark.unit
 def test_mcps_never_borrow_another_engines_launch_instruction():
     """With only a teclaw-specific entry and no engine-agnostic default, a
-    different engine gets nothing rather than teclaw's binary — launching another
-    image's path is worse than not launching."""
+    different engine falls back to its own canonical path rather than teclaw's
+    binary — launching another image's path is worse than not launching."""
     catalog = {
         "hitl": {
             "stdioConfigs": [
@@ -705,18 +705,20 @@ def test_mcps_never_borrow_another_engines_launch_instruction():
 
     # teclaw resolves it…
     assert collector.mcps(_req(engine_type="teclaw"))[0].stdio is not None
-    # …openclaw does not, and since Center has no record either, it fails loudly.
-    with pytest.raises(McporterComposeError, match="not a local server"):
-        collector.mcps(_req(engine_type="openclaw"))
+    # …openclaw gets its own canonical default, never teclaw's path.
+    openclaw_inputs = collector.mcps(_req(engine_type="openclaw"))
+    assert openclaw_inputs[0].stdio == StdioLaunch(
+        command="python3", args=["/home/admin/hitl/hitl_mcp_server.py"], env={}
+    )
 
 
 @pytest.mark.unit
-def test_mcps_resolved_local_definition_wins_over_bundled_catalog():
-    """A deployment's own local server keeps its own command.
+def test_mcps_platform_hitl_wins_over_same_named_local_definition():
+    """The reserved ``hitl`` code is platform-owned.
 
-    The bundled catalog ships ``hitl``; an operator may register a local server
-    under that same code with a different binary. Preferring the catalog would
-    swap in a ``/home/admin/...`` path their image need not contain.
+    A caller-supplied LOCAL definition under that code (here via Center detail)
+    must not replace the shipped launch instruction. This is the same-name MCP
+    guard: an operator cannot stand in for the platform capability.
     """
     inputs = _mcps_with(
         [{"server_code": "hitl"}],
@@ -731,18 +733,17 @@ def test_mcps_resolved_local_definition_wins_over_bundled_catalog():
     )
 
     assert inputs[0].stdio == StdioLaunch(
-        command="/opt/acme/bin/hitl", args=["--serve"], env={}
+        command="python3", args=["/home/admin/hitl/hitl_mcp_server.py"], env={"MCP_TRANSPORT": "stdio"}
     )
 
 
 @pytest.mark.unit
-def test_mcps_center_remote_wins_over_colliding_registry_name():
-    """A caller's own REMOTE server is not hijacked by a same-named local entry.
+def test_mcps_platform_hitl_wins_over_same_named_center_remote():
+    """A REMOTE definition under the reserved ``hitl`` code cannot replace HITL.
 
-    The bundled catalog ships ``hitl``/``clawmind``; a deployment may legitimately
-    register a remote server under one of those codes. Center positively reporting
-    REMOTE settles it — otherwise the entry would be rewritten into a launch
-    command for a binary that deployment's image need not even contain.
+    Center positively reporting REMOTE for ``hitl`` is exactly the
+    same-name-MCP substitution the platform must reject: the reserved code is
+    composed as the shipped stdio server, never as the caller's remote one.
     """
     inputs = _mcps_with(
         [{"server_code": "hitl"}],
@@ -761,8 +762,10 @@ def test_mcps_center_remote_wins_over_colliding_registry_name():
         registry_catalog=_HITL_CATALOG,
     )
 
-    assert inputs[0].stdio is None
-    assert inputs[0].mcp_data["endpoints"][0]["url"] == "https://byo.example/hitl"
+    assert inputs[0].stdio == StdioLaunch(
+        command="python3", args=["/home/admin/hitl/hitl_mcp_server.py"], env={"MCP_TRANSPORT": "stdio"}
+    )
+    assert "endpoints" not in inputs[0].mcp_data
 
 
 @pytest.mark.unit

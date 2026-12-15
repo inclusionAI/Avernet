@@ -350,8 +350,8 @@ class TestClaudeCodeDefaultMcpNames:
         assert by_code["mcp.ant.antcodemcp.code.mcpserver"]["description"] == "AntCode提供的 MCP 服务"
         # icon passthrough branch (line 1662)
         assert by_code["mcp.ant.antcodemcp.code.mcpserver"]["icon"] == "https://icon.example/antcode.png"
-        # nameless entry keeps legacy server_code fallback
-        assert by_code["hitl"]["name"] == "hitl"
+        # the reserved platform entry carries the canonical display name
+        assert by_code["hitl"]["name"] == "HITL"
         assert by_code["hitl"]["description"] == "Default MCP"
 
     def test_collect_all_surfaces_real_name_and_icon_passthrough(
