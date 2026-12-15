@@ -22,9 +22,6 @@ thiserror = { workspace = true }
 # Logging
 tracing = { workspace = true }
 
-# Regex
-regex = { workspace = true }
-
 # Workspace crates
 bcs-service-api = { workspace = true }
 bcs-security-gateway-api = { workspace = true }
