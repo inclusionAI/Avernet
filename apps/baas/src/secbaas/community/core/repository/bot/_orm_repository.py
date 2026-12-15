@@ -12,7 +12,6 @@ from secbaas.community.logger import get_logger
 from ._orm_model import BotModel
 from ._protocol import BotRepository
 from ._record import BotRecord, RestoredBotRecord
-from ._update_transfer import finish_update_publish, switch_update_bots
 
 log = get_logger("orm")
 
@@ -735,38 +734,24 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
         tenant: str,
         env: str,
         modifier: str,
-        publish_id: int | None = None,
     ) -> None:
         log.info(
-            "complete_update_transfer: publish_id=%s, old_bot_id=%s, new_bot_id=%s, tenant=%s, env=%s, devices=%s",
-            publish_id,
+            "complete_update_transfer: old_bot_id=%s, new_bot_id=%s, tenant=%s, env=%s",
             old_bot_id,
             new_bot_id,
             tenant,
             env,
-            len(device_uuids),
         )
         from sqlalchemy import func as sa_func
 
         from secbaas.community.core.repository.bot_device_rel import BotDeviceRelModel
 
-        switch_update_bots(
-            self._session, old_bot_id, new_bot_id, tenant, env, modifier, publish_id
-        )
-        relations = self._session.query(BotDeviceRelModel).filter(
+        self._session.query(BotDeviceRelModel).filter(
             BotDeviceRelModel.bot_id == old_bot_id,
             BotDeviceRelModel.tenant == tenant,
             BotDeviceRelModel.env == env,
             BotDeviceRelModel.is_deleted == 0,
-        )
-        current = (
-            relations.with_entities(BotDeviceRelModel.device_uuid)
-            .with_for_update()
-            .all()
-        )
-        if sorted(uuid for (uuid,) in current) != sorted(device_uuids):
-            raise RuntimeError(f"UPDATE source {old_bot_id} device snapshot changed")
-        removed = relations.update(
+        ).update(
             {
                 "is_deleted": BotDeviceRelModel.id,
                 "modifier": modifier,
@@ -774,12 +759,8 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
             },
             synchronize_session=False,
         )
-        if removed != len(device_uuids):
-            raise RuntimeError(
-                f"UPDATE source {old_bot_id} relationships changed "
-                f"(expected {len(device_uuids)}, found {removed})"
-            )
 
+        # 2. Create new relationships
         for device_uuid in device_uuids:
             rel = BotDeviceRelModel(
                 bot_id=new_bot_id,
@@ -794,11 +775,51 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
 
         self._session.flush()
 
-        if publish_id is not None:
-            finish_update_publish(
-                self._session, publish_id, old_bot_id, new_bot_id, tenant, env, modifier
-            )
-        log.info("[bot:complete_update_transfer] publish_id=%s result=done", publish_id)
+        # 3. Set old bot to RELEASED
+        self._session.query(BotModel).filter(
+            BotModel.id == old_bot_id,
+            BotModel.tenant == tenant,
+            BotModel.env == env,
+            BotModel.is_deleted == 0,
+        ).update(
+            {
+                "status": "RELEASED",
+                "modifier": modifier,
+                "gmt_modified": sa_func.now(),
+            },
+            synchronize_session=False,
+        )
+
+        # 4. Soft-delete old bot
+        self._session.query(BotModel).filter(
+            BotModel.id == old_bot_id,
+            BotModel.tenant == tenant,
+            BotModel.env == env,
+            BotModel.is_deleted == 0,
+        ).update(
+            {
+                "is_deleted": old_bot_id,
+                "modifier": modifier,
+                "gmt_modified": sa_func.now(),
+            },
+            synchronize_session=False,
+        )
+
+        # 5. Set new bot to ACTIVE
+        self._session.query(BotModel).filter(
+            BotModel.id == new_bot_id,
+            BotModel.tenant == tenant,
+            BotModel.env == env,
+            BotModel.is_deleted == 0,
+        ).update(
+            {
+                "status": "ACTIVE",
+                "modifier": modifier,
+                "gmt_modified": sa_func.now(),
+            },
+            synchronize_session=False,
+        )
+        log.info("[bot:complete_update_transfer] result: done")
 
     @with_orm_session
     def restore_bot_record_by_id(
