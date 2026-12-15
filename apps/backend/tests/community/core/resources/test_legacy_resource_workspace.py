@@ -1,9 +1,11 @@
 """Workspace selection for legacy resource rows."""
 
+import asyncio
 from unittest.mock import Mock
 
 import pytest
 
+from agentclaw.community.core.devices.services.device_filesystem import DeviceFileSystem
 from agentclaw.community.core.resources.services.resource_service import ResourceService
 
 
@@ -42,3 +44,36 @@ def test_non_default_workspace_precedence(tmp_path, metadata, bot, expected):
         bots.get_by_id.assert_not_called()
     else:
         bots.get_by_id.assert_called_with("bot")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("is_directory", [False, True], ids=["file", "directory"])
+async def test_baas_resource_delete_uses_matching_operation(tmp_path, is_directory):
+    repo = Mock()
+    repo.get_by_id.return_value = {
+        "name": "Guide",
+        "resource_type": "file",
+        "attributes": {"path": "/docs/guide", "is_directory": is_directory},
+        "metadata": {
+            "entity_id": "staff_owner",
+            "bot_id": "bot",
+            "engine_type": "openclaw",
+        },
+    }
+    repo.delete.return_value = True
+    paths = Mock()
+    paths.get_bot_data_dir.return_value = tmp_path / "bot"
+    service = ResourceService(repository=repo, path_factory=paths, data_dir=tmp_path)
+    device_fs = Mock(spec=DeviceFileSystem)
+
+    assert service.delete_resource("1", device_provider="baas", device_fs=device_fs)
+    await asyncio.sleep(0)  # Let the scheduled device operation run.
+
+    target = str(tmp_path / "bot/docs/guide")
+    if is_directory:
+        device_fs.delete_tree.assert_awaited_once_with(target)
+        device_fs.delete_file.assert_not_called()
+    else:
+        device_fs.delete_file.assert_awaited_once_with(target)
+        device_fs.delete_tree.assert_not_called()
+    repo.delete.assert_called_once_with("1")

@@ -722,7 +722,11 @@ class ResourceService:
                 path = str(data_dir) + "/" + resource_path
                 logger.info(f"[delete_resource] Deleting from {device_provider}: {path}")
                 import asyncio
-                asyncio.create_task(device_fs.delete_file(path))
+
+                if resource.is_directory:
+                    asyncio.create_task(device_fs.delete_tree(path))
+                else:
+                    asyncio.create_task(device_fs.delete_file(path))
             else:
                 import asyncio
                 asyncio.create_task(file_service.delete_item(resource.path))
