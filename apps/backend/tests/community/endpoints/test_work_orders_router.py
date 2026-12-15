@@ -19,6 +19,7 @@ import jwt
 from agentclaw.community.api.space_service import SpaceServiceProtocol
 from agentclaw.community.api.work_order_service import WorkOrderServiceProtocol
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.work_orders import WorkOrderRepositoryProtocol
 from agentclaw.community.utils.gateway_principal_config import (
     init_principal_verifier_config,
 )
@@ -139,6 +140,21 @@ def _seed_editor_policy(world, *, owner_id: str = _USER_ID) -> None:
             "space_id": space.id,
             "ext": {"preserved": "value"},
         }
+    )
+
+
+def _seed_todo_notification(world) -> None:
+    """Create the first Todo notification for the acting user."""
+    _enable_public_auth(world)
+    world.get(WorkOrderRepositoryProtocol).merge_notice(
+        recipient_user_id=_USER_ID,
+        event_type="TODO_HUMAN_ACTION_REQUIRED",
+        group_id="todo-notification-open-endpoint",
+        biz_type="TODO",
+        biz_id="todo-open-endpoint-1",
+        title="Todo needs Human input",
+        content_factory=lambda _current: {"text": "Open the linked Todo."},
+        env="dev",
     )
 
 
@@ -760,6 +776,55 @@ def mark_notification_read_happy():
 )
 def mark_notification_read_wrong_user():
     """The framework owns invocation."""
+
+# ── POST /openapi/v1/bots/work-order-notifications/{notification_id}/open ────────
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/work-order-notifications/{notification_id}/open",
+    scenario="happy",
+    seed=_seed_todo_notification,
+    input=CaseInput(
+        path_params={"notification_id": 1},
+        query_params={"user_id": _USER_ID},
+        json_body={"source": "dingtalk_card", "target_id": "todo-open-endpoint-1"},
+        headers=_principal_headers(),
+    ),
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {
+                "notification_id": 1,
+                "source": "dingtalk_card",
+                "target_id": "todo-open-endpoint-1",
+                "open_count": 1,
+                "is_read": True,
+            },
+        },
+    ),
+)
+def open_notification_happy():
+    """The framework owns invocation."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/bots/work-order-notifications/{notification_id}/open",
+    scenario="target_mismatch",
+    seed=_seed_todo_notification,
+    input=CaseInput(
+        path_params={"notification_id": 1},
+        query_params={"user_id": _USER_ID},
+        json_body={"source": "inbox", "target_id": "todo-other"},
+        headers=_principal_headers(),
+    ),
+    expect=ExpectError(status=403),
+)
+def open_notification_target_mismatch():
+    """The framework owns invocation."""
+
 
 # ── POST /api/v1/work-orders/events ─────────────────────────────────────────────
 

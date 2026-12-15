@@ -142,9 +142,9 @@ def test_publisher_uses_delivered_key_as_inbox_group() -> None:
     assert channel == "tc_card"
     assert message.recipient == "owner_1"
     assert message.title == "待办需要人工介入"
-    assert (
-        message.deep_link
-        == "https://frontend.example/lab/todos/todo_1?focus=interaction"
+    assert message.deep_link == (
+        "https://frontend.example/lab/todos/todo_1?focus=interaction"
+        "&from=todo_notification&notification_id=1&source=dingtalk_card"
     )
     assert message.extra["card_biz_id"].startswith("todo_")
     card_data = message.extra["card_data"]

@@ -35,6 +35,8 @@ from agentclaw.community.adapters.http.openapi_v1.work_orders.schemas import (
     BotEditorRequestCreated,
     BotEditorRequestPolicy,
     NotificationDetailResponse,
+    NotificationOpenRequest,
+    NotificationOpenResponse,
     NotificationReadResponse,
     NotificationsReadAllResponse,
     SpaceJoinRequestCreated,
@@ -70,6 +72,7 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderItemType as DomainWorkOrderItemType,
     WorkOrderListItem as DomainListItem,
     WorkOrderQueryType as DomainWorkOrderQueryType,
+    WorkOrderNotificationOpenSource as DomainNotificationOpenSource,
 )
 from agentclaw.community.di import Injected
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
@@ -697,6 +700,42 @@ async def mark_notification_read(
             notification_id=record.id,
             is_read=record.is_read,
             read_at=record.read_at,
+        ),
+        request,
+    )
+
+
+@router.post(
+    "/openapi/v1/bots/work-order-notifications/{notification_id}/open",
+    response_model=Envelope[NotificationOpenResponse],
+)
+@envelope_errors
+async def open_notification(
+    notification_id: PositiveIdPath,
+    body: NotificationOpenRequest,
+    request: Request,
+    caller: ActingCallerDep,
+    service: WorkOrderNotificationServiceProtocol = Injected(
+        WorkOrderNotificationServiceProtocol
+    ),
+) -> Envelope[NotificationOpenResponse]:
+    actor_id = _require_user_delegation(caller)
+    result = service.open_notification(
+        notification_id=notification_id,
+        actor_id=actor_id,
+        source=DomainNotificationOpenSource(body.source.value),
+        target_id=body.target_id,
+    )
+    return envelope(
+        NotificationOpenResponse(
+            notification_id=result.open.notification_id,
+            source=result.open.source,
+            target_id=result.open.biz_id,
+            first_opened_at=result.open.first_opened_at,
+            last_opened_at=result.open.last_opened_at,
+            open_count=result.open.open_count,
+            is_read=result.notification.is_read,
+            read_at=result.notification.read_at,
         ),
         request,
     )

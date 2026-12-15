@@ -19,6 +19,7 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderBizType,
     WorkOrderNotificationBadgeSummary,
     WorkOrderNotificationDetail,
+    WorkOrderNotificationOpenRecord,
     WorkOrderStatus,
     WorkOrderApprovalMode,
 )
@@ -27,6 +28,7 @@ from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
     WorkOrderNotificationGroupModel,
     WorkOrderNotificationModel,
+    WorkOrderNotificationOpenModel,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 
@@ -39,6 +41,7 @@ class _WorkOrderNotificationRepository:
         self._db = db
         self._WorkOrder = WorkOrderModel
         self._Notification = WorkOrderNotificationModel
+        self._Open = WorkOrderNotificationOpenModel
         self._NotificationGroup = WorkOrderNotificationGroupModel
         self._Approver = WorkOrderApproverModel
         self._Member = SpaceMemberModel
@@ -406,3 +409,50 @@ class _WorkOrderNotificationRepository:
                     synchronize_session=False,
                 )
             )
+
+
+    def record_notification_open(
+        self,
+        *,
+        notification_id: int,
+        recipient_user_id: str,
+        source: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ) -> WorkOrderNotificationOpenRecord:
+        with self._db.transactional_orm_session() as db:
+            now = db.execute(select(func.now())).scalar_one()
+            row = (
+                db.query(self._Open)
+                .filter(
+                    self._Open.notification_id == notification_id,
+                    self._Open.recipient_user_id == recipient_user_id,
+                    self._Open.source == source,
+                    self._Open.env == env,
+                )
+                .with_for_update()
+                .one_or_none()
+            )
+            if row is None:
+                row = self._Open(
+                    notification_id=notification_id,
+                    recipient_user_id=recipient_user_id,
+                    source=source,
+                    biz_type=biz_type,
+                    biz_id=biz_id,
+                    first_opened_at=now,
+                    last_opened_at=now,
+                    open_count=1,
+                    env=env,
+                )
+                db.add(row)
+                db.flush()
+                db.refresh(row)
+            else:
+                row.last_opened_at = now
+                row.open_count += 1
+                row.gmt_modified = now
+                db.flush()
+                db.refresh(row)
+            return row.to_record()

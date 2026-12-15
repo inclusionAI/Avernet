@@ -5,6 +5,7 @@ from agentclaw.community.core.repository.protocols.work_orders import (
     WorkOrderRepositoryProtocol,
 )
 from agentclaw.community.core.work_orders.errors import (
+    WorkOrderAccessDeniedError,
     WorkOrderInvalidRemarkError,
     WorkOrderNotificationNotFoundError,
 )
@@ -18,6 +19,8 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderEventType,
     WorkOrderBizType,
     NotificationCategory,
+    WorkOrderNotificationOpenedResult,
+    WorkOrderNotificationOpenSource,
     EVENT_CATEGORIES,
 )
 from agentclaw.community.core.work_orders.work_order_service_protocol import (
@@ -115,6 +118,48 @@ class WorkOrderNotificationService(WorkOrderNotificationServiceProtocol):
     def unread_count(self, *, actor_id: str) -> int:
         return self._repository.count_unread(
             recipient_user_id=actor_id, env=get_current_env()
+        )
+
+    def open_notification(
+        self,
+        *,
+        notification_id: int,
+        actor_id: str,
+        source: WorkOrderNotificationOpenSource,
+        target_id: str,
+    ) -> WorkOrderNotificationOpenedResult:
+        detail = self._repository.get_notification(
+            notification_id=notification_id,
+            recipient_user_id=actor_id,
+            env=get_current_env(),
+            mark_read=False,
+        )
+        if detail is None:
+            raise WorkOrderNotificationNotFoundError("notification not found")
+        if (
+            detail.notification.biz_type != WorkOrderBizType.TODO.value
+            or detail.notification.biz_id != target_id
+        ):
+            raise WorkOrderAccessDeniedError("notification target mismatch")
+
+        notification = self._repository.mark_notification_read(
+            notification_id=notification_id,
+            recipient_user_id=actor_id,
+            env=get_current_env(),
+        )
+        if notification is None:
+            raise WorkOrderNotificationNotFoundError("notification not found")
+
+        open = self._repository.record_notification_open(
+            notification_id=notification_id,
+            recipient_user_id=actor_id,
+            source=source.value,
+            biz_type=notification.biz_type,
+            biz_id=notification.biz_id,
+            env=get_current_env(),
+        )
+        return WorkOrderNotificationOpenedResult(
+            notification=notification, open=open
         )
 
     def badge_summary(self, *, actor_id: str):

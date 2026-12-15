@@ -11,9 +11,11 @@ from agentclaw.community.api.work_order_service import (
     WorkOrderNotificationServiceProtocol,
     WorkOrderServiceProtocol,
 )
+from agentclaw.community.core.work_orders.models import WorkOrderBizType, WorkOrderEventType
 from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
     WorkOrderNotificationModel,
+    WorkOrderNotificationOpenModel,
 )
 from agentclaw.community.core.work_orders.services.notification_service import (
     WorkOrderNotificationService,
@@ -171,3 +173,84 @@ def test_read_all_preserves_pending_approval_and_isolates_recipients_and_env(
             == 404
         )
     assert inbox(client, "PROCESSED_BY_ME")["total"] == 1
+
+
+def test_todo_notification_open_records_fact_and_marks_read(world, client):
+    with world.db.orm_session() as session:
+        notice = WorkOrderNotificationModel(
+            recipient_user_id="owner-1",
+            notification_category="NOTICE",
+            event_type=WorkOrderEventType.TODO_HUMAN_ACTION_REQUIRED.value,
+            biz_type=WorkOrderBizType.TODO.value,
+            biz_id="todo-open-1",
+            title="待办需要人工处理",
+            content="{}",
+            env="dev",
+        )
+        session.add(notice)
+        session.flush()
+        notice_id = notice.id
+
+    opened = data(
+        client.post(
+            f"{BASE}/work-order-notifications/{notice_id}/open",
+            json={"source": "dingtalk_card", "target_id": "todo-open-1"},
+        )
+    )
+    assert opened["notification_id"] == notice_id
+    assert opened["source"] == "dingtalk_card"
+    assert opened["target_id"] == "todo-open-1"
+    assert opened["open_count"] == 1
+    assert opened["is_read"] is True
+    assert opened["read_at"] is not None
+
+    opened_again = data(
+        client.post(
+            f"{BASE}/work-order-notifications/{notice_id}/open",
+            json={"source": "dingtalk_card", "target_id": "todo-open-1"},
+        )
+    )
+    assert opened_again["open_count"] == 2
+
+    with world.db.orm_session() as session:
+        opens = (
+            session.query(WorkOrderNotificationOpenModel)
+            .filter(WorkOrderNotificationOpenModel.notification_id == notice_id)
+            .all()
+        )
+        assert len(opens) == 1
+        assert opens[0].recipient_user_id == "owner-1"
+        assert opens[0].source == "dingtalk_card"
+        assert opens[0].biz_id == "todo-open-1"
+        assert opens[0].open_count == 2
+
+
+def test_todo_notification_open_rejects_target_mismatch(world, client):
+    with world.db.orm_session() as session:
+        notice = WorkOrderNotificationModel(
+            recipient_user_id="owner-1",
+            notification_category="NOTICE",
+            event_type=WorkOrderEventType.TODO_HUMAN_ACTION_REQUIRED.value,
+            biz_type=WorkOrderBizType.TODO.value,
+            biz_id="todo-open-2",
+            title="待办需要人工处理",
+            content="{}",
+            env="dev",
+        )
+        session.add(notice)
+        session.flush()
+        notice_id = notice.id
+
+    response = client.post(
+        f"{BASE}/work-order-notifications/{notice_id}/open",
+        json={"source": "inbox", "target_id": "todo-other"},
+    )
+
+    assert response.status_code == 403
+    with world.db.orm_session() as session:
+        assert (
+            session.query(WorkOrderNotificationOpenModel)
+            .filter(WorkOrderNotificationOpenModel.notification_id == notice_id)
+            .count()
+            == 0
+        )

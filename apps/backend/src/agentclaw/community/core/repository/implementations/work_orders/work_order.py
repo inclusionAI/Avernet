@@ -963,3 +963,22 @@ class WorkOrderRepository(
         return self._notifications.mark_all_notifications_read(
             recipient_user_id=recipient_user_id, env=env
         )
+
+    def record_notification_open(
+        self,
+        *,
+        notification_id: int,
+        recipient_user_id: str,
+        source: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ):
+        return self._notifications.record_notification_open(
+            notification_id=notification_id,
+            recipient_user_id=recipient_user_id,
+            source=source,
+            biz_type=biz_type,
+            biz_id=biz_id,
+            env=env,
+        )

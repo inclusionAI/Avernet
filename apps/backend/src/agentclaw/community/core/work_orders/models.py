@@ -62,6 +62,13 @@ class NotificationCategory(StrEnum):
     NOTICE = "NOTICE"
 
 
+class WorkOrderNotificationOpenSource(StrEnum):
+    """Entry surface that opened one recipient notification."""
+
+    INBOX = "inbox"
+    DINGTALK_CARD = "dingtalk_card"
+
+
 class WorkOrderQueryType(StrEnum):
     PENDING_FOR_ME = "PENDING_FOR_ME"
     INITIATED_BY_ME = "INITIATED_BY_ME"
@@ -441,6 +448,26 @@ class WorkOrderNotificationBadgeSummary(BaseModel):
     pending_approval_count: int
     unread_notice_count: int
     badge_count: int
+
+
+class WorkOrderNotificationOpenRecord(BaseModel):
+    id: int
+    notification_id: int
+    recipient_user_id: str
+    source: str
+    biz_type: str
+    biz_id: str
+    first_opened_at: datetime
+    last_opened_at: datetime
+    open_count: int
+    env: str
+    gmt_created: datetime
+    gmt_modified: datetime
+
+
+class WorkOrderNotificationOpenedResult(BaseModel):
+    notification: WorkOrderNotificationRecord
+    open: WorkOrderNotificationOpenRecord
 
 
 class WorkOrderListItem(BaseModel):

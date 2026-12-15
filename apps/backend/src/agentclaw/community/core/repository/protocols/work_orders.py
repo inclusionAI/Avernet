@@ -14,6 +14,7 @@ if TYPE_CHECKING:
         WorkOrderListItem,
         WorkOrderNotificationDetail,
         WorkOrderNotificationBadgeSummary,
+        WorkOrderNotificationOpenRecord,
         WorkOrderNotificationDraft,
         WorkOrderNotificationRecord,
         WorkOrderQueryType,
@@ -323,3 +324,15 @@ class WorkOrderRepositoryProtocol(Protocol):
     def mark_all_notifications_read(
         self, *, recipient_user_id: str, env: str
     ) -> int: ...
+
+    @abstractmethod
+    def record_notification_open(
+        self,
+        *,
+        notification_id: int,
+        recipient_user_id: str,
+        source: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ) -> WorkOrderNotificationOpenRecord: ...
