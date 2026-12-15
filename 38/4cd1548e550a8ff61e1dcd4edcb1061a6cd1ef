@@ -1,12 +1,12 @@
 apps/agentclawscs/docker/ocbcn/Dockerfile
   s_15b4c797cc970c::t_49e4d6aa1163e7 16
-  s_15b4c797cc970c::t_bb06aabf715def 17
+  s_15b4c797cc970c::t_ba7a241754a57d 17
 apps/agentclawscs/docker/bcnworker/Dockerfile
-  s_7c9eac4a4c17f9::t_4b3236c0b860f5 15
+  s_7c9eac4a4c17f9::t_56bccfecc6784a 15
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "384cd1548e550a8ff61e1dcd4edcb1061a6cd1ef",
   "prompts": {},
   "humans": {
