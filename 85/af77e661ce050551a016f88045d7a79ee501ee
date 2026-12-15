@@ -1,0 +1,80 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/README.md
+  s_fe66b6d48917fb::t_633e436f7d54c1 57-67
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_read_coverage_context.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 1
+apps/evolverun/docs/session-recovery-integration.md
+  s_fe66b6d48917fb::t_567a0cc843c55c 58,60,62,64
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_handbook_scope.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 60,219
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/prompts.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 1-334
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/tests/test_openclaw_adapter.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 1275-1295
+  s_fe66b6d48917fb::t_3d5af295f8bf42 1296
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/stage_output.py
+  s_fe66b6d48917fb::t_567a0cc843c55c 20-33,41-44
+  s_fe66b6d48917fb::t_633e436f7d54c1 16-19,34-40,45-46,92,123-124
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_delivery_observation.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 5
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/execution.py
+  s_fe66b6d48917fb::t_567a0cc843c55c 17-20,24,30-32,76
+  s_fe66b6d48917fb::t_633e436f7d54c1 1-16,21-23,25-29,33-75,77-88
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/tool_policy.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 8-9
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
+  s_fe66b6d48917fb::t_633e436f7d54c1 14,40-41,46,103,125,129,131-136,400
+  s_fe66b6d48917fb::t_567a0cc843c55c 130
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  s_fe66b6d48917fb::t_567a0cc843c55c 69-72
+  s_fe66b6d48917fb::t_633e436f7d54c1 37,67-68,73-74,120,132,142
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_recovery_remediation.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 3
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_recovery_runner.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 16-17,40,94-95,98-103,105,107,111,119,123,136,165,167,184-187,189-190,193,198-199,201-203,243-247,678-685,899,1227,1407,1478,1561,1747-1755,1757-1778,1781-1788,1790-1813,1815-1847,1849-1869
+  s_fe66b6d48917fb::t_567a0cc843c55c 96-97,106,183,188,194,230,658,686,1255,1267-1279,1756,1779-1780,1789,1814,1848,1870-1952
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/final_summary.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 9,75-80,85
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_cron_wait.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 6,201
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/clawweb.py
+  s_fe66b6d48917fb::t_567a0cc843c55c 94,258-262,264
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_fe66b6d48917fb::t_567a0cc843c55c 170,201,205,214,256-261,320,328-331,333-334,424,473
+  s_fe66b6d48917fb::t_633e436f7d54c1 11,17-21,60,62-63,67,85,87-88,113-118,120-124,126-144,146-155,166-167,204,206,211,247-248,263,270,291,307,309-316,318,321-327,335-346,352,368,374-376,378-381,389,392,395,397-400,404,410,438,444-446,448-449,453,457,462,465-466,469-472,475-480,482
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_failure_regression.py
+  s_fe66b6d48917fb::t_567a0cc843c55c 29,162,164,168,189
+  s_fe66b6d48917fb::t_633e436f7d54c1 28,36,52,78-84,112
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_recovery_no_recovery_reason.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 3-6,27,52,89,91,105-107,110-111,117,200-202,207,220-221,241-244,266,272
+  s_fe66b6d48917fb::t_567a0cc843c55c 25,112
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_owner_feedback.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 7
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_tool_modes.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 10-17,21,24,27
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/scripts/repair_runtime/openclaw_adapter.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 26,171-172,589,591,645-651,738,933-934,938,1020
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_simulation.py
+  s_fe66b6d48917fb::t_633e436f7d54c1 16-17,212,225
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair/tests/test_clawweb.py
+  s_fe66b6d48917fb::t_567a0cc843c55c 30-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "85af77e661ce050551a016f88045d7a79ee501ee",
+  "prompts": {},
+  "sessions": {
+    "s_fe66b6d48917fb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2788e-cba9-7ea0-9d15-5b0c4456d57a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_567a0cc843c55c": 20,
+    "t_633e436f7d54c1": 20
+  }
+}
