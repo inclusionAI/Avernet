@@ -1,0 +1,56 @@
+apps/bcs-internal/specs/README.md
+  s_1008512075999d::t_08766594789cac 18-19
+apps/bcs-internal/specs/2026-11-28-distributed-contract-integration/plan.md
+  s_1008512075999d::t_22d79c55d01675 79-81
+  s_1008512075999d::t_2a2503fdaa1163 3,47-52,73-78
+  s_1008512075999d::t_568c48bbfe5bdb 4,36-46,53-72
+  s_1008512075999d::t_baddcb8a2b5d0d 1-2,5-35
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/supervision.rs
+  s_1008512075999d::t_9ddf8a73281ea2 40,42,44
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  s_1008512075999d::t_a06e1dde6bdb91 32
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/proxy_lifecycle.rs
+  s_1008512075999d::t_34a73d2e676e57 49
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/README.md
+  s_1008512075999d::t_08766594789cac 10-13,23-25
+  s_1008512075999d::t_7ae0fbf038f210 26
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  s_1008512075999d::t_52e6e94d02e609 91-93
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  s_1008512075999d::t_6d10db94bccf34 193-228
+  s_1008512075999d::t_a06e1dde6bdb91 13,56-65,69-71,75-78
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/runner.rs
+  s_1008512075999d::t_9ddf8a73281ea2 5,13,15-21,27,43,66,94-97,99-100,102,114
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/lifecycle.rs
+  s_1008512075999d::t_9ddf8a73281ea2 25-26,81,83-88,94,103,110,112,114,123-124,144
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/proxy_gateway.rs
+  s_1008512075999d::t_9ddf8a73281ea2 36-40,44-45,47-50
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/README.md
+  s_1008512075999d::t_08766594789cac 25-38
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/dev_execution/gateway_fixture.rs
+  s_1008512075999d::t_a06e1dde6bdb91 19,21-24,27-31,52,64,88,115,126,131,142-146,149-151,161,166,171,182,185,189,192,197,211-215,218-220,226,231,246,249
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_1008512075999d::t_08766594789cac 124-131
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/agents.example.yaml
+  s_1008512075999d::t_52e6e94d02e609 3-4
+apps/bcs-internal/Cargo.lock
+  s_1008512075999d::t_7b3cdf917e1fcd 685,690,1771,2641
+submodules/avernet
+  s_1008512075999d::t_85a00fa357e262 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "aeb999c3d45959dc6025ccbb8891193e477b9ca3",
+  "prompts": {},
+  "sessions": {
+    "s_1008512075999d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21c4d-7b07-7c62-b002-b2f0b47537e4",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

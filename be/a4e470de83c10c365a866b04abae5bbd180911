@@ -1,0 +1,24 @@
+apps/backend/specs/caller-queue-scan-rel20261201/001-spec-output.md
+  s_bb98e2f10840b6::t_58adec9e7da34c 1-2,4,6-7
+  s_bb98e2f10840b6::t_122ecd2dc2afba 3,5,8-44
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/expert_chat_instance.py
+  s_bb98e2f10840b6::t_eaf07e6c8b4c46 235
+apps/backend/src/agentclaw/community/core/repository/protocols/chat.py
+  s_bb98e2f10840b6::t_2145338ce866db 232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "bea4e470de83c10c365a866b04abae5bbd180911",
+  "prompts": {},
+  "sessions": {
+    "s_bb98e2f10840b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a162ee-dd64-7f52-9208-9fd1326f32e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}

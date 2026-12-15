@@ -1,0 +1,44 @@
+apps/bcs/crates/bootstrap/bcs/Cargo.toml
+  h_45bbed694cc8b0 45
+apps/bcs/crates/bootstrap/bcs/tests/caller_channel/custom_binding.rs
+  h_45bbed694cc8b0 6-7,18,42,45-81,84-102
+apps/bcs/crates/bootstrap/bcs/tests/worker_runtime/direct.rs
+  h_45bbed694cc8b0 146-147
+apps/bcs/crates/external-clients/bcs-a2a-http/CONTEXT.md
+  h_45bbed694cc8b0 28-33,36-43
+apps/bcs/crates/external-clients/bcs-a2a-http/Cargo.toml
+  h_45bbed694cc8b0 16-17,45-46
+apps/bcs/crates/external-clients/bcs-a2a-http/src/binding_client.rs
+  h_45bbed694cc8b0 2,6-10,12-19,21-29,31-36,38-46,48-56
+apps/bcs/crates/external-clients/bcs-a2a-http/src/digest.rs
+  h_45bbed694cc8b0 157
+apps/bcs/crates/external-clients/bcs-a2a-http/src/dist_agent/http.rs
+  h_45bbed694cc8b0 5,9,11,119,165,167,171-254
+apps/bcs/crates/external-clients/bcs-a2a-http/src/dist_agent/mod.rs
+  h_45bbed694cc8b0 69-70,165,168,295-297,304-305
+apps/bcs/crates/external-clients/bcs-a2a-http/src/dist_agent/test_http_binding.rs
+  h_45bbed694cc8b0 1-16,19-20,23,25-27,29,32-37,41,46,49-59,61,65-79,81,83-101,106,109-145,147-159,161-234,236-239,241-248,250-252,254-262
+apps/bcs/crates/external-clients/bcs-a2a-http/src/lib.rs
+  h_45bbed694cc8b0 1-2
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/conformance_dist_agent_client.rs
+  h_45bbed694cc8b0 50-51
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/dist_agent.rs
+  h_45bbed694cc8b0 118,299-300,493-494,728-729,780-791
+apps/bcs/crates/services/bcs-dist-worker/Cargo.toml
+  h_45bbed694cc8b0 26
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain.rs
+  h_45bbed694cc8b0 260-261
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/stream_io_probe.rs
+  h_45bbed694cc8b0 137-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "469ae71a3d90eb23281a18ad19970a2d445a9b8b",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+apps/evolverun/clawweb/scripts/ci/tests/ci-ref-selection.test.mjs
+  s_b2fbae7d554008::t_c5bb57001ad5af 87,122,130
+apps/evolverun/clawweb/.aci.yml
+  s_b2fbae7d554008::t_eaf891e34ab0ba 18
+apps/evolverun/clawweb/scripts/ci/README.md
+  s_b2fbae7d554008::t_a6543882c912d5 8,14,16-20,68
+devops/pipeline/PRChecker.aci.yml
+  s_b2fbae7d554008::t_962430bce8ef03 548
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a6ecf41e34487594780da461d099058239b09fc1",
+  "prompts": {},
+  "sessions": {
+    "s_b2fbae7d554008": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258e1-75a3-73f3-817d-ba82fdd99da5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c5bb57001ad5af": 80
+  }
+}

@@ -1,0 +1,19 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/initial_layout.py
+  s_b660e1f6e78323::t_50049505bc5f0c 18-19,33-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a065db1049697ba77d3ed1d55a226c067e280edc",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

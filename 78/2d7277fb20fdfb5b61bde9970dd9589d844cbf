@@ -1,0 +1,88 @@
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/support/terminal_publication.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 5
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/conformance_a2a_delivery.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 6,164
+  s_cdcc309dbdc567::t_fb2061ddc43db5 193
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/structured_delivery.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 7,118
+  s_cdcc309dbdc567::t_fa5b9529b8d04f 152
+apps/bcs/crates/bootstrap/bcs/src/server/a2a_wiring.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 59
+  s_cdcc309dbdc567::t_5c52a41b9854a1 61,73
+  s_cdcc309dbdc567::t_b51ca53255103d 39-52,56-57,77,83
+apps/bcs/crates/external-clients/bcs-a2a-http/src/lib.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 20
+  s_cdcc309dbdc567::t_fa79cc8415ff80 26-30
+apps/bcs/crates/external-clients/bcs-a2a-http/src/delivery_error.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 43
+  s_cdcc309dbdc567::t_396a24bf4799aa 9-10
+apps/bcs/crates/external-clients/bcs-a2a-http/src/delivery_driver.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 3
+apps/bcs/crates/external-clients/bcs-a2a-http/src/delivery_poll.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 4
+apps/bcs/crates/external-clients/bcs-a2a-http/src/delivery_interaction.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 60,213
+apps/bcs/crates/external-clients/bcs-a2a-http/src/test_response.rs
+  s_cdcc309dbdc567::t_5c52a41b9854a1 41,55-60,64,66,73,87
+apps/bcs/crates/external-clients/bcs-a2a-http/src/delivery.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 41,54,63-66,101-103,107-112,192,206,210-211,213,279,286,296-298,426-432,434,470-472
+  s_cdcc309dbdc567::t_0ad106e251e031 207-209
+apps/bcs/crates/external-clients/bcs-a2a-http/src/binding_client.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 8-10,12-17,19,21-31,33,35-47,49-56,58,60-70,72,78,86
+  s_cdcc309dbdc567::t_b590a136761e09 2-4,11,18,32,57,71,74-77,79-85
+apps/bcs/crates/external-clients/bcs-a2a-http/src/http_client.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 105,109,126
+  s_cdcc309dbdc567::t_3676003e2e8099 36,46,70-71,92-104
+apps/bcs/crates/external-clients/bcs-a2a-http/src/delivery_http.rs
+  s_cdcc309dbdc567::t_b3465aba70b980 1,4-8,10-15,17-23,88,91,97-110,112-115,117-120,122-125,127-130,132-133
+  s_cdcc309dbdc567::t_5c52a41b9854a1 24-29,31-39,41-49,51-56,61-81
+  s_cdcc309dbdc567::t_3beed3c3ffd4f9 2-3,9,16,30,40,50,57-60,82-87,89-90,92-96,111,116,121,126,131
+apps/bcs/crates/external-clients/bcs-a2a-http/src/digest.rs
+  s_cdcc309dbdc567::t_5c52a41b9854a1 81,139,141,147,153,159,163,169,174
+apps/bcs/crates/bootstrap/bcs/CONTEXT.md
+  s_cdcc309dbdc567::t_0dff5945c30606 99-106
+apps/bcs/crates/bootstrap/bcs/Cargo.toml
+  s_cdcc309dbdc567::t_4cd55eeef40f87 47,49
+apps/bcs/crates/bootstrap/bcs/src/lib.rs
+  s_cdcc309dbdc567::t_bc9c21d9712454 207-211,215
+apps/bcs/crates/bootstrap/bcs/src/main.rs
+  s_cdcc309dbdc567::t_5131462f2150f1 38-40
+apps/bcs/crates/bootstrap/bcs/src/server.rs
+  s_cdcc309dbdc567::t_e1042ada759b60 172
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_cdcc309dbdc567::t_0f54d97c0e0a32 337,782,830
+apps/bcs/crates/bootstrap/bcs/src/server/state.rs
+  s_cdcc309dbdc567::t_aaa0213c2a9769 195-196
+apps/bcs/crates/bootstrap/bcs/tests/a2a_http_identity/plugin.rs
+  s_cdcc309dbdc567::t_4ae0536c75eb7f 45-56
+apps/bcs/crates/bootstrap/bcs/tests/caller_channel/runner.rs
+  s_cdcc309dbdc567::t_ee80ee7270745f 38
+apps/bcs/crates/bootstrap/bcs/tests/monolith_a2a.rs
+  s_cdcc309dbdc567::t_78ea2d253ac909 1-74
+apps/bcs/crates/external-clients/bcs-a2a-http/CONTEXT.md
+  s_cdcc309dbdc567::t_9bf476b45bb587 7-13
+apps/bcs/crates/external-clients/bcs-a2a-http/Cargo.toml
+  s_cdcc309dbdc567::t_c0a6e9ef0983db 14,48
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/support/reference_http.rs
+  s_cdcc309dbdc567::t_dfd2144e787ebe 1-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "782d7277fb20fdfb5b61bde9970dd9589d844cbf",
+  "prompts": {},
+  "sessions": {
+    "s_cdcc309dbdc567": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26481-7c66-7043-a8a3-85112c96b213",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5c52a41b9854a1": 4,
+    "t_b3465aba70b980": 4
+  }
+}

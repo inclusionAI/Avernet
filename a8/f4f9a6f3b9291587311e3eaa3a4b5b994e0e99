@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/workflow/docs/run-recovery.md
+  h_5f06d4d8b4bdd5 253-260
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/run-recovery-launch-evidence.test.ts
+  h_5f06d4d8b4bdd5 1-42
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-repository.ts
+  h_5f06d4d8b4bdd5 1,195-196,310,479-480,541
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/run-recovery-launch-evidence.ts
+  h_5f06d4d8b4bdd5 1,14,16-24,28-30,34-35,39-40,45,50-54
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/bindings.ts
+  h_5f06d4d8b4bdd5 1,7-9,12
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/service.ts
+  h_5f06d4d8b4bdd5 171-173
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-batch/source.ts
+  h_5f06d4d8b4bdd5 1,32,102,105,167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8f4f9a6f3b9291587311e3eaa3a4b5b994e0e99",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
