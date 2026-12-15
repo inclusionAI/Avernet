@@ -10,7 +10,7 @@ vi.mock('../../api/hooks', () => ({
   useCreateWorkflow: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCloneWorkflow: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
-vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', () => ({ getClientUser: () => ({ userId: 'user', isAdmin: false }) }))
+vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', () => ({ getClientUser: () => ({ userId: 'user', isAdmin: false }), useClientUser: () => ({ user: { userId: 'user', isAdmin: false }, authState: 'ready' }) }))
 vi.mock('@avernet/clawweb-shared/web/api/client', () => ({ api: { workflows: { get: mocks.get } }, fetchJson: mocks.fetchJson }))
 vi.mock('../../components/workflow-workspace/EditorTab', () => ({ default: () => null }))
 vi.mock('../../components/workflow-workspace/OverviewTab', () => ({ default: () => null }))
