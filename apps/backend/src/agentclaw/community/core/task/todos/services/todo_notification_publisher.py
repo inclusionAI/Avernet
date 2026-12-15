@@ -116,7 +116,7 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
                     saw_existing_content = True
                 return next_content
 
-            self._work_orders.merge_notice(
+            notification_id = self._work_orders.merge_notice(
                 recipient_user_id=recipient,
                 event_type=_EVENT_TYPES[event.notification_type].value,
                 group_id=hashlib.sha256(event.delivery_key.encode("utf-8")).hexdigest(),
@@ -152,7 +152,7 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
             )
 
         external_result = self._external_sender.send(
-            self._external_message(event, recipient),
+            self._external_message(event, recipient, notification_id),
             channel="tc_card",
         )
         _LOG.info(
@@ -167,9 +167,12 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
         )
 
     def _external_message(
-        self, event: TodoNotificationEvent, recipient: str
+        self,
+        event: TodoNotificationEvent,
+        recipient: str,
+        notification_id: int,
     ) -> NotifyMessage:
-        deep_link = self._detail_url(event)
+        deep_link = self._detail_url(event, notification_id)
         card_biz_id = (
             "todo_" + hashlib.sha256(event.delivery_key.encode("utf-8")).hexdigest()
         )
@@ -196,11 +199,17 @@ class TodoNotificationPublisher(TodoNotificationPublisherProtocol):
             },
         )
 
-    def _detail_url(self, event: TodoNotificationEvent) -> str:
+    def _detail_url(
+        self, event: TodoNotificationEvent, notification_id: int
+    ) -> str:
         base = self._frontend_url_provider.get().strip().rstrip("/")
         if not base:
             return ""
-        return f"{base}/lab/todos/{quote(event.todo_id, safe='')}?focus=interaction"
+        return (
+            f"{base}/lab/todos/{quote(event.todo_id, safe='')}?focus=interaction"
+            f"&from=todo_notification&notification_id={notification_id}"
+            f"&source=dingtalk_card"
+        )
 
 
 def _external_body(event: TodoNotificationEvent) -> str:

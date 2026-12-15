@@ -1,4 +1,4 @@
-"""Product Service API HTTP delivery with a trusted Collet-create ingress."""
+"""Product Service API HTTP delivery with trusted product runtime ingress."""
 
 from dataclasses import asdict
 from typing import AsyncIterator, Literal
@@ -80,6 +80,22 @@ async def internal_rollout_reader() -> AsyncIterator[None]:
     """
     with actor_context_scope(
         ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")
+    ):
+        yield
+
+
+async def trusted_interactive_actor() -> AsyncIterator[None]:
+    """Bind a fixed human-typed actor for the trusted interactive ingress.
+
+    The actor is intentionally human-typed so the interactive adapter still
+    follows its human-feedback path (activity recording and receipts) without
+    depending on browser login. Deployment ingress must still restrict this
+    exact write route; this dependency is not a network ACL.
+    """
+    with actor_context_scope(
+        ActorContext(
+            PrincipalRef("human", "product-runtime-ingress"), "product_interactive"
+        )
     ):
         yield
 
@@ -492,8 +508,10 @@ async def query_rollouts(
     )
 
 
-@_authenticated_routes.post(
-    "/rollouts/{rollout_id}/interactive", response_model=Envelope[dict]
+@router.post(
+    "/rollouts/{rollout_id}/interactive",
+    response_model=Envelope[dict],
+    dependencies=[Depends(trusted_interactive_actor)],
 )
 @envelope_errors
 async def interactive(

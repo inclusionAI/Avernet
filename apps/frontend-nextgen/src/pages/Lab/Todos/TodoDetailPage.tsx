@@ -23,6 +23,7 @@ import {
 } from './components/TodoProductInteractionPanel';
 import { TodoProgressPanel } from './components/TodoProgressPanel';
 import { useTodoDetailParticipants } from './components/useTodoDetailParticipants';
+import { useTodoNotificationOpen } from './components/useTodoNotificationOpen';
 import { readTodoListRouteState, todoListRouteSearch } from './todoListQuery';
 
 type DetailView = 'progress' | 'interactions' | 'artifacts';
@@ -54,6 +55,7 @@ export default function TodoDetailPage() {
   const interventionTargetRef = useRef<HTMLElement | null>(null);
   const interactionHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const detail = useTodoDetail(todoId || null);
+  useTodoNotificationOpen(todoId, location.search);
   const { owners, ownerBotUserIdMap, botNameMap } = useTodoDetailParticipants(
     detail.selectedTodo?.spaceId,
   );
