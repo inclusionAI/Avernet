@@ -1,0 +1,36 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 1133-1140
+simulator/AGENTS.md
+  h_a129abc57ede46 1105-1112,1118-1122
+simulator/modules/db-init/manifest/job.yaml
+  h_a129abc57ede46 39-40,67
+simulator/modules/gateway/manifest/pod.yaml
+  h_a129abc57ede46 78-80
+simulator/profiles/README.md
+  h_a129abc57ede46 40-44
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 1048-1060
+simulator/scripts/start-service.sh
+  h_a129abc57ede46 44-46
+simulator/scripts/tests/test_apparmor.py
+  h_a129abc57ede46 317
+simulator/scripts/tests/test_db_init_selection.py
+  h_a129abc57ede46 90
+simulator/scripts/tests/test_profile_sql_seed.py
+  h_a129abc57ede46 13,22,28-34
+simulator/scripts/tests/test_storage_startup.py
+  h_a129abc57ede46 144,179,181,188-194,254-260,265,290-299
+simulator/scripts/up.sh
+  h_a129abc57ede46 9,187-188,190-194,643
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "43b47a8bff52c9e5a0d5ee2e8eec6219c2943392",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
