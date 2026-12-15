@@ -1,8 +1,8 @@
 """Publish repository ORM implementation."""
 
-from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
 from secbaas.community.logger import get_logger
 
+from .. import OrmConnectionMixin, with_orm_session
 from ._orm_model import PublishModel
 from ._protocol import PublishRepository
 from ._record import PublishRecord
@@ -130,6 +130,63 @@ class OrmPublishRepository(OrmConnectionMixin, PublishRepository):
         result = int(updated) > 0
         log.info("[publish:update_status] result: %s", result)
         return result
+
+    @with_orm_session
+    def resume_failed_update(
+        self,
+        *,
+        publish_id: int,
+        tenant: str,
+        env: str,
+        modifier: str,
+        status: str,
+        record_ids: list[int],
+    ) -> bool:
+        """Restore the publish and its never-started records in one transaction."""
+        import json
+
+        from secbaas.community.core.repository.publish_record import PublishRecordModel
+
+        query_publish = self._session.query(PublishModel).filter(
+            PublishModel.id == publish_id,
+            PublishModel.tenant == tenant,
+            PublishModel.env == env,
+            PublishModel.is_deleted == 0,
+            PublishModel.publish_type == "UPDATE",
+            PublishModel.status == "FAILED",
+        )
+        publish = query_publish.with_for_update().first()
+        if publish is None:
+            return False
+        query_records = self._session.query(PublishRecordModel).filter(
+            PublishRecordModel.publish_id == publish_id,
+            PublishRecordModel.tenant == tenant,
+            PublishRecordModel.env == env,
+            PublishRecordModel.is_deleted == 0,
+            PublishRecordModel.id.in_(record_ids),
+            PublishRecordModel.result_status == "FAILED",
+        )
+        records = query_records.with_for_update().all()
+        if len(records) != len(record_ids):
+            raise RuntimeError(
+                f"UPDATE {publish_id} cleanup records changed during retry"
+            )
+        for row in records:
+            config = dict(row.to_record().extra_config or {})
+            config.pop("cleanup_reason", None)
+            row.extra_config = json.dumps(config)
+            row.result_status = "PENDING"
+            row.result_message = None
+            row.modifier = modifier
+        config = dict(publish.to_record().extra_config or {})
+        config.pop("failed_from_status", None)
+        publish.extra_config = json.dumps(config)
+        publish.status = status
+        publish.modifier = modifier
+        log.info(
+            "resume_failed_update: publish_id=%s requeued=%s", publish_id, len(records)
+        )
+        return True
 
     @with_orm_session
     def update_publish(
