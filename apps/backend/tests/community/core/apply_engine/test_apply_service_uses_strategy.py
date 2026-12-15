@@ -5,6 +5,7 @@ shape as the lifecycle suite — so what is asserted is the service's own
 behaviour: which phase table it walks, which ports it hands the registry, and
 that the strategy's closing step runs once and lands on the report.
 """
+
 from __future__ import annotations
 
 from tests.community.core.apply_engine._capability_facts import materialiser_ports
@@ -17,7 +18,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from agentclaw.community.core.bot_config_manifest.bot_config_manifest_service_protocol import MANIFEST_STATE
+from agentclaw.community.core.bot_config_manifest.bot_config_manifest_service_protocol import (
+    MANIFEST_STATE,
+)
 from agentclaw.community.core.apply_engine.delivery import (
     ArcaDelivery,
     DeliveryStrategyFactory,
@@ -74,7 +77,7 @@ from ._fakes import (
 
 _ENTITY = "u_owner"
 _BOT = "b_teclaw"
-#: Names one MCP server. Every other supported category has an empty target.
+#: Names one MCP server. Every other category remains unmanaged.
 _DOCUMENT = "schema_version: 1\nmanifest:\n  mcp:\n    - server_code: github\n"
 _TECLAW_BOT = {
     "bot_id": _BOT,
@@ -143,7 +146,16 @@ class _InlineQueue:
         return (None, True)
 
 
-def _world(*, bot, mode, platform_activation=None, redeliver=None, capability_projection=None, passport=None, server_permission_check=None):
+def _world(
+    *,
+    bot,
+    mode,
+    platform_activation=None,
+    redeliver=None,
+    capability_projection=None,
+    passport=None,
+    server_permission_check=None,
+):
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -175,7 +187,9 @@ def _world(*, bot, mode, platform_activation=None, redeliver=None, capability_pr
             file_sync=None,
         )
 
-    device_ports = device_port_bundle(activation_service=device_activation, cli_tool_service=EmptyCliTools())
+    device_ports = device_port_bundle(
+        activation_service=device_activation, cli_tool_service=EmptyCliTools()
+    )
 
     # The composition root's own assembly, over this rig's fakes: the two port
     # bundles, the teclaw strategy the deployment's mode names, and a lookup
@@ -185,12 +199,12 @@ def _world(*, bot, mode, platform_activation=None, redeliver=None, capability_pr
     # names the shape the effective provider would have built.
     teclaw = (
         TeclawPlatformDelivery(
-            ports=platform_ports, redeliver=redeliver or no_redeliver, passport=passport,
+            ports=platform_ports,
+            redeliver=redeliver or no_redeliver,
+            passport=passport,
         )
         if mode is TeclawDeliveryMode.PLATFORM
-        else TeclawDeviceDelivery(
-            ports=device_ports, cli_tool_service=EmptyCliTools
-        )
+        else TeclawDeviceDelivery(ports=device_ports, cli_tool_service=EmptyCliTools)
     )
     service = ApplyRunService(
         capabilities=_Manifests(),
@@ -222,7 +236,8 @@ def _apply(service, bot, phase):
         bot_id=bot["bot_id"],
         bot=bot,
         owner_id=_ENTITY,
-        actor_id=_ENTITY, state=MANIFEST_STATE,
+        actor_id=_ENTITY,
+        state=MANIFEST_STATE,
         trigger=(
             triggers.CREATE_PRE_CONTAINER
             if phase is ApplyPhase.PRE_CONTAINER
@@ -240,7 +255,12 @@ class _CapabilityProjection:
         self.calls = []
         self.previous = []
         self.evidence = CapabilityProjectionRetry(
-            "device-7", (PoolSkillMapping(corpus="repo", relative_path="archived", link_name="archived"),),
+            "device-7",
+            (
+                PoolSkillMapping(
+                    corpus="repo", relative_path="archived", link_name="archived"
+                ),
+            ),
         )
         self.result = RuntimeProjectionResult.pending(
             code="RUNTIME_UNAVAILABLE", reason="Capability synchronization is pending"
@@ -249,6 +269,7 @@ class _CapabilityProjection:
     @asynccontextmanager
     async def deferred_apply(self, *, bot_id, entity_id, retry):
         self.previous.append(retry)
+
         @contextmanager
         def write_scope():
             self.calls.append(("write", bot_id))
@@ -256,7 +277,12 @@ class _CapabilityProjection:
 
         async def finish(*, initialize):
             self.calls.append(("finish", bot_id, initialize))
-            return self.result, self.evidence if self.result.status is RuntimeProjectionStatus.PENDING else None
+            return (
+                self.result,
+                self.evidence
+                if self.result.status is RuntimeProjectionStatus.PENDING
+                else None,
+            )
 
         yield SimpleNamespace(write_scope=write_scope, finish=finish)
 
@@ -270,7 +296,9 @@ class _CapabilityProjection:
 )
 def test_existing_device_manifest_preserves_each_manual_apply_result(bot, mode):
     projection = _CapabilityProjection()
-    service, activation, _ = _world(bot=bot, mode=mode, capability_projection=projection)
+    service, activation, _ = _world(
+        bot=bot, mode=mode, capability_projection=projection
+    )
     accepted = service.start_apply(
         entity_id=_ENTITY,
         bot_id=bot["bot_id"],
@@ -288,29 +316,46 @@ def test_existing_device_manifest_preserves_each_manual_apply_result(bot, mode):
     assert report.status is ApplyStatus.SUCCEEDED
     assert report.runtime_projection.status is RuntimeProjectionStatus.DEGRADED
     assert report.runtime_projection.issues[0].suggested_action
-    assert projection.calls == [("write", bot["bot_id"]), ("finish", bot["bot_id"], True)]
+    assert projection.calls == [
+        ("write", bot["bot_id"]),
+        ("finish", bot["bot_id"], True),
+    ]
 
     projection.result = RuntimeProjectionResult.converged()
     service.start_apply(
-        entity_id=_ENTITY, bot_id=bot["bot_id"], bot=bot, owner_id=_ENTITY,
-        actor_id=_ENTITY, state=MANIFEST_STATE, trigger=triggers.EXPLICIT,
+        entity_id=_ENTITY,
+        bot_id=bot["bot_id"],
+        bot=bot,
+        owner_id=_ENTITY,
+        actor_id=_ENTITY,
+        state=MANIFEST_STATE,
+        trigger=triggers.EXPLICIT,
     )
     report = service.last_apply(entity_id=_ENTITY, bot_id=bot["bot_id"])
     assert report.status is ApplyStatus.SUCCEEDED
     assert report.runtime_projection.status is RuntimeProjectionStatus.CONVERGED
     assert len(projection.calls) == 4
     assert projection.previous == [None, projection.evidence]
-    original = service.get_apply(entity_id=_ENTITY, bot_id=bot["bot_id"], apply_id=accepted.apply_id)
+    original = service.get_apply(
+        entity_id=_ENTITY, bot_id=bot["bot_id"], apply_id=accepted.apply_id
+    )
     assert original.runtime_projection.status is RuntimeProjectionStatus.DEGRADED
 
 
 def test_put_does_not_request_a_full_projection_without_a_change():
     projection = _CapabilityProjection()
     bot = {**_ARCA_BOT, "active_engine": "openclaw"}
-    service, _, _ = _world(bot=bot, mode=TeclawDeliveryMode.PLATFORM, capability_projection=projection)
+    service, _, _ = _world(
+        bot=bot, mode=TeclawDeliveryMode.PLATFORM, capability_projection=projection
+    )
     service.start_apply(
-        entity_id=_ENTITY, bot_id=bot["bot_id"], bot=bot, owner_id=_ENTITY,
-        actor_id=_ENTITY, state=MANIFEST_STATE, trigger=triggers.PUT,
+        entity_id=_ENTITY,
+        bot_id=bot["bot_id"],
+        bot=bot,
+        owner_id=_ENTITY,
+        actor_id=_ENTITY,
+        state=MANIFEST_STATE,
+        trigger=triggers.PUT,
     )
     assert projection.calls[-1] == ("finish", bot["bot_id"], False)
 
@@ -329,7 +374,9 @@ def test_the_service_selects_the_strategy_by_engine_alone() -> None:
     )
 
 
-def test_teclaw_on_applies_container_bound_categories_in_the_pre_container_phase() -> None:
+def test_teclaw_on_applies_container_bound_categories_in_the_pre_container_phase() -> (
+    None
+):
     notes: list[object] = []
 
     async def redeliver(ctx):
@@ -342,7 +389,7 @@ def test_teclaw_on_applies_container_bound_categories_in_the_pre_container_phase
     report = _apply(service, _TECLAW_BOT, ApplyPhase.PRE_CONTAINER)
     assert report.status is ApplyStatus.SUCCEEDED
     assert [c.construct.value for c in report.categories] == [
-        "identity", "resources", "capabilities", "cli_tools",
+        "capabilities",
     ]
     # The platform ports were used, the device ports were not.
     assert platform_activation.installed == {"github"}
@@ -358,7 +405,9 @@ def test_teclaw_on_records_a_failed_closing_step_as_a_note() -> None:
     async def redeliver(ctx):
         return "redeliver failed: container unreachable"
 
-    service, _, _ = _world(bot=_TECLAW_BOT, mode=TeclawDeliveryMode.PLATFORM, redeliver=redeliver)
+    service, _, _ = _world(
+        bot=_TECLAW_BOT, mode=TeclawDeliveryMode.PLATFORM, redeliver=redeliver
+    )
     report = _apply(service, _TECLAW_BOT, ApplyPhase.PRE_CONTAINER)
     assert report.status is ApplyStatus.SUCCEEDED
     assert report.notes == ("redeliver failed: container unreachable",)
@@ -378,10 +427,10 @@ def test_the_device_shape_is_the_pre_w8_shape() -> None:
         bot=_TECLAW_BOT, mode=TeclawDeliveryMode.DEVICE, redeliver=redeliver
     )
     pre = _apply(service, _TECLAW_BOT, ApplyPhase.PRE_CONTAINER)
-    assert [c.construct.value for c in pre.categories] == ["cli_tools"]
+    assert [c.construct.value for c in pre.categories] == []
     on = _apply(service, _TECLAW_BOT, ApplyPhase.ON_CONTAINER)
     assert [c.construct.value for c in on.categories] == [
-        "identity", "resources", "capabilities",
+        "capabilities",
     ]
     assert device_activation.installed == {"github"}
     assert device_activation.configured == []
@@ -402,10 +451,10 @@ def test_arca_is_unaffected_by_the_deployments_teclaw_mode() -> None:
         bot=_ARCA_BOT, mode=TeclawDeliveryMode.PLATFORM, redeliver=redeliver
     )
     pre = _apply(service, _ARCA_BOT, ApplyPhase.PRE_CONTAINER)
-    assert [c.construct.value for c in pre.categories] == ["script"]
+    assert [c.construct.value for c in pre.categories] == []
     on = _apply(service, _ARCA_BOT, ApplyPhase.ON_CONTAINER)
     assert [c.construct.value for c in on.categories] == [
-        "identity", "resources", "capabilities", "cli_tools",
+        "capabilities",
     ]
     assert device_activation.installed == {"github"}
     assert device_activation.configured == []
@@ -429,10 +478,15 @@ async def test_dry_run_runs_through_the_strategy_and_writes_nothing() -> None:
         bot=_TECLAW_BOT, mode=TeclawDeliveryMode.PLATFORM, redeliver=redeliver
     )
     report = await service.dry_run(
-        entity_id=_ENTITY, bot_id=_BOT, bot=_TECLAW_BOT, owner_id=_ENTITY, actor_id=_ENTITY, state=MANIFEST_STATE
+        entity_id=_ENTITY,
+        bot_id=_BOT,
+        bot=_TECLAW_BOT,
+        owner_id=_ENTITY,
+        actor_id=_ENTITY,
+        state=MANIFEST_STATE,
     )
     assert [c.construct.value for c in report.categories] == [
-        "identity", "resources", "capabilities", "cli_tools",
+        "capabilities",
     ]
     assert platform_activation.activated == []
     assert device_activation.activated == []
@@ -463,12 +517,20 @@ def test_notes_survive_the_carry_forward_merge() -> None:
     from agentclaw.community.core.apply_engine.outcomes import ApplyReport
 
     earlier = ApplyReport(
-        apply_id="a", bot_id=_BOT, trigger="create:pre_container",
-        status=ApplyStatus.SUCCEEDED, started_at=datetime.now(), notes=("phase A note",),
+        apply_id="a",
+        bot_id=_BOT,
+        trigger="create:pre_container",
+        status=ApplyStatus.SUCCEEDED,
+        started_at=datetime.now(),
+        notes=("phase A note",),
     )
     later = ApplyReport(
-        apply_id="b", bot_id=_BOT, trigger="create:on_container",
-        status=ApplyStatus.SUCCEEDED, started_at=datetime.now(), notes=("phase B note",),
+        apply_id="b",
+        bot_id=_BOT,
+        trigger="create:on_container",
+        status=ApplyStatus.SUCCEEDED,
+        started_at=datetime.now(),
+        notes=("phase B note",),
     )
 
     class _Applies:
@@ -494,8 +556,12 @@ def test_the_api_payload_carries_the_notes() -> None:
     from agentclaw.community.core.apply_engine.outcomes import ApplyReport
 
     report = ApplyReport(
-        apply_id="a", bot_id=_BOT, trigger="put", status=ApplyStatus.SUCCEEDED,
-        started_at=datetime.now(), notes=("redeliver failed",),
+        apply_id="a",
+        bot_id=_BOT,
+        trigger="put",
+        status=ApplyStatus.SUCCEEDED,
+        started_at=datetime.now(),
+        notes=("redeliver failed",),
     )
     assert apply_payload(report).notes == ["redeliver failed"]
 
@@ -535,16 +601,21 @@ def _phase_report(apply_id, trigger, *, sources=(), categories=()):
     )
 
 
-@pytest.mark.parametrize("kind,reference", [
-    ("manifest", None),
-    ("manifest", "sha256-json-v1:" + "a" * 64),
-    ("genome", "promotion-1"),
-])
+@pytest.mark.parametrize(
+    "kind,reference",
+    [
+        ("manifest", None),
+        ("manifest", "sha256-json-v1:" + "a" * 64),
+        ("genome", "promotion-1"),
+    ],
+)
 def test_phase_carry_preserves_current_state_in_the_api_report(kind, reference):
     from dataclasses import replace
 
     from agentclaw.community.core.apply_engine.compiler import StateRef
-    from agentclaw.community.adapters.http.openapi_v1.bots.config_manifest_support import apply_payload
+    from agentclaw.community.adapters.http.openapi_v1.bots.config_manifest_support import (
+        apply_payload,
+    )
 
     earlier = _phase_report("a", "create:pre_container")
     current = replace(
@@ -554,7 +625,8 @@ def test_phase_carry_preserves_current_state_in_the_api_report(kind, reference):
     merged = _folded(earlier, current)
     assert merged.state == current.state
     assert apply_payload(merged).state.model_dump() == {
-        "kind": kind, "reference": reference,
+        "kind": kind,
+        "reference": reference,
     }
 
 
@@ -599,10 +671,12 @@ def test_two_resolutions_of_one_moving_ref_stay_two_rows() -> None:
     )
 
     url = "https://git.corp/manifest-testing.git"
-    before = SourceResolution(name="content", url=url, ref="main",
-                              mode="non_strict", resolved_sha="7" * 40)
-    after = SourceResolution(name="content", url=url, ref="main",
-                             mode="non_strict", resolved_sha="9" * 40)
+    before = SourceResolution(
+        name="content", url=url, ref="main", mode="non_strict", resolved_sha="7" * 40
+    )
+    after = SourceResolution(
+        name="content", url=url, ref="main", mode="non_strict", resolved_sha="9" * 40
+    )
     merged = _folded(
         _phase_report("a", "create:pre_container", sources=[before]),
         _phase_report("b", "create:on_container", sources=[after]),
@@ -641,26 +715,52 @@ def test_the_folded_category_order_is_untouched() -> None:
 
 @pytest.mark.parametrize("trigger", [triggers.PUT, triggers.EXPLICIT])
 def test_platform_apply_reports_permission_after_artifact_and_passport_confirm(trigger):
-    from agentclaw.community.core.ports.manifest_delivery import ManifestDeliveryReceipt, ManifestDeliveryStatus
+    from agentclaw.community.core.ports.manifest_delivery import (
+        ManifestDeliveryReceipt,
+        ManifestDeliveryStatus,
+    )
 
     class Redelivery:
         async def deliver_with_receipt(self, ctx):
-            return ManifestDeliveryReceipt(status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=frozenset({"github"}))
+            return ManifestDeliveryReceipt(
+                status=ManifestDeliveryStatus.CONFIRMED,
+                delivered_mcp_codes=frozenset({"github"}),
+            )
+
     async def passport(ctx):
-        return RuntimeProjectionResult(status=RuntimeProjectionStatus.CONVERGED,
-            passport_updated=True, passport_mcp_codes=frozenset({"github"}))
+        return RuntimeProjectionResult(
+            status=RuntimeProjectionStatus.CONVERGED,
+            passport_updated=True,
+            passport_mcp_codes=frozenset({"github"}),
+        )
+
     checks = []
+
     def check(user, code, timeout):
         checks.append((user, code))
         return False
-    service, _, activation = _world(bot=_TECLAW_BOT, mode=TeclawDeliveryMode.PLATFORM,
-                                    redeliver=Redelivery(), passport=passport,
-                                    server_permission_check=check)
+
+    service, _, activation = _world(
+        bot=_TECLAW_BOT,
+        mode=TeclawDeliveryMode.PLATFORM,
+        redeliver=Redelivery(),
+        passport=passport,
+        server_permission_check=check,
+    )
     for _ in range(2):
-        accepted = service.start_apply(entity_id=_ENTITY, bot_id=_BOT, bot=_TECLAW_BOT,
-            owner_id=_ENTITY, actor_id=_ENTITY, state=MANIFEST_STATE, trigger=trigger,
-            permission_subject=_ENTITY)
-        report = service.get_apply(entity_id=_ENTITY, bot_id=_BOT, apply_id=accepted.apply_id)
+        accepted = service.start_apply(
+            entity_id=_ENTITY,
+            bot_id=_BOT,
+            bot=_TECLAW_BOT,
+            owner_id=_ENTITY,
+            actor_id=_ENTITY,
+            state=MANIFEST_STATE,
+            trigger=trigger,
+            permission_subject=_ENTITY,
+        )
+        report = service.get_apply(
+            entity_id=_ENTITY, bot_id=_BOT, apply_id=accepted.apply_id
+        )
         assert report.status is ApplyStatus.SUCCEEDED
         assert len(report.notes) == 1 and "github" in report.notes[0]
     assert activation.installed == {"github"}

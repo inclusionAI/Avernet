@@ -16,6 +16,7 @@ credential, ask a registry whether an MCP server exists, or look at a device.
 Those need either the network or a bot record, and this must be callable during
 bot creation (W13) when neither is available.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -52,7 +53,10 @@ from agentclaw.community.core.bot_config_manifest.schema.limits import (
     MAX_ENTRIES_PER_CATEGORY,
     MAX_SCRIPT_BYTES,
 )
-from agentclaw.community.core.bot_config_manifest.schema.skill_sets import CAPABILITY_KEYS, validate_capabilities
+from agentclaw.community.core.bot_config_manifest.schema.skill_sets import (
+    CAPABILITY_KEYS,
+    validate_capabilities,
+)
 from agentclaw.community.core.bot_config_manifest.schema.violations import (
     ManifestValidationError,
 )
@@ -116,9 +120,7 @@ class ValidationResult:
     parsed: dict[str, Any]
 
 
-def validate_document(
-    document: str, capabilities: Capabilities
-) -> ValidationResult:
+def validate_document(document: str, capabilities: Capabilities) -> ValidationResult:
     """Validate a manifest document. Raises on anything short of acceptable.
 
     Args:
@@ -256,11 +258,19 @@ def _validate_sources(ctx: Context, sources: Any) -> None:
     if sources is None:
         return
     if not isinstance(sources, dict):
-        ctx.add("sources", "invalid_sources", "'sources' must be a mapping of name to source")
+        ctx.add(
+            "sources",
+            "invalid_sources",
+            "'sources' must be a mapping of name to source",
+        )
         return
     for name, source in sources.items():
         if not isinstance(name, str) or not name:
-            ctx.add("sources", "invalid_source_name", "a source name must be a non-empty string")
+            ctx.add(
+                "sources",
+                "invalid_source_name",
+                "a source name must be a non-empty string",
+            )
             continue
         ctx.source_names.add(name)
         if isinstance(source, dict):
@@ -374,7 +384,9 @@ def _validate_bot_config(ctx: Context, location: str, value: Any) -> None:
                 + ", ".join(sorted(BOT_CONFIG_KIND_VALIDATORS)),
             )
             continue
-        _validate_bot_config_kind_list(ctx, kind_location, kind, kind_value, entry_validator)
+        _validate_bot_config_kind_list(
+            ctx, kind_location, kind, kind_value, entry_validator
+        )
 
 
 def _validate_bot_config_kind_list(
@@ -441,7 +453,11 @@ def _validate_category_list(
         _check_duplicates(
             ctx,
             location,
-            [str(entry.get("server_code")) for _, entry in entries if entry.get("server_code")],
+            [
+                str(entry.get("server_code"))
+                for _, entry in entries
+                if entry.get("server_code")
+            ],
             code="duplicate_server_code",
             what="MCP server_code",
         )
@@ -451,7 +467,11 @@ def _validate_category_list(
     elif category is Category.SKILLS:
         names = [validate_skill_entry(ctx, at, entry) for at, entry in entries]
         _check_duplicates(
-            ctx, location, [n for n in names if n], code="duplicate_name", what="skill name"
+            ctx,
+            location,
+            [n for n in names if n],
+            code="duplicate_name",
+            what="skill name",
         )
     elif category is Category.IDENTITY:
         for at, entry in entries:
@@ -476,7 +496,9 @@ def _validate_category_list(
         )
 
 
-def _check_entry_placeholders(ctx: Context, location: str, entry: dict[str, Any]) -> None:
+def _check_entry_placeholders(
+    ctx: Context, location: str, entry: dict[str, Any]
+) -> None:
     """Scan an entry's strings for unknown ``${...}`` names.
 
     ``content`` is skipped: it is literal text destined for a file, and a
@@ -533,14 +555,16 @@ def _validate_script(ctx: Context, script: Any) -> None:
     the platform injects its variables as environment variables (schema §4), and
     ``${HOME}`` in a caller's script is theirs, not a typo in ours.
     """
-    if script is None:
+    if script is None or script == []:
         return
     if not isinstance(script, dict):
         ctx.add("script", "invalid_script", "'script' must be a mapping with a 'body'")
         return
     for key in script:
         if key != "body":
-            ctx.add(f"script.{key}", "unknown_field", f"unknown field '{key}' under script")
+            ctx.add(
+                f"script.{key}", "unknown_field", f"unknown field '{key}' under script"
+            )
     body = script.get("body")
     if not isinstance(body, str):
         ctx.add("script.body", "invalid_script", "'script.body' must be a string")
@@ -555,7 +579,9 @@ def _validate_script(ctx: Context, script: Any) -> None:
     try:
         size = len(body.encode("utf-8"))
     except UnicodeEncodeError:
-        ctx.add("script.body", "invalid_script", "'script.body' is not encodable as UTF-8")
+        ctx.add(
+            "script.body", "invalid_script", "'script.body' is not encodable as UTF-8"
+        )
         return
     if size > MAX_SCRIPT_BYTES:
         ctx.add(
