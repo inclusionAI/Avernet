@@ -50,14 +50,14 @@ export interface BotRuntimeDomain extends BotRuntime {
 }
 
 export interface BotRestartTracking {
-  /** Coding 重启 journal 的 operation_id；仅前端追踪使用，不来自库存接口。 */
   operationId: string;
   startedAt: number;
-  deadlineAt: number;
-  /** 库存已读到过渡态（PENDING 等）后置位；此后再读到 ACTIVE 视为重启完成。 */
-  sawProgress?: boolean;
-  /** 超时后经详情接口确认仍在执行时的延长次数；当前最多延长一次。 */
-  extensions?: number;
+  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'UNKNOWN';
+  /** Only the latest matching status response supplies a displayed phase. */
+  phase?: string;
+  phaseStartedAt?: number;
+  message?: string;
+  warning?: string;
 }
 
 export interface BotDomain {
