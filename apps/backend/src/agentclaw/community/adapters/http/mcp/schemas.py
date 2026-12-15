@@ -75,6 +75,7 @@ class MCPSyncResult(BaseModel):
     synced: bool
     reason: Optional[str] = None
     error: Optional[str] = None
+    conflict_context: dict[str, Any] | None = None
 
 
 class MCPUnifiedConfigData(BaseModel):

@@ -14,6 +14,8 @@ activation routes.
 
 from __future__ import annotations
 
+from agentclaw.community.core.skill_center.errors import SkillSetConflictContext, ConflictingSkillSet
+
 from typing import Any
 
 from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
@@ -233,14 +235,24 @@ class ApplyClaimCommands:
             f"APPLY_SET_SUPPLIED: {kind} {identity!r} is supplied by one of the bot's skill sets"
         )
 
-    def _require_apply_direct_cli_claims(self, direct_clis, ordinary_claims, sets):
+    def _require_apply_direct_cli_claims(self, direct_clis, ordinary_claims, sets, bot_id, facts):
         if direct_clis is None:
             return
         conflicts = direct_clis & {code for _, code in ordinary_claims}
         if conflicts:
             self._refuse_set_supplied("CLI", min(conflicts))
-        if direct_clis & {code for target in sets for code in target.cli_codes}:
-            raise SkillSetControlPlaneConflictError("RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET")
+        conflicts = direct_clis & {code for target in sets for code in target.cli_codes}
+        if conflicts:
+            code = min(conflicts)
+            current_ids = {item.name: item.id for item in facts}
+            raise SkillSetControlPlaneConflictError(
+                "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET",
+                conflict_context=SkillSetConflictContext(
+                    bot_id, "cli", code, code, code,
+                    tuple(ConflictingSkillSet(current_ids.get(target.name), target.name)
+                          for target in sets if code in target.cli_codes),
+                ),
+            )
 
     def claim_apply_mcp(
         self,

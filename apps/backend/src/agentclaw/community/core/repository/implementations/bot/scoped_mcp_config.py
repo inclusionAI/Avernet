@@ -10,7 +10,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from agentclaw.community.core.models.mcp import UserMCPConfig
-from agentclaw.community.core.models.skill import Skill
+from agentclaw.community.core.models.skill import Skill, SkillSet
+from agentclaw.community.core.models.mcp import SkillSetMCPServer
+from agentclaw.community.core.skill_center.bot_engine_scope import bot_default_engine_types
+from agentclaw.community.core.repository.implementations.skill_center.default_skillset_projection import global_default_scope
 from agentclaw.community.core.repository.implementations.bot.template import find_template
 from agentclaw.community.core.repository.implementations.skill_center.skill_mcp_dependencies import (
     skill_projection_mcp_dependency_codes,
@@ -51,6 +54,25 @@ def _supplies_mcp(session: Session, bot: BotModel, server_code: str) -> bool:
     scope = dict(bot_id=bot_id, owner_id=entity_id, env=env)
     if server_code in mcp_installations.installed_codes(session, **scope, locked=True):
         return True
+    # Shared Default rows must never be locked by a per-Bot config write.
+    for engine in bot_default_engine_types(bot.to_dict()):
+        defaults = session.query(SkillSet).filter(
+            SkillSet.env == env, SkillSet.avernet_tenant == bot.avernet_tenant,
+            global_default_scope((engine,)),
+        ).order_by(SkillSet.id).all()
+        if not defaults:
+            continue
+        exclusions = default_exclusions.lock_mcp_exclusions(
+            session, bot_id=bot_id, owner_id=entity_id, server_code=server_code,
+        )
+        if session.query(SkillSetMCPServer.id).filter(
+            SkillSetMCPServer.env == env,
+            SkillSetMCPServer.avernet_tenant == bot.avernet_tenant,
+            SkillSetMCPServer.skill_set_id.in_([row.id for row in defaults if row.id not in exclusions]),
+            SkillSetMCPServer.server_code == server_code,
+        ).first() is not None:
+            return True
+        break
     template = find_template(session, bot_id, lock=True)
     ext_info = {"template_config": template.to_dict().get("ext")} if template else None
     if server_code in platform_default_mcp_codes(bot.to_dict(), ext_info=ext_info):
@@ -186,8 +208,8 @@ class ScopedMCPConfigRepository(ScopedMCPConfigRepositoryProtocol):
 
             if not select_consumers:
                 return {}
-            # The caller materialized legacy supply during preflight. Re-read
-            # Installation under the Bot lock before selecting current consumers.
+            # Re-read installed and unmaterialized Default MCP supply in this
+            # transaction; preflight reads intentionally never materialize it.
             return {
                 str(bot.bot_id): str(bot.entity_id)
                 for bot in bots if _supplies_mcp(session, bot, server_code)

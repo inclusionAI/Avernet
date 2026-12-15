@@ -83,6 +83,8 @@ from agentclaw.community.core.models.skill_installation_source import SkillInsta
 
 from agentclaw.community.core.skill_center.errors import (
     SkillSetControlPlaneConflictError,
+    SkillSetConflictContext,
+    ConflictingSkillSet,
     SkillSetControlPlaneLockUnavailableError,
     SkillSetControlPlaneNotFoundError,
 )
@@ -449,6 +451,10 @@ class CapabilityDesiredStateRepository(
             require_can_join_set(
                 is_directly_active=skill.id in old.installations and not active_set_claim,
                 is_in_another_set=bool(conflicting_sets),
+                conflict_context=SkillSetConflictContext(
+                    bot_id, "skill", str(skill.id), skill.skill_uuid, skill.name,
+                    tuple(ConflictingSkillSet(int(item.id), item.name) for item in conflicting_sets),
+                ),
             )
             self._require_unique_runtime_names(
                 session,

@@ -1,5 +1,7 @@
 """Market CLI facts and mutations inside the named Set Apply transaction."""
 
+from agentclaw.community.core.skill_center.errors import SkillSetConflictContext, ConflictingSkillSet
+
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.core.skill_center.cli_models import (
     DefaultSkillSetCliExclusion,
@@ -54,7 +56,7 @@ def default_cli_supply(scope, exclusions):
 
 
 def validate_cli_targets(
-    sets, facts, claims, direct, target_direct, before_default, after_default
+    sets, facts, claims, direct, target_direct, before_default, after_default, *, bot_id
 ):
     current_ids = {item.name: item.id for item in facts if not item.is_default}
     members = set()
@@ -71,12 +73,27 @@ def validate_cli_targets(
                     claimed == code and set_id != current_ids.get(target.name)
                     for set_id, claimed in claims
                 ),
+                conflict_context=SkillSetConflictContext(
+                    bot_id, "cli", code, code, code,
+                    tuple(ConflictingSkillSet(item.id, item.name) for item in facts
+                          if (item.id, code) in claims and item.id != current_ids.get(target.name))
+                    + tuple(ConflictingSkillSet(current_ids.get(item.name), item.name)
+                            for item in sets[:sets.index(target)] if code in item.cli_codes),
+                ),
             )
             members.add(code)
     if (after_default - before_default) & (
         members | target_direct | {code for _, code in claims}
     ):
-        raise SkillSetControlPlaneConflictError("RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET")
+        code = min((after_default - before_default) & (members | target_direct | {code for _, code in claims}))
+        raise SkillSetControlPlaneConflictError(
+            "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET",
+            conflict_context=SkillSetConflictContext(
+                bot_id, "cli", code, code, code,
+                tuple(ConflictingSkillSet(item.id, item.name) for item in facts if (item.id, code) in claims)
+                + tuple(ConflictingSkillSet(current_ids.get(item.name), item.name) for item in sets if code in item.cli_codes),
+            ),
+        )
     if after_default & target_direct:
         raise SkillSetControlPlaneConflictError("RESOURCE_MANAGED_BY_PLATFORM_POLICY")
 

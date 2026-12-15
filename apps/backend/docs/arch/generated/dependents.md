@@ -373,6 +373,7 @@ _No dependents in the boundary-significant set._
 - `agentclaw.community.core.bot_overview`
 - `agentclaw.community.core.bot_public`
 - `agentclaw.community.core.desktop_bot`
+- `agentclaw.community.core.devices`
 - `agentclaw.community.core.expert_market`
 - `agentclaw.community.core.harness`
 - `agentclaw.community.core.mcp`

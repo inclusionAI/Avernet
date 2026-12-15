@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
+
 import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -729,8 +731,14 @@ class MCPSyncService(MCPSyncServiceProtocol):
                         "synced": sync_success,
                         "error": None if sync_success else "设备同步返回失败",
                     }
+                except SkillSetControlPlaneConflictError as exc:
+                    logger.warning("[MCPSyncService] projection conflict bot_id=%s code=%s", bot_id, exc.detail)
+                    item = {"bot_id": bot_id, "synced": False, "reason": exc.detail}
+                    if exc.conflict_context is not None:
+                        item["conflict_context"] = exc.conflict_context.to_dict()
+                    return item
                 except Exception as e:
-                    logger.error("[MCPSyncService] 同步到 bot=%s 异常: %s", bot_id, e)
+                    logger.error("[MCPSyncService] 同步到 bot=%s 异常: %s", bot_id, type(e).__name__)
                     return {"bot_id": bot_id, "synced": False, "error": str(e)}
 
         sync_results = list(await asyncio.gather(*(_sync_one(bot_id) for bot_id in bot_ids)))
