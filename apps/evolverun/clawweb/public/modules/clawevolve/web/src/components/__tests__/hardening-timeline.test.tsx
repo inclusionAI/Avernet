@@ -21,7 +21,7 @@ function task(value: Record<string, unknown> = {}) {
     steps: [core], ...value } as unknown as EvolveTask
 }
 function timeline(value: EvolveTask) {
-  return <HardeningTimeline task={value} canOperate onUpdated={async () => {}} renderResult={() => null} controls={null} />
+  return <HardeningTimeline task={value} canOperate onUpdated={async () => {}} renderResult={() => null} controls={null} versionStatus={<span>稳定版本</span>} />
 }
 
 it('keeps answers across polls, separates confirmation from feedback and shows the frozen target', () => {
@@ -34,9 +34,19 @@ it('keeps answers across polls, separates confirmation from feedback and shows t
   expect(screen.getByText('已填写 1/2')).toBeTruthy()
   expect(hardeningView(waiting, false).states[2]).toBe('待确认')
   const resumed = { ...form, status: 'answered' }
+  expect(hardeningView(task({ interactions: [resumed] }), true).index).toBe(3)
   const running = task({ interactions: [resumed], steps: [{ ...core, hardeningProgress: { attempt: 1, diagnosis: 'checked' } }] })
   expect(hardeningView(running, true).states).toEqual(['已完成', '已完成', '已完成', '执行中', '未开始'])
   expect(hardeningView(task({ interactions: [{ ...form, question: { kind: 'loop_feedback' } }] }), true).states[3]).toBe('待你确认')
+})
+
+it('stays in execution when feedback starts a new round without a fresh progress signal', () => {
+  const next = { ...core, stepId: 'next', stageLoop: { round: 2, rootStepId: 'core', previousStepId: 'core' } }
+  render(timeline(task({ steps: [{ ...core, status: 'succeeded' }, next] })))
+  expect(screen.getByText('正在根据反馈继续加固。')).toBeTruthy()
+  expect(screen.queryByText(/等待加固运行时/)).toBeNull()
+  fireEvent.click(screen.getByText('查看任务版本状态'))
+  expect(screen.getByText('稳定版本').closest('details')?.open).toBe(true)
 })
 
 it('handles preparation, older runners, skipped questions, retry and terminal failures', () => {
