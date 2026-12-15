@@ -37,13 +37,16 @@ export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExe
   const recheck = rawExecution?.effectRecheck;
   const hasSession = !task.request.ticket || !!task.request.session_key;
   const { ticketDigest: _digest, effectRecheck: _recheck, ...execution } = task.status === "canceled" && !recheck ? executions.end(rawExecution!) : rawExecution!;
+  // Control authentication also accepts ended workers so they can see the exit signal.
+  const includeDiagnosis = assessmentHint && task.status === "running" && task.phase === "assess" && !recheck
+    && (execution.state === "dispatching" || execution.state === "running");
   const latestMessage = [...business.timeline].reverse().find(event => event.kind === "operation"
     && typeof (event.payload.result as Record<string, unknown> | undefined)?.initial_message === "boolean");
   const timeline = business.timeline.filter(event => event.payload.channel !== "group_webhook").slice(-60);
   // Keep the latest send fact available even after many observation reads, within the existing bound.
   if (latestMessage && !timeline.includes(latestMessage)) timeline.splice(0, 1, latestMessage);
   const engine = task.runtimeTarget?.target.activeEngine ?? { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw";
-  return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey, task: { ...business, request: bootstrapRequest(business.request, assessmentHint && task.phase === "assess" && !recheck), execution,
+  return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey, task: { ...business, request: bootstrapRequest(business.request, includeDiagnosis), execution,
       ...(recheck ? { status: "running", phase: recheck.phase, observationDeadlineAt: null, requiresFreshObservation: false,
         ownerRequest: undefined, cronWait: undefined } : {}),
       ...(task.phase === "assess" ? { reviewCoverage: reviewCoverage(task) } : {}),

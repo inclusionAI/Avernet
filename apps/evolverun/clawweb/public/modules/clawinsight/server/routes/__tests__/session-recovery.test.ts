@@ -112,3 +112,44 @@ it("limits failed bootstrap authentication before verification without charging 
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+it("bounds rejected bootstrap reads across execution IDs while established clients still authenticate on closeout", async () => {
+  const exec = `exec-${randomUUID()}`;
+  const ticket = issueAgentExecutionTicket().ticket;
+  const headers = { Authorization: `Bearer ${ticket}` };
+  const agent = {
+    verify: vi.fn(async (taskId: string, executionId: string, value: string) => {
+      if (taskId === "current" && executionId === exec && value === ticket) return {};
+      throw new SessionRecoveryError(401, "recovery_execution_conflict", "invalid");
+    }),
+    bootstrap: vi.fn().mockResolvedValue({ task: { phase: "assess" } }),
+  };
+  const app = express().use(createSessionRecoveryRouter({ service: {} as never, agent: agent as never }));
+  const server = app.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const root = `http://127.0.0.1:${(server.address() as { port: number }).port}/internal/monitoring/session-recoveries`;
+    const read = async (id: string, auth = headers, task = "current") => {
+      const response = await fetch(`${root}/${task}/executions/${id}/bootstrap`, { headers: auth });
+      await response.text();
+      return response.status;
+    };
+    expect(await read(exec)).toBe(200);
+    const invalid = { Authorization: `Bearer ${issueAgentExecutionTicket().ticket}` };
+    for (let i = 0; i < 600; i++) expect(await read(`exec-${randomUUID()}`, invalid)).toBe(401);
+    expect(await read(`exec-${randomUUID()}`, invalid)).toBe(429);
+    expect(await read(exec, invalid)).toBe(429);
+    expect(await read(exec, headers, "different")).toBe(429);
+    expect(agent.verify).toHaveBeenCalledTimes(601);
+    agent.bootstrap.mockResolvedValue({ task: { execution: { state: "ended" } } });
+    expect(await read(exec)).toBe(200);
+    expect(agent.verify).toHaveBeenCalledTimes(602);
+    agent.verify.mockRejectedValue(new SessionRecoveryError(401, "recovery_execution_conflict", "revoked"));
+    expect(await read(exec)).toBe(401);
+    expect(await read(exec)).toBe(429);
+    expect(agent.bootstrap).toHaveBeenCalledTimes(2);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

@@ -162,6 +162,22 @@ it("provides cumulative read ranges and gaps without rereading the Bot or changi
   expect(raw).not.toContain("sessionReadCoverage");
 });
 
+it("keeps exit control readable without a diagnosis when assessment has ended", async () => {
+  const ack = await service.create(request, actor);
+  await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
+  const task = (await tasks.find(ack.task_id))!;
+  const ticket = JSON.parse(vi.mocked(ais.execute).mock.calls[0][1]["${clawevolve_params}"]).input.credentials.executionTicket;
+  const read = async () => agent.bootstrap(await agent.verify(task.taskId, task.execution!.executionId, ticket, true, true), true);
+  expect((await read()).task.request).toHaveProperty("diagnosis", request.diagnosis);
+  await agent.release(task);
+  const ended = await read();
+  expect(ended.task).toMatchObject({ phase: "assess", status: "running", execution: { state: "ended" } });
+  expect(JSON.stringify(ended)).not.toContain(request.diagnosis);
+  for (const status of ["canceled", "waiting_owner", "waiting_effect", "completed", "failed"] as const) {
+    expect((await agent.bootstrap({ ...task, status }, true)).task.request).not.toHaveProperty("diagnosis");
+  }
+});
+
 it("compacts only bootstrap index excerpts, preserving audit, evidence references and persistence", async () => {
   const ack = await service.create(request, actor);
   await vi.waitFor(async () => expect((await tasks.find(ack.task_id))?.execution?.jobId).toBe("job-1"));
