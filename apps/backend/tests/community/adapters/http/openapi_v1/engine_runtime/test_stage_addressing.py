@@ -251,6 +251,12 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("get", "/openapi/v1/bots/{bot_id}/lifecycle/approval"),
     ("put", "/openapi/v1/bots/{bot_id}/lifecycle/approval"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/advance"),
+    # Manual-mode batch approval acts on the same (owner, bot_id) publication
+    # record as advance, before any runtime stage is selected.
+    (
+        "post",
+        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve",
+    ),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/restart"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/offline"),
