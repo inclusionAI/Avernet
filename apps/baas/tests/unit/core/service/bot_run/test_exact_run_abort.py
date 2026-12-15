@@ -240,3 +240,66 @@ async def test_aborted_stream_stops_and_nonstream_raises():
     result = [chunk async for chunk in AsyncChatClient._drain_stream_queue(chunks, 1)]
     assert [chunk.type for chunk in result] == ["aborted"]
     assert chunks.qsize() == 1
+
+
+@pytest.mark.parametrize("mode", ["send", "inject", "stream"])
+async def test_default_dispatcher_skips_engine_when_conditional_running_transition_fails(
+    repo, mode
+):
+    run_id = f"aborted-{mode}"
+    repo.insert_run(
+        run_id=run_id,
+        bot_id="bot",
+        api_key_prefix="dummy",
+        message_long="hello",
+        metadata={"session_id": "shared"},
+    )
+    repo.begin_abort(run_id, reason="aborted by peer replica")
+    assert repo.get_by_run_id(run_id).status == "ABORTED"
+
+    async def _fail_stream(**_kwargs):
+        raise AssertionError("send_message_stream must not run after ABORTED")
+        yield  # pragma: no cover
+
+    bot_service = MagicMock(
+        send_message=AsyncMock(),
+        inject_message=AsyncMock(),
+        send_message_stream=MagicMock(side_effect=_fail_stream),
+    )
+    dispatcher = TaskMessageDispatcher(repo)
+
+    if mode == "send":
+        await dispatcher._execute_send_message(
+            bot_service=bot_service,
+            run_id=run_id,
+            session_id="shared",
+            message="hello",
+            binding_info=MagicMock(),
+            timeout=30,
+        )
+        bot_service.send_message.assert_not_awaited()
+    elif mode == "inject":
+        await dispatcher._execute_inject_message(
+            bot_service=bot_service,
+            run_id=run_id,
+            session_id="shared",
+            message="hello",
+            binding_info=MagicMock(),
+        )
+        bot_service.inject_message.assert_not_awaited()
+    else:
+        chunks = [
+            chunk
+            async for chunk in dispatcher.dispatch_send_stream(
+                bot_service=bot_service,
+                run_id=run_id,
+                session_id="shared",
+                message="hello",
+                binding_info=MagicMock(),
+                timeout=30,
+            )
+        ]
+        assert chunks == []
+        bot_service.send_message_stream.assert_not_called()
+
+    assert repo.get_by_run_id(run_id).status == "ABORTED"

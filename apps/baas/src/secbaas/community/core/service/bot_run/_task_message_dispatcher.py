@@ -89,10 +89,6 @@ class TaskMessageDispatcher:
                 logger.warning("abort poll failed run_id=%s", run_id, exc_info=True)
             await asyncio.sleep(1)
 
-    def _is_aborted(self, run_id: str) -> bool:
-        run = self._run_repository.get_by_run_id(run_id)
-        return run is not None and run.status == "ABORTED"
-
     @property
     def order(self) -> int:
         return 0
@@ -169,7 +165,8 @@ class TaskMessageDispatcher:
         """
 
         async def _stream_with_status() -> AsyncIterator[StreamChunk]:
-            self._run_repository.update_status(run_id, "RUNNING")
+            if not self._run_repository.update_status(run_id, "RUNNING"):
+                return
             tracker = StreamRunOutcomeTracker()
             try:
                 async for chunk in bot_service.send_message_stream(
@@ -264,10 +261,9 @@ class TaskMessageDispatcher:
         try:
 
             async def _do_send() -> None:
-                if self._is_aborted(run_id):
+                # 1. 原子更新状态为 RUNNING（若已中止或终态则跳过执行）
+                if not self._run_repository.update_status(run_id, "RUNNING"):
                     return
-                # 1. 更新状态为 RUNNING
-                self._run_repository.update_status(run_id, "RUNNING")
 
                 # 2. 发送消息
                 response = await bot_service.send_message(
@@ -334,10 +330,9 @@ class TaskMessageDispatcher:
         try:
 
             async def _do_inject() -> None:
-                if self._is_aborted(run_id):
+                # 1. 原子更新状态为 RUNNING（若已中止或终态则跳过执行）
+                if not self._run_repository.update_status(run_id, "RUNNING"):
                     return
-                # 1. 更新状态为 RUNNING
-                self._run_repository.update_status(run_id, "RUNNING")
 
                 # 2. 注入消息（不触发推理，无返回值）
                 await bot_service.inject_message(
