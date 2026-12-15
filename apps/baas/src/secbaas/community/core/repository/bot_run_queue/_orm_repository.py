@@ -131,7 +131,7 @@ class OrmBotRunQueueRepository(OrmConnectionMixin, BotRunQueueRepository):
 
         ``max_running`` 为 None 时不限并发；否则认领前统计该 bot 的 RUNNING
         （在途）数，达到上限即返回 None —— 由此实现跨进程的全局并发上限
-        （各 Worker 进程查同一张队列表，计数天然全局一致）。
+        （调用方须持 Bot 分布式锁，串行执行计数与认领；单行条件更新不足以防超额）。
 
         同 session 串行不在此处保证 —— 由上层 DistributedLockService 的
         session 维度锁负责（见 core/service 层）。

@@ -48,6 +48,46 @@ class TaskMessageDispatcher:
         self._run_repository = run_repository
         self._task_pool = task_pool
         self._callback_factories = post_run_callback_factories or {}
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    def cancel_run(self, run_id: str) -> None:
+        run = self._run_repository.get_by_run_id(run_id)
+        if (
+            run is not None
+            and run.status == "ABORTED"
+            and not (run.result_extra or {}).get("abort_dispatched")
+        ):
+            return
+        task = self._tasks.get(run_id)
+        if task is not None and not task.done():
+            task.cancel()
+
+    def _track_task(self, run_id: str, task: asyncio.Task[None]) -> None:
+        self._tasks[run_id] = task
+        watcher = asyncio.create_task(self._watch_abort(run_id, task))
+
+        def cleanup(done: asyncio.Task[None]) -> None:
+            if self._tasks.get(run_id) is done:
+                self._tasks.pop(run_id, None)
+            watcher.cancel()
+
+        task.add_done_callback(cleanup)
+
+    async def _watch_abort(self, run_id: str, task: asyncio.Task[None]) -> None:
+        # DB state is the cross-instance signal for the non-queue dispatcher.
+        while not task.done():
+            try:
+                run = self._run_repository.get_by_run_id(run_id)
+                if (
+                    run is not None
+                    and run.status == "ABORTED"
+                    and (run.result_extra or {}).get("abort_dispatched")
+                ):
+                    task.cancel()
+                    return
+            except Exception:
+                logger.warning("abort poll failed run_id=%s", run_id, exc_info=True)
+            await asyncio.sleep(1)
 
     @property
     def order(self) -> int:
@@ -90,6 +130,7 @@ class TaskMessageDispatcher:
                 session_pending=session_pending,
             )
         )
+        self._track_task(run_id, task)
         task.add_done_callback(
             self._make_post_run_callback(callback, run_id)
             if callback is not None
@@ -124,7 +165,8 @@ class TaskMessageDispatcher:
         """
 
         async def _stream_with_status() -> AsyncIterator[StreamChunk]:
-            self._run_repository.update_status(run_id, "RUNNING")
+            if not self._run_repository.mark_running(run_id):
+                return
             tracker = StreamRunOutcomeTracker()
             try:
                 async for chunk in bot_service.send_message_stream(
@@ -181,6 +223,7 @@ class TaskMessageDispatcher:
                 session_pending=session_pending,
             )
         )
+        self._track_task(run_id, task)
         task.add_done_callback(self._handle_task_exception)
 
     # ── 私有方法 ──────────────────────────────────────────────────────────
@@ -218,8 +261,9 @@ class TaskMessageDispatcher:
         try:
 
             async def _do_send() -> None:
-                # 1. 更新状态为 RUNNING
-                self._run_repository.update_status(run_id, "RUNNING")
+                # 1. 原子更新状态为 RUNNING（若已中止或终态则跳过执行）
+                if not self._run_repository.mark_running(run_id):
+                    return
 
                 # 2. 发送消息
                 response = await bot_service.send_message(
@@ -286,8 +330,9 @@ class TaskMessageDispatcher:
         try:
 
             async def _do_inject() -> None:
-                # 1. 更新状态为 RUNNING
-                self._run_repository.update_status(run_id, "RUNNING")
+                # 1. 原子更新状态为 RUNNING（若已中止或终态则跳过执行）
+                if not self._run_repository.mark_running(run_id):
+                    return
 
                 # 2. 注入消息（不触发推理，无返回值）
                 await bot_service.inject_message(
@@ -348,6 +393,8 @@ class TaskMessageDispatcher:
 
         由 asyncio.Task.add_done_callback 调用，捕获并记录未处理异常。
         """
+        if task.cancelled():
+            return
         try:
             task.result()
         except Exception as e:

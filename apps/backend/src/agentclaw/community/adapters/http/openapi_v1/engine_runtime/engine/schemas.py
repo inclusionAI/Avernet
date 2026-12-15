@@ -87,6 +87,16 @@ class EngineInfo(BaseModel):
     active: bool = Field(description="Whether this is the bot's active engine.")
 
 
+class EngineRestartRequest(BaseModel):
+    """Explicit opt-in to interrupt connections when restarting the engine."""
+
+    force: bool = Field(
+        default=False,
+        description="Interrupt existing connections to restart. Defaults to false; "
+        "a non-forced restart may return 409 while connections exist.",
+    )
+
+
 class EngineRestartResult(BaseModel):
     """Outcome of restarting the bot's engine process.
 
@@ -143,6 +153,7 @@ __all__ = [
     "EngineCapabilities",
     "EngineDefaultConfig",
     "EngineInfo",
+    "EngineRestartRequest",
     "EngineRestartResult",
     "EngineStatus",
 ]

@@ -94,6 +94,20 @@ class TestOnChat:
         assert state.chat_complete.is_set() is True
 
     @pytest.mark.asyncio
+    async def test_on_chat_aborted_settles_and_emits_terminal(self, mock_bot_ws):
+        client = make_chat_client(uri="ws://host/ws")
+        state = _setup_session_state(client)
+        state.stream_queue = asyncio.Queue()
+        client._on_chat({"sessionKey": _TEST_SESSION_KEY, "state": "aborted"})
+        await asyncio.sleep(0)
+        assert state.state == "aborted"
+        assert state.chat_complete.is_set()
+        chunk = state.stream_queue.get_nowait()
+        assert chunk.type == "aborted"
+        client._on_chat({"sessionKey": _TEST_SESSION_KEY, "state": "final"})
+        assert state.state == "aborted"
+
+    @pytest.mark.asyncio
     async def test_on_chat_unknown_state(self, mock_bot_ws):
 
         client = make_chat_client(uri="ws://host/ws")

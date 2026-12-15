@@ -107,7 +107,11 @@ class OpenClawChatPort(Protocol):
     ) -> dict[str, Any]:
         """Cancel an in-flight chat run via the OpenClaw gateway.
 
-        Returns the raw `{success, error, payload}` dict from the gateway.
+        A confirmed cancellation must close its transcript turn with an assistant
+        cancellation entry before returning success, so native orphan-user recovery
+        cannot requeue the cancelled instruction. A no-op abort writes no entry.
+        Returns the `{success, error, payload}` dict from the gateway; transcript
+        closure failures return a failure dict as well.
         On connection/RPC exceptions returns a synthetic failure dict so the
         adapter always receives a uniform dict rather than an exception.
 

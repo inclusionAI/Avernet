@@ -176,6 +176,7 @@ async def test_abort_runs_by_session_engine_notifier_best_effort(repo, queue):
     claimed = queue.claim_pending_by_bot("bot-1", "worker-1", candidates=5)
     assert claimed is not None and claimed.run_id == run_id
 
+    repo.update_status(run_id, "RUNNING")
     notified = asyncio.Event()
 
     async def notifier(session_id: str, rid: str | None) -> None:
@@ -199,6 +200,8 @@ async def test_abort_runs_by_session_engine_notifier_error_swallowed(repo, queue
     run_id = _insert_with_session(repo, queue, "bot-1", "sess-abort")
     claimed = queue.claim_pending_by_bot("bot-1", "worker-1", candidates=5)
     assert claimed is not None and claimed.run_id == run_id
+
+    repo.update_status(run_id, "RUNNING")
 
     async def notifier(session_id: str, rid: str | None) -> None:
         raise RuntimeError("engine notify boom")

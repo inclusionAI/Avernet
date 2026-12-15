@@ -58,11 +58,13 @@ def runtime_key(simulator_baas, resource_registry):
         path = f"{KEYS}/{prefix}"
 
         def revoke():
-            # BaaS retains the administrative record after revocation.
-            assert (
-                call("PATCH", path + "/status", json={"action": "revoke"})["status"]
-                == "REVOKED"
-            )
+            # Revoke is a state transition: repeating it on REVOKED returns 400.
+            # Keep the final readback even when business steps already revoked it.
+            if call("GET", path)["status"] != "REVOKED":
+                assert (
+                    call("PATCH", path + "/status", json={"action": "revoke"})["status"]
+                    == "REVOKED"
+                )
             assert call("GET", path)["status"] == "REVOKED"
 
         resource_registry.register("API key", prefix, revoke)

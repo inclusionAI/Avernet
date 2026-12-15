@@ -808,10 +808,10 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         config=bot_request_worker_config,
         engine_abort_notifier=engine_abort_notifier,
     )
-
     bot_run_abort_service = providers.Singleton(
         DefaultBotRunAbortService,
         abort_surface=bot_request_worker,
+        cancel_local_run=task_message_dispatcher.provided.cancel_run,
     )
 
     # BCN 下行服务依赖 bot_request_worker 作为 chat.abort 的取消接入面

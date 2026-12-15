@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import struct
 from contextlib import contextmanager
 from uuid import uuid4
 
@@ -86,6 +87,40 @@ def message_runtime(backend, bot_path, registry, recorder):
         return result
 
     yield send, call, headers, bot_id
+
+
+def marker_elf(marker):
+    """Minimal Linux x86-64 executable: write marker to stdout, then exit(0).
+
+    Uses only Linux syscalls, with no compiler, libc or network dependency.
+    """
+    payload = (marker + "\n").encode("ascii")
+    entry = 0x400000 + 64 + 56
+    # mov eax,1; mov edi,1; lea rsi,[rip+16]; mov edx,len; syscall;
+    # mov eax,60; xor edi,edi; syscall
+    code = bytes.fromhex("b801000000bf01000000488d3510000000ba")
+    code += struct.pack("<I", len(payload))
+    code += bytes.fromhex("0f05b83c00000031ff0f05")
+    size = 120 + len(code) + len(payload)
+    header = struct.pack(
+        "<16sHHIQQQIHHHHHH",
+        b"\x7fELF\x02\x01\x01" + bytes(9),
+        2,
+        62,
+        1,
+        entry,
+        64,
+        0,
+        0,
+        64,
+        56,
+        1,
+        0,
+        0,
+        0,
+    )
+    segment = struct.pack("<IIQQQQQQ", 1, 5, 0, 0x400000, 0x400000, size, size, 4096)
+    return header + segment + code + payload
 
 
 def unique_marker():

@@ -35,6 +35,7 @@ def mock_run_repo():
     repo = MagicMock()
     repo.insert_run = MagicMock()
     repo.update_status = MagicMock()
+    repo.mark_running = MagicMock(return_value=True)
     repo.update_result = MagicMock()
     repo.update_error = MagicMock()
     repo.get_by_run_id = MagicMock(return_value=None)
@@ -100,7 +101,7 @@ class TestTaskMessageDispatcherSend:
         )
         await asyncio.sleep(0)
 
-        mock_run_repo.update_status.assert_called_once_with("run-001", "RUNNING")
+        mock_run_repo.mark_running.assert_called_once_with("run-001")
 
     @pytest.mark.asyncio
     async def test_dispatch_send_updates_result_on_success(
