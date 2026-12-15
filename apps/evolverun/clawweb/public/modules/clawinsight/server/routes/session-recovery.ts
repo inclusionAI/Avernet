@@ -100,6 +100,12 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
       res.set("Cache-Control", "no-store").json({ toolCallId: call.callId, status: call.status, request: call.request, result: call.result });
     } catch (error) { next(error); }
   });
+  const reconcileStoppedWrite = supplied?.reconcileStoppedWrite;
+  if (reconcileStoppedWrite) router.post("/monitoring/session-recoveries/:taskId/reconcile-write", json({ limit: "8kb" }), async (req, res, next) => {
+    try {
+      res.set("Cache-Control", "no-store").json(await reconcileStoppedWrite(String(req.params.taskId), await actor(req), req.body));
+    } catch (error) { next(error); }
+  });
   router.post("/monitoring/session-recoveries/:taskId/decision", json({ limit: "64kb", inflate: false }), async (req, res, next) => {
     try {
       if (typeof req.body?.plan_digest !== "string" || typeof req.body?.approved !== "boolean") {

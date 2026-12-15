@@ -47,7 +47,7 @@ export class SessionRecoveryTaskRepository implements RecoveryTaskStore {
     return this.admission.create(value, async tx => {
       await new EvolveRepository(tx).createTaskWithStep({
         task: { taskId: value.taskId, taskType: "session_recovery", userId: value.request.target.entity_id,
-          botId: value.request.target.bot_id, taskName: "会话自愈", remark: recoveryEventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
+          botId: value.request.target.bot_id, taskName: value.request.ticket ? "Repair V2" : "会话自愈", remark: recoveryEventRemark(value.request.event_id), createdBy: "session-recovery-service", configJson: this.config(value, details) },
         step: { stepId, stepType: "session_recovery_assess", stepNo: 1, command: "session_recovery" },
       });
       await tx.exec("UPDATE ce_steps SET output_json = ?, status = 'running' WHERE step_id = ?", [JSON.stringify(report), stepId]);
