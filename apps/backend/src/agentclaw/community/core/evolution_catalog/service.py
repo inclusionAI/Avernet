@@ -94,6 +94,12 @@ class EvolutionCatalogService(EvolutionCatalogServiceProtocol):
             record = self.releases.lookup(env, tenant, kind, plugin_id, version)
             if record is None:
                 raise ReleaseNotFound
-            return PinnedRelease(ref, record["runtime"]["image"])
+            runtime = record["runtime"]
+            return PinnedRelease(
+                ref,
+                runtime["image"],
+                bundle_uri=runtime.get("bundle_uri"),
+                bundle_sha256=runtime.get("bundle_sha256"),
+            )
 
         return PluginSelection(pin("strategy", strategy), pin("evaluator", evaluator))

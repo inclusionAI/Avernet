@@ -175,6 +175,8 @@ provides:
   - EvolutionBindingRepository
   - EvolutionReleaseRepositoryProtocol
   - EvolutionReleaseRepository
+  - SqlEvolutionTaskIndexRepository
+  - SqlEvolutionBaselineRepository
   - TemplateBotRepositoryProtocol
   - TemplateBotRepository
   - RecycleRepository

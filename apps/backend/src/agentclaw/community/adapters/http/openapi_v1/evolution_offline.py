@@ -173,7 +173,7 @@ async def dispatch(request, bot, operator, caller, config, provider):
             elif suffix.endswith("/candidates"):
                 data = {"candidates": [p["candidate"]] if "candidate" in p else []}
             elif suffix.endswith("/strategy-output"):
-                data = {"output": None}
+                data = {"output": p.get("strategy_output")}
             else:
                 data = {"run": view(row)}
     except RunConflict:

@@ -11,12 +11,27 @@ ReleaseKind = Literal["strategy", "evaluator"]
 class PinnedRelease:
     ref: str
     image: str
+    bundle_uri: str | None = None
+    bundle_sha256: str | None = None
+
+    def to_pin_dict(self) -> dict[str, str]:
+        out = {"ref": self.ref, "image": self.image}
+        if self.bundle_uri is not None and self.bundle_sha256 is not None:
+            out["bundle_uri"] = self.bundle_uri
+            out["bundle_sha256"] = self.bundle_sha256
+        return out
 
 
 @dataclass(frozen=True)
 class PluginSelection:
     strategy: PinnedRelease
     evaluator: PinnedRelease
+
+    def to_pin_dict(self) -> dict[str, dict[str, str]]:
+        return {
+            "strategy": self.strategy.to_pin_dict(),
+            "evaluator": self.evaluator.to_pin_dict(),
+        }
 
 
 class ReleaseNotFound(Exception):
