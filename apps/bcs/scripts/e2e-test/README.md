@@ -15,6 +15,18 @@ The aggregate-only phase uses the resulting Worker profiles without rerunning
 the story. See the [Worker companion guide](../../crates/bootstrap/bcs/tests/worker_runtime/README.md)
 for the standalone command and test boundaries.
 
+## Plugin chat routing
+
+The [chat gateway story](a2a_chat_gateway_story.py) uses a private, temporary
+SQLite database to represent an existing Plugin Bot with a Card and no
+webhook binding. Public registration only accepts Gateway mode with a Card.
+The story changes the fixture's connection mode, binding and Card locally.
+A live Bot WebSocket and loopback HTTPS peer verify the
+selected transport before and after allowlist changes. The story also checks
+queued delivery, missing Cards, unmatched interfaces and invalid affiliation.
+Run `python3 scripts/e2e-test/a2a_bcs_interfaces_story.py --binary target/debug/bcs-caller-e2e`
+from the BCS workspace on Linux after building the caller companion.
+
 ## Deleted group recipients
 
 The default `stories` inventory runs

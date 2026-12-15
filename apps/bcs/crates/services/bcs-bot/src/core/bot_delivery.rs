@@ -1,8 +1,9 @@
 use super::*;
 use bcs_a2a_binding_api::delivery::DEDUP_EXTENSION;
 use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
+use bcs_service_api::core::registry::ConnectorA2aPolicy;
 use bcs_service_api::types::{
-    a2a::{A2aBinding, A2aExtensionDeclaration, A2aInterface, A2aUpdateMode, ChatRoute, ConnectorA2aPolicy, ConnectorAuthMode},
+    a2a::{A2aBinding, A2aExtensionDeclaration, A2aInterface, A2aUpdateMode, ChatRoute, ConnectorAuthMode},
     a2a_auth::{A2aAuthentication, CHAT_GATEWAY, PROVIDER_BEARER, select_authentication},
 };
 
@@ -446,17 +447,39 @@ impl BotCore {
 
         active.into_iter().collect()
     }
-    fn select_a2a_route(&self, card:&serde_json::Value, connector:Option<&ConnectorA2aPolicy>)->ServiceResult<A2aInterface> {
-        use bcs_service_api::types::a2a_bot::{select_a2a_interface,A2aBinding};
-        let projected = bcs_a2a_binding_api::registry().project(card).map_err(|_|ServiceError::InvalidOperation {
-            message:"A2A custom interface is unavailable".into(),request_id:None})?;
-        select_a2a_interface(&projected,|binding,url|match binding {
-            A2aBinding::Custom=>bcs_a2a_binding_api::registry().fingerprint(url).is_ok(),
-            A2aBinding::HttpJson|A2aBinding::JsonRpc=>bcs_service_api::types::a2a_bot::http_interface_address_allowed(url)
-                && connector.is_none_or(|policy| policy.allows_http(url))
+    fn select_a2a_route(&self, card: &serde_json::Value, connector: Option<&ConnectorA2aPolicy>) -> ServiceResult<A2aInterface> {
+        use bcs_service_api::types::a2a_bot::{http_interface_address_allowed, select_a2a_interface};
+        let unavailable = || ServiceError::InvalidOperation {
+            message: "A2A Card has no interface allowed by current deployment policy".into(), request_id: None,
+        };
+        let project = |card: &serde_json::Value| {
+            bcs_a2a_binding_api::registry().project(card).map_err(|_| ServiceError::InvalidOperation {
+                message: "A2A custom interface is unavailable".into(), request_id: None,
+            })
+        };
+        let allowed = |binding, url: &str| match binding {
+            A2aBinding::Custom => bcs_a2a_binding_api::registry().fingerprint(url).is_ok(),
+            A2aBinding::HttpJson | A2aBinding::JsonRpc => http_interface_address_allowed(url)
                 && self.a2a_url_guard.validate_configured_http_url(url).is_ok(),
-            A2aBinding::Grpc=>false,
-        }).map_err(|_|ServiceError::InvalidOperation {message:"A2A Card has no interface allowed by current deployment policy".into(),request_id:None})
+            A2aBinding::Grpc => false,
+        };
+        let Some(policy) = connector else {
+            return select_a2a_interface(&project(card)?, allowed).map_err(|_| unavailable());
+        };
+        let entries = card["supportedInterfaces"].as_array().ok_or_else(unavailable)?;
+        let mut candidates = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let projected = project(&serde_json::json!({
+                "capabilities": {"streaming": card["capabilities"]["streaming"] == true},
+                "supportedInterfaces": [entry],
+            }))?;
+            if let Ok(interface) = select_a2a_interface(&projected, allowed) {
+                candidates.push((entry["url"].as_str().filter(|url| !url.is_empty()), interface));
+            }
+        }
+        let urls = candidates.iter().map(|(url, interface)| url.unwrap_or(&interface.url)).collect::<Vec<_>>();
+        let index = (policy.select_interface)(&urls).ok_or_else(unavailable)?;
+        candidates.into_iter().nth(index).map(|(_, interface)| interface).ok_or_else(unavailable)
     }
     async fn a2a_availability(&self, ids: &[String]) -> ServiceResult<HashMap<String, bcs_service_api::types::a2a_bot::A2aBotAvailability>> {
         let mut result = HashMap::new();

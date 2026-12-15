@@ -448,7 +448,7 @@ impl BotRegistryCoreService for BotCore {
     }
 
     async fn resolve_connector_target(
-        &self, bot_id: &str, policy: &bcs_service_api::types::a2a::ConnectorA2aPolicy,
+        &self, bot_id: &str, policy: &bcs_service_api::core::registry::ConnectorA2aPolicy,
     ) -> ServiceResult<BotDeliveryTarget> {
         self.resolve_delivery_target_impl(bot_id, delivery::Request::Connector(policy)).await
     }

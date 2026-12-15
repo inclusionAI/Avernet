@@ -10,8 +10,9 @@ async fn plugin_chat_gateway_keeps_websocket_and_revalidates_frozen_owner() {
     use bcs_bot_store::provider::MemoryBotProviderStore;
     use bcs_service_api::{
         BotCapabilities, bot_provider::{BotConnectionMode, BotProviderRecord},
+        core::registry::ConnectorA2aPolicy,
         port::repo::bot_provider::BotProviderRepoPort,
-        types::{a2a::{ChatRoute, FrozenGateway}, a2a_auth::CHAT_GATEWAY},
+        types::{a2a::{A2aUpdateMode, ChatRoute, ConnectorAuthMode, FrozenGateway}, a2a_auth::CHAT_GATEWAY},
     };
     let fixture = fixture().await;
     let id = "plugin-bot";
@@ -28,8 +29,11 @@ async fn plugin_chat_gateway_keeps_websocket_and_revalidates_frozen_owner() {
     let url = "https://gateway.example.org/a2a/agents/plugin-bot";
     let route = ChatRoute::Gateway { url: url.into() };
     assert!(matches!(registry.resolve_chat_target(id, &route, "").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
+    let business = "https://agent.example.org/rpc";
     let card = json!({"capabilities":{"streaming":true},"supportedInterfaces":[
-        {"url":url,"protocolBinding":"JSONRPC","protocolVersion":"1.0"}
+        {"url":url,"protocolBinding":"JSONRPC","protocolVersion":"1.0"},
+        {"url":"file:///invalid","protocolBinding":"JSONRPC","protocolVersion":"1.0"},
+        {"url":business,"protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":"tenant-a"}
     ]});
     db.execute(DbStatement::with_params(
         "INSERT INTO bcs_bots (bot_uuid, env, name, provider_id, provider_bot_ref, connection_mode, agent_card, agent_card_revision) VALUES (?, 'test', 'Plugin', ?, 'ref', 'plugin', ?, 3)",
@@ -45,6 +49,20 @@ async fn plugin_chat_gateway_keeps_websocket_and_revalidates_frozen_owner() {
     assert!(bearer.expose_secret().is_empty());
     assert_eq!(interface.url, url);
     assert_eq!(card_revision, 3);
+    let mut policy = ConnectorA2aPolicy {
+        auth_mode: ConnectorAuthMode::AgentCard,
+        select_interface: Arc::new(move |urls| {
+            assert_eq!(urls, [url, business]);
+            Some(1)
+        }),
+    };
+    assert!(matches!(registry.resolve_connector_target(id, &policy).await.unwrap(),
+        BotDeliveryTarget::A2a { interface, .. } if interface.url == business
+            && interface.tenant.as_deref() == Some("tenant-a") && interface.update_mode == A2aUpdateMode::Stream));
+    policy.select_interface = Arc::new(|_| None);
+    assert!(registry.resolve_connector_target(id, &policy).await.is_err());
+    policy.select_interface = Arc::new(|_| Some(2));
+    assert!(registry.resolve_connector_target(id, &policy).await.is_err());
     let frozen = ChatRoute::FrozenGateway(FrozenGateway { interface, card_revision, extensions: vec![] });
     assert!(matches!(registry.resolve_chat_target(id, &ChatRoute::Legacy, "").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
     assert!(matches!(registry.resolve_delivery_target(id).await.unwrap(), BotDeliveryTarget::WebSocket { .. }));

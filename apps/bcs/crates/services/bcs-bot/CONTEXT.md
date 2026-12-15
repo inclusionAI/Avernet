@@ -15,9 +15,12 @@
   A disabled binding rejects delivery. The Card's Bot, Provider and reference
   must agree with the resolved identity. Frozen routes recheck current ownership.
   This lookup confers no webhook or management privileges.
-- The [Connector policy](../../contracts/bcs-domain/src/a2a.rs) excludes the
-  configured Gateway origin and local listener during HTTP interface selection.
-  `agent_card` evaluates Card security requirements. `provider_downlink`
+- For Connector lookups, BotCore passes eligible URLs in Card order to the
+  [host selector](../../service-api/bcs-service-api/src/core/registry.rs).
+  It keeps the validated binding, tenant and streaming mode for the returned
+  index. A missing or out-of-range index stops resolution. Ordinary lookups
+  still select the first eligible interface.
+- `agent_card` evaluates Card security requirements. `provider_downlink`
   requires an enabled, nonblank `downlink_bcs_to_provider` credential even
   for an anonymous Card. Missing business interfaces and authentication
   failures stop resolution.

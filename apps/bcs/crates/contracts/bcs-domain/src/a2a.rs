@@ -17,37 +17,6 @@ pub enum ConnectorAuthMode {
     ProviderDownlink,
 }
 
-#[derive(Clone, Debug)]
-pub struct ConnectorA2aPolicy {
-    pub auth_mode: ConnectorAuthMode,
-    pub gateway_url: url::Url,
-    pub gateway_listen: std::net::SocketAddr,
-}
-
-impl ConnectorA2aPolicy {
-    pub fn allows_http(&self, raw: &str) -> bool {
-        let Ok(target) = url::Url::parse(raw) else { return false; };
-        let Some(host) = target.host_str() else { return false; };
-        let host = host.trim_end_matches('.');
-        let listener_port = target.port_or_known_default() == Some(self.gateway_listen.port());
-        if self.gateway_url.host_str().is_some_and(|own| own.trim_end_matches('.') == host)
-            && (listener_port || target.port() == self.gateway_url.port()
-                || target.port_or_known_default() == self.gateway_url.port_or_known_default())
-        {
-            return false;
-        }
-        if !listener_port {
-            return true;
-        }
-        let ip = match target.host() {
-            Some(url::Host::Ipv4(ip)) => std::net::IpAddr::V4(ip),
-            Some(url::Host::Ipv6(ip)) => std::net::IpAddr::V6(ip).to_canonical(),
-            _ => return host != "localhost",
-        };
-        !ip.is_loopback() && !ip.is_unspecified() && ip != self.gateway_listen.ip().to_canonical()
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatRoute {
     Legacy,

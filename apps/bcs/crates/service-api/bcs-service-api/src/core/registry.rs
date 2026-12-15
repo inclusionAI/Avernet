@@ -5,6 +5,13 @@ use crate::types::bot_authority::{AuthorityMutation, BotOwnershipView};
 use crate::types::bot_profile::{AvatarChange, BotAvatarMap, ExistingProfileUpdate, ProfileWrite};
 use bcs_domain::Group;
 
+pub type AgentCardSelector = dyn Fn(&[&str]) -> Option<usize> + Send + Sync;
+
+pub struct ConnectorA2aPolicy {
+    pub auth_mode: bcs_domain::a2a::ConnectorAuthMode,
+    pub select_interface: std::sync::Arc<AgentCardSelector>,
+}
+
 pub use bcs_domain::registry::deserialize_skills;
 pub use bcs_domain::{
     AgentCredentials, BindingChannel, BindingChannels, BotCapabilities, BotConnectParams,
@@ -354,7 +361,7 @@ pub trait BotRegistryCoreService: Send + Sync {
     }
 
     async fn resolve_connector_target(
-        &self, _bot_id: &str, _policy: &bcs_domain::a2a::ConnectorA2aPolicy,
+        &self, _bot_id: &str, _policy: &ConnectorA2aPolicy,
     ) -> ServiceResult<BotDeliveryTarget> {
         Err(ServiceError::InternalError("connector A2A routing unavailable".into()))
     }
