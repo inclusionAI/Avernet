@@ -55,8 +55,8 @@ class OrmDistributedLockRepository(OrmConnectionMixin, DistributedLockRepository
         lock_name: str,
         expire_time: datetime,
     ) -> int:
-        log.info("update_expire_time: lock_name=%s", lock_name)
         """Update lock expire time (for renewal)."""
+        log.info("update_expire_time: lock_name=%s", lock_name)
         from sqlalchemy import func
 
         result = (
@@ -81,11 +81,6 @@ class OrmDistributedLockRepository(OrmConnectionMixin, DistributedLockRepository
         *,
         expected_holder: str | None = None,
     ) -> bool:
-        log.info(
-            "delete_lock: lock_name=%s expected_holder=%s",
-            lock_name,
-            expected_holder,
-        )
         """Delete a lock record, optionally guarded by the owning holder.
 
         With ``expected_holder`` the DELETE only matches rows whose
@@ -95,6 +90,11 @@ class OrmDistributedLockRepository(OrmConnectionMixin, DistributedLockRepository
         instead of deleting the new holder's row. ``expected_holder=None``
         keeps the holder-blind semantics used by admin ``force_unlock``.
         """
+        log.info(
+            "delete_lock: lock_name=%s expected_holder=%s",
+            lock_name,
+            expected_holder,
+        )
         conditions = [DistributedLockModel.lock_name == lock_name]
         if expected_holder is not None:
             conditions.append(DistributedLockModel.lock_holder == expected_holder)

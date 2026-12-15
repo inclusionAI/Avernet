@@ -291,9 +291,7 @@ class TestReleaseLock:
 
         assert result is True
         # R2（本修复）：释放按 expected_holder 守卫，只删除本持有者名下的行。
-        repository.delete_lock.assert_called_once_with(
-            "mylock", expected_holder="h1"
-        )
+        repository.delete_lock.assert_called_once_with("mylock", expected_holder="h1")
 
     def test_release_reentrant_decrements(self, lock_service, repository):
         import datetime
@@ -332,9 +330,7 @@ class TestReleaseLock:
 
         assert result is True
         assert "mylock" not in lock_service._lock_contexts
-        repository.delete_lock.assert_called_once_with(
-            "mylock", expected_holder="h1"
-        )
+        repository.delete_lock.assert_called_once_with("mylock", expected_holder="h1")
 
     def test_release_lock_delete_lock_returns_false(self, lock_service, repository):
         import datetime
@@ -492,9 +488,7 @@ class TestReleaseLockWaitContention:
         assert repository.delete_lock.call_count == (
             lock_service.RELEASE_LOCK_WAIT_RETRY_ATTEMPTS
         )
-        assert any("release deferred" in r.message for r in caplog.records), (
-            caplog.text
-        )
+        assert any("release deferred" in r.message for r in caplog.records), caplog.text
         assert not [r for r in caplog.records if r.levelname == "ERROR"]
 
     def test_release_non_timeout_db_error_keeps_error_semantics(
@@ -514,9 +508,52 @@ class TestReleaseLockWaitContention:
         assert result is False
         assert "mylock" in lock_service._lock_contexts
         assert repository.delete_lock.call_count == 1
-        assert [
-            r for r in caplog.records if r.levelname == "ERROR"
-        ], "non-1205 DB errors must stay error-level"
+        assert [r for r in caplog.records if r.levelname == "ERROR"], (
+            "non-1205 DB errors must stay error-level"
+        )
+
+    def test_release_retry_backoff_outside_local_lock(self, lock_service, repository):
+        """R5（QR P2 修复）：释放路径的守卫删除与 1205 退避重试移出
+        ``_local_lock`` 临界区 —— 重试回退期间，同进程其它锁操作不被一次
+        释放竞争阻塞（此前退避 sleep 与每次 delete_lock 的行锁等待都在
+        临界区内，最坏阻塞约 3×DB 锁等待超时）。"""
+        import threading
+
+        lock_service.RELEASE_LOCK_WAIT_RETRY_BACKOFF_SECONDS = 0.5
+        self._ctx_in_context(lock_service)
+
+        first_delete_dispatched = threading.Event()
+
+        def _delete_raise_1205(*args, **kwargs):
+            first_delete_dispatched.set()
+            raise _make_lock_wait_timeout()
+
+        repository.delete_lock.side_effect = _delete_raise_1205
+
+        results = []
+        release_thread = threading.Thread(
+            target=lambda: results.append(
+                lock_service.release_lock("mylock", lock_holder="h1")
+            )
+        )
+        release_thread.start()
+
+        try:
+            # 第一次 delete_lock 已发出：此后的退避/重试窗口内，
+            # _local_lock 必须立即可得（不存在长临界区持锁）。
+            assert first_delete_dispatched.wait(timeout=5.0)
+            assert lock_service._local_lock.acquire(timeout=0.1), (
+                "1205 retry backoff must not hold the _local_lock critical section"
+            )
+        finally:
+            lock_service._local_lock.release()
+            release_thread.join(timeout=10.0)
+
+        assert not release_thread.is_alive()
+        assert results == [False]
+        assert repository.delete_lock.call_count == (
+            lock_service.RELEASE_LOCK_WAIT_RETRY_ATTEMPTS
+        )
 
 
 # ── try_lock context manager tests ───────────────────────────────

@@ -252,3 +252,61 @@ class TestDistributedLockSqliteOrmEquivalence:
         record = repo.get_by_lock_name(lock_name)
         assert record is not None
         assert record.lock_holder in holders
+
+    def test_delete_lock_1205_classified_as_conflict_not_error(self):
+        """R4（QR P2 / codex inline 4931972424 修复）：真实 ORM 路径上的
+        release 1205 在 ORM 装饰器层记为 WARNING(CONFLICT)，不打 ERROR。
+
+        此前 ``_is_expected_distributed_lock_conflict`` 只豁免
+        ``try_acquire_lock`` 的 IntegrityError，``delete_lock`` 的 1205 仍会
+        经 ``with_orm_session`` 打 ``orm,delete_lock,FAILED`` ERROR ——
+        服务层的重试让 1205 最多出现 3 条 ERROR，反而比修复前更多，"锁
+        竞争不放大为告警"只在服务层成立。本用例经真实装饰仓储 + DBAPI
+        边界注入 OceanBase 1205，断言 ORM 层同样降级。
+        """
+        import logging
+
+        from sqlalchemy import event
+        from sqlalchemy.exc import OperationalError
+
+        repo = get_container().repository.distributed_lock_repository()
+        engine = repo._database._plugin._sync_engine
+        lock_name = f"lwt_{_generate_uuid()[:12]}"
+        holder = _generate_uuid()
+        trigger = {"fired": False}
+
+        def _raise_1205(conn, cursor, statement, parameters, context, executemany):
+            if statement.lstrip().upper().startswith("DELETE"):
+                trigger["fired"] = True
+                raise OperationalError(
+                    statement,
+                    parameters,
+                    Exception(
+                        "(1205, 'Lock wait timeout exceeded; "
+                        "try restarting transaction')"
+                    ),
+                )
+
+        orm_logger = logging.getLogger("orm")
+        captured: list[logging.LogRecord] = []
+
+        class _Capture(logging.Handler):
+            def emit(self, record):
+                captured.append(record)
+
+        probe = _Capture(level=logging.WARNING)
+        orm_logger.addHandler(probe)
+        event.listen(engine, "before_cursor_execute", _raise_1205)
+        try:
+            with pytest.raises(OperationalError):
+                repo.delete_lock(lock_name, expected_holder=holder)
+        finally:
+            event.remove(engine, "before_cursor_execute", _raise_1205)
+            orm_logger.removeHandler(probe)
+
+        assert trigger["fired"], "fault injection must hit the real DELETE path"
+        messages = [record.getMessage() for record in captured]
+        assert any("CONFLICT" in m for m in messages), messages
+        assert not any("FAILED" in m for m in messages), (
+            "release-path 1205 must not be ERROR-logged by the ORM decorator"
+        )
