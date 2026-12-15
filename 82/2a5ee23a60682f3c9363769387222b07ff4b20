@@ -1,0 +1,25 @@
+apps/backend/tests/e2e/conftest.py
+  s_e7bb78cc724c37::t_d145492aa3c64a 11,18,24-25,27,325
+  s_e7bb78cc724c37::t_4a3490a894577a 326
+apps/backend/tests/e2e/test_collab_golden.py
+  s_e7bb78cc724c37::t_befd94c5fb0a91 3,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "822a5ee23a60682f3c9363769387222b07ff4b20",
+  "prompts": {},
+  "sessions": {
+    "s_e7bb78cc724c37": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27589-5381-71f3-9d6c-4e2c2142a327",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d145492aa3c64a": 1
+  }
+}
