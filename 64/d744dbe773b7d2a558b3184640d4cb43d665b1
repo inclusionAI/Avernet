@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/core/devices/README.md
+  s_75f6c098b60728::t_daec0a70b00b48 24-25
+apps/backend/src/agentclaw/community/core/repository/implementations/devices/device.py
+  s_75f6c098b60728::t_0322ce84871a66 82,103-106,155
+apps/backend/src/agentclaw/community/core/repository/implementations/devices/guarded_restart.py
+  s_75f6c098b60728::t_2704201e8bce18 1-146
+apps/backend/tests/community/repository/bot/test_bot_repository_unified.py
+  s_75f6c098b60728::t_3df3caf11dd8c3 1052-1059
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "64d744dbe773b7d2a558b3184640d4cb43d665b1",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

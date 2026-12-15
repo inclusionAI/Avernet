@@ -1,0 +1,27 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_dc10999cfe38e7::t_88f616c3075794 54-55,172-174
+apps/frontend-nextgen/src/hooks/useBotPublicationMenu.ts
+  s_dc10999cfe38e7::t_562743fcd262d3 99-102
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_dc10999cfe38e7::t_652a812154c1ff 63-70,72
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_dc10999cfe38e7::t_2c574a69eeec0c 333-335,348,351,360-371
+apps/frontend-nextgen/test/hooks/useBotPublicationMenu.resetToDraft.test.tsx
+  s_dc10999cfe38e7::t_5833e45b1899bc 41-43,48-51,54,95,103-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e77d1fd2bd2587d11cbc532334888f483fae0a56",
+  "prompts": {},
+  "sessions": {
+    "s_dc10999cfe38e7": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cf6f4c01-c265-47fc-8f82-b9772842c8d7",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

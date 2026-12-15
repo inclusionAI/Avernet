@@ -1,0 +1,14 @@
+simulator/scripts/up.sh
+  h_a129abc57ede46 167-169,173-174,176-178,184-197,199-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c3c821644e7fb9cd265cb82def52d3fdbd57d797",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

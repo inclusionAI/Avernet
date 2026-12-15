@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/adapters/http/task/product_rollout_schemas.py
+  h_059e888e5e4e82 67-68,70-71
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 85-89
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_059e888e5e4e82 726
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 18-22
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_059e888e5e4e82 681-684
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_http_and_configuration.py
+  h_059e888e5e4e82 56-58,82-83,114,117-120,122,124-141,143
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_platform_auto.py
+  h_059e888e5e4e82 104-105,110,343
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_runtime.py
+  h_059e888e5e4e82 26-28,42-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c6526dc4f6683fd532ab23de3b7f6e8318b5db1d",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

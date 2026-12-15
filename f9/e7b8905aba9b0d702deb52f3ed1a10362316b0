@@ -1,0 +1,21 @@
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  s_2d99229fb10757::t_54930df71ca871 178
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryListItems.tsx
+  s_2d99229fb10757::t_54930df71ca871 11,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f9e7b8905aba9b0d702deb52f3ed1a10362316b0",
+  "prompts": {},
+  "sessions": {
+    "s_2d99229fb10757": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-b910-7e21-a9a7-8e07449b42c8",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

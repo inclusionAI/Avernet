@@ -1,0 +1,21 @@
+apps/bcsfuse/tests/alipay/test_emergency.py
+  s_9e428ec8192673::t_3b6b6db4b4cb6b 264
+  s_9e428ec8192673::t_3a4f080fc147c5 196-201,206,209-210,241-244,246-253,255
+  s_9e428ec8192673::t_21dd44289a184b 245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "763def6c1e9f809d28f43146fc58c93601650750",
+  "prompts": {},
+  "sessions": {
+    "s_9e428ec8192673": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1673c-d8f0-7222-9db7-0c957c6d5e32",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

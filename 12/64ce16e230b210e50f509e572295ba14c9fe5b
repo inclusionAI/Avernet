@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/task/todos/progress_summary.py
+  h_7d0b9a8bece088 81-82
+apps/backend/tests/community/core/task/todos/test_todo_progress_summary.py
+  h_7d0b9a8bece088 53-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1264ce16e230b210e50f509e572295ba14c9fe5b",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

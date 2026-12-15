@@ -1,0 +1,51 @@
+apps/bcs-internal/docs/sofa-tracer.md
+  s_bed99a4e4b426f::t_819f660f56548f 137-157
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/src/lib.rs
+  s_bed99a4e4b426f::t_d6952174073fec 186
+  s_bed99a4e4b426f::t_f55844b4159702 91-97
+  s_bed99a4e4b426f::t_5e88e1ca90076b 22,27-59,69,90,98,119-128,130-135,137-146,148,172,184,218-220
+  s_bed99a4e4b426f::t_80538acc836def 275-281,287-288,293-298
+  s_bed99a4e4b426f::t_599f474fcb64be 99,221-222
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/test/agentbase_remote_chat/provider.rs
+  s_bed99a4e4b426f::t_d6952174073fec 82
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/test/ucs_render/provider.rs
+  s_bed99a4e4b426f::t_d6952174073fec 82
+apps/bcs-internal/specs/openspec/changes/unify-sofa-rpc-tracing/design.md
+  s_bed99a4e4b426f::t_819f660f56548f 40,76
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/rpc_bridge.rs
+  s_bed99a4e4b426f::t_f28521685c86c5 3,21,24,32-33,59,72,84-116,122-123
+apps/bcs-internal/crates/plugins/bcs-sofa-services/src/test/jinnie_stream/mod.rs
+  s_bed99a4e4b426f::t_d6952174073fec 113-114,123-124
+apps/bcs-internal/crates/external-clients/bcs-sofa-rpc/src/context.rs
+  s_bed99a4e4b426f::t_d6952174073fec 111-122
+apps/bcs-internal/crates/external-clients/bcs-sofa-rpc/src/observability.rs
+  s_bed99a4e4b426f::t_d6952174073fec 44
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/client_versions.rs
+  s_bed99a4e4b426f::t_b2d60429438383 4,27,44-53,55,58-66,69,73-74
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/trace_chain.rs
+  s_bed99a4e4b426f::t_790229e73a3586 4,32,41,43-56,64,69,71,77,79,82,102,106,110,117,125-126,129-130,146-156,240-241,269-270,326-327,338-339,345-346,609-610
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/tests/rpc_wire.rs
+  s_bed99a4e4b426f::t_f28521685c86c5 61,92,237,239
+apps/bcs-internal/crates/plugins/bcs-tracing-sofa/CONTEXT.md
+  s_bed99a4e4b426f::t_819f660f56548f 26-30,33-37
+apps/bcs-internal/specs/openspec/changes/unify-sofa-rpc-tracing/specs/rpc-network-context/spec.md
+  s_bed99a4e4b426f::t_819f660f56548f 33-37
+submodules/avernet
+  s_bed99a4e4b426f::t_c2da813ffdd43a 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3050196f2eedcd931bae8fb115e9c9faeda8b30f",
+  "prompts": {},
+  "sessions": {
+    "s_bed99a4e4b426f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ede8-fb41-7790-a287-34ebacad9b76",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Zimin Zhang <zhangzimin.zzm@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,66 @@
+apps/backend/src/agentclaw/community/di/evolution_dispatch.py
+  s_7aff2db6fe4e83::t_49f41bd0fb7fcd 1-8,10-11,13-20,23-44,46,48-50,54-55,57-67,69-77,79-91,95,99,106-108,110,113-117,119,122-123,125-127,129-138,140,143,145,147-149,153,155-159,161-164,169-170
+  s_7aff2db6fe4e83::t_d24a763002f402 9,12,45,47,51-53,56,68,78,92-94,96-98,100-105,109,111-112,118,120-121,124,128,139,141-142,144,146,151,154,160,165-168
+apps/backend/src/agentclaw/community/di/modules/evolution_catalog_module.py
+  s_7aff2db6fe4e83::t_49f41bd0fb7fcd 25,31
+apps/evolution/deploy/arca/build.linkex.yml
+  s_7aff2db6fe4e83::t_49f41bd0fb7fcd 1,8,33
+docs/specs/2026-12-03-evolution-backend-control/plan.md
+  s_7aff2db6fe4e83::t_dfc585ffd6b8dd 8-10
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution_offline.py
+  s_7aff2db6fe4e83::t_49f41bd0fb7fcd 71
+docs/specs/2026-12-03-evolution-backend-control/preflight.md
+  s_7aff2db6fe4e83::t_dfc585ffd6b8dd 7,18,20,30,37,57,63-64,67
+  s_7aff2db6fe4e83::t_4d1fbdecf7b86b 11
+apps/evolution/src/avernet_evolution/plugins/arca_agent.py
+  s_7aff2db6fe4e83::t_49f41bd0fb7fcd 11,229-231,233-251
+apps/backend/tests/community/contracts/test_evolution_dispatch_lifecycle.py
+  s_7aff2db6fe4e83::t_4d1fbdecf7b86b 19-20,34,58-59
+  s_7aff2db6fe4e83::t_dba0f1a67061a5 1,3-5,7,9,13-18,21-30,32-33,35-57,60-66
+apps/evolution/src/avernet_evolution/plugins/persona_probe.py
+  s_7aff2db6fe4e83::t_4d1fbdecf7b86b 17,84
+docs/adr/0029-backend-control-isolated-evolution-execution.md
+  s_7aff2db6fe4e83::t_dfc585ffd6b8dd 7
+apps/evolution/deploy/arca/README.md
+  s_7aff2db6fe4e83::t_dfc585ffd6b8dd 7-8,10,22,24,48,53-54
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  s_7aff2db6fe4e83::t_49f41bd0fb7fcd 230
+apps/evolution/README.md
+  s_7aff2db6fe4e83::t_dfc585ffd6b8dd 8
+apps/evolution/deploy/arca/prepare.sh
+  s_7aff2db6fe4e83::t_49f41bd0fb7fcd 4,18,21-22
+docs/specs/2026-12-03-evolution-backend-control/spec.md
+  s_7aff2db6fe4e83::t_dfc585ffd6b8dd 10-11,17
+  s_7aff2db6fe4e83::t_4d1fbdecf7b86b 9
+  s_7aff2db6fe4e83::t_cd9f6f4d6c4020 18,24
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_7aff2db6fe4e83::t_dfc585ffd6b8dd 3,19
+apps/evolution/tests/contracts/test_arca_host.py
+  s_7aff2db6fe4e83::t_4d1fbdecf7b86b 156-185
+  s_7aff2db6fe4e83::t_1a6a71ebfb4c25 11,113-130
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_7aff2db6fe4e83::t_2483b4083982b2 11-13,64,267-268,274-275,277,288-290,331-349
+apps/evolution/tests/contracts/test_arca_release_pipeline.py
+  s_7aff2db6fe4e83::t_79934a5c6718d6 45,52,57,65,67,70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44385eb6d89064a7f07303a4b9f00de65385a4b7",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_49f41bd0fb7fcd": 76,
+    "t_4d1fbdecf7b86b": 76,
+    "t_dfc585ffd6b8dd": 76
+  }
+}

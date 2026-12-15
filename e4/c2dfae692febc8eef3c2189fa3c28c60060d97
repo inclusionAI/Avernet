@@ -1,0 +1,50 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/expert_chat_instance.py
+  s_bb98e2f10840b6::t_eaf07e6c8b4c46 235
+apps/backend/src/agentclaw/community/core/task_queue/services/worker.py
+  s_bb98e2f10840b6::t_c98f9a95143c3a 427
+  s_bb98e2f10840b6::t_e7b2ce0e54f691 364,366-367
+  s_bb98e2f10840b6::t_71c3c19ef9b62c 39,47-50,324-327,352-363,365,368-426
+apps/backend/src/agentclaw/community/core/task_queue/services/registry.py
+  s_bb98e2f10840b6::t_52e33b465ac374 64-77
+  s_bb98e2f10840b6::t_4129f4afff466d 21
+apps/backend/src/agentclaw/community/core/task_queue/services/execution.py
+  s_bb98e2f10840b6::t_f288567d4c3cf3 1-50
+apps/backend/tests/community/core/task_queue/test_task_worker.py
+  s_bb98e2f10840b6::t_a417471d603d38 599-643,753,770-771
+  s_bb98e2f10840b6::t_8bf682fa458447 644-661,663,665,667-677,681,684-690,692-694,696,698,700-707,709,712-725,727-747,749,751,755-757,761-768,772-778,780-793
+  s_bb98e2f10840b6::t_e7b2ce0e54f691 662,664,666,678-680,682-683,691,695,697,699,708,710-711,726,748,750,752,754,758-760,769,779,794-858
+apps/backend/tests/community/core/task_queue/test_claim_coordination_regression.py
+  s_bb98e2f10840b6::t_94b5a905397cee 1-191
+  s_bb98e2f10840b6::t_d416cecc761a51 192-207
+apps/backend/specs/caller-queue-scan-rel20261201/001-spec-output.md
+  s_bb98e2f10840b6::t_58adec9e7da34c 1-45
+apps/backend/src/agentclaw/community/core/task_queue/README.md
+  s_bb98e2f10840b6::t_e7b2ce0e54f691 471-507
+apps/backend/src/agentclaw/community/core/repository/protocols/platform.py
+  s_bb98e2f10840b6::t_e7b2ce0e54f691 247-250
+  s_bb98e2f10840b6::t_627f0f3cbd96fd 239-240,251-256
+apps/backend/src/agentclaw/community/core/repository/protocols/chat.py
+  s_bb98e2f10840b6::t_2145338ce866db 232
+apps/backend/src/agentclaw/community/core/repository/implementations/platform/task_queue_claim.py
+  s_bb98e2f10840b6::t_94871facfa2475 1-34
+apps/backend/src/agentclaw/community/core/repository/implementations/platform/task_queue.py
+  s_bb98e2f10840b6::t_79c8ac4338bcab 95-96,924-936
+apps/backend/tests/community/core/task_queue/test_execution_context.py
+  s_bb98e2f10840b6::t_a417471d603d38 1-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e4c2dfae692febc8eef3c2189fa3c28c60060d97",
+  "prompts": {},
+  "sessions": {
+    "s_bb98e2f10840b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a162ee-dd64-7f52-9208-9fd1326f32e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}
