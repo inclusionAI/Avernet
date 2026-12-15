@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { EvolveStep, EvolveTask } from '../api/client'
+import { TaskReferenceMaterialsDetail } from './TaskReferenceMaterials'
 import { CandidateDecision, StepInteractions } from './SkillTaskRuntimePanel'
 
 const titles = ['Skill 信息确认', 'Skill 诊断', '异常问题交互', 'Skill 加固执行', '新版 Skill 验收']
@@ -23,8 +24,8 @@ export function hardeningView(task: EvolveTask, canOperate: boolean) {
   const questions = interactions.filter(item => !('kind' in item.question))
   const waiting = interactions.find(item => item.stepId === current?.stepId && item.status === 'waiting')
   const answered = questions.filter(item => item.stepId === core?.stepId && item.status === 'answered').at(-1)
-  const progress = core?.hardeningProgress
-  const diagnosis = progress?.attempt === (answered?.attempt ?? 0) ? progress?.diagnosis : undefined
+  const progress = core?.hardeningProgress?.attempt === (answered?.attempt ?? 0) ? core.hardeningProgress : undefined
+  const diagnosis = progress?.diagnosis
   const awaiting = task.status === 'waiting_acceptance'
   const complete = task.status === 'completed'
   const failed = task.status === 'failed' || current?.status === 'failed'
@@ -32,7 +33,7 @@ export function hardeningView(task: EvolveTask, canOperate: boolean) {
   const feedback = waiting && 'kind' in waiting.question
   // A resumed form reuses a step. Feedback creates a new step in the same loop.
   const continuing = Boolean(answered) || (core?.stageLoop?.round ?? 1) > 1
-  const executing = continuing || diagnosis || feedback || core?.status === 'succeeded' || current?.stepType === 'skill_finalize'
+  const executing = continuing || progress?.phase === 'executing' || diagnosis || feedback || core?.status === 'succeeded' || current?.stepType === 'skill_finalize'
   const index = awaiting || complete ? 4
     : waiting && !feedback ? 2
     : executing ? 3
@@ -67,16 +68,18 @@ export default function HardeningTimeline({ task, canOperate, onUpdated, renderR
   const form = questions.filter(item => item.stepId === core?.stepId).at(-1)?.question
   const summary = diagnosis || (form && 'description' in form && form.description)
   const bodies = [
-    <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{fields.map(([label, value]) =>
+    <><dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{fields.map(([label, value]) =>
       <div key={String(label)}><dt className="text-xs text-gray-500">{String(label)}</dt>
-        <dd className="mt-1 break-all">{String(value || '—')}</dd></div>)}</dl>,
+        <dd className="mt-1 break-all">{String(value || '—')}</dd></div>)}</dl>
+      {Boolean(task.config.reference_materials) && <TaskReferenceMaterialsDetail key={task.task_id} taskId={task.task_id} />}
+    </>,
     summary ? <p className="whitespace-pre-wrap break-words">{summary}</p>
       : index === 1 && states[1] === '执行中' ? (core?.hardeningProgress ? '正在检查 Skill 内容与执行边界。' : '等待加固运行时上报诊断进度。')
-      : index > 1 ? (questions.length ? '诊断依据见下方交互记录。' : '未单独上报诊断摘要。') : null,
+      : index > 1 ? (questions.length ? '诊断依据见下方交互记录。' : '暂无可展示的诊断摘要。') : null,
     steps.map(step => <StepInteractions key={step.stepId} task={task} stepId={step.stepId}
       section="questions" canOperate={canOperate} onUpdated={onUpdated} />),
     <>
-      {index === 3 && states[3] === '执行中' && current?.stepType === 'hardening' && !diagnosis &&
+      {index === 3 && states[3] === '执行中' && current?.stepType === 'hardening' && !diagnosis && core?.hardeningProgress?.phase !== 'executing' &&
         <p>{(core?.stageLoop?.round ?? 1) > 1 ? '正在根据反馈继续加固。' : '正在处理已提交的回答。'}</p>}
       {current?.stepType === 'skill_finalize' && states[3] === '执行中' && <p>正在生成候选版本。</p>}
       {steps.filter(step => ['hardening', 'stage_extension'].includes(step.stepType)).map(step =>

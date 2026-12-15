@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { EvolveTask } from '../../api/client'
 import HardeningTimeline, { hardeningView } from '../HardeningTimeline'
 
+vi.mock('../TaskReferenceMaterials', () => ({ TaskReferenceMaterialsDetail: ({ taskId }: { taskId: string }) =>
+  <div>材料 {taskId}</div> }))
 vi.mock('../../api/client', () => ({ api: { evolve: { getTaskSkillDiff: vi.fn(async () => ({ files: [] })) } } }))
 beforeEach(() => { vi.stubGlobal('React', React) })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -47,6 +49,15 @@ it('stays in execution when feedback starts a new round without a fresh progress
   expect(screen.queryByText(/等待加固运行时/)).toBeNull()
   fireEvent.click(screen.getByText('查看任务版本状态'))
   expect(screen.getByText('稳定版本').closest('details')?.open).toBe(true)
+})
+
+it('shows reference materials and execution progress without requiring the private summary', () => {
+  const value = task({ config: { targetSkill: {}, reference_materials: { files: [] } },
+    steps: [{ ...core, hardeningProgress: { attempt: 0, phase: 'executing' } }] })
+  render(timeline(value))
+  expect(screen.getByText('材料 task').closest('section')?.textContent).toContain('Skill 信息确认')
+  expect(hardeningView(value, false).index).toBe(3)
+  expect(screen.queryByText('正在处理已提交的回答。')).toBeNull()
 })
 
 it('handles preparation, older runners, skipped questions, retry and terminal failures', () => {
