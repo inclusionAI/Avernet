@@ -84,10 +84,10 @@ def test_a2a_transport_plugin_is_selected_by_stub() -> None:
     assert isinstance(plugin, StubA2aGatewayPlugin)
 
 
-def test_a2a_service_container_materializes() -> None:
+def test_a2a_core_service_providers_materialize() -> None:
     container = _container()
     services = container.services()
 
-    assert isinstance(services.a2a.run_dispatcher(), A2aRunDispatcher)
-    assert isinstance(services.a2a.task_engine(), A2aTaskEngine)
-    assert isinstance(services.a2a.request_executor_router(), RequestExecutorRouter)
+    assert isinstance(services.a2a_run_dispatcher(), A2aRunDispatcher)
+    assert isinstance(services.a2a_task_engine(), A2aTaskEngine)
+    assert isinstance(services.request_executor_router(), RequestExecutorRouter)

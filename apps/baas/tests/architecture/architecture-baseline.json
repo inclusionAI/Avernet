@@ -53,7 +53,7 @@
     "adapters/web/routers/paas_service/paas_facade_router.py": 1117,
     "adapters/web/websocket/local_management_ws.py": 580,
     "bootstrap/_configs.py": 539,
-    "bootstrap/_core_services.py": 873,
+    "bootstrap/_core_services.py": 919,
     "core/repository/arca_ttl/_orm_repository.py": 801,
     "core/repository/bot/_orm_repository.py": 980,
     "core/repository/bot_run_queue/_orm_repository.py": 531,

@@ -132,8 +132,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
         router = build_a2a_router(
             plugin=container.plugins().a2a_gateway_plugin(),
-            run_dispatcher=container.services().a2a.run_dispatcher(),
-            task_engine=container.services().a2a.task_engine(),
+            run_dispatcher=container.services().a2a_run_dispatcher(),
+            task_engine=container.services().a2a_task_engine(),
             public_base_url=base_url,
         )
         app.include_router(router)

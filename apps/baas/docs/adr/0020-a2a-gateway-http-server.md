@@ -44,8 +44,8 @@ and cannot be required by the open-source community package.
   - `GET /a2a/.well-known/agent-card.json`
 - Add the routes directly from `A2AFastAPIApplication.add_routes_to_app` to
   a prefixed `APIRouter`, so SDK-generated docs routes are not registered.
-- Assemble the generic A2A services in `A2aServiceContainer` and route queue
-  work through `RequestExecutorRouter`, preserving the existing `bot_run`,
+- Assemble the generic A2A providers directly in `CoreServiceContainer` and route
+  queue work through `RequestExecutorRouter`, preserving the existing `bot_run`,
   `bot_run_queue`, and `bot_run_queue_chunk` persistence model.
 
 ## Consequences
