@@ -119,6 +119,7 @@ class ServicePublicationOperation(ExtensibleResponse):
         "cancel_staging",
         "offline",
         "retry",
+        "approve_next_batch",
     ] = Field(description="Lifecycle command accepted by the service.")
     accepted: bool = Field(description="Whether the command was accepted.")
     operation_status: Literal["pending", "waiting_approval"] = Field(
@@ -158,6 +159,13 @@ class LifecycleAdvanceRequest(BaseModel):
     stage: Literal["prestable", "staging", "online"] = Field(
         description="Advance draft to prestable or prestable to online. "
         "The legacy value 'staging' is accepted as an alias for 'prestable'."
+    )
+    publish_mode: Literal["auto", "manual"] = Field(
+        default="auto",
+        description="Online publish approval mode. 'auto' (default) keeps the "
+        "BaaS workflow auto-approved end to end; 'manual' pauses each completed "
+        "batch at APPROVING until the caller approves the next batch. Ignored "
+        "for the prestable stage.",
     )
 
 

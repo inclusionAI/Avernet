@@ -397,8 +397,14 @@ export const botEditorService = {
   },
   upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string) =>
     botEditorController.upgradeLifecycle(botId, publicationId, ownerId),
-  advanceLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
-    botEditorController.advanceLifecycle(botId, stage, ownerId),
+  advanceLifecycle: (
+    botId: string,
+    stage: 'prestable' | 'online',
+    ownerId?: string,
+    publishMode?: 'auto' | 'manual',
+  ) => botEditorController.advanceLifecycle(botId, stage, ownerId, publishMode),
+  approveNextBatchLifecycle: (botId: string, publicationId: number, ownerId?: string) =>
+    botEditorController.approveNextBatchLifecycle(botId, publicationId, ownerId),
   restartLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
     botEditorController.restartLifecycle(botId, stage, ownerId),
   cancelStaging: (botId: string, ownerId?: string) => botEditorController.cancelStaging(botId, ownerId),

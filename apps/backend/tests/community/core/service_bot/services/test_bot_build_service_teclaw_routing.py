@@ -657,3 +657,40 @@ def test_retire_superseded_bot_propagates_when_bot_still_live():
 
     with pytest.raises(BaasServiceError, match="503"):
         svc.retire_superseded_bot("BOT-old")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", ["baas", "teclaw"])
+def test_release_forwards_auto_approve_publish(provider):
+    svc, baas = _svc(provider)
+    svc.release(
+        _BOT,
+        user_id="u1",
+        migration_path="/m/1",
+        publish_stage=PublishStage.ONLINE,
+        delivery=DeliveryArtifact(_ARTIFACT),
+        auto_approve_publish=False,
+    )
+    if provider == "teclaw":
+        assert baas.create_teclaw_bot.call_args.kwargs["auto_approve_publish"] is False
+    else:
+        assert baas.create_bot.call_args.kwargs["auto_approve_publish"] is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", ["baas", "teclaw"])
+def test_upgrade_forwards_auto_approve_publish(provider):
+    svc, baas = _svc(provider)
+    svc.upgrade(
+        "BOT-1",
+        _BOT,
+        user_id="u1",
+        migration_path="/m/2",
+        publish_stage=PublishStage.ONLINE,
+        delivery=DeliveryArtifact(_ARTIFACT),
+        auto_approve_publish=False,
+    )
+    if provider == "teclaw":
+        assert baas.update_teclaw_bot.call_args.kwargs["auto_approve_publish"] is False
+    else:
+        assert baas.upgrade_bot.call_args.kwargs["auto_approve_publish"] is False

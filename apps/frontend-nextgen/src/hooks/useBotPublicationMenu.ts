@@ -20,6 +20,7 @@ export const publicationActionLabel: Record<PublicationMenuAction, string> = {
   reset_to_draft: '退回草稿',
 };
 export type PublicationMenuRunResult = 'success' | 'blocked' | 'failed';
+export type PublicationMode = 'auto' | 'manual';
 
 export const publicationStatusLabel: Record<ServicePublication['status'], string> = {
   draft: '草稿',
@@ -90,6 +91,7 @@ export function useBotPublicationMenu(
   const run = async (
     action: PublicationMenuAction,
     item: ServicePublication,
+    options?: { publishMode?: PublicationMode },
   ): Promise<PublicationMenuRunResult> => {
     if (submitting.current) return 'failed';
     submitting.current = true;
@@ -115,7 +117,12 @@ export function useBotPublicationMenu(
           await botEditorService.advanceLifecycle(bot.id, 'prestable', bot.ownerId);
           break;
         case 'publish_online':
-          await botEditorService.advanceLifecycle(bot.id, 'online', bot.ownerId);
+          await botEditorService.advanceLifecycle(
+            bot.id,
+            'online',
+            bot.ownerId,
+            options?.publishMode ?? 'auto',
+          );
           break;
         case 'cancel_staging':
           await botEditorService.cancelStaging(bot.id, bot.ownerId);
@@ -144,7 +151,9 @@ export function useBotPublicationMenu(
           : action === 'publish_staging'
           ? '试运行请求已提交'
           : action === 'publish_online'
-          ? '正式运行请求已提交'
+          ? options?.publishMode === 'manual'
+            ? '正式运行请求已提交，将按批次等待确认推进'
+            : '正式运行请求已提交'
           : `${publicationActionLabel[action]}请求已提交`,
       );
       // 操作已成功，列表刷新失败不能提示用户重复提交（reset 场景为终态成功，与提交类不同）。

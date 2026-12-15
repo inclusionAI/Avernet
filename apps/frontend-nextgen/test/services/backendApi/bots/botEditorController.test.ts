@@ -223,6 +223,25 @@ describe('botEditorController', () => {
       expect.objectContaining({ method: 'POST', body: JSON.stringify({ stage: 'prestable' }) }),
     );
   });
+  test('online advance carries the selected publish mode', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
+    await botEditorController.advanceLifecycle('bot-1', 'online', 'owner-1', 'manual');
+    expect(fetch).toHaveBeenCalledWith(
+      '/openapi/v1/bots/bot-1/lifecycle/advance?owner_id=owner-1',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ stage: 'online', publish_mode: 'manual' }),
+      }),
+    );
+  });
+  test('approves the next manual publish batch through the exact route', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
+    await botEditorController.approveNextBatchLifecycle('bot-1', 17, 'owner-1');
+    expect(fetch).toHaveBeenCalledWith(
+      '/openapi/v1/bots/bot-1/lifecycle/17/approve-next-batch?owner_id=owner-1',
+      expect.objectContaining({ method: 'POST' }),
+    );
+  });
   test('resets a failed publication to draft with the contracted entity_id query', async () => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
     await botEditorController.resetToDraftLifecycle('bot-1', 3, 'entity-9');

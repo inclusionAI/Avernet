@@ -27,10 +27,11 @@
 | 9 | POST | `/{bot_id}/lifecycle/cancel-staging` | 销毁预发运行时并退回草稿 |
 | 10 | POST | `/{bot_id}/lifecycle/offline` | 下线当前线上版本 |
 | 11 | POST | `/{bot_id}/lifecycle/retry` | 重试最新失败的发布任务 |
-| 12 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
-| 13 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
-| 14 | DELETE | `/{bot_id}/edit-lock` | 释放自己持有的编辑锁 |
-| 15 | POST | `/{bot_id}/edit-lock/steal` | Bot Member 及以上抢占编辑锁 |
+| 12 | POST | `/{bot_id}/lifecycle/{publication_id}/approve-next-batch` | 手动模式在线发布：确认推进下一批 |
+| 13 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
+| 14 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
+| 15 | DELETE | `/{bot_id}/edit-lock` | 释放自己持有的编辑锁 |
+| 16 | POST | `/{bot_id}/edit-lock/steal` | Bot Member 及以上抢占编辑锁 |
 
 ## 关键语义
 

@@ -371,6 +371,9 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     # The success-regret rollback routes address their Bot by owner.
     ("get", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/can-rollback"),
     ("post", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback"),
+    # The manual batch gate addresses its Bot by owner, like the progress and
+    # rollback routes beside it; it takes no runtime stage.
+    ("post", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve-next-batch"),
 }
 
 

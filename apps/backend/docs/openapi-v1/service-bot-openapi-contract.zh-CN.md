@@ -27,6 +27,7 @@
 | POST | `/{bot_id}/lifecycle/cancel-staging` | 销毁预发并退回草稿 |
 | POST | `/{bot_id}/lifecycle/offline` | 下线线上版本 |
 | POST | `/{bot_id}/lifecycle/retry` | 重试最新失败发布 |
+| POST | `/{bot_id}/lifecycle/{publication_id}/approve-next-batch` | 手动模式在线发布：确认推进下一批 |
 | POST | `/{bot_id}/lifecycle/{publication_id}/devices/retry-failed` | 在原工作流重试该版本的失败设备 |
 | POST | `/{bot_id}/lifecycle/reset-to-draft` | 按 entity 和版本将失败发布退回草稿 |
 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
@@ -143,6 +144,21 @@ Content-Type: application/json
 
 `stage` 使用 `prestable` 或 `online`。为兼容已接入的旧客户端，后端仍接受
 `staging`，并按 `prestable` 处理。重启使用同样的 stage 枚举：
+
+在线发布（`stage=online`）支持批次推进模式，默认自动：
+
+```http
+POST /openapi/v1/bots/{bot_id}/lifecycle/advance?user_id=165137
+Content-Type: application/json
+
+{"stage":"online","publish_mode":"manual"}
+```
+
+`publish_mode=auto`（默认）由 BaaS 自动批准每个批次；`manual` 时每批完成后
+工作流停在 `APPROVING`，调用
+`POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve-next-batch`
+确认推进下一批，末批确认后自动完成。非手动模式或工作流不在 `APPROVING`
+时该接口返回 `409`。重启使用同样的 stage 枚举：
 
 ```http
 POST /openapi/v1/bots/{bot_id}/lifecycle/restart?user_id=165137

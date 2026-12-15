@@ -329,6 +329,8 @@ class PublishFlowService(
         self,
         publish_id: int,
         operator: str,
+        *,
+        publish_mode: str | None = None,
     ) -> PublishFlowResult:
         """Advance the publish flow.
 
@@ -347,6 +349,16 @@ class PublishFlowService(
         Args:
             publish_id: Publish record ID
             operator: Operator ID
+            publish_mode: Online release approval mode. ``auto`` keeps BaaS
+                auto-approving every batch; ``manual`` asks BaaS to pause each
+                completed batch at APPROVING so the caller can approve it
+                explicitly. ``None`` reuses the mode persisted on the record's
+                ext (the approval-trigger path, after the owner's business
+                approval gate, has no user-selected value of its own); a missing
+                or invalid value keeps the historical ``auto`` behavior. The
+                effective mode is persisted so the durable release task,
+                retries and crash resumes use the same mode; ignored for the
+                verify stage.
 
         Returns:
             PublishFlowResult: Publish result
@@ -398,11 +410,28 @@ class PublishFlowService(
                 if not permitted:
                     return PublishFlowResult(publish_id=publish_id, status=current_status,
                                              message="数字员工审批中", data={"digital_employee_approval": True})
-            # Online gate: only the user's /process opens ONLINE_PUB.
-            if not self._advance_status(
-                publish_id, PublishStatus.ONLINE_PUB, PublishStatus.VALIDATING,
-                audit_operator_id=operator,
-            ):
+            # Online gate: only the user's /process opens ONLINE_PUB. The
+            # approval mode is part of the same optimistic-locked write so the
+            # durable release task can never observe a half-persisted mode.
+            ext, expected_ext = self._ext_state.get_latest_ext_snapshot(publish_id)
+            if publish_mode in {"auto", "manual"}:
+                normalized_mode = publish_mode
+            else:
+                persisted_mode = ext.get("publish_mode")
+                normalized_mode = (
+                    persisted_mode if persisted_mode in {"auto", "manual"} else "auto"
+                )
+            ext["publish_mode"] = normalized_mode
+            try:
+                self._ext_state.update_status(
+                    publish_id=publish_id,
+                    target_status=PublishStatus.ONLINE_PUB,
+                    source_status=PublishStatus.VALIDATING,
+                    ext=ext,
+                    expected_ext=expected_ext,
+                    audit_operator_id=operator,
+                )
+            except PublishNotFoundError:
                 return self._describe_current_status(publish_id)
             enqueue_online_release(
                 self._task_queue_service, publish_id=publish_id, operator=operator

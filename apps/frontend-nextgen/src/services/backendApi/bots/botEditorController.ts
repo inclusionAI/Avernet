@@ -487,8 +487,25 @@ export const botEditorController = {
       owner_id: ownerId,
       user_id: userId,
     }),
-  advanceLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
-    request(path(botId, 'lifecycle/advance'), 'POST', { owner_id: ownerId }, { stage }),
+  advanceLifecycle: (
+    botId: string,
+    stage: 'prestable' | 'online',
+    ownerId?: string,
+    publishMode?: 'auto' | 'manual',
+  ) =>
+    request(
+      path(botId, 'lifecycle/advance'),
+      'POST',
+      { owner_id: ownerId },
+      // 仅 online 携带发布模式；prestable 请求体保持原样（后端不消费该字段）。
+      stage === 'online' ? { stage, publish_mode: publishMode ?? 'auto' } : { stage },
+    ),
+  approveNextBatchLifecycle: (botId: string, publicationId: number, ownerId?: string) =>
+    request(
+      path(botId, `lifecycle/${publicationId}/approve-next-batch`),
+      'POST',
+      { owner_id: ownerId },
+    ),
   restartLifecycle: (botId: string, stage: 'prestable' | 'online', ownerId?: string) =>
     request(path(botId, 'lifecycle/restart'), 'POST', { owner_id: ownerId }, { stage }),
   cancelStaging: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/cancel-staging'), 'POST', { owner_id: ownerId }),

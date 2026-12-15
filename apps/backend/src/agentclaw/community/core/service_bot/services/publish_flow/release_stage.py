@@ -133,6 +133,19 @@ ONLINE_SPEC = StageSpec(
 )
 
 
+def resolve_auto_approve_publish(publish_record: BotPublishRecord, spec: StageSpec) -> bool:
+    """Whether BaaS may approve every batch of this release on its own.
+
+    Only the online stage can be manual (the verify pre-release is always
+    all-auto), and the mode is persisted on the publish record's ext by
+    ``PublishFlowService.process`` before the durable release task starts. A
+    missing/invalid value keeps the historical all-auto behavior.
+    """
+    if spec.stage != PublishStage.ONLINE:
+        return True
+    return (publish_record.ext or {}).get("publish_mode") != "manual"
+
+
 class ReleaseStageRunner:
     """Run a release for one stage — first-release or upgrade."""
 
@@ -208,6 +221,7 @@ class ReleaseStageRunner:
                 extra_envs=skills_env,
                 docker_image=image_pin.docker_image,
                 template_config=service_publish_template_config(bot),
+                auto_approve_publish=resolve_auto_approve_publish(publish_record, spec),
             )
             if spec.first_release_passes_version:
                 release_kwargs["version"] = f"{publish_record.version}"
@@ -314,6 +328,7 @@ class ReleaseStageRunner:
                 extra_envs=skills_env,
                 docker_image=image_pin.docker_image,
                 template_config=service_publish_template_config(bot),
+                auto_approve_publish=resolve_auto_approve_publish(publish_record, spec),
             )
 
         try:

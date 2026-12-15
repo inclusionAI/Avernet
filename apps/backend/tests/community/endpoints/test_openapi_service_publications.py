@@ -63,6 +63,9 @@ _LIFECYCLE_UPGRADE = f"{_LIFECYCLE}/{{publication_id}}/upgrade"
 _LIFECYCLE_PROGRESS = f"{_LIFECYCLE}/{{publication_id}}/progress"
 _LIFECYCLE_CAN_ROLLBACK = f"{_LIFECYCLE}/{{publication_id}}/can-rollback"
 _LIFECYCLE_ROLLBACK = f"{_LIFECYCLE}/{{publication_id}}/rollback"
+_LIFECYCLE_APPROVE_NEXT_BATCH = (
+    f"{_LIFECYCLE}/{{publication_id}}/approve-next-batch"
+)
 _EDIT_LOCK = "/openapi/v1/bots/{bot_id}/edit-lock"
 _PATH_PARAMS = {"bot_id": _BOT_ID}
 #: Timestamps as a string, the shape the facade's own projection emits and the
@@ -226,6 +229,14 @@ def _seed_happy_services(world) -> None:
             "deploy_message": "Rollback publish submitted",
         }
 
+    async def approve_next_batch(_self, bot_id, publication_id, **_kwargs):
+        # The manual batch gate is another action route: 202 ack naming the
+        # action. ``publication_id`` off the path is echoed so the case proves
+        # the path param reached the facade.
+        result = _operation(bot_id, "approve_next_batch")
+        result["publication_id"] = publication_id
+        return result
+
     def get_service_config(_self, bot_id, **_kwargs):
         return {"bot_id": bot_id, "should_approval": False}
 
@@ -269,6 +280,7 @@ def _seed_happy_services(world) -> None:
             "get_publish_progress": get_publish_progress,
             "can_rollback": can_rollback,
             "rollback_publish": rollback_publish,
+            "approve_next_batch": approve_next_batch,
         },
     )
 
@@ -396,6 +408,25 @@ _HAPPY_CASES = (
         {
             "code": 200000,
             "data": {"target_publish_id": 1, "target_status": "online_pub"},
+        },
+    ),
+    (
+        "POST",
+        _LIFECYCLE_APPROVE_NEXT_BATCH,
+        CaseInput(
+            path_params={**_PATH_PARAMS, "publication_id": _PUBLICATION_ID},
+            query_params=_QUERY,
+            headers=_HEADERS,
+        ),
+        202,
+        # Accepted: the manual batch gate lets BaaS advance the next batch.
+        # ``publication_id`` proves the path param reached the facade.
+        {
+            "code": 202000,
+            "data": {
+                "action": "approve_next_batch",
+                "publication_id": _PUBLICATION_ID,
+            },
         },
     ),
     (
