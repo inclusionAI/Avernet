@@ -189,6 +189,29 @@ def runtime_error_cause(error: BaseException) -> BaseException:
     return error
 
 
+def runtime_error_reason(error: BaseException) -> str | None:
+    """Read an opt-in, code-composed failure reason published by the error chain.
+
+    Only exception types that expose a ``collab_reason`` attribute participate:
+    such types guarantee their reason is code-composed diagnostic text (status
+    codes, enumerated operation names), never provider reply or input text.
+    Unmarked provider exceptions keep their message text out of the log.
+    """
+    seen: set[int] = set()
+    while isinstance(error, BaseException) and id(error) not in seen:
+        seen.add(id(error))
+        reason = getattr(error, "collab_reason", None)
+        if isinstance(reason, str) and reason.strip():
+            return " ".join(reason.split())[:256]
+        error = error.__cause__
+    return None
+
+
+def _reason_suffix(error: BaseException) -> str:
+    reason = runtime_error_reason(error)
+    return f" error_reason={reason}" if reason else ""
+
+
 def runtime_event(operation: str, /, **identities):
     """Emit a payload-free progression/selection summary in the current span."""
     normal_prefix, _ = _prefixes()
@@ -211,13 +234,14 @@ def runtime_failure(
     else:
         cause = runtime_error_cause(error)
         log(
-            "%s%s error_type=%s error_site=%s cause_type=%s cause_site=%s fields=%s",
+            "%s%s error_type=%s error_site=%s cause_type=%s cause_site=%s%s fields=%s",
             error_prefix,
             operation,
             type(error).__name__,
             runtime_error_site(error),
             type(cause).__name__,
             runtime_error_site(cause),
+            _reason_suffix(error),
             _fields(identities),
         )
 
@@ -229,7 +253,9 @@ def runtime_span(
     """Time one boundary call, preserving its result, failure and cancellation.
 
     Only allowlisted technical identities are emitted. Provider exception text
-    and traceback locals are deliberately excluded because they can contain input.
+    and traceback locals are deliberately excluded because they can contain
+    input; an exception type may still opt in with a code-composed
+    ``collab_reason`` attribute, which is surfaced as ``error_reason``.
     ``expected`` lists domain outcomes the caller serves on purpose; they stay
     rethrown and are logged as normal-level ``state=expected`` diagnostics, not
     error-path noise, while every other failure remains an error.
@@ -249,7 +275,7 @@ def runtime_span(
         log = logger.info if cancelled or anticipated else logger.error
         cause = runtime_error_cause(error)
         log(
-            "%s%s state=%s elapsed_ms=%d error_type=%s error_site=%s cause_type=%s cause_site=%s fields=%s",
+            "%s%s state=%s elapsed_ms=%d error_type=%s error_site=%s cause_type=%s cause_site=%s%s fields=%s",
             normal_prefix if cancelled or anticipated else error_prefix,
             operation,
             "cancelled" if cancelled else ("expected" if anticipated else "failed"),
@@ -258,6 +284,7 @@ def runtime_span(
             runtime_error_site(error),
             type(cause).__name__,
             runtime_error_site(cause),
+            _reason_suffix(error),
             fields,
         )
         raise

@@ -439,7 +439,7 @@ async def test_optimize_reuses_only_accepted_unaffected_evidence(created):
     assert current.current().stages[1].status is S.CREATE
 
 
-async def test_shutdown_is_separate_and_cancellation_not_falsely_confirmed(created):
+async def test_shutdown_projects_failed_without_falsely_confirming_cancellation(created):
     h = created
     await h.engine.advance(h.collet.id, h.owner)
     await h.engine.advance(h.collet.id, h.owner)
@@ -448,8 +448,12 @@ async def test_shutdown_is_separate_and_cancellation_not_falsely_confirmed(creat
     result = await h.service.interactive(before.current_rollout_id, "shutdown", "stop")
     assert result.type is A.SHUTDOWN
     saved = snapshot(h)
-    assert saved.stopped and saved.collet.status == before.collet.status
-    assert saved.current().status == before.current().status
+    assert saved.stopped and saved.collet.status is S.RUN_FAILED
+    assert saved.current().status is S.RUN_FAILED
+    assert [stage.status for stage in saved.current().stages] == [
+        stage.status for stage in before.current().stages
+    ]
+    assert any(stage.status is S.RUNNING for stage in saved.current().stages)
     await h.engine.advance(h.collet.id, h.owner)
     assert len(h.calls) == 1
     await h.worker.run_once()
