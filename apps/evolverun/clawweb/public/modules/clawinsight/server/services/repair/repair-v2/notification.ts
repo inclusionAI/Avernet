@@ -7,7 +7,7 @@ import { logRepairEvent, repairLogError } from "../common/logging.js";
 import type { RepairTask } from "./contracts.js";
 
 export type RepairCardSender = Partial<Pick<DingTalkNotificationSender, "sendCard" | "updateCard">>;
-export type SessionLink = (input: { botId: string; ownerId: string; sessionKey: string }) => string | undefined;
+export type SessionLink = (input: { botId: string; ownerId: string; sessionKey: string; env?: "pre" | "prod" }) => string | undefined;
 
 type Notice = "permission" | "materials" | "plan";
 const titles = { permission: "任务修复需要权限", materials: "请补充任务材料", plan: "请确认任务修复方案" };

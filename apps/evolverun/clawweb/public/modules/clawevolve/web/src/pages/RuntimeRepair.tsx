@@ -181,7 +181,8 @@ export default function RuntimeRepair({ taskId }: { taskId: string }) {
   const permission = task.status === 'waiting_owner' && task.ownerRequest?.status === 'pending' ? task.ownerRequest : null
   const summary = task.final_summary || task.judgment?.summary
   const goals = task.judgment?.goals
-  const sessionKey = goals?.runtime && !goals.session ? undefined : task.request.session_key?.trim()
+  const sessionKey = task.request.session_key?.trim()
+  const sessionUrl = sessionKey && task.sessionUrl && /^https?:\/\//i.test(task.sessionUrl) ? task.sessionUrl : undefined
   const handoff = task.timeline.findLast(event => event.payload.handoff)?.payload.handoff
   const fields = [
     ['Bot ID', target.bot_id], ['Owner ID', target.entity_id],
@@ -211,12 +212,18 @@ export default function RuntimeRepair({ taskId }: { taskId: string }) {
           </div>)}
         </dl>
         <div className="mt-3 border-t border-border pt-3">
-          <div className="text-xs text-muted-foreground">问题描述</div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-muted-foreground">问题描述</span>
+            {sessionUrl && <a href={sessionUrl} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 whitespace-nowrap text-primary hover:underline">
+              查看原会话 <span aria-hidden="true">↗</span>
+            </a>}
+          </div>
           <p className="mt-1 whitespace-pre-wrap">{task.request.description}</p>
           <details className="mt-2 text-xs leading-6 text-muted-foreground">
             <summary className="cursor-pointer">任务标识 · {target.env === 'pre' ? '预发' : target.env === 'prod' ? '生产' : target.env}</summary>
             <p>任务 ID {task.taskId}</p><p>事件 ID {task.request.event_id}</p>
-            {sessionKey && <p>会话 {sessionKey}</p>}
+            {sessionKey && (sessionUrl || !goals?.runtime || goals.session) && <p>会话 {sessionKey}</p>}
           </details>
         </div>
       </Section>
