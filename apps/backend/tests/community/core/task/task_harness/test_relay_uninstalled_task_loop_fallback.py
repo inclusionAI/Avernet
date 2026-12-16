@@ -6,11 +6,14 @@ from typing import Any
 
 import pytest
 
+from agentclaw.community.core.task.domain.errors import TaskStateError
 from agentclaw.community.core.task.domain.models import (
     AcceptanceCriteria,
     Context,
     Goal,
     NodeAction,
+    Relation,
+    RelationType,
     RuntimeInfo,
     Status,
     TaskInfo,
@@ -20,11 +23,17 @@ from agentclaw.community.core.task.domain.models import (
 )
 from agentclaw.community.core.task.task_center.task_service_delivery import (
     _apply_task_loop_skill_availability,
+    _resolve_relay_target_bot,
 )
 from agentclaw.community.core.task.task_context.task_graph_service import (
     TaskGraphService,
 )
 from agentclaw.community.core.task.task_harness.harness import TaskHarness
+from agentclaw.community.core.task.task_harness.relay_runtime_monitor import (
+    _extract_fallback_reply_text,
+    _extract_message_text,
+    _has_accepted_execution_receipt,
+)
 from agentclaw.community.core.task.task_harness.runtime_probe import RuntimeProbeResult
 from agentclaw.community.core.task.task_runner.client.ports import (
     TASK_LOOP_CANDIDATE_PATHS,
@@ -35,6 +44,10 @@ from agentclaw.community.core.task.task_runner.client.prompt_formatter import (
 )
 from agentclaw.community.core.task.task_runner.client.relay_prompt import (
     format_relay_execution_instruction,
+)
+from agentclaw.community.di.modules.task.task_loop_skill_availability import (
+    BotCapabilityTaskLoopSkillAvailability,
+    build_task_loop_skill_availability,
 )
 
 
@@ -350,6 +363,233 @@ def test_harness_converges_uninstalled_fallback_to_hung_on_sla_without_resume():
     assert svc.query_task_dashboard("t1").status == Status.RUNNING
 
     now[0] = 65.0  # past SLA
+    harness._poll_once()
+    assert recovery.calls == []
+    graph = svc.query_task_dashboard("t1")
+    assert graph.status == Status.HUNG
+    assert svc._get_node(graph, "c1").status == Status.HUNG
+    assert "t1" not in harness._registered
+
+
+def test_bot_capability_task_loop_skill_availability_adapter_and_builder():
+    class _BotSvc:
+        def __init__(self, items: list[dict[str, Any]], total: int | None = None):
+            self._items = items
+            self._total = total
+
+        def list_bots_by_conditions(self, *, bot_ids, page, page_size):
+            del bot_ids, page, page_size
+            return {
+                "items": self._items,
+                "total": self._total if self._total is not None else len(self._items),
+            }
+
+    class _Capabilities:
+        def __init__(self, skill_names: list[str]):
+            self._names = skill_names
+
+        def active_skill_assets(self, *, bot_id, owner_id, bot):
+            del bot_id, owner_id, bot
+            return tuple(SimpleNamespace(name=n) for n in self._names)
+
+    # Installed with explicit owner_id matching entity_id
+    adapter = BotCapabilityTaskLoopSkillAvailability(
+        _BotSvc(
+            [
+                {"bot_id": "b1", "entity_id": "e1", "owner_id": "o1"},
+                {"bot_id": "b1", "entity_id": "e2", "owner_id": "o2"},
+            ]
+        ),
+        _Capabilities(["web-search", "task-loop"]),
+    )
+    st = adapter.check_task_loop_skill(bot_id="b1", owner_id="e1")
+    assert st is not None and st.installed is True
+
+    # Uninstalled without owner_id (unique bot)
+    adapter_missing = BotCapabilityTaskLoopSkillAvailability(
+        _BotSvc([{"bot_id": "b2", "entity_id": "e2", "owner_id": "o2"}], total=1),
+        _Capabilities(["web-search"]),
+    )
+    st2 = adapter_missing.check_task_loop_skill(bot_id="b2")
+    assert st2 is not None and st2.installed is False
+    assert st2.candidate_paths == TASK_LOOP_CANDIDATE_PATHS
+
+    # Ambiguous without owner_id -> None (fail-open)
+    adapter_ambig = BotCapabilityTaskLoopSkillAvailability(
+        _BotSvc([{"bot_id": "b1", "entity_id": "e1"}], total=2),
+        _Capabilities([]),
+    )
+    assert adapter_ambig.check_task_loop_skill(bot_id="b1") is None
+
+    # Builder with bound vs unbound injector
+    ok_injector = SimpleNamespace(get=lambda _proto: _Capabilities([]))
+    built = build_task_loop_skill_availability(_BotSvc([]), ok_injector)  # type: ignore[arg-type]
+    assert isinstance(built, BotCapabilityTaskLoopSkillAvailability)
+
+    def _raise(_proto):
+        raise LookupError("unbound")
+
+    bad_injector = SimpleNamespace(get=_raise)
+    assert build_task_loop_skill_availability(_BotSvc([]), bad_injector) is None  # type: ignore[arg-type]
+
+
+def test_resolve_relay_target_bot_and_apply_availability_edge_cases():
+    # coop_group fallback to bot_ids[0] when manager_bot_id absent
+    n1 = _child("c1")
+    n1.run_info.run_mode = "coop_group"
+    n1.run_info.extend_props["pending_group_formation"] = {
+        "bot_ids": ["fallback_mgr:999"],
+        "extend_props": {},
+    }
+    assert _resolve_relay_target_bot(n1) == ("fallback_mgr", "999")
+
+    # bbs mode and empty assignee return None
+    n_bbs = _child("c2")
+    n_bbs.run_info.run_mode = "bbs"
+    assert _resolve_relay_target_bot(n_bbs) is None
+
+    n_empty = _child("c3")
+    n_empty.run_info.run_mode = "single_bot"
+    n_empty.run_info.assignee = "   "
+    assert _resolve_relay_target_bot(n_empty) is None
+
+    n_bad_colon = _child("c4")
+    n_bad_colon.run_info.run_mode = "single_bot"
+    n_bad_colon.run_info.assignee = ":only_owner"
+    assert _resolve_relay_target_bot(n_bad_colon) is None
+
+    # _apply_task_loop_skill_availability: checker=None, target=None, installed=True
+    svc_none = SimpleNamespace(_task_loop_skill_availability=None)
+    assert _apply_task_loop_skill_availability(svc_none, "t1", n1) is n1
+
+    patches: list[TaskNodePatch] = []
+    checker_installed = SimpleNamespace(
+        check_task_loop_skill=lambda **_: TaskLoopSkillStatus(installed=True)
+    )
+    svc_inst = SimpleNamespace(
+        _task_loop_skill_availability=checker_installed,
+        _report_node_patch=patches.append,
+    )
+    assert _apply_task_loop_skill_availability(svc_inst, "t1", n_bbs) is n_bbs
+    assert _apply_task_loop_skill_availability(svc_inst, "t1", n1) is n1
+    assert patches == []
+
+
+def test_complete_relay_fallback_node_validation_and_guard_branches():
+    svc = TaskGraphService()
+    # Non-relay graph raises TaskStateError
+    non_relay = svc.initialize_graph(_task_info("t_central"))
+    svc.add_task_nodes([_child("c1", "t_central")], parent_node_id="t_central")
+    with pytest.raises(TaskStateError):
+        svc.complete_relay_fallback_node("t_central", "c1", status=Status.FAILED)
+    with pytest.raises(TaskStateError):
+        svc.complete_relay_fallback_node("t_central", "c1", status=Status.SUCCESS)
+    assert non_relay.status == Status.RUNNING
+
+    # Installed node (task_loop_skill_installed not False) -> returns None
+    svc2 = TaskGraphService()
+    _setup_relay_leaf(svc2, task_id="t2", node_id="c1", installed=True)
+    assert svc2.complete_relay_fallback_node("t2", "c1", status=Status.SUCCESS) is None
+
+    # Node with DEPENDENCY successor -> returns None
+    svc3 = TaskGraphService()
+    graph3 = _setup_relay_leaf(svc3, task_id="t3", node_id="c1", installed=False)
+    graph3.relations.append(
+        Relation(src_id="c1", dst_id="c2", type=RelationType.DEPENDENCY)
+    )
+    assert svc3.complete_relay_fallback_node("t3", "c1", status=Status.SUCCESS) is None
+
+
+@pytest.mark.asyncio
+async def test_relay_runtime_monitor_helper_branches_and_group_reply_extraction():
+    node = _child("c1")
+    assert _has_accepted_execution_receipt(None, node) is False
+    assert _extract_message_text({"content": [{"text": "a"}, "b", {"content": "c"}]}) == "a\nb\nc"
+    assert _extract_message_text({"content": 123}) == ""
+
+    assert await _extract_fallback_reply_text(
+        None, node, RuntimeProbeResult(state="terminal_success", source="bcs")
+    ) is None
+    assert await _extract_fallback_reply_text(
+        SimpleNamespace(), node, RuntimeProbeResult(state="terminal_success", source="bcs")
+    ) is None
+
+    # BCS group path: matching driver + run_id, then fallback to assistant role, then exception
+    node.run_info.extend_props.update({"session_id": "s1", "group_id": "g1"})
+
+    class _BcsStub:
+        def __init__(self, messages, *, fail: bool = False):
+            self._messages = messages
+            self._fail = fail
+
+        async def get_group(self, group_id: str):
+            if self._fail:
+                raise RuntimeError("bcs down")
+            return {"group_id": group_id, "driver_bot_id": "drv"}
+
+        async def get_session_messages(self, session_id: str, *, limit: int = 50, caller_bearer=None):
+            del session_id, limit, caller_bearer
+            return self._messages
+
+    probe_match = SimpleNamespace(
+        _bcs=_BcsStub([{"sender": "drv", "run_id": "r1", "content": "群内 driver 回复"}]),
+        _group_bearer=lambda **_: "bearer",
+    )
+    text1 = await _extract_fallback_reply_text(
+        probe_match,
+        node,
+        RuntimeProbeResult(state="terminal_success", source="bcs.delivery", detail={"run_id": "r1"}),
+    )
+    assert text1 == "群内 driver 回复"
+
+    probe_asst = SimpleNamespace(
+        _bcs=_BcsStub([{"sender": "other", "role": "assistant", "content": "助手兜底回复"}]),
+        _group_bearer=lambda **_: None,
+    )
+    text2 = await _extract_fallback_reply_text(
+        probe_asst,
+        node,
+        RuntimeProbeResult(state="terminal_success", source="bcs.delivery", detail={"run_id": "r2"}),
+    )
+    assert text2 == "助手兜底回复"
+
+    probe_err = SimpleNamespace(
+        _bcs=_BcsStub([], fail=True),
+        _group_bearer=lambda **_: None,
+    )
+    assert await _extract_fallback_reply_text(
+        probe_err,
+        node,
+        RuntimeProbeResult(state="terminal_success", source="bcs.delivery"),
+    ) is None
+
+
+def test_harness_converges_uninstalled_fallback_to_hung_on_terminal_failed():
+    svc = TaskGraphService()
+    _setup_relay_leaf(svc, installed=False)
+    probe = _StubProbe(
+        RuntimeProbeResult(state="terminal_failed", source="openapi", status="error")
+    )
+    recovery = _StubRecovery()
+    now = [0.0]
+    harness = TaskHarness(
+        svc,
+        on_harness_fn=lambda patch: None,
+        clock=lambda: now[0],
+        runtime_probe=probe,  # type: ignore[arg-type]
+        relay_recovery=recovery,  # type: ignore[arg-type]
+        runtime_probe_threshold=10.0,
+        active_no_progress_max_cycles=2,
+        default_sla_timeout=600.0,
+    )
+    harness.register("t1")
+
+    harness._poll_once()  # t0=0
+    now[0] = 15.0
+    harness._poll_once()  # records terminal_failure_observed_at=15
+    assert svc.query_task_dashboard("t1").status == Status.RUNNING
+
+    now[0] = 40.0  # failure_seconds = 25 >= 2 * 10
     harness._poll_once()
     assert recovery.calls == []
     graph = svc.query_task_dashboard("t1")
