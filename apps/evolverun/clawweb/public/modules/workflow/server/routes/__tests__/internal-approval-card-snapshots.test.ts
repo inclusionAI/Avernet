@@ -29,7 +29,7 @@ async function fixture({ legacySchema = false, publicBaseUrl, trustedOrigins }: 
   raw.exec(db.dialect.renderDdl(approvalConsumptionColumnDdl));
   if (legacySchema) raw.exec('ALTER TABLE approval_cards ADD COLUMN comment TEXT NULL DEFAULT NULL');
   else for (const ddl of approvalInputSnapshotDdl) raw.exec(db.dialect.renderDdl(ddl));
-  raw.exec('CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, params_json TEXT, input_json TEXT, origin_bot_id TEXT, status TEXT)');
+  raw.exec('CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, params_json TEXT, input_json TEXT, origin_bot_id TEXT, status TEXT, completed_at INTEGER)');
   raw.prepare('INSERT INTO flow_runs(flow_id,params_json,input_json,origin_bot_id) VALUES (?,?,?,?)').run('f', '{"ticketId":"PERCEPTION-123","password":"do-not-log"}',
     '{"requested":"source-input","_clawmind_state":{"runtime":"hidden"}}', 'bot:owner');
   const repo = new ApprovalCardRepository(db), app = express();
@@ -72,6 +72,23 @@ describe('internal approval-card write snapshots', () => {
       input_json: '{"requested":"source-input"}', input_snapshot_at: expect.any(Number) });
     expect(query.mock.calls.filter(([sql]) => /SELECT params_json, input_json FROM flow_runs/.test(sql))).toHaveLength(1);
     expect(JSON.stringify(read())).not.toMatch(/forged|http-secret|do-not-log|runtime/);
+  });
+
+  it('does not invalidate a cached baseline poll when a pending card is inserted or reused', async () => {
+    const { base, post, repo, read } = await fixture();
+    const find = vi.spyOn(repo, 'findResolvedCardWeb');
+    const poll = async () => {
+      const response = await fetch(`${base}/internal/approval-cards/resolved?botId=bot`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ success: true, data: [] });
+    };
+    await poll();
+    expect((await post(valid)).status).toBe(201);
+    await poll();
+    expect((await post(valid)).status).toBe(200);
+    await poll();
+    expect(read()).toMatchObject([{ status: 'pending' }]);
+    expect(find).toHaveBeenCalledTimes(1);
   });
 
   it('reuses a pending card without rereading source or changing any snapshots/recipients', async () => {
@@ -199,7 +216,9 @@ describe('internal approval-card write snapshots', () => {
       '/internal/approval-cards/resolved', '/internal/approval-cards/resolved?botId=bot']) {
       const response = await fetch(base + path);
       expect(response.status).toBe(200);
-      expect(JSON.stringify(await response.json())).not.toMatch(/params_json|input_json|input_snapshot_at|notification_ids|notification_names|notificationIds|notificationNames|private-recipient|source-input|PERCEPTION-123/);
+      const body = await response.json();
+      if (path.startsWith('/internal/')) expect(body).toMatchObject({ success: true, data: [{ id: 1 }] });
+      expect(JSON.stringify(body)).not.toMatch(/params_json|input_json|input_snapshot_at|notification_ids|notification_names|notificationIds|notificationNames|private-recipient|source-input|PERCEPTION-123/);
     }
   });
 

@@ -27,8 +27,11 @@ export type TodoItem = {
   originBotId: string | null
 }
 export type TodoPage = { items: TodoItem[]; nextBeforeId: TodoId | null }
+/** Saved global setting, not a report of which instances have refreshed. */
+export type TodoPollPolicy = { enabled: boolean; configUrl: string | null }
 export type TodoChange = { cardId: TodoId; outcome: 'applied' | 'skipped'; reason: string }
 export interface TodoStore {
+  readPollEnabled(): Promise<boolean>
   search(input: TodoSearch): Promise<TodoPage>
   preview(mode: TodoMode, ids: TodoId[]): Promise<TodoItem[]>
   apply(mode: TodoMode, ids: TodoId[]): Promise<TodoChange[]>

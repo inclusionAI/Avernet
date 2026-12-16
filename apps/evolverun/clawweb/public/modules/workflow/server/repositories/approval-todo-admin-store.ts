@@ -1,6 +1,8 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db'
 import { normalizeTodoId, TODO_BATCH_LIMIT, TodoIndexUnavailable } from '../../shared/approval-todo-admin.js'
 import type { TodoId, TodoMode, TodoSearch, TodoItem, TodoPage, TodoChange, TodoStore } from '../../shared/approval-todo-admin.js'
+import { APPROVAL_READY_POLLING_KEY, resolveReadyPollPolicy } from '../config/approval-ready-polling.js'
+import { AppConfigRepository } from './app-config-repository.js'
 
 // Only cast the parameter (never the indexed key). Drivers otherwise round BIGINT
 // result numbers and MySQL can compare BIGINT to a decimal string as DOUBLE.
@@ -162,7 +164,13 @@ async function apply(db: IDatabase, mode: TodoMode, ids: TodoId[]): Promise<Todo
 }
 
 export function createApprovalTodoAdminStore(db: IDatabase): TodoStore {
+  const config = new AppConfigRepository(db)
   return {
+    async readPollEnabled() {
+      if (db.dbType === 'noop') throw new Error('Approval polling policy requires a database')
+      const row = await config.findByKey(APPROVAL_READY_POLLING_KEY)
+      return resolveReadyPollPolicy(row).mode === 'ready'
+    },
     search: input => withTarget(db, input.mode, () => search(db, input)),
     preview: (mode, ids) => withTarget(db, mode, () => readItems(db, mode, checkedIds(ids))),
     apply: (mode, ids) => withTarget(db, mode, () => apply(db, mode, checkedIds(ids))),
