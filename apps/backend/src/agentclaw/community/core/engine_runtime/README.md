@@ -164,12 +164,15 @@ changing its origin or token validation. A2A SSE responses carry
 
 ## Engine restart conflicts
 
-A non-forced restart can be refused while connections remain in use. The relay
-maps only a `POST /api/engine/restart` conflict to `EngineRestartConflictError`;
-the public adapter returns 409 with a fixed message. Other upstream failures
-remain 502 and transport deadlines remain 504. The public engine restart route
-accepts an optional JSON body `{"force": true}` to explicitly interrupt existing
-connections. Omitted bodies and omitted `force` continue to send `false`.
+The public engine restart route always forwards `{"force": true}` to
+`POST /api/engine/restart` (even when the caller omits the JSON body or sends
+`{"force": false}`) so persistent/pooled client connections such as BaaS
+WebSocket pools do not block manual restarts. The optional request body
+remains accepted for backward compatibility with `force` defaulting to `true`.
+If the daemon still returns 409, the relay maps only a
+`POST /api/engine/restart` conflict to `EngineRestartConflictError`; the
+public adapter returns 409 with a fixed message (never swallowed as 502).
+Other upstream failures remain 502 and transport deadlines remain 504.
 
 The daemon waits for process shutdown, startup health and plugin activation
 before returning. The public restart request therefore gives its device call

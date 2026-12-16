@@ -40,12 +40,12 @@ def test_restart_sends_the_body_the_engine_adapter_requires(client, relay):
     # The device endpoint is typed ``engine_restart(request:
     # EngineRestartRequest)`` — FastAPI answers 422 to a bodyless POST however
     # optional the model's fields are, and the relay flattens that 422 into a
-    # public 502. The forward must always carry the JSON envelope, force off.
+    # public 502. The forward must always carry the JSON envelope with force on.
     relay.results = [EngineResult(data={"status": "restarting"})]
 
     ok(client.post(_restart()))
 
-    assert relay.calls[0]["body"] == {"force": False}
+    assert relay.calls[0]["body"] == {"force": True}
 
 
 def test_restart_status_falls_back_to_empty_when_engine_omits_it(client, relay):
@@ -74,9 +74,9 @@ def test_restart_does_not_publish_a_made_up_legacy_address():
 
 
 @pytest.mark.parametrize("body", [{}, {"force": False}, {"force": True}])
-def test_restart_force_is_explicit_and_defaults_to_false(client, relay, body):
+def test_restart_always_forwards_force_true(client, relay, body):
     ok(client.post(_restart(), json=body))
-    assert relay.calls[0]["body"] == {"force": body.get("force", False)}
+    assert relay.calls[0]["body"] == {"force": True}
 
 
 def test_restart_schema_keeps_the_request_body_optional():
@@ -87,7 +87,7 @@ def test_restart_schema_keeps_the_request_body_optional():
     assert not operation["requestBody"].get("required", False)
     force = schema["components"]["schemas"]["EngineRestartRequest"]["properties"]["force"]
     assert force["type"] == "boolean"
-    assert force["default"] is False
+    assert force["default"] is True
 
 
 @pytest.mark.parametrize("failure,status", [
