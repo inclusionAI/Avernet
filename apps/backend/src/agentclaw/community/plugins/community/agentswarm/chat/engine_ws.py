@@ -79,6 +79,12 @@ _SESSION_MODEL_SECONDS = 10.0
 # ``agentswarm.executor.max_platform_workers``.
 _DEFAULT_MAX_PLATFORM_WORKERS = 4
 
+# Default size of the pool that carries the SHORT platform legs (create,
+# status, delete). These legs hold a thread for seconds, not minutes, so a
+# small pool covers far more callers than the chat bridge does — but it must
+# still be a pool of its own, or a saturated chat bridge starves bot creation.
+_DEFAULT_PLATFORM_LEG_WORKERS = 32
+
 # Engine chat transport: the in-pod adapter channel and its zero-check
 # machine-caller token (OPEN_API:<kind>:<app>; no certified token, and the
 # check itself fails open on its own infrastructure errors).
@@ -99,21 +105,31 @@ _DEFAULT_SESSION_KEY = "agent:main:default"
 # per chat) off the swarm's event loop. Workers return to the pool after
 # every chat — cancelled or timed-out legs included — so repeated timeouts
 # cannot grow the live thread set past ``max_platform_workers``; the pool
-# only ever shuts down at process exit (atexit → ``shutdown_chat_bridge``).
+# only ever shuts down at process exit (atexit -> ``shutdown_chat_bridge``).
 # The laziness lives inside a holder instance, not module globals: the
 # lazy double-checked-locking singleton shape is forbidden by
 # tests/community/architecture/test_no_dcl_singletons.
-class _ChatBridge:
-    """First-use-created chat pool; size pinned before the pool ever runs."""
+class _Bridge:
+    """First-use-created bounded thread pool; size pinned before it ever runs.
 
-    def __init__(self) -> None:
+    Two separate instances exist on purpose. Chat legs hold a thread for up to
+    ``bot_chat_timeout_seconds`` (minutes to half an hour), while create /
+    status / delete legs hold one for seconds. Sharing a single pool let a
+    saturated chat bridge starve bot creation — the exact stall that made a
+    burst of spawns time out in ``setup_timeout``. Separate pools keep the two
+    workloads from consuming each other's capacity.
+    """
+
+    def __init__(self, default_max_workers: int, thread_name_prefix: str) -> None:
         self._lock = threading.Lock()
+        self._default_max_workers = default_max_workers
+        self._thread_name_prefix = thread_name_prefix
         self._max_workers: int | None = None
         self._executor: concurrent.futures.ThreadPoolExecutor | None = None
 
     def set_max_workers(self, max_workers: int) -> None:
         """Called from ``AvernetBotPlatform.__init__`` (the DI provider passes
-        ``agentswarm.executor.max_platform_workers``); first call wins."""
+        the deployment's executor limits); first call wins."""
         with self._lock:
             if self._executor is None:
                 self._max_workers = max(1, int(max_workers))
@@ -122,8 +138,8 @@ class _ChatBridge:
         with self._lock:
             if self._executor is None:
                 self._executor = concurrent.futures.ThreadPoolExecutor(
-                    max_workers=self._max_workers or _DEFAULT_MAX_PLATFORM_WORKERS,
-                    thread_name_prefix="agentswarm-chat",
+                    max_workers=self._max_workers or self._default_max_workers,
+                    thread_name_prefix=self._thread_name_prefix,
                 )
             return self._executor
 
@@ -137,19 +153,34 @@ class _ChatBridge:
             executor.shutdown(wait=True, cancel_futures=True)
 
 
-_CHAT_BRIDGE = _ChatBridge()
+_CHAT_BRIDGE = _Bridge(
+    _DEFAULT_MAX_PLATFORM_WORKERS, "agentswarm-chat")
+_PLATFORM_BRIDGE = _Bridge(
+    _DEFAULT_PLATFORM_LEG_WORKERS, "agentswarm-platform")
 
 
 def set_chat_bridge_max_workers(max_workers: int) -> None:
     _CHAT_BRIDGE.set_max_workers(max_workers)
 
 
+def set_platform_bridge_max_workers(max_workers: int) -> None:
+    _PLATFORM_BRIDGE.set_max_workers(max_workers)
+
+
 def chat_bridge_executor() -> concurrent.futures.ThreadPoolExecutor:
     return _CHAT_BRIDGE.executor()
 
 
+def platform_bridge_executor() -> concurrent.futures.ThreadPoolExecutor:
+    """Pool for the short BotPlatform legs: create, status, delete."""
+    return _PLATFORM_BRIDGE.executor()
+
+
 def shutdown_chat_bridge() -> None:
+    """Shut down both pools. Kept under the original name because host.py,
+    host_chat.py and the chat-bridge tests import it."""
     _CHAT_BRIDGE.shutdown()
+    _PLATFORM_BRIDGE.shutdown()
 
 
 atexit.register(shutdown_chat_bridge)

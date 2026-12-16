@@ -508,7 +508,13 @@ class TestUpstreamDegradation:
         row_status, _ = _job_row(db, run.run_id)
         assert row_status == dm.DispatchStatus.DONE.value
 
-    def test_open_breaker_sheds_without_constructing_subagents(self):
+    def test_open_breaker_waits_bounded_then_sheds_without_subagents(self):
+        """The shed happens after the bounded wait, not on sight.
+
+        A burst that trips the breaker must not fail the task, so the runtime
+        parks for ``breaker_wait_max_seconds``; only a breaker still open past
+        that bound sheds — and it still sheds without constructing a subagent.
+        """
         async def main():
             factory = _RaisingFactory()
             runtime = SubagentRuntime(
@@ -516,6 +522,8 @@ class TestUpstreamDegradation:
                 per_task_timeout=5.0,
                 upstream_breaker=UpstreamBreaker(
                     failure_threshold=1, open_seconds=60.0),
+                breaker_wait_interval=0.01,
+                breaker_wait_max_seconds=0.05,
             )
             run = _mk_run(goal="shed")
             agent_id = await runtime.spawn(

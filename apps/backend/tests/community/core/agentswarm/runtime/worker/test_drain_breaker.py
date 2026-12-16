@@ -3,7 +3,8 @@ tests: the worker drains within its grace window; over-grace slices are
 released to a reclaimable dispatch state through the existing D34 slice_lost
 cooperative path, never cancelled mid-persist. The breaker trips OPEN on
 consecutive upstream failures, expires to a probe window, and while OPEN
-the runtime fails fast without constructing a subagent. Real _TestDB for
+the runtime waits it out for a bounded window and then sheds the attempt
+without constructing a subagent. Real _TestDB for
 the end-to-end drain runs, hand-fakes only — no MagicMock.
 """
 from __future__ import annotations
@@ -238,13 +239,21 @@ def _env_for(name: str) -> dm.TaskEnvelope:
 
 class TestBreakerRuntimeIntegration:
 
-    def test_open_breaker_fails_fast_without_constructing_subagent(self):
+    def test_open_breaker_waits_then_sheds_without_constructing_subagent(self):
+        """An OPEN breaker is waited out, not shed on sight.
+
+        The breaker opens on ordinary concurrency bursts, so an attempt parks
+        for up to ``breaker_wait_max_seconds`` and only then falls back to the
+        original fail-fast shed. This pins that order with a short wait bound.
+        """
         async def main():
             factory = _CountingFactory(_RaisingSubagent)
             breaker = UpstreamBreaker(failure_threshold=2, open_seconds=60.0)
             rt = SubagentRuntime(
                 factory=factory, max_width=1, max_attempts=1,
                 upstream_breaker=breaker,
+                breaker_wait_interval=0.01,
+                breaker_wait_max_seconds=0.05,
             )
             run = _flat_run()
             # Spawn after start(): max_width=1 bounds the queue too, and an
@@ -298,6 +307,8 @@ class TestBreakerRuntimeIntegration:
                 factory=_CountingFactory(_TimingOutSubagent), max_width=1,
                 max_attempts=1, per_task_timeout=0.05,
                 upstream_breaker=breaker,
+                breaker_wait_interval=0.01,
+                breaker_wait_max_seconds=0.05,
             )
             run = _flat_run()
             await rt.start()

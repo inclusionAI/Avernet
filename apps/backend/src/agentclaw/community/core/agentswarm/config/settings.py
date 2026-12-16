@@ -244,7 +244,11 @@ class AgentSwarmDrainConfig:
 
 @dataclass(frozen=True)
 class AgentSwarmUpstreamBreakerConfig:
-    failure_threshold: int = 5
+    # How many consecutive upstream failures trip the breaker OPEN. The breaker
+    # no longer sheds attempts (pool waits for it to close), so this is purely a
+    # signal that the upstream is unhealthy — a wider run legitimately produces
+    # more failures in flight, and 5 tripped on ordinary concurrency bursts.
+    failure_threshold: int = 20
     open_seconds: float = 60.0
 
     @classmethod
@@ -295,7 +299,26 @@ class AgentSwarmExecutorConfig:
     ``max_width`` agent slots.
     """
 
-    max_platform_workers: int = 4
+    # Threads that carry every sync BotPlatform leg (create/status/delete/chat)
+    # off the event loop.
+    #
+    # This is a POD-wide ceiling, not a per-run one: every run on the pod draws
+    # from the same pool, and each leg holds its thread for the whole round trip
+    # — seconds for status, minutes for create, up to bot_chat_timeout for a
+    # chat. Sizing it to one run therefore undercounts as soon as two runs
+    # overlap. 128 covers four concurrent runs at max_width 32.
+    #
+    # Overshooting costs stack, not correctness: a thread parked on a socket
+    # uses little CPU, and the pool only creates threads on demand up to this
+    # bound. Undershooting now costs latency rather than results, because the
+    # execution pool waits out an open upstream breaker instead of shedding the
+    # attempt (see runtime/pool). Deployments with tight memory may lower this;
+    # the failure mode is queueing, not data loss.
+    max_platform_workers: int = 128
+    # Threads for the SHORT platform legs (create / status / delete). These hold
+    # a thread for seconds rather than minutes, so they get their own pool: a
+    # saturated chat bridge must not starve bot creation.
+    max_platform_leg_workers: int = 32
     # The bot persona chat leg's own deadline (host adapter): one engine
     # chat round trip may occupy the whole per-attempt task budget on
     # long-running coding/review turns, so the default follows
@@ -323,6 +346,9 @@ class AgentSwarmExecutorConfig:
             max_platform_workers=_as_int(
                 block, "max_platform_workers",
                 d.max_platform_workers, minimum=1),
+            max_platform_leg_workers=_as_int(
+                block, "max_platform_leg_workers",
+                d.max_platform_leg_workers, minimum=1),
             bot_chat_timeout_seconds=_as_float(
                 block, "bot_chat_timeout_seconds",
                 d.bot_chat_timeout_seconds),

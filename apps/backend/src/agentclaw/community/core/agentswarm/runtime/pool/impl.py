@@ -48,6 +48,18 @@ _MAX_INLINE_RESULT_CHARS = 1_000_000
 # never counts against ``setup_timeout``.
 _PARK_RECHECK_INTERVAL_SECONDS = 2.0
 
+# Breaker-wait cadence: while the upstream breaker is OPEN, an attempt waits
+# for it to close instead of being shed. The wait is paced by this interval and
+# bounded by the slice lifetime (a lost slice stops the wait), so it adds no
+# new timeout knob and cannot outlive the work it is protecting.
+_BREAKER_WAIT_INTERVAL_SECONDS = 5.0
+
+# How long an attempt may wait out an OPEN breaker before the original
+# fail-fast decision applies. Sized as two breaker windows: a concurrency burst
+# clears inside one, so anything still open after two is a dead upstream and the
+# attempt should fail rather than burn its budget waiting.
+_BREAKER_WAIT_MAX_SECONDS = 120.0
+
 # Ledger spelling for the parked wait-state transition: one
 # diagnostic write on entry to the gate (the same attempt row a later
 # COMPLETED/FAILED result overwrites via journal_attempt_result) — never
@@ -101,6 +113,8 @@ class SubagentRuntime:
         upstream_breaker: UpstreamBreaker | None = None,
         binding_store: "SliceStore | None" = None,
         park_recheck_interval: float = _PARK_RECHECK_INTERVAL_SECONDS,
+        breaker_wait_interval: float = _BREAKER_WAIT_INTERVAL_SECONDS,
+        breaker_wait_max_seconds: float = _BREAKER_WAIT_MAX_SECONDS,
     ) -> None:
         self._factory = factory
         self._artifact_store = artifact_store
@@ -113,6 +127,9 @@ class SubagentRuntime:
         self._upstream_breaker = upstream_breaker
         self._binding_store = binding_store
         self._park_recheck_interval = park_recheck_interval
+        self._breaker_wait_interval = max(0.01, float(breaker_wait_interval))
+        self._breaker_wait_max_seconds = max(
+            0.0, float(breaker_wait_max_seconds))
         self._claim_epoch = 0
         self._work: asyncio.Queue = asyncio.Queue(maxsize=max_width)
         self._completions: asyncio.Queue = asyncio.Queue()
@@ -330,27 +347,50 @@ class SubagentRuntime:
                 await self._journal_result(item, ordinal, "SLICE_LOST", "slice_lost")
                 return self._mk_result(item, AgentStatus.FAILED, None, "slice_lost", ordinal)
 
-            if (self._upstream_breaker is not None
-                    and not self._upstream_breaker.allow(time.monotonic())):
-                # 12.5: fail fast without calling the subagent — a run degrades
-                # through its normal failure path instead of burning the
-                # attempt budget waiting out timeouts against a dead upstream.
-                #
-                # The breaker's name alone says only that the upstream is
-                # believed dead; the execution is shed because *something*
-                # failed `failure_threshold` times, and that something is the
-                # reason an operator needs. Name both, so the report does not
-                # require a log replay to answer "what actually broke".
-                cause = self._upstream_breaker.last_failure_reason
-                shed_error = (
-                    f"upstream_breaker_open: {cause}"
-                    if cause else "upstream_breaker_open"
-                )
-                await self._journal_result(
-                    item, ordinal, "FAILED", shed_error)
-                return self._mk_result(
-                    item, AgentStatus.FAILED, None, shed_error, ordinal,
-                )
+            # Capacity shedding must not become task failure, but a dead
+            # upstream must still fail fast.
+            #
+            # An OPEN breaker means the upstream refused `failure_threshold`
+            # calls in a row. Two very different things produce that: a
+            # concurrency burst (several agents queued at once, the upstream is
+            # fine) and a genuinely dead upstream. Waiting distinguishes them
+            # for free — a burst clears within one breaker window, a dead
+            # upstream does not.
+            #
+            # So the wait is bounded twice: by the slice lifetime (a lost slice
+            # has no work to protect) and by `breaker_wait_max_seconds`. Past
+            # that bound the design's original decision stands — fail fast
+            # rather than burn the attempt budget against something that is not
+            # coming back.
+            if self._upstream_breaker is not None:
+                waited = 0.0
+                while not self._upstream_breaker.allow(time.monotonic()):
+                    if self._slice_lost.is_set():
+                        await self._journal_result(
+                            item, ordinal, "SLICE_LOST", "slice_lost")
+                        return self._mk_result(
+                            item, AgentStatus.FAILED, None, "slice_lost", ordinal,
+                        )
+                    if waited >= self._breaker_wait_max_seconds:
+                        cause = self._upstream_breaker.last_failure_reason
+                        shed_error = (
+                            f"upstream_breaker_open: {cause}"
+                            if cause else "upstream_breaker_open"
+                        )
+                        await self._journal_result(
+                            item, ordinal, "FAILED", shed_error)
+                        return self._mk_result(
+                            item, AgentStatus.FAILED, None, shed_error, ordinal,
+                        )
+                    if waited == 0.0:
+                        logger.info(
+                            "[agentswarm][runtime] agent=%s parked on open "
+                            "upstream_breaker cause=%s",
+                            item.agent_id,
+                            self._upstream_breaker.last_failure_reason,
+                        )
+                    await asyncio.sleep(self._breaker_wait_interval)
+                    waited += self._breaker_wait_interval
 
             subagent = None
             # Park state of this attempt: True only while the
