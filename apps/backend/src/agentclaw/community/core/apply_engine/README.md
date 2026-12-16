@@ -116,6 +116,13 @@ records the resources-root rule (the workspace root minus
 apply that declares resources) and the typed state reference an apply run
 starts from.
 
+`ApplyContext.owner_id` keeps the supplied storage coordinate for identity
+files, workspace resources and cleanup across Bot transfers. At execution,
+`mcp_owner_id` uses the current Bot owner for MCP permission checks and
+personal configuration. Delivery still reads Bot overrides by stable
+`entity_id`. The actor remains the caller for Bot authorization and audit.
+Personal Manifest report notes retain their separately verified subject.
+
 ## Context Boundary
 
 ```yaml

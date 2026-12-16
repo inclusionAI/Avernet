@@ -276,7 +276,7 @@ class _SkillSetMembershipCommands:
         server_code: str,
     ) -> dict:
         bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
-        self._require_mcp_permission(actor_id=user_id, server_code=server_code)
+        self._require_mcp_permission(owner_id=str(bot["owner_id"]), server_code=server_code)
         target = self._target_set(bot=bot, bot_id=bot_id, set_id=set_id)
         if target["is_default"]:
             # The MCP twin of add_skill's opt-out half: only an existing

@@ -45,7 +45,7 @@ class DirectApplier(RevisionApplier):
                 entity_id=bot.entity_id,
                 bot_id=bot.bot_id,
                 bot=record,
-                owner_id=bot.owner_id,
+                owner_id=bot.entity_id,  # Identity and resource paths use this legacy coordinate.
                 actor_id=principal_id,
                 audit_actor=audit_actor,
                 state=genome_state(promotion_id),

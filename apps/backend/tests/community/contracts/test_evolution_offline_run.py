@@ -277,6 +277,8 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
         assert not asyncio.run(dispatcher.dispatch_once(remote))
         if stage == "parent":
             assert data["attempt"] != data["job"]["evaluation"]["assignment_id"]
+            assert "current_owner_id" not in data["job"]["evaluation"]["bot"]
+            assert data["job"]["evaluation"]["bot"]["owner_id"] == OWNER
         if stage == "parent" and scenario in {"cancel", "expire"}:
             if scenario == "cancel":
                 assert call("POST", f"/runs/{run}:cancel", json={}).status_code == 200

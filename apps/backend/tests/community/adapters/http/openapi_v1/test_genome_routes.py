@@ -586,11 +586,13 @@ def test_timestamps_carry_the_contracts_z_suffix() -> None:
 
 def test_bot_ref_reads_the_record_and_defaults() -> None:
     ref = genome.bot_ref(
-        {"entity_id": "e", "active_engine": "claude_code", "bot_type": "service"}, owner_id="o", bot_id="b"
+        {"entity_id": "original-creator", "owner_id": "new-owner", "active_engine": "claude_code", "bot_type": "service"},
+        owner_id="original-creator",
+        bot_id="b",
     )
     assert (ref.entity_id, ref.owner_id, ref.engine_type, ref.bot_type, ref.entity_type) == (
-        "e",
-        "o",
+        "original-creator",
+        "original-creator",
         "claude_code",
         "service",
         "staff",
