@@ -16,6 +16,8 @@ import { createApprovalTodoAdminStore } from "@avernet/workflow/server/repositor
 import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositories/approval-workbench-store";
 import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
+import { createInternalWorkflowLaunchRouter, type ResolveWorkflowLaunchHost } from "@avernet/workflow/server/routes/internal/workflow-launch";
+import { WorkflowLaunchService } from "@avernet/workflow/server/services/workflow-launch";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
 import { createReadyPollPolicyProvider } from "@avernet/workflow/server/config/approval-ready-poll-provider";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
@@ -119,6 +121,8 @@ export type UnifiedSaveHost = Readonly<{
 }>;
 
 export function createClawWebBootstrap(options: {
+  /** No enrollment or identity inference from the browser, dev defaults or unsigned request metadata. */
+  resolveWorkflowLaunchHost?: ResolveWorkflowLaunchHost;
   sessionRecovery?: SessionRecoveryRuntime;
   unifiedSave?: UnifiedSaveHost;
   /** Server-only ACL for Editor deployment; it does not supply identity or grant Pack writes. */
@@ -371,6 +375,8 @@ export function createClawWebBootstrap(options: {
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
       app.use('/api/internal/runs', internalEngineRateLimit, engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
+      app.use("/api/internal/workflow-launch", internalEngineRateLimit, requireSignature,
+        createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), options.resolveWorkflowLaunchHost));
       app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
       const facadeRepo = new FacadeBindingRepository(db);
       // Public Host has no trusted user/directory adapter for this discovery service.

@@ -38,7 +38,7 @@ describe('retired ClawWeb operation migration 149', () => {
     'starts on %s without a pack table before or after v149, regardless of DDL permission',
     async dbType => {
       for (const canDdl of [false, true]) {
-        for (const current of [0, 148, 149, 169, 170, 200]) {
+        for (const current of [0, 148, 149, 169, 170, 172, 173, 200]) {
           const exec = vi.fn<IDatabase['exec']>(async sql => {
             if (sql.includes('clawweb_pack_operations')) throw new Error('pack DDL must not run');
             if (!canDdl && sql.includes('schema_version')) throw new Error('CREATE command denied');
@@ -85,7 +85,8 @@ describe('retired ClawWeb operation migration 149', () => {
           const activeVersions = [
             ...(dbType === 'zdas' ? [] : [150, 151]),
             159, 161, 165, 166,
-            ...(dbType === 'sqlite' ? [171] : []),
+            // The base schema mock omits the session maintenance family (including v172).
+            ...(dbType === 'sqlite' ? [171, 173, 174] : []),
           ];
           expect(recorded).toEqual(canDdl ? activeVersions.filter(version => version > current) : []);
           const notificationTables = exec.mock.calls.flatMap(([sql]) => {
