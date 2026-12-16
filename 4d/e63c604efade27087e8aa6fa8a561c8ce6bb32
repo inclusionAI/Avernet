@@ -1,0 +1,44 @@
+simulator/justfile
+  s_3412f764dbe03b::t_bbeba9bcf2bb18 380-382
+simulator/AGENTS.md
+  s_3412f764dbe03b::t_bbeba9bcf2bb18 1692,1694-1696,1700-1702,1754
+simulator/scripts/bcs-e2e/bcs-e2e-run.sh
+  s_3412f764dbe03b::t_e0111f11a0601f 5-20,29,38,450,467,471-472,530,648,670,673-675,693-695,712,718-772,774-780,783-784,786,789,793-794,798,817-818,820-829,835-836
+  s_3412f764dbe03b::t_34ec89a857f082 782,790-792,795-797,799,813,842-843
+simulator/docs/bcs-e2e.md
+  s_3412f764dbe03b::t_bbeba9bcf2bb18 34,56,66,82,84-113,270-271,299,305,317
+simulator/scripts/bcs-e2e/bcs_e2e_coverage.py
+  s_3412f764dbe03b::t_8c6be9b2fd04a8 71,73-75
+simulator/scripts/bcs-e2e/bcs_e2e_fixture.py
+  s_3412f764dbe03b::t_409654de474630 72-87
+simulator/scripts/bcs-e2e/bcs_e2e_suite.py
+  s_3412f764dbe03b::t_635aa2fdc7890f 2,13,19,23-25,27-29,47-50,73-75,79,82
+simulator/scripts/tests/test_bcs_e2e_fresh.py
+  s_3412f764dbe03b::t_c66aef4dde602e 64-79,87
+simulator/scripts/tests/test_bcs_e2e_oneclick.py
+  s_3412f764dbe03b::t_75f2909d4c4ab1 167,177-181,186-188,191,194-214,222,230-242
+simulator/scripts/tests/test_bcs_e2e_prepare.py
+  s_3412f764dbe03b::t_2c62e618007738 198,207
+simulator/scripts/tests/test_bcs_e2e_refs.py
+  s_3412f764dbe03b::t_8f32b4b23d8787 1-2,19,34-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4de63c604efade27087e8aa6fa8a561c8ce6bb32",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_bbeba9bcf2bb18": 8,
+    "t_e0111f11a0601f": 7
+  }
+}
