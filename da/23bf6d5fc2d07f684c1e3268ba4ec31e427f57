@@ -1,0 +1,18 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/SKILL.md
+  h_b601d8706f5d44 20
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/scripts/runtime_repair/protocol.py
+  h_b601d8706f5d44 53
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-repair-v2/tests/test_runtime_repair.py
+  h_b601d8706f5d44 365
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "da23bf6d5fc2d07f684c1e3268ba4ec31e427f57",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}
