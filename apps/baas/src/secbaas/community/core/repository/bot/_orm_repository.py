@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
 from secbaas.community.core.repository.bot_device_rel import BotDeviceRelRepository
+from secbaas.community.core.repository.publish import PublishModel
 from secbaas.community.logger import get_logger
 
 from ._orm_model import BotModel
@@ -803,6 +804,7 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
         tenant: str,
         env: str,
         modifier: str,
+        publish_id: int | None = None,
     ) -> None:
         log.info(
             "complete_update_transfer: old_bot_id=%s, new_bot_id=%s, tenant=%s, env=%s",
@@ -888,6 +890,29 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
             },
             synchronize_session=False,
         )
+
+        # 6. Mark the publish SUCCESS on this same session.
+        #
+        # The switch is the point of no return: relationships already sit on
+        # the new generation and the source is retired. Writing SUCCESS in a
+        # separate commit would leave a window where a crash produces a fully
+        # switched bot whose publish still reads ACTIVE, so it is committed
+        # with the switch — either both land, or neither does.
+        if publish_id is not None:
+            self._session.query(PublishModel).filter(
+                PublishModel.id == publish_id,
+                PublishModel.tenant == tenant,
+                PublishModel.env == env,
+                PublishModel.is_deleted == 0,
+                PublishModel.publish_type == "UPDATE",
+            ).update(
+                {
+                    "status": "SUCCESS",
+                    "modifier": modifier,
+                    "gmt_modified": sa_func.now(),
+                },
+                synchronize_session=False,
+            )
         log.info("[bot:complete_update_transfer] result: done")
 
     @with_orm_session
