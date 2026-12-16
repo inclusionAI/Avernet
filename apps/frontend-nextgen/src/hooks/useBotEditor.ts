@@ -17,8 +17,12 @@ import { useRoutineActivation } from '@/hooks/useRoutineActivation';
 import { useResourceListState } from '@/hooks/useResourceListState';
 import { useSkillSetActivation } from '@/hooks/useSkillSetActivation';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
+import {
+  createEditorGate,
+  editorServiceClassifications,
+} from '@/services/botWorkshop/editorReadonlyGate';
 import { safeReportError } from '@/utils/errorToast';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 export function useBotEditor(
@@ -30,20 +34,31 @@ export function useBotEditor(
   isOwner = false,
   deployment = 'cloud',
   engine = '',
+  // 只读不变式(bot-detail-readonly-invariant):false 时经 gate 拒绝一切配置写方法,
+  // act()/绕行直调/子 hook 的写路径统一收口;读方法不受影响。
+  editable = true,
 ) {
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
+  // gated 实例只建一次:isEditable 走 ref 读取最新值,避免代理身份抖动引发下游
+  // useCallback/useEffect 依赖失稳(renderLoopTripwire 防的就是这类循环)。
+  const editorService = useMemo(
+    () => createEditorGate(botEditorService, editorServiceClassifications.botEditor, () => editableRef.current),
+    [],
+  );
   const copyResourcePath = useResourcePathClipboard();
   const [skills, setSkills] = useState<BotEditorSkill[]>([]);
-  const uploadSkillFolder = useBotLocalSkillUpload(botId, setSkills, ownerId);
+  const uploadSkillFolder = useBotLocalSkillUpload(botId, setSkills, ownerId, editorService);
   const [skillSets, setSkillSets] = useState<BotCapabilitySet[]>([]);
-  const skillSetActivation = useSkillSetActivation(botId, setSkillSets, ownerId);
+  const skillSetActivation = useSkillSetActivation(botId, setSkillSets, ownerId, editorService);
   const [mcps, setMcps] = useState<BotEditorMcp[]>([]);
   const [capabilityLoadError, setCapabilityLoadError] = useState<string>();
-  const candidates = useBotEditorCandidates(botId, spaceId, ownerId);
+  const candidates = useBotEditorCandidates(botId, spaceId, ownerId, editorService);
   const { resources, resourceLoadingPaths, resourceErrors, resourceLoadedPaths, startResourceRequest, finishResourceRequest } = useResourceListState(botId, ownerId);
   const [screens, setScreens] = useState<BotRenderScreen[]>([]);
   const [routines, setRoutines] = useState<BotEditorRoutine[]>([]);
-  const routineActivation = useRoutineActivation(botId, ownerId, setRoutines);
-  const engineConfig = useBotEngineConfig(botId, ownerId, isOwner);
+  const routineActivation = useRoutineActivation(botId, ownerId, setRoutines, editorService);
+  const engineConfig = useBotEngineConfig(botId, ownerId, isOwner, editorService);
   const [engineStatus, setEngineStatus] = useState<BotEditorEngineStatus>();
   const [mcpCallTypes, setMcpCallTypes] = useState<Record<string, 'caller' | 'owner'>>({});
   const [callerContextEditable, setCallerContextEditable] = useState(false);
@@ -54,12 +69,12 @@ export function useBotEditor(
     if (!botId || !enabled) return;
     if (!options?.silent) setLoading(true);
     const resourceTicket = startResourceRequest('');
-    void botEditorService.listResources(botId, '', ownerId, true).then(
+    void editorService.listResources(botId, '', ownerId, true).then(
       (items) => finishResourceRequest(resourceTicket, items),
       (error) => finishResourceRequest(resourceTicket, undefined, error),
     );
     try {
-      const data = await botEditorService.load(botId, ownerId, deployment, engine, true);
+      const data = await editorService.load(botId, ownerId, deployment, engine, true);
       setSkills(data.skills);
       setSkillSets(data.skillSets);
       setMcps(data.mcps);
@@ -68,7 +83,7 @@ export function useBotEditor(
       setRoutines(data.routines);
       setEngineStatus(data.engineStatus);
       if (serviceBot) {
-        const callerContext = await botEditorService.getCallerContext(botId, ownerId).catch(() => undefined);
+        const callerContext = await editorService.getCallerContext(botId, ownerId).catch(() => undefined);
         setMcpCallTypes(callerContext?.mcpCallTypes ?? {});
         setCallerContextEditable(callerContext?.editable ?? false);
       } else {
@@ -122,11 +137,11 @@ export function useBotEditor(
     loading,
     reload: load,
     toggleSkill: (skill: BotEditorSkill) =>
-      act(() => botEditorService.toggleSkill(botId!, skill, ownerId), skill.active ? 'Skill 已停用' : 'Skill 已启用'),
+      act(() => editorService.toggleSkill(botId!, skill, ownerId), skill.active ? 'Skill 已停用' : 'Skill 已启用'),
     deleteSkill: (id: string) =>
       act(
         async () => {
-          await botEditorService.deleteSkill(botId!, id, ownerId);
+          await editorService.deleteSkill(botId!, id, ownerId);
           // 乐观移除卡片，避免静默全量重载期间卡片滞留(~1s)
           setSkills((current) => current.filter((skill) => skill.id !== id));
         },
@@ -134,33 +149,33 @@ export function useBotEditor(
         { silent: true },
       ),
     uploadSkill: async (file: File) => {
-      await botEditorService.uploadSkill(botId!, file, ownerId);
+      await editorService.uploadSkill(botId!, file, ownerId);
       toast.success('Skill 已上传');
       await load();
     },
     setMcpActive: (mcp: BotEditorMcp, active: boolean) =>
-      act(() => botEditorService.setMcpActive(botId!, mcp, active, ownerId), active ? 'MCP 已添加' : 'MCP 已移除'),
-    createDirectory: (path: string) => act(() => botEditorService.createDirectory(botId!, path, ownerId), '目录已创建'),
+      act(() => editorService.setMcpActive(botId!, mcp, active, ownerId), active ? 'MCP 已添加' : 'MCP 已移除'),
+    createDirectory: (path: string) => act(() => editorService.createDirectory(botId!, path, ownerId), '目录已创建'),
     browseResources: async (directory = '') => {
       const ticket = startResourceRequest(directory);
       try {
-        const items = await botEditorService.listResources(botId!, directory, ownerId, true);
+        const items = await editorService.listResources(botId!, directory, ownerId, true);
         finishResourceRequest(ticket, items);
       } catch (error) {
         finishResourceRequest(ticket, undefined, error);
       }
     },
-    deleteResource: (path: string) => act(() => botEditorService.deleteResource(botId!, path, ownerId), '资源已删除'),
+    deleteResource: (path: string) => act(() => editorService.deleteResource(botId!, path, ownerId), '资源已删除'),
     uploadResource: (path: string, file: File, overwrite = false) =>
-      act(() => botEditorService.uploadResource(botId!, path, file, overwrite, ownerId), '资源已上传'),
-    previewResource: (path: string) => botEditorService.previewResource(botId!, path, ownerId),
+      act(() => editorService.uploadResource(botId!, path, file, overwrite, ownerId), '资源已上传'),
+    previewResource: (path: string) => editorService.previewResource(botId!, path, ownerId),
     copyResourcePath,
     downloadResource: async (path: string, type: BotEditorResource['type']) => {
       try {
         const blob =
           type === 'folder'
-            ? await botEditorService.downloadResourceDirectory(botId!, path, ownerId)
-            : await botEditorService.downloadResource(botId!, path, ownerId);
+            ? await editorService.downloadResourceDirectory(botId!, path, ownerId)
+            : await editorService.downloadResource(botId!, path, ownerId);
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
         anchor.href = url;
@@ -176,26 +191,26 @@ export function useBotEditor(
       act(
         () =>
           id
-            ? botEditorService.updateScreen(botId!, id, input, ownerId)
-            : botEditorService.createScreen(botId!, input, ownerId),
+            ? editorService.updateScreen(botId!, id, input, ownerId)
+            : editorService.createScreen(botId!, input, ownerId),
         id ? '副屏配置已更新' : '副屏配置已创建',
       ),
-    createSkillSet: (name: string) => act(() => botEditorService.createSkillSet(botId!, name, ownerId), '能力集已创建'),
+    createSkillSet: (name: string) => act(() => editorService.createSkillSet(botId!, name, ownerId), '能力集已创建'),
     updateSkillSet: (id: string, name: string) =>
-      act(() => botEditorService.updateSkillSet(botId!, id, name, ownerId), '能力集已更新'),
-    deleteSkillSet: (id: string) => act(() => botEditorService.deleteSkillSet(botId!, id, ownerId), '能力集已删除'),
+      act(() => editorService.updateSkillSet(botId!, id, name, ownerId), '能力集已更新'),
+    deleteSkillSet: (id: string) => act(() => editorService.deleteSkillSet(botId!, id, ownerId), '能力集已删除'),
     setSkillSetActive: skillSetActivation.setSkillSetActive,
     setSkillSetSkill: (setId: string, skillId: string, active: boolean) =>
       act(
-        () => botEditorService.setSkillSetSkill(botId!, setId, skillId, active, ownerId),
+        () => editorService.setSkillSetSkill(botId!, setId, skillId, active, ownerId),
         active ? 'Skill 已加入能力集' : 'Skill 已移出能力集',
       ),
     addSkillCenterReferences: (setId: string, skillCodes: string[]) =>
-      act(() => botEditorService.addSkillCenterReferences(botId!, setId, skillCodes, ownerId), 'SkillCenter Skill 已加入能力集'),
+      act(() => editorService.addSkillCenterReferences(botId!, setId, skillCodes, ownerId), 'SkillCenter Skill 已加入能力集'),
     uploadSkillFolder,
     setSkillSetMcp: (setId: string, serverCode: string, active: boolean) =>
       act(
-        () => botEditorService.setSkillSetMcp(botId!, setId, serverCode, active, ownerId),
+        () => editorService.setSkillSetMcp(botId!, setId, serverCode, active, ownerId),
         active ? 'MCP 已加入能力集' : 'MCP 已移出能力集',
       ),
     mcpCallTypes,
@@ -204,7 +219,7 @@ export function useBotEditor(
     updateMcpCallType: async (serverCode: string, callType: 'caller' | 'owner') => {
       setUpdatingCallType(serverCode);
       try {
-        const applied = await botEditorService.updateMcpCallType(botId!, serverCode, callType, ownerId);
+        const applied = await editorService.updateMcpCallType(botId!, serverCode, callType, ownerId);
         setMcpCallTypes((current) => ({ ...current, [serverCode]: applied }));
         toast.success('调用身份已更新');
       } catch (error) {
@@ -217,7 +232,7 @@ export function useBotEditor(
     loadResourceDirectory: async (directory: string) => {
       const ticket = startResourceRequest(directory);
       try {
-        const children = await botEditorService.listResources(botId!, directory, ownerId, true);
+        const children = await editorService.listResources(botId!, directory, ownerId, true);
         if (!finishResourceRequest(ticket, children)) throw new Error('stale resource request');
       } catch (error) {
         finishResourceRequest(ticket, undefined, error);
@@ -225,19 +240,19 @@ export function useBotEditor(
       }
     },
     resourceLoadingPaths,
-    deleteScreen: (id: number) => act(() => botEditorService.deleteScreen(botId!, id, ownerId), '副屏配置已删除'),
+    deleteScreen: (id: number) => act(() => editorService.deleteScreen(botId!, id, ownerId), '副屏配置已删除'),
     saveRoutine: (input: BotEditorRoutineInput, id?: string) =>
       act(
         () =>
           id
-            ? botEditorService.updateRoutine(botId!, id, input, ownerId)
-            : botEditorService.createRoutine(botId!, input, ownerId),
+            ? editorService.updateRoutine(botId!, id, input, ownerId)
+            : editorService.createRoutine(botId!, input, ownerId),
         id ? '定时任务已更新' : '定时任务已创建',
       ),
-    loadRoutineModels: () => botEditorService.listRoutineModels(botId!, ownerId),
+    loadRoutineModels: () => editorService.listRoutineModels(botId!, ownerId),
     toggleRoutine: routineActivation.toggleRoutine,
     pendingRoutineToggle: routineActivation.pendingRoutineToggle,
-    deleteRoutine: (id: string) => act(() => botEditorService.deleteRoutine(botId!, id, ownerId), '定时任务已删除'),
+    deleteRoutine: (id: string) => act(() => editorService.deleteRoutine(botId!, id, ownerId), '定时任务已删除'),
     saveEngineConfig: engineConfig.save,
     restoreDefaultEngineConfig: engineConfig.restoreDefaults,
     restoringDefaultEngineConfig: engineConfig.restoring,
