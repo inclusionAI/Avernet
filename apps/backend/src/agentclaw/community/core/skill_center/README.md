@@ -115,7 +115,7 @@ provides:
   - "DesktopSkillRecoveryServiceProtocol"
   - "DesktopSkillRecoveryService"
   - "DesktopSkillRecoveryTaskHandler"
-  - "CapabilityProjectionRecovery"
+  - "CapabilityProjectionReconcileProtocol"
   - "SkillParser"
   - "SkillMetadata"
   - "SkillManifestError"

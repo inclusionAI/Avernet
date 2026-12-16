@@ -16,11 +16,13 @@ into this layout.
 | Root `AGENTS.md` | Repository working rules and the instruction to read the context map. |
 | Root `CONTEXT-MAP.md` | System boundaries, app responsibilities, repository relationships and links to relevant knowledge. |
 | Root `CONTEXT.md` | Stable shared vocabulary and semantic distinctions. |
+| Root `REVIEW.md` | Repository review baseline, reporting thresholds and verification checks; app review files may add or tighten checks but must not relax the root rules. |
 | `docs/arch/` | Architecture constraints and their enforcement. |
 | `docs/adr/` | Durable decisions, their rationale and consequences. |
 | `docs/flows/` | Important business flows spanning apps: participants, contracts, state changes and failure branches. |
 | App `README.md` | The app's purpose, interfaces, source layout, assembly, knowledge navigation and verification. |
 | App `AGENTS.md` | Additional working rules and applicable knowledge entry points. |
+| App `REVIEW.md` | App-scoped review checks that add to or tighten the repository review rules. |
 | App `docs/agents/` | App-specific knowledge standard and access to shared templates. |
 | App `docs/arch/` | App-scoped architecture constraints and existing contract navigation. |
 | App `docs/adr/` | Durable app-scoped decisions and their lifecycle. |

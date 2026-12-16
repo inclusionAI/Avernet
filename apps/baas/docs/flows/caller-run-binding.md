@@ -40,6 +40,11 @@ then:
 Binding runs in the runner's background caller dispatch. A binding or dispatch
 error marks the run `FAILED` with that error; the request path does not retry.
 
+When the executor rebuilds a queued caller binding from queue metadata, it
+forwards the `engine_type` stamped by the dispatcher; a missing key falls back
+to `openclaw`. Non-OpenClaw engines therefore depend on that stamp to select
+their WebSocket path instead of the OpenClaw default.
+
 ## Failure boundaries
 
 - Missing `user_id`, missing or unsupported credential `type`, or missing
