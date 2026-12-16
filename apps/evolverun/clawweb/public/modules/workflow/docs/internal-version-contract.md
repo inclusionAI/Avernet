@@ -291,3 +291,53 @@ replays preserve the winning timestamp and final counts. This phase contract
 does not change timeout/epoch implementations or deployment requirements; the
 existing [terminal admission and release gate](../../../../docs/workflow-timeout-write-policy.md)
 remain authoritative.
+
+## Fixed Bot workflow launch v1 (opt-in, stable locks only)
+
+The new POST routes under `/api/internal/workflow-launch` are independent of the
+existing permissions, deployment and Run APIs. They always require an engine
+signature, including on a dev loopback socket. `resolveWorkflowLaunchHost` must
+supply an independently authenticated tenant, environment, Bot and owner; never
+infer them from a shared engine key, payload, forwarding headers or a Run label.
+No resolver means unavailable. A tenant must have isolated data or a host that
+checks the exact physical grant's tenant. Authorize receipt reads separately from
+new admissions. The host must check enrollment, stable **online** process eligibility
+and generation under the same transaction/fence as grant changes and admission;
+a progress status or a remote read before the transaction is insufficient. It must
+also supply immutable commit provenance for the actual deployment, not today's tag.
+
+All requests contain `workflowId`, `launchKey` (1–128 ASCII letters/digits or
+`_.:-`) and `requestHash` (64 lowercase hex SHA-256 over the canonical business
+intent). `launchKey` names an invocation across retries, not a version, machine,
+conversation, or permission row. The journal namespaces it by tenant, environment,
+Bot, owner and workflow. Do not submit those fields or a desired release. Responses
+are flat JSON objects, not an additional `data` envelope. BIGINT references are
+positive decimal strings. Read [schema prerequisites](workflow-access.md#instance-linked-fixed-version-rollout-foundation)
+before enrollment.
+
+| POST operation | Additional fields | Success |
+| --- | --- | --- |
+| `prepare` | none | An existing receipt first, otherwise `{kind:'follow',source:'unconfigured'|'configured'}` or `{kind:'candidate',candidateHash,bindingRevision,release}`. The release contains `workflowId,releaseId,packId,deployNumber,version,tagName,specJson,commit`. This read grants no execution right. |
+| `admit` | `candidateHash`, `packDigest`, `workflowDigest` | Recheck the exact executable ACL, stable lock, revision, generation and deployment in a transaction. Persist the immutable descriptor and return the receipt. Only the inserting winner sees `created:true`. |
+| `bind` | `admissionId`, `flowId` | After native queue creation and ordinary pending Run registration, validate that Run, admission, pin, executable snapshot digest and release metadata and bind the real engine ID once. Exact replays are harmless. |
+
+Receipt: `{kind:'admitted',created,admissionId,releaseId,bindingRevision,flowId}`.
+`admissionId` and `candidateHash` are 64 lowercase hex characters; `flowId` is null
+until bound. Both content digests use `sha256:` followed by 64 lowercase hex digits.
+The executable workflow digest hashes a recursively key-sorted JSON object with
+array order preserved and one final LF. The journal contains references and digests,
+not credentials, spec text or user input. A bound ID is not proof of successful
+preflight: the engine must also check registration readiness. Replays never create
+another Run. A lost creation response or unknown preflight result requires
+reconciliation, not another `createManaged` call.
+
+Reject extra/malformed fields (400), missing authority (401/403), changed binding,
+wrong release or conflicting intent/bind (409), and unavailable dependencies (503).
+Do not infer `follow` or fall back to active on error. Existing clients and
+`follow` use the original execution path. For an authorized grant with all version
+fields NULL, `prepare` explicitly signals `follow` without writing anything.
+Like configured follow, this resolves the currently effective workflow YAML for
+each new run. It never means the highest draft or automatic release of a broken lock.
+A stale fixed candidate cannot be submitted as follow. Do not enable it while unsupported
+entry points can start ordinary Runs for the same scope. Stop new admissions
+before rollback and preserve receipt routing, old Packs and checkpoints.

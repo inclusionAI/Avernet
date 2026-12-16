@@ -57,7 +57,7 @@ describe('AIStudio schema migration', () => {
       await runRecoveryBatchMigrations[0].migrate!(db);
       await db.exec(db.dialect.renderDdl(runRecoveryLaunchOriginDdl));
       for (const migration of recoveryScheduleMigrations) await migration.migrate!(db);
-      for (const ddl of workflowBindingMigrations[0].sql) await db.exec(db.dialect.renderDdl(ddl));
+      for (const ddl of workflowBindingMigrations.flatMap(m => m.sql)) await db.exec(db.dialect.renderDdl(ddl));
       const schema=raw.prepare('SELECT * FROM sqlite_master ORDER BY name').all();
       await runMigrations(db,'sqlite');
       expect(raw.prepare('SELECT MAX(version) AS v FROM schema_version').get()).toEqual({v:Math.max(...allMigrations.map(m => m.version))});
@@ -100,7 +100,7 @@ describe('AIStudio schema migration', () => {
       await runRecoveryBatchMigrations[0].migrate!(db);
       await db.exec(db.dialect.renderDdl(runRecoveryLaunchOriginDdl));
       for (const migration of recoveryScheduleMigrations) await migration.migrate!(db);
-      for (const ddl of workflowBindingMigrations[0].sql) await db.exec(db.dialect.renderDdl(ddl));
+      for (const ddl of workflowBindingMigrations.flatMap(m => m.sql)) await db.exec(db.dialect.renderDdl(ddl));
       const schema=raw.prepare('SELECT * FROM sqlite_master ORDER BY name').all();
       const ledger=raw.prepare('SELECT * FROM schema_version ORDER BY id').all();
       await runMigrations(db,'sqlite');
