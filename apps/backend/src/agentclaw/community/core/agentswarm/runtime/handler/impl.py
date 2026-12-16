@@ -430,6 +430,20 @@ class SwarmRunHandler:
 
     async def _finalize(self, run_id: RunId, tenant: TenantId, term: TerminationReason,
                         outcome: dict[str, Any], claim_epoch: int) -> str:
+        # Close out any agent that never ran BEFORE the run is declared
+        # terminal. FINISH means the orchestrator had an answer worth
+        # reporting, not that every spawned agent produced one — a sibling can
+        # still be waiting for capacity at that moment. Sweeping first keeps
+        # the two views consistent: no run reads COMPLETED while one of its
+        # agents reads "queued" forever.
+        killed = await run_blocking(
+            self._agent_repo.kill_unfinished, run_id, tenant, claim_epoch,
+        )
+        if killed:
+            logger.info(
+                "[agentswarm][handler] closed %d agent(s) the run did not wait "
+                "for run=%s termination=%s", killed, run_id, term.value,
+            )
         ok = await run_blocking(
             self._run_repo.update_status,
             run_id, tenant,
