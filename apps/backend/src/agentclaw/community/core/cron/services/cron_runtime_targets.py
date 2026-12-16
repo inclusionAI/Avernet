@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, replace
+from time import monotonic
 from typing import Any, Optional
 
 from agentclaw.community.core.cron.errors import CronApiTimeoutError
@@ -15,24 +16,36 @@ from agentclaw.community.core.cron.protocols import DeviceBindingStatus
 from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
 )
+from agentclaw.community.core.service_bot.services.baas_service import (
+    BaasBotNotFoundError,
+    BaasNoActiveDevicesError,
+)
 from agentclaw.community.log import get_logger
+from agentclaw.community.utils.io_executor import run_in_io_executor
 
 logger = get_logger()
+
+_OFFLINE_EXCEPTIONS = (
+    DeviceOfflineError,
+    BaasNoActiveDevicesError,
+    BaasBotNotFoundError,
+)
 
 
 def classify_cron_fetch_exception(exc: Exception) -> tuple[str, str, str]:
     """把聚合层收到的单目标抓取异常映射为 (reason, 级别, 日志标签)。
 
     预期的部分失败形态 (读超时、bot 在 BaaS 侧已下线/回收/未发布的
-    DeviceOfflineError) 走 WARNING + 专用 reason，与 expansion 阶段的
-    ``device_unavailable`` 同类。DeviceConnectionUnavailableError 是
-    timeout/5xx 等无法确认设备状态的暂时连接故障 (见 devices/services/
-    README.md)，与 DeviceOfflineError 语义不同，保持 ERROR +
-    cron_api_failed 的既有可见性，不并入预期降级。
+    DeviceOfflineError / BaasNoActiveDevicesError / BaasBotNotFoundError)
+    走 WARNING + 专用 reason，与 expansion 阶段的 ``device_unavailable``
+    同类。DeviceConnectionUnavailableError 与 BaasTransientServiceError
+    是 timeout/5xx 等无法确认设备状态的暂时连接故障 (见 devices/services/
+    README.md)，与离线态语义不同，保持 ERROR + cron_api_failed 的既有可见性，
+    不并入预期降级。
     """
     if isinstance(exc, CronApiTimeoutError):
         return "cron_api_timeout", "warning", "Adapter request timed out"
-    if isinstance(exc, DeviceOfflineError):
+    if isinstance(exc, _OFFLINE_EXCEPTIONS):
         return "device_unavailable", "warning", "Device unavailable"
     return "cron_api_failed", "error", "Failed to fetch crons"
 
@@ -90,15 +103,50 @@ class CronRuntimeTargetMixin:
 
     async def _get_runtime_devices(self, target: CronRuntimeTarget) -> list[str]:
         """获取发布态 fan-out 所需的运行设备 UUID 列表。"""
-        # 设备列表接口是同步调用，放入线程后可与其他运行态目标并发执行。
+        # 设备列表接口是同步调用，放入 cron 专用 I/O 池后可与其他目标并发执行。
         return await asyncio.wait_for(
-            asyncio.to_thread(
+            run_in_io_executor(
+                "cron",
                 self._device_provider.list_devices_by_runtime_binding,
                 binding_id=target.binding_id,
                 timeout=RUNTIME_DEVICE_QUERY_TIMEOUT_SECONDS,
             ),
             timeout=RUNTIME_DEVICE_QUERY_TIMEOUT_SECONDS,
         )
+
+    async def _read_device_off_loop(self, target: CronRuntimeTarget) -> Any:
+        """在 cron 专用 I/O 池中读取单个 binding 设备并记录脱敏耗时日志。"""
+        started = monotonic()
+        logger.info(
+            "cron.prepare.request operation=expand bot_id=%s binding_id=%s runtime_stage=%s",
+            target.bot_id,
+            target.binding_id,
+            target.runtime_stage,
+        )
+        try:
+            device = await run_in_io_executor(
+                "cron",
+                self._device_provider.get_device,
+                binding_id=target.binding_id,
+            )
+        except Exception as e:
+            logger.warning(
+                "cron.prepare.failed operation=expand bot_id=%s binding_id=%s runtime_stage=%s elapsed_ms=%.1f exception_type=%s",
+                target.bot_id,
+                target.binding_id,
+                target.runtime_stage,
+                (monotonic() - started) * 1000,
+                type(e).__name__,
+            )
+            raise
+        logger.info(
+            "cron.prepare.succeeded operation=expand bot_id=%s binding_id=%s runtime_stage=%s elapsed_ms=%.1f",
+            target.bot_id,
+            target.binding_id,
+            target.runtime_stage,
+            (monotonic() - started) * 1000,
+        )
+        return device
 
     async def _expand_runtime_targets(
         self,
@@ -140,9 +188,7 @@ class CronRuntimeTargetMixin:
         # 展开前先确认运行态 binding 可用。
         try:
             if device is None:
-                device = self._device_provider.get_device(
-                    binding_id=target.binding_id
-                )
+                device = await self._read_device_off_loop(target)
         except Exception as e:
             return [], [self._failed_target(target, "device_unavailable", str(e))]
 
@@ -271,13 +317,66 @@ class CronRuntimeTargetMixin:
             **kwargs,
         )
 
+    def _can_use_binding_invoke(
+        self,
+        target: CronRuntimeTarget,
+        device: Any,
+        bot: dict[str, Any] | None = None,
+    ) -> bool:
+        """判断只读列表/running 场景下是否可走轻量 resolve_for_binding_invoke。
+
+        BaaS/Teclaw 非 desktop 目标由 transport 按 binding_id 调 /http-info，
+        跳过冗余 get_ws_info；desktop、arca、local 必须保留原完整解析路径。
+        """
+        device_provider = self._read_field(device, "device_provider")
+        if isinstance(device_provider, str):
+            device_provider = device_provider.lower()
+        if device_provider not in MULTI_INSTANCE_DEVICE_PROVIDERS:
+            return False
+        if target.bot_type == "desktop":
+            return False
+        if bot is not None and str(bot.get("bot_type") or "").strip().lower() == "desktop":
+            return False
+        return True
+
+    def _resolve_binding_invoke_context(
+        self,
+        target: CronRuntimeTarget,
+        *,
+        device: Any | None = None,
+        bot: dict[str, Any] | None = None,
+    ):
+        """构造只读轻量 binding invoke 上下文（Caller 严格保留认证身份）。"""
+        operator_id = (
+            (target.authenticated_user_id or target.owner_id)
+            if target.caller_binding
+            else target.owner_id
+        )
+        kwargs: dict[str, Any] = {}
+        if target.device_uuid:
+            kwargs["device_uuid"] = target.device_uuid
+        if device is not None:
+            kwargs["binding"] = device
+        if bot is not None:
+            kwargs["bot"] = bot
+        return self._resolver.resolve_for_binding_invoke(
+            target.binding_id,
+            operator_id,
+            bot_id=target.bot_id,
+            **kwargs,
+        )
+
     def _prepare_runtime_query(
         self,
         target: CronRuntimeTarget,
+        *,
+        device: Any | None = None,
+        bot: dict[str, Any] | None = None,
     ) -> tuple[Any | None, dict[str, Any] | None]:
         """校验目标设备并构造 cron 查询所需的连接上下文。"""
         try:
-            device = self._device_provider.get_device(binding_id=target.binding_id)
+            if device is None:
+                device = self._device_provider.get_device(binding_id=target.binding_id)
             device_status = self._read_field(device, "status")
             if device_status != DeviceBindingStatus.ACTIVE:
                 return None, {
@@ -296,29 +395,17 @@ class CronRuntimeTargetMixin:
             }
 
         try:
-            device_provider = self._read_field(device, "device_provider")
-            if isinstance(device_provider, str):
-                device_provider = device_provider.lower()
-
-            # 发布态 BaaS/Teclaw 由 transport 按 binding 获取实际调用地址。
-            # 列表和 running 查询只需准备路由字段，不需要提前解析实例地址。
-            if (
-                target.bot_type == "service"
-                and target.runtime_stage != RUNTIME_STAGE_DRAFT
-                and device_provider in MULTI_INSTANCE_DEVICE_PROVIDERS
-            ):
-                kwargs: dict[str, Any] = {}
-                if target.device_uuid:
-                    kwargs["device_uuid"] = target.device_uuid
-                return self._resolver.resolve_for_binding_invoke(
-                    target.binding_id,
-                    target.owner_id,
-                    bot_id=target.bot_id,
-                    **kwargs,
+            # BaaS/Teclaw 非 desktop 目标由 transport 按 binding 获取实际调用地址。
+            # 只读列表和 running 查询只需准备路由字段，不需要提前调 get_ws_info。
+            if self._can_use_binding_invoke(target, device, bot):
+                return self._resolve_binding_invoke_context(
+                    target,
+                    device=device,
+                    bot=bot,
                 ), None
 
             return self._resolve_runtime_context(target), None
-        except DeviceOfflineError as e:
+        except _OFFLINE_EXCEPTIONS as e:
             # resolver 阶段已是设备下线 (如 builder 把 BaaS BOT_NOT_FOUND
             # 映射出的 DeviceOfflineError):归入 device_unavailable,
             # 不落通用 resolver_failed,与聚合层分类口径一致。
@@ -337,19 +424,78 @@ class CronRuntimeTargetMixin:
     async def _prepare_runtime_query_async(
         self,
         target: CronRuntimeTarget,
+        *,
+        device: Any | None = None,
+        bot: dict[str, Any] | None = None,
     ) -> tuple[Any | None, dict[str, Any] | None]:
-        """在线程中准备查询上下文，并限制设备控制面并发量。"""
-        async with self._runtime_query_prepare_semaphore:
-            return await asyncio.to_thread(self._prepare_runtime_query, target)
+        """在 cron 专用 I/O 池中准备查询上下文，并限制设备控制面并发量。"""
+        started = monotonic()
+        logger.info(
+            "cron.prepare.request operation=prepare bot_id=%s binding_id=%s runtime_stage=%s device_uuid=%s",
+            target.bot_id,
+            target.binding_id,
+            target.runtime_stage,
+            target.device_uuid,
+        )
+        try:
+            async with self._runtime_query_prepare_semaphore:
+                queue_ms = (monotonic() - started) * 1000
+                ctx, failure = await run_in_io_executor(
+                    "cron",
+                    self._prepare_runtime_query,
+                    target,
+                    device=device,
+                    bot=bot,
+                )
+        except Exception as e:
+            logger.warning(
+                "cron.prepare.failed operation=prepare bot_id=%s binding_id=%s runtime_stage=%s device_uuid=%s elapsed_ms=%.1f exception_type=%s",
+                target.bot_id,
+                target.binding_id,
+                target.runtime_stage,
+                target.device_uuid,
+                (monotonic() - started) * 1000,
+                type(e).__name__,
+            )
+            raise
+        if failure is not None:
+            logger.warning(
+                "cron.prepare.failed operation=prepare bot_id=%s binding_id=%s runtime_stage=%s device_uuid=%s queue_ms=%.1f elapsed_ms=%.1f reason=%s",
+                target.bot_id,
+                target.binding_id,
+                target.runtime_stage,
+                target.device_uuid,
+                queue_ms,
+                (monotonic() - started) * 1000,
+                failure.get("reason"),
+            )
+        else:
+            logger.info(
+                "cron.prepare.succeeded operation=prepare bot_id=%s binding_id=%s runtime_stage=%s device_uuid=%s queue_ms=%.1f elapsed_ms=%.1f",
+                target.bot_id,
+                target.binding_id,
+                target.runtime_stage,
+                target.device_uuid,
+                queue_ms,
+                (monotonic() - started) * 1000,
+            )
+        return ctx, failure
 
     async def _fetch_runtime_target_crons(
         self,
         target: CronRuntimeTarget,
         user_id: str,
         path: str = "/api/cron",
+        *,
+        device: Any | None = None,
+        bot: dict[str, Any] | None = None,
     ) -> dict:
         """读取单个运行态目标的 cron 列表或运行中任务。"""
-        ctx, failure = await self._prepare_runtime_query_async(target)
+        ctx, failure = await self._prepare_runtime_query_async(
+            target,
+            device=device,
+            bot=bot,
+        )
         if failure is not None:
             return failure
         assert ctx is not None
@@ -372,7 +518,7 @@ class CronRuntimeTargetMixin:
                 e,
             )
             return {"success": False, "reason": "cron_api_timeout", "error": str(e)}
-        except DeviceOfflineError as e:
+        except _OFFLINE_EXCEPTIONS as e:
             # bot 在 BaaS 侧已下线/回收/未发布属预期业务态,与聚合层
             # classify_cron_fetch_exception 同口径:WARNING + device_unavailable,
             # 不落 ERROR + cron_api_failed 或与暂时连接故障混同。
@@ -493,9 +639,67 @@ class CronRuntimeTargetMixin:
         path: str,
         body: Optional[dict],
         params: Optional[dict],
+        device: Any | None = None,
+        bot: dict[str, Any] | None = None,
+        use_invoke_context: bool = False,
     ) -> dict:
         """解析目标连接并转发一次 adapter 请求。"""
-        ctx = self._resolve_runtime_context(target)
+        started = monotonic()
+        logger.info(
+            "cron.prepare.request operation=targeted bot_id=%s binding_id=%s runtime_stage=%s device_uuid=%s method=%s path=%s",
+            target.bot_id,
+            target.binding_id,
+            target.runtime_stage,
+            target.device_uuid,
+            method,
+            path,
+        )
+        try:
+            async with self._runtime_query_prepare_semaphore:
+                queue_ms = (monotonic() - started) * 1000
+                if (
+                    use_invoke_context
+                    and method.upper() == "GET"
+                    and device is not None
+                    and self._can_use_binding_invoke(target, device, bot)
+                ):
+                    ctx = await run_in_io_executor(
+                        "cron",
+                        self._resolve_binding_invoke_context,
+                        target,
+                        device=device,
+                        bot=bot,
+                    )
+                else:
+                    ctx = await run_in_io_executor(
+                        "cron",
+                        self._resolve_runtime_context,
+                        target,
+                    )
+        except Exception as e:
+            logger.warning(
+                "cron.prepare.failed operation=targeted bot_id=%s binding_id=%s runtime_stage=%s device_uuid=%s method=%s path=%s elapsed_ms=%.1f exception_type=%s",
+                target.bot_id,
+                target.binding_id,
+                target.runtime_stage,
+                target.device_uuid,
+                method,
+                path,
+                (monotonic() - started) * 1000,
+                type(e).__name__,
+            )
+            raise
+        logger.info(
+            "cron.prepare.succeeded operation=targeted bot_id=%s binding_id=%s runtime_stage=%s device_uuid=%s method=%s path=%s queue_ms=%.1f elapsed_ms=%.1f",
+            target.bot_id,
+            target.binding_id,
+            target.runtime_stage,
+            target.device_uuid,
+            method,
+            path,
+            queue_ms,
+            (monotonic() - started) * 1000,
+        )
         return await self._invoke_transport(
             ctx.conn_info,
             method=method,

@@ -1015,3 +1015,100 @@ def test_upgrade_restart_failure_keeps_persisted_draft_for_idempotent_retry(repo
     assert service.upgrade_publish(original.id, "collaborator").id == draft.id
     assert lifecycle.restart_bot.call_count == 1
     lifecycle.restart_bot.assert_called_once_with(bot_id="src-bot", user_id="current-owner")
+
+
+def test_get_latest_by_source_bots_and_statuses_ordering_env_and_artifacts(tmp_path, monkeypatch):
+    from agentclaw.community.core.repository.implementations.publishing import (
+        bot_publish as bot_publish_mod,
+    )
+
+    fake_oss = _FakeOSS()
+    repo = _repo_with(tmp_path, fake_oss)
+
+    assert repo.get_latest_by_source_bots_and_statuses([], [PublishStatus.SUCCESS], "dev") == {}
+    assert repo.get_latest_by_source_bots_and_statuses([1], [], "dev") == {}
+
+    big_artifact = _artifact_of_json_size(ARTIFACT_OSS_THRESHOLD_BYTES + 10)
+
+    # Bot 1: older SUCCESS v1, two SUCCESS v2 (higher id must win), VALIDATING v3,
+    # DRAFT v4 and UPGRADED v0 (excluded), plus another env SUCCESS v9 (excluded).
+    repo.insert(_data(source_bot_pk=1, status=PublishStatus.SUCCESS, version=1))
+    repo.insert(_data(source_bot_pk=1, status=PublishStatus.SUCCESS, version=2))
+    b1_s_v2_latest = repo.insert(
+        _data(
+            source_bot_pk=1,
+            status=PublishStatus.SUCCESS,
+            version=2,
+            ext={"binding": {"online": 11}, "config_artifact": big_artifact},
+        )
+    )
+    b1_val_v3 = repo.insert(
+        _data(
+            source_bot_pk=1,
+            status=PublishStatus.VALIDATING,
+            version=3,
+            ext={"binding": {"verify": 12}},
+        )
+    )
+    repo.insert(_data(source_bot_pk=1, status=PublishStatus.DRAFT, version=4))
+    repo.insert(_data(source_bot_pk=1, status=PublishStatus.UPGRADED, version=5))
+    repo.insert(_data(source_bot_pk=1, status=PublishStatus.SUCCESS, version=9, env="pre"))
+
+    # Bot 2: only SUCCESS v1
+    b2_s_v1 = repo.insert(
+        _data(
+            source_bot_pk=2,
+            source_bot_id="src-bot-2",
+            publish_bot_id="src-bot-2.pub.1",
+            status=PublishStatus.SUCCESS,
+            version=1,
+            ext={"binding": {"online": 21}},
+        )
+    )
+    # Bot 3: only VALIDATING v1 (force chunking across 2 chunks)
+    b3_val_v1 = repo.insert(
+        _data(
+            source_bot_pk=3,
+            source_bot_id="src-bot-3",
+            publish_bot_id="src-bot-3.pub.1",
+            status=PublishStatus.VALIDATING,
+            version=1,
+            ext={"binding": {"verify": 31}},
+        )
+    )
+
+    monkeypatch.setattr(bot_publish_mod, "_BATCH_SOURCE_BOT_CHUNK_SIZE", 2)
+    from unittest.mock import Mock
+
+    resolve_spy = Mock(wraps=repo._offload.resolve)
+    monkeypatch.setattr(repo._offload, "resolve", resolve_spy)
+
+    batch = repo.get_latest_by_source_bots_and_statuses(
+        [1, 2, 3, 1],
+        [PublishStatus.VALIDATING, PublishStatus.SUCCESS],
+        "dev",
+    )
+    assert resolve_spy.call_count == 0
+    assert set(batch.keys()) == {
+        (1, PublishStatus.SUCCESS.value),
+        (1, PublishStatus.VALIDATING.value),
+        (2, PublishStatus.SUCCESS.value),
+        (3, PublishStatus.VALIDATING.value),
+    }
+    assert batch[(1, PublishStatus.SUCCESS.value)].id == b1_s_v2_latest.id
+    assert batch[(1, PublishStatus.VALIDATING.value)].id == b1_val_v3.id
+    assert batch[(2, PublishStatus.SUCCESS.value)].id == b2_s_v1.id
+    assert batch[(3, PublishStatus.VALIDATING.value)].id == b3_val_v1.id
+    # Offloaded artifact stays a storage marker when resolve_artifacts=False.
+    assert ARTIFACT_OSS_MARKER in batch[(1, PublishStatus.SUCCESS.value)].ext
+    assert ARTIFACT_KEY not in batch[(1, PublishStatus.SUCCESS.value)].ext
+
+    # When resolve_artifacts=True, offloaded artifact is re-inlined.
+    resolved = repo.get_latest_by_source_bots_and_statuses(
+        [1],
+        [PublishStatus.SUCCESS],
+        "dev",
+        resolve_artifacts=True,
+    )
+    assert resolve_spy.call_count == 1
+    assert resolved[(1, PublishStatus.SUCCESS.value)].ext[ARTIFACT_KEY] == big_artifact

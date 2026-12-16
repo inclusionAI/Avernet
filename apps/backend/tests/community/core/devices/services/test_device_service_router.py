@@ -1185,3 +1185,36 @@ class TestApplyDeviceTemplateConfigPassthrough:
 
             # Confirm template_config was forwarded to _do_allocate
             assert mock_alloc.call_args.kwargs.get("template_config") == {"image": "img"}
+
+
+class TestGetDevicesByIds:
+    def test_router_get_devices_by_ids_queries_repo_once_without_provider_routing(self):
+        router, repo, *_ = _make_router(is_local=False)
+        r_baas = _make_record(id=10, device_provider=BAAS_DEVICE_PROVIDER)
+        r_teclaw = _make_record(id=20, device_provider=TECLAW_DEVICE_PROVIDER)
+        r_arca = _make_record(id=30, device_provider=ARCA_DEVICE_PROVIDER)
+        repo.get_by_ids.return_value = [r_baas, r_teclaw, r_arca]
+
+        assert router.get_devices_by_ids(binding_ids=[]) == {}
+        repo.get_by_ids.assert_not_called()
+
+        found = router.get_devices_by_ids(binding_ids=[10, 20, 30, 999, 10])
+        assert found == {10: r_baas, 20: r_teclaw, 30: r_arca}
+        assert 999 not in found
+        repo.get_by_ids.assert_called_once_with([10, 20, 30, 999])
+        repo.get_by_id.assert_not_called()
+        for svc in router._providers.values():
+            svc.get_device.assert_not_called()
+
+    def test_device_service_get_devices_by_ids_returns_mapping(self):
+        from agentclaw.community.core.devices.services.device_service import DeviceService
+
+        svc = DeviceService.__new__(DeviceService)
+        svc._repo = MagicMock()
+        r1 = _make_record(id=1, device_provider=BAAS_DEVICE_PROVIDER)
+        r2 = _make_record(id=2, device_provider=LOCAL_DEVICE_PROVIDER)
+        svc._repo.get_by_ids.return_value = [r1, r2]
+
+        assert svc.get_devices_by_ids(binding_ids=[]) == {}
+        assert svc.get_devices_by_ids(binding_ids=[1, 2, 3, 1]) == {1: r1, 2: r2}
+        svc._repo.get_by_ids.assert_called_once_with([1, 2, 3])

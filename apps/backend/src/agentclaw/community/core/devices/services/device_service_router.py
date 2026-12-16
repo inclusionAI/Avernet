@@ -6,7 +6,7 @@
 3. 多实例支持：bot_id/binding_id 双入口的实例列表 + 容器信息 + 健康四态
 """
 
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, Sequence, override
 
 
 if TYPE_CHECKING:
@@ -322,6 +322,21 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         """
         service = self._get_provider_for_binding(binding_id)
         return service.get_device(binding_id=binding_id)
+
+    @override
+    def get_devices_by_ids(self, *, binding_ids: Sequence[int]):
+        """批量获取设备绑定记录 - 直接走单次 repository 查询，避免 2xN 路由查库。"""
+        unique_ids = list(
+            dict.fromkeys(int(binding_id) for binding_id in binding_ids if binding_id is not None)
+        )
+        if not unique_ids:
+            return {}
+        result = {}
+        for start in range(0, len(unique_ids), 200):
+            chunk = unique_ids[start:start + 200]
+            for record in self._repo.get_by_ids(chunk):
+                result[record.id] = record
+        return result
 
     @override
     def get_device_by_device_id(self, *, device_id: str):
