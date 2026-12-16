@@ -30,11 +30,13 @@ class Runtime:
         send: Send,
         *,
         private_seats: dict[str, PrivateSeat],
+        player_timeout: float,
         max_records: int = 1024,
     ):
         self.player, self.send = player, send
         self.runs: OrderedDict[str, Run] = OrderedDict()
         self.private = private_seats
+        self.player_timeout = player_timeout
         self.max_records = max_records
         self.lock = asyncio.Lock()
         self.closed = False
@@ -111,10 +113,11 @@ class Runtime:
         run_id, run = request_id, Run(session)
         self.runs[run_id] = run
         await self.response(request_id, {"run_id": run_id})
-        timeout_ms = params.get("timeout_ms", 60000)
-        if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, (int, float)):
-            timeout_ms = 60000
-        run.work = asyncio.create_task(self.execute(run_id, task, min(timeout_ms / 1000, 120)))
+        deadline_seconds = self.player_timeout
+        timeout_ms = params.get("timeout_ms")
+        if isinstance(timeout_ms, (int, float)) and not isinstance(timeout_ms, bool):
+            deadline_seconds = min(deadline_seconds, timeout_ms / 1000)
+        run.work = asyncio.create_task(self.execute(run_id, task, deadline_seconds))
 
     async def emit(self, run_id: str, state: str, **fields) -> bool:
         # Serialize terminal publication against cancellation. Never publish model deltas.

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
 from conftest import send_frame
 from pydantic_ai import ModelResponse, ToolCallPart
 from pydantic_ai.messages import UserPromptPart
@@ -12,6 +13,7 @@ from websockets.asyncio.server import serve
 from pydanticai_player.brain import PydanticPlayer
 from pydanticai_player.config import Settings
 from pydanticai_player.domain import PlayerAnswer
+from pydanticai_player.runtime import Runtime
 from pydanticai_player.transport import Connection
 
 
@@ -37,7 +39,27 @@ async def handshake(ws, *, reconnect=False):
     )
 
 
-async def test_websocket_to_real_framework_and_back(tmp_path):
+@pytest.mark.parametrize(
+    ("params", "expected_seconds"),
+    [
+        ({}, 90),
+        ({"timeout_ms": 30_500}, 30.5),
+        ({"timeout_ms": 120_000}, 90),
+        ({"timeout_ms": True}, 90),
+        ({"timeout_ms": "invalid"}, 90),
+    ],
+)
+async def test_websocket_to_real_framework_and_back(
+    tmp_path, monkeypatch, params, expected_seconds
+):
+    deadlines = []
+    execute = Runtime.execute
+
+    async def record_deadline(self, run_id, task, deadline_seconds):
+        deadlines.append(deadline_seconds)
+        await execute(self, run_id, task, deadline_seconds)
+
+    monkeypatch.setattr(Runtime, "execute", record_deadline)
     received = []
     onboarded = []
     model_calls = 0
@@ -56,7 +78,7 @@ async def test_websocket_to_real_framework_and_back(tmp_path):
 
     async def server(ws):
         await handshake(ws)
-        frame = send_frame()
+        frame = send_frame(**params)
         frame["params"]["message"]["content"][0]["text"] = (
             "[from:谁是卧底主持人] " + frame["params"]["message"]["content"][0]["text"]
         )
@@ -75,13 +97,19 @@ async def test_websocket_to_real_framework_and_back(tmp_path):
             base_url="http://unused.invalid",
             api_key="test-key",
             model="unused",
+            timeout=90,
             bcs_ws_url=f"ws://127.0.0.1:{port}/ws/bot",
             state_file=tmp_path / "identity.json",
         )
         await asyncio.wait_for(
-            Connection(settings, PydanticPlayer(FunctionModel(model)), onboard_bot=onboard).once(),
+            Connection(
+                settings,
+                PydanticPlayer(FunctionModel(model), timeout=settings.timeout),
+                onboard_bot=onboard,
+            ).once(),
             5,
         )
+    assert deadlines == [expected_seconds]
     assert onboarded == ["test-token"]
     assert received[0]["type"] == "res"
     assert received[1]["payload"]["content"] == "天气变化时会带着。"

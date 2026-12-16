@@ -94,7 +94,12 @@ class Connection:
                 raise RuntimeError("BCN replaced a saved identity; refusing silent Bot replacement")
             self.identity.save(fresh_token, bot_uuid)
             await self.onboard_bot(self.settings, fresh_token)
-            runtime = Runtime(self.player, send, private_seats=self.private_seats)
+            runtime = Runtime(
+                self.player,
+                send,
+                private_seats=self.private_seats,
+                player_timeout=self.settings.timeout,
+            )
             heartbeat = asyncio.create_task(self.heartbeat(send))
             log.info("PydanticAI player connected; engine ready")
             try:

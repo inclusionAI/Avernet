@@ -33,7 +33,7 @@ def abort(run_id, session="g:a", request_id="abort"):
 
 async def test_ack_precedes_one_canonical_final():
     sink = Sink()
-    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={})
+    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={}, player_timeout=60)
     await runtime.dispatch(send_frame())
     await finish(runtime)
     assert sink[0]["payload"]["run_id"] == sink[1]["payload"]["runId"]
@@ -45,7 +45,7 @@ async def test_ack_precedes_one_canonical_final():
 
 async def test_bcs_delivery_identity_is_retained_and_duplicate_does_not_rerun():
     sink = Sink()
-    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={})
+    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={}, player_timeout=60)
     frame = send_frame()
     await runtime.dispatch(frame)
     await runtime.dispatch(frame)
@@ -70,7 +70,7 @@ async def test_abort_drops_result_even_if_provider_swallows_cancel():
                 return PlayerAnswer("迟到的结果", 1, 0, 0)
 
     sink = Sink()
-    runtime = Runtime(LatePlayer(), sink.send, private_seats={})
+    runtime = Runtime(LatePlayer(), sink.send, private_seats={}, player_timeout=60)
     await runtime.dispatch(send_frame())
     await started.wait()
     run_id = sink[0]["payload"]["run_id"]
@@ -85,7 +85,7 @@ async def test_abort_drops_result_even_if_provider_swallows_cancel():
 
 async def test_abort_cannot_affect_another_session_or_unknown_run():
     sink = Sink()
-    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={})
+    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={}, player_timeout=60)
     await runtime.dispatch(send_frame())
     run_id = sink[0]["payload"]["run_id"]
     await runtime.dispatch(abort(run_id, "g:another"))
@@ -98,7 +98,7 @@ async def test_abort_cannot_affect_another_session_or_unknown_run():
 
 async def test_missing_canonical_session_is_rejected_before_ack():
     sink = Sink()
-    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={})
+    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={}, player_timeout=60)
     frame = send_frame()
     del frame["params"]["bcs_session_id"]
     await runtime.dispatch(frame)
@@ -111,7 +111,7 @@ async def test_model_failure_is_not_published_as_a_fabricated_success():
             raise RuntimeError("SECRET_KEY_AND_PRIVATE_WORD")
 
     sink = Sink()
-    runtime = Runtime(FailingPlayer(), sink.send, private_seats={})
+    runtime = Runtime(FailingPlayer(), sink.send, private_seats={}, player_timeout=60)
     await runtime.dispatch(send_frame())
     await finish(runtime)
     assert sink[-1]["payload"]["state"] == "error"
@@ -120,7 +120,7 @@ async def test_model_failure_is_not_published_as_a_fabricated_success():
 
 async def test_injection_and_history_do_not_expose_private_prompts():
     sink = Sink()
-    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={})
+    runtime = Runtime(ImmediatePlayer(), sink.send, private_seats={}, player_timeout=60)
     frame = send_frame()
     frame["method"] = "chat.inject"
     await runtime.dispatch(frame)
@@ -137,7 +137,7 @@ async def test_timeout_is_a_single_error_terminal():
             await asyncio.Event().wait()
 
     sink = Sink()
-    runtime = Runtime(Slow(), sink.send, private_seats={})
+    runtime = Runtime(Slow(), sink.send, private_seats={}, player_timeout=60)
     await runtime.dispatch(send_frame(timeout_ms=1))
     await finish(runtime)
     assert sink[-1]["payload"]["state"] == "error" and len(sink) == 2
@@ -152,7 +152,7 @@ async def test_close_cancels_inflight_work_without_publishing():
             await asyncio.Event().wait()
 
     sink = Sink()
-    runtime = Runtime(Slow(), sink.send, private_seats={})
+    runtime = Runtime(Slow(), sink.send, private_seats={}, player_timeout=60)
     await runtime.dispatch(send_frame())
     await started.wait()
     await runtime.close()
