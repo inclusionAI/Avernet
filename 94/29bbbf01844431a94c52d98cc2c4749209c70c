@@ -1,0 +1,47 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_d0724b098a9807::t_cfb8c0489e1ab3 630-631
+  s_37d9b17345492b::t_0bffdc45abfa04 10,414
+apps/backend/tests/community/architecture/test_http_adapter_layer_is_http_only.py
+  s_37d9b17345492b::t_576d2087b5ddbf 94-96
+docs/agents/validation.md
+  s_d0724b098a9807::t_cfb8c0489e1ab3 93-98
+apps/backend/tests/community/adapters/http/openapi_v1/task/bbs/test_bbs_schema_exports.py
+  s_d0724b098a9807::t_cfb8c0489e1ab3 1-24
+apps/backend/README.md
+  s_d0724b098a9807::t_cfb8c0489e1ab3 169-171
+singlebox/ci/tests/test_unit_test_workflow_diff.py
+  s_d0724b098a9807::t_cfb8c0489e1ab3 14-15,19-21,96,124,157
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_routines.py
+  s_37d9b17345492b::t_0bffdc45abfa04 1-71
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id_schema.py
+  s_d0724b098a9807::t_cfb8c0489e1ab3 215-216,229-233,424-425,756,760-765
+  s_37d9b17345492b::t_f6c954eed389e9 766-767
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/bbs/schemas.py
+  s_d0724b098a9807::t_cfb8c0489e1ab3 34-38
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_37d9b17345492b::t_0bffdc45abfa04 5,413
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9429bbbf01844431a94c52d98cc2c4749209c70c",
+  "prompts": {},
+  "sessions": {
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    },
+    "s_d0724b098a9807": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21c3b-6b9d-7271-8c1d-e7b9b315fb31",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

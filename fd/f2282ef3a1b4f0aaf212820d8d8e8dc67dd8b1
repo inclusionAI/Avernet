@@ -1,0 +1,54 @@
+apps/backend/tests/community/core/bot_genome/service_fixtures.py
+  s_5ca105886bc37f::t_86a244225e5210 7,111-112,114,127
+apps/backend/src/agentclaw/community/core/bot_genome/capture/bot_state.py
+  s_5ca105886bc37f::t_86a244225e5210 90,92,112,114,121,128,130,143,211-212
+  s_5ca105886bc37f::t_192659c9882116 46,52
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/service.py
+  s_5ca105886bc37f::t_86a244225e5210 79,81,178
+  s_5ca105886bc37f::t_95d0c881025255 39,46
+apps/backend/src/agentclaw/community/core/bot_genome/registry.py
+  s_5ca105886bc37f::t_86a244225e5210 167,169,193-196
+  s_5ca105886bc37f::t_592eb768ce37fe 66,83
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  s_5ca105886bc37f::t_86a244225e5210 153,170-171,255
+apps/backend/tests/community/di/test_bot_genome_module_wiring.py
+  s_5ca105886bc37f::t_86a244225e5210 13,25,35
+apps/backend/tests/community/adapters/http/openapi_v1/test_genome_routes.py
+  s_5ca105886bc37f::t_86a244225e5210 71,589-591,594-595,600
+apps/backend/tests/community/core/bot_genome/test_bot_state.py
+  s_5ca105886bc37f::t_86a244225e5210 155-156,290-291,293,297,302
+  s_5ca105886bc37f::t_1625de525a92d8 32,149-154,157-171
+apps/backend/src/agentclaw/community/core/bot_genome/owner.py
+  s_5ca105886bc37f::t_86a244225e5210 1-12
+apps/backend/src/agentclaw/community/di/modules/bot_genome_module.py
+  s_5ca105886bc37f::t_86a244225e5210 87,103,123,136,186,192-194
+apps/backend/tests/community/core/bot_genome/test_promotion_service.py
+  s_5ca105886bc37f::t_86a244225e5210 241,243
+packages/genome-contracts/src/avernet_genome/models.py
+  s_5ca105886bc37f::t_86a244225e5210 3,10-18,23
+apps/backend/tests/community/core/bot_genome/test_registry_service.py
+  s_5ca105886bc37f::t_86a244225e5210 77-78,80
+apps/backend/src/agentclaw/community/core/bot_genome/README.md
+  s_5ca105886bc37f::t_85e20040944196 58-60
+apps/backend/tests/community/core/bot_genome/test_direct_applier.py
+  s_5ca105886bc37f::t_099cfe6ad557e2 19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fdf2282ef3a1b4f0aaf212820d8d8e8dc67dd8b1",
+  "prompts": {},
+  "sessions": {
+    "s_5ca105886bc37f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27c9e-707c-7f60-adbf-791cebcf3f77",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_86a244225e5210": 1
+  }
+}

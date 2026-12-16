@@ -1,0 +1,22 @@
+simulator/scripts/telemetry/common.sh
+  s_20f520d145b913::t_e607cce40a4829 4-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dbc6196d35ecac75344f95f258f139cc85fb0644",
+  "prompts": {},
+  "sessions": {
+    "s_20f520d145b913": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c2ea2bb8-c76c-4af2-8f4a-082a3ebc95ed",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "aiyi.ay <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e607cce40a4829": 3
+  }
+}

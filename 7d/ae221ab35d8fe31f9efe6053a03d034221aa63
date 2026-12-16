@@ -1,0 +1,30 @@
+apps/backend/sql/2026_12_03_evolution_binding.sql
+  h_d4c664c87f7cc5 2-13
+apps/backend/sql/2026_12_03_evolution_plugin_release.sql
+  h_d4c664c87f7cc5 2-16
+apps/backend/sql/2026_12_04_evolution_run.sql
+  h_d4c664c87f7cc5 1-20
+apps/backend/src/agentclaw/community/core/evolution_bindings/orm.py
+  h_d4c664c87f7cc5 1,14-17
+apps/backend/src/agentclaw/community/core/evolution_catalog/orm.py
+  h_d4c664c87f7cc5 3,10,13,15,18-21
+apps/backend/src/agentclaw/community/core/evolution_runs/orm.py
+  h_d4c664c87f7cc5 1-11,19-22,25,32-35
+apps/backend/tests/community/contracts/test_evolution_ddl_contract.py
+  h_d4c664c87f7cc5 1-89
+apps/evolution/README.md
+  h_d4c664c87f7cc5 11
+apps/evolution/docs/strategy-development-guide.md
+  h_d4c664c87f7cc5 1-337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7dae221ab35d8fe31f9efe6053a03d034221aa63",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/publishing/publish_operation.py
+  h_8cf115709f234f 111-112,115-118,120-122
+apps/backend/src/agentclaw/community/core/repository/protocols/publishing.py
+  h_8cf115709f234f 564-565,567-568
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  h_8cf115709f234f 397-402
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/eval_publish_mixin.py
+  h_8cf115709f234f 320-321
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/operation_runner.py
+  h_8cf115709f234f 29-30,111-114,116-123,129-157,300-301,309-310
+apps/backend/tests/community/core/service_bot/services/test_operation_runner.py
+  h_8cf115709f234f 172-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d3d9b09d9840f242306b020efab1d2fc328d616c",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

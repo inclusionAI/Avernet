@@ -1,0 +1,31 @@
+apps/bcs/crates/services/bcs-direct-a2a-runner/CONTEXT.md
+  s_eafe6d2d0f6960::t_f147bf3bc0774f 16-20
+apps/bcs/crates/services/bcs-dist-worker/tests/direct_a2a_chain/output.rs
+  s_eafe6d2d0f6960::t_120fe1e894120e 327-352
+apps/bcs/crates/services/bcs-direct-a2a-runner/src/output.rs
+  s_eafe6d2d0f6960::t_55fd345879f7f8 4,18-24,30,77-103,148
+apps/bcs/crates/services/bcs-direct-a2a-runner/tests/conformance_direct_a2a.rs
+  s_eafe6d2d0f6960::t_120fe1e894120e 371,379-391,414-415,418-419
+  s_eafe6d2d0f6960::t_f147bf3bc0774f 370,372-378,392-413,416-417
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8e46656a900df9491288fb601aaafd928f616355",
+  "prompts": {},
+  "sessions": {
+    "s_eafe6d2d0f6960": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a37-8d10-7743-92be-3b1d4aa7c441",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_120fe1e894120e": 19,
+    "t_55fd345879f7f8": 20,
+    "t_f147bf3bc0774f": 20
+  }
+}
