@@ -31,6 +31,39 @@ it("rejects execution, target and routing overrides and leaves ordinary recovery
   expect(recoveryLogWindow(request, 100000000)).toEqual({ from: 13600, to: 100000 });
 });
 
+it("maps flat service targets to the existing runtime identity without changing personal targets", async () => {
+  const instance_id = "DEVICE-" + "b".repeat(32);
+  const resolve = vi.fn().mockResolvedValue({ ...live, botType: "service" });
+  const parse = (fields: object) => parseRepair({ ...input, target: { ...input.target, ...fields } }, "pre");
+  for (const [fields, identity] of [
+    [{ stage: "online" }, { stage: "online" }],
+    [{ stage: "verify", release_version: "V12" }, { stage: "verify", version: "V12" }],
+    [{ stage: "draft", release_version: "V12" }, { stage: "draft" }],
+    [{ stage: "online", instance_id, release_version: "V12" }, { stage: "online", deviceUuid: instance_id, version: "V12" }],
+  ] as const) {
+    const { request } = await resolveRepair(parse(fields), { resolve }, monitoring, vi.fn());
+    expect(resolve).toHaveBeenLastCalledWith(expect.objectContaining({ runtimeIdentity: identity }));
+    expect(request.target.runtime_identity).toEqual(identity);
+  }
+  const parsed = parse({ stage: "online", instance_id });
+  expect(parsed.inputDigest).toBe(parse({ instance_id, stage: "online" }).inputDigest);
+  expect(parsed.inputDigest).not.toBe(parse({ stage: "online" }).inputDigest);
+  expect(parsed.inputDigest).not.toBe(parse({ stage: "online", instance_id, release_version: "V12" }).inputDigest);
+  await expect(resolveRepair(parsed, targets, monitoring, vi.fn())).rejects.toMatchObject({ status: 422 });
+});
+
+it("rejects nested, unmapped and malformed service locators", async () => {
+  for (const fields of [
+    { runtime_identity: { STAGE: "online" } }, { STAGE: "online" }, { stage: "online", version: "V1" },
+    { stage: "prod" }, { stage: null }, { stage: "online", instance_id: "wrong" },
+    { stage: "online", release_version: "12" }, { release_version: "V12" },
+  ]) {
+    const body = { ...input, target: { ...input.target, ...fields } };
+    const submit = async () => resolveRepair(parseRepair(body, "pre"), targets, monitoring, vi.fn());
+    await expect(submit()).rejects.toMatchObject({ status: 422 });
+  }
+});
+
 it("resolves a scoped conversation and rejects missing or inconsistent locators", async () => {
   const parsed = parseRepair({ ...input, trace_id: "trace", session_id: "sid" }, "prod");
   const lookup = vi.fn().mockResolvedValue({ sessionKey: "agent:main:abc", sessionId: "sid" });
@@ -59,8 +92,15 @@ it("uses the trusted monitoring locator and checks identity, stage and version",
   await expect(resolveRepair(extra, { resolve }, { repairIncident }, lookup)).resolves.toMatchObject({ request: { session_id: "sid" } });
   repairIncident.mockResolvedValueOnce(null);
   await expect(resolveRepair(extra, { resolve }, { repairIncident }, lookup)).rejects.toMatchObject({ status: 409 });
-  const stale = parseRepair({ ...input, target: { ...input.target, runtime_identity: { STAGE: "online", VERSION: "V4" } } }, "pre");
-  await expect(resolveRepair(stale, { resolve }, { repairIncident }, lookup)).rejects.toMatchObject({ status: 409 });
+  for (const fields of [
+    { stage: "verify" }, { stage: "online", release_version: "V4" }, { instance_id: "DEVICE-" + "b".repeat(32) },
+  ]) {
+    const stale = parseRepair({ ...input, target: { ...input.target, ...fields } }, "pre");
+    await expect(resolveRepair(stale, { resolve }, { repairIncident }, lookup)).rejects.toMatchObject({ status: 409 });
+  }
+  const partial = parseRepair({ ...input, target: { ...input.target, instance_id: device } }, "pre");
+  const matched = await resolveRepair(partial, { resolve }, { repairIncident }, lookup);
+  expect(matched.request.target.runtime_identity).toEqual({ stage: "online", deviceUuid: device, version: "V5" });
 });
 
 async function listen(resolveSessionUrl?: () => string) {
