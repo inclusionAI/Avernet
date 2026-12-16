@@ -229,6 +229,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         plugin=plugins.a2a_gateway_plugin,
         run_dispatcher=services.a2a_run_dispatcher,
         task_engine=services.a2a_task_engine,
+        api_key_validator=services.api_key_validator,
     )
     route_registrars = providers.List(
         a2a_gateway_route_registrar,

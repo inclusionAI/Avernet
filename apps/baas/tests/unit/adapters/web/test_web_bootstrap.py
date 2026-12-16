@@ -8,7 +8,7 @@ from fastapi import FastAPI
 
 from secbaas.community.adapters.web.bootstrap import initialize_web_routes
 from secbaas.community.adapters.web.lifecycle import AsyncCloseableLifecycle
-from secbaas.community.adapters.web.route_registrar import RouteRegistrar
+from secbaas.community.api.web import RouteRegistrar
 
 
 class _FakeRouteRegistrar:

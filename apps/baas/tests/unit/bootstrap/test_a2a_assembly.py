@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from secbaas.community.adapters.web.route_registrar import RouteRegistrar
 from secbaas.community.adapters.web.routers.a2a import A2aGatewayRouteRegistrar
+from secbaas.community.api.web import RouteRegistrar
 from secbaas.community.bootstrap import ApplicationContainer, set_container
 from secbaas.community.core.service.a2a import (
     A2aRunDispatcher,

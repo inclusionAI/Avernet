@@ -2,14 +2,13 @@
 
 ## Entry
 
-- Set `user_config.a2a.enabled=true`.
 - Set `user_config.a2a.public_base_url` to the externally reachable service
   root, for example `https://baas.example.com` (not `.../a2a`).
 - Select the transport with `user_config.plugins.a2a`;
   `stub` is the community no-op and `sdk` is the internal enterprise option.
-- When enabled, the community FastAPI app mounts the router returned by the
-  selected plugin. The community code owns mounting; the plugin owns route
-  names and protocol handling.
+- The community FastAPI app always mounts the router returned by the selected
+  plugin through `RouteRegistrar`. The community code owns mounting and Bearer
+  API-key validation; the plugin owns route names and protocol handling.
 
 ## Exposed routes (SDK plugin)
 
@@ -20,8 +19,10 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
 
 ## Inbound flow
 
-1. A tenant calls the SDK JSON-RPC endpoint with metadata containing
-   `tenant` or `bot_id`; BaaS uses that value as the routing `bot_id`.
+1. A tenant calls the SDK JSON-RPC endpoint with an `Authorization: Bearer
+   <api-key>` header and metadata containing `tenant` or `bot_id`; BaaS
+   validates the token unconditionally for the mounted A2A routes and uses the
+   metadata value as the routing `bot_id`.
 2. `A2aSdkAgentExecutor` decodes the message into `A2aGatewayRequest`.
 3. `A2aRunDispatcher` inserts a `bot_run`, inserts a queue item, and stores
    an `A2A_TASK` frame in `bot_run_queue_chunk`.
@@ -51,6 +52,9 @@ update through its task store.
 ## Evidence
 
 - Plugin API: `src/secbaas/community/spi/a2a/_protocols.py`
+- Route contract: `src/secbaas/community/api/web/_protocols.py`
+- Route mounting and A2A auth:
+  `src/secbaas/community/adapters/web/routers/a2a/route_registrar.py`
 - Domain services: `src/secbaas/community/core/service/a2a/`
 - Service assembly: `src/secbaas/community/bootstrap/_core_services.py`
 - Enterprise SDK plugin (OCB): `apps/baas/src/secbaas/enterprise/plugins/a2a/`

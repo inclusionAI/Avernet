@@ -5,11 +5,10 @@ from typing import Protocol, runtime_checkable
 
 from fastapi import FastAPI
 
+from secbaas.community.api.web import RouteRegistrar
 from secbaas.community.logger import get_logger
 
-from .route_registrar import RouteRegistrar
-
-logger = get_logger("web-bootstrap")
+logger = get_logger("bootstrap")
 
 
 @runtime_checkable

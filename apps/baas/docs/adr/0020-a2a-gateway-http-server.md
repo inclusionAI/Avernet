@@ -1,4 +1,4 @@
-# ADR 0020: A2A gateway transport plugin
+# ADR-0020: A2A gateway transport plugin
 
 ## Status
 
@@ -37,9 +37,11 @@ and cannot be required by the open-source community package.
   - enterprise option: `sdk`
   - registration seam: `secbaas.enterprise.bootstrap._register`
   - implementation: `secbaas.enterprise.plugins.a2a`
-- Mount routes in the community FastAPI app only when
-  `user_config.a2a.enabled` is true. The app passes the common dispatcher and
-  task-manager callbacks; the plugin owns protocol-specific routes:
+- Mount routes in the community FastAPI app unconditionally through the
+  route-registrar contract; the plugin selector still chooses the concrete
+  transport. The app passes the common dispatcher and task-manager callbacks
+  while the A2A registrar applies the Bearer API-key guard to the mounted
+  router; the plugin owns protocol-specific routes:
   - `POST /a2a/rpc`
   - `GET /a2a/.well-known/agent-card.json`
 - Add the routes directly from `A2AFastAPIApplication.add_routes_to_app` to
