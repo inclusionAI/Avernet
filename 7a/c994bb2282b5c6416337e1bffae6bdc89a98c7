@@ -1,0 +1,14 @@
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_models_yaml.py
+  h_059e888e5e4e82 96
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7ac994bb2282b5c6416337e1bffae6bdc89a98c7",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

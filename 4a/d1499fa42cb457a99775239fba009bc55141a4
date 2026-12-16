@@ -1,0 +1,27 @@
+engine/adapter/src/engine/community/plugin_api/claude_code/session.py
+  s_6b3afeaabcfdfa::t_37c6f95d8d4cfa 47-48
+engine/adapter/src/engine/community/plugin_api/openclaw/session.py
+  s_6b3afeaabcfdfa::t_0c8d637be4afae 55-56
+engine/adapter/src/engine/community/plugins/claude_code/tests/test_mixins_coverage.py
+  s_6b3afeaabcfdfa::t_0c5b333aa14c06 829,835-836,840,844-845,847,851-852,854,859-860
+engine/adapter/src/engine/community/plugins/openclaw/tests/test_session_port.py
+  s_6b3afeaabcfdfa::t_7dad8b28d18e92 971-980
+engine/adapter/src/engine/community/tests/contracts/test_session_delete_router.py
+  s_6b3afeaabcfdfa::t_854a7ad9875ab5 226-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4ad1499fa42cb457a99775239fba009bc55141a4",
+  "prompts": {},
+  "sessions": {
+    "s_6b3afeaabcfdfa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2747a-4217-7f90-85c8-b9e87dc25dc2",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

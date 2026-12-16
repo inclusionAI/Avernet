@@ -1,0 +1,222 @@
+apps/bcs/crates/services/bcs-message-flow/src/bot_event/relay.rs
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 359
+apps/bcs/crates/services/bcs-message-flow/src/chat_routing.rs
+  s_2d70869cc301c9::t_a4e4b9885c740f 9,11-17,42
+  s_2d70869cc301c9::t_4de201a2cd047f 1-2,4-8,10,18-22,24-28,34-41,43-56,59-60,62-75,81-107
+  s_2d70869cc301c9::t_5d65e1e203fb6f 3,23,29-33,57-58,61,76-80
+apps/bcs/README.md
+  s_2d70869cc301c9::t_bb92b90b12db23 18
+apps/bcs/crates/services/bcs-message-flow/CONTEXT.md
+  s_2d70869cc301c9::t_bb92b90b12db23 50-64,68,72-74
+  s_2d70869cc301c9::t_2b41e733b45916 65-67,69-71
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/conformance_a2a_delivery.rs
+  s_2d70869cc301c9::t_b7f4a4d143d17b 28-29
+apps/bcs/crates/services/bcs-message-flow/src/delivery_failure_notice.rs
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 36
+apps/bcs/crates/adapters/http/bcs-http/src/routes/bot_chat.rs
+  s_2d70869cc301c9::t_eda85a08717c7b 122-127,136,138-141,220-221,240-243
+apps/bcs/crates/bootstrap/bcs/src/config/root.rs
+  s_2d70869cc301c9::t_ffdf8b7e1afd6a 405-406,562
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/delivery/test_user_contract.rs
+  s_2d70869cc301c9::t_4b1739ed22beed 42-46
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/delivery.rs
+  s_2d70869cc301c9::t_6ca4b2d2ac6008 22
+apps/bcs/crates/services/bcs-message-flow/tests/cases/conformance_direct_a2a.rs
+  s_2d70869cc301c9::t_bfafcc2929985a 168,201-205,236,238-246
+  s_2d70869cc301c9::t_054ae9098d642a 44-47,78,81-82,85-86,88-89,132-151,153-157,183-188,289
+  s_2d70869cc301c9::t_3c0cc01f55dd9a 158-162,177,179-182,189-200,206-223,225-227,237,247-252
+  s_2d70869cc301c9::t_2b41e733b45916 163-164,170
+  s_2d70869cc301c9::t_ae2852ae2eae54 281
+  s_2d70869cc301c9::t_957969eed5b692 224,228-235,253-280,282-283,287-288
+  s_2d70869cc301c9::t_dac2f2db29d8c3 83-84,87
+  s_2d70869cc301c9::t_6948746040da18 152,165-167,169,171-176,178,284-286
+  s_999dd3a35fa2ea::t_f9c5ae1d75fb6f 290
+apps/bcs/crates/bootstrap/bcs/src/server/a2a_wiring.rs
+  s_2d70869cc301c9::t_8b2a4c08b5f3aa 49,52-60
+  s_2d70869cc301c9::t_dac2f2db29d8c3 47
+apps/bcs/crates/services/bcs-message-flow/src/group_flow/callback_abort.rs
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 137,375-381
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/bot_chat_contract.rs
+  s_2d70869cc301c9::t_8b844b0efe8502 35,200-204,544,825
+apps/bcs/crates/contracts/bcs-domain/src/a2a_auth.rs
+  s_2d70869cc301c9::t_6ca4b2d2ac6008 7
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/Cargo.toml
+  s_2d70869cc301c9::t_bb92b90b12db23 3
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_2d70869cc301c9::t_bb92b90b12db23 3-13
+apps/bcs/crates/services/bcs-bot/CONTEXT.md
+  s_2d70869cc301c9::t_bb92b90b12db23 5-12
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/support/chat_gateway.rs
+  s_2d70869cc301c9::t_1939b28f0e3284 171-183
+  s_2d70869cc301c9::t_b7f4a4d143d17b 1-5,9-11,13-14,22-84,89-90,95-158,168-170,184-191
+  s_2d70869cc301c9::t_6e1ae0e3010b99 6
+  s_2d70869cc301c9::t_bfafcc2929985a 7-8,12,15-21,85-88,91-94,159-167
+apps/bcs/crates/adapters/http/bcs-http/CONTEXT.md
+  s_2d70869cc301c9::t_bb92b90b12db23 242-247
+apps/bcs/crates/services/bcs-message-flow/src/lib.rs
+  s_2d70869cc301c9::t_4de201a2cd047f 5
+apps/bcs/crates/services/bcs-message-flow/src/queued_group/projection.rs
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 11,35,92,134-146,152-154,156-158,187
+  s_2d70869cc301c9::t_5d65e1e203fb6f 12,36,186,239-240
+apps/bcs/crates/services/bcs-message-flow/src/group_flow.rs
+  s_2d70869cc301c9::t_2b41e733b45916 580
+  s_2d70869cc301c9::t_5d65e1e203fb6f 581-582
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 583
+apps/bcs/crates/contracts/bcs-domain/src/a2a.rs
+  s_2d70869cc301c9::t_38a221946277c4 12-15,25-51
+  s_2d70869cc301c9::t_5d65e1e203fb6f 16-24
+apps/bcs/crates/adapters/http/bcs-http/src/routes/a2a_names.rs
+  s_2d70869cc301c9::t_eda85a08717c7b 92
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/a2a_management_errors.rs
+  s_2d70869cc301c9::t_8b844b0efe8502 588-594
+apps/bcs/crates/services/bcs-message-flow/tests/support/direct_a2a_empty_input.rs
+  s_2d70869cc301c9::t_c18cdcd4f951c5 7,12,14-17
+apps/bcs/crates/adapters/http/bcs-dist-gateway-http/tests/a2a.rs
+  s_2d70869cc301c9::t_d94fc8e6f00845 865-894
+  s_999dd3a35fa2ea::t_ca587d816cb6f8 864
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/CONTEXT.md
+  s_2d70869cc301c9::t_bb92b90b12db23 3-10
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/mod.rs
+  s_2d70869cc301c9::t_ffa66040d6809f 596-597
+  s_2d70869cc301c9::t_dac2f2db29d8c3 45,155,157
+  s_2d70869cc301c9::t_4de201a2cd047f 123,151-154,156,158-160,321-322,325,366,404-415,441,698
+  s_2d70869cc301c9::t_0500f8396541c4 530,575,681-697
+  s_999dd3a35fa2ea::t_2f309ddd5af417 699
+apps/bcs/crates/services/bcs-bot/src/core/bot_core.rs
+  s_2d70869cc301c9::t_38a221946277c4 450,458-461,465
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 451,453-457
+  s_999dd3a35fa2ea::t_073b304baee47e 452
+apps/bcs/crates/services/bcs-bot/src/core/bot_delivery.rs
+  s_2d70869cc301c9::t_5d65e1e203fb6f 2-3,112-118,125-126,129,139-141
+  s_2d70869cc301c9::t_38a221946277c4 5-20,23-25,52,59-60,100-102,110-111,119-124,127-128,130-138,142-143,149
+  s_2d70869cc301c9::t_8b2a4c08b5f3aa 53-58
+  s_999dd3a35fa2ea::t_4f9617071285c1 4
+apps/bcs/crates/services/bcs-message-flow/src/a2a_delivery.rs
+  s_2d70869cc301c9::t_8b2a4c08b5f3aa 7,9-10,22,30-35,109-120,126-131
+  s_2d70869cc301c9::t_ffa66040d6809f 121-125
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_2d70869cc301c9::t_dac2f2db29d8c3 344-346,559
+  s_2d70869cc301c9::t_8b2a4c08b5f3aa 347
+apps/bcs/crates/services/bcs-message-flow/src/queued_group.rs
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 51-52,174,185-191,383,491,747
+apps/bcs/crates/services/bcs-message-flow/src/group_flow/group_send.rs
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 335
+apps/bcs/crates/services/bcs-message-flow/src/queued_admission.rs
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 715,723
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/dispatch.rs
+  s_2d70869cc301c9::t_ffa66040d6809f 347-350,352,359-367,381-401
+  s_2d70869cc301c9::t_4de201a2cd047f 6,65-71,73-75,79-86
+  s_2d70869cc301c9::t_dac2f2db29d8c3 72,76-78,351,353-358,368-380
+apps/bcs/crates/external-clients/bcs-a2a-http/src/dist_agent/mod.rs
+  s_2d70869cc301c9::t_c0aa01edef3f9d 132,224,230-234,333,472-479,500,512-514
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/queued_runtime.rs
+  s_2d70869cc301c9::t_5d65e1e203fb6f 11
+  s_2d70869cc301c9::t_4de201a2cd047f 36
+apps/bcs/crates/service-api/bcs-service-api/src/application/a2a_chat.rs
+  s_2d70869cc301c9::t_eda85a08717c7b 130-133
+apps/bcs/crates/service-api/bcs-service-api/src/core/registry.rs
+  s_2d70869cc301c9::t_5c9ee93258f4cd 363
+  s_2d70869cc301c9::t_bfa15c3cfbc38e 352-355
+  s_2d70869cc301c9::t_38a221946277c4 356-362,364-365
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/queued.rs
+  s_2d70869cc301c9::t_4de201a2cd047f 12-13,57-58,75
+  s_2d70869cc301c9::t_5d65e1e203fb6f 74
+apps/bcs/crates/external-clients/bcs-a2a-http/CONTEXT.md
+  s_2d70869cc301c9::t_5aa9fd463cb533 5-10
+apps/bcs/crates/test-support/message_flow_contract/registry_routing_fakes.rs
+  s_2d70869cc301c9::t_d6a85102109ff7 591-603,605-612
+  s_2d70869cc301c9::t_5d65e1e203fb6f 604
+apps/bcs/crates/external-clients/bcs-a2a-http/tests/dist_agent.rs
+  s_2d70869cc301c9::t_cd5f2e8455f5fa 141-142,145-152,259-267,269-276,281-285,287-302,377-378,380
+  s_2d70869cc301c9::t_3b0e1d9d90ffe8 143-144,268,277-280,286,375
+  s_999dd3a35fa2ea::t_e577ffc451c47b 303
+apps/bcs/crates/bootstrap/bcs/src/metrics/wrappers.rs
+  s_2d70869cc301c9::t_eda85a08717c7b 200-205
+apps/bcs/crates/services/bcs-message-flow/src/group_flow/web_send.rs
+  s_2d70869cc301c9::t_0500f8396541c4 563,671,1200
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/delivery.rs
+  s_2d70869cc301c9::t_30f3afa5904027 186,188,193-194
+  s_2d70869cc301c9::t_4250e51a39903e 284-291,308-312,358
+  s_2d70869cc301c9::t_ffa66040d6809f 334-340
+  s_2d70869cc301c9::t_72a2f605ccc235 13
+apps/bcs/crates/service-api/bcs-service-api/Cargo.toml
+  s_2d70869cc301c9::t_bb92b90b12db23 4
+apps/bcs/crates/services/bcs-message-flow/tests/cases/conformance_a2a_delivery_core.rs
+  s_2d70869cc301c9::t_9287e2661af742 9-52
+  s_999dd3a35fa2ea::t_e59217a3e25696 8
+apps/bcs/crates/services/bcs-bot/tests/provider_webhook_parts/a2a_abort.rs
+  s_2d70869cc301c9::t_14b5fa985d3cea 9-31,36-39,43-49
+  s_2d70869cc301c9::t_6948746040da18 32-35,40-42
+  s_999dd3a35fa2ea::t_03864873e98976 8
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_2d70869cc301c9::t_e33c6eb4420a0a 124,128-135
+  s_999dd3a35fa2ea::t_5fe9c9ab407883 136
+apps/bcs/Cargo.lock
+  s_999dd3a35fa2ea::t_0cc19e4d1f0902 500,2665
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c338055b673ebb02757125024b4de4b51e2e3197",
+  "prompts": {},
+  "sessions": {
+    "s_2d70869cc301c9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26971-7eaa-7822-901e-2d54c99d1591",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_999dd3a35fa2ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26d27-6e79-7781-a79f-3dc02411f439",
+        "model": "lingyuan/gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0500f8396541c4": 8,
+    "t_054ae9098d642a": 5,
+    "t_0f720b7bf5884a": 3,
+    "t_14b5fa985d3cea": 4,
+    "t_1939b28f0e3284": 3,
+    "t_2b41e733b45916": 8,
+    "t_30f3afa5904027": 3,
+    "t_38a221946277c4": 4,
+    "t_3b0e1d9d90ffe8": 3,
+    "t_3c0cc01f55dd9a": 7,
+    "t_4250e51a39903e": 3,
+    "t_4b1739ed22beed": 3,
+    "t_4de201a2cd047f": 7,
+    "t_5aa9fd463cb533": 3,
+    "t_5c9ee93258f4cd": 4,
+    "t_5d65e1e203fb6f": 8,
+    "t_6948746040da18": 8,
+    "t_6ca4b2d2ac6008": 4,
+    "t_6e1ae0e3010b99": 8,
+    "t_72a2f605ccc235": 3,
+    "t_8b2a4c08b5f3aa": 7,
+    "t_8b844b0efe8502": 7,
+    "t_9287e2661af742": 4,
+    "t_957969eed5b692": 7,
+    "t_a4e4b9885c740f": 1,
+    "t_ae2852ae2eae54": 7,
+    "t_b7f4a4d143d17b": 3,
+    "t_bb92b90b12db23": 7,
+    "t_bfa15c3cfbc38e": 7,
+    "t_bfafcc2929985a": 8,
+    "t_c0aa01edef3f9d": 3,
+    "t_c18cdcd4f951c5": 7,
+    "t_cd5f2e8455f5fa": 3,
+    "t_d6a85102109ff7": 7,
+    "t_d94fc8e6f00845": 7,
+    "t_dac2f2db29d8c3": 7,
+    "t_e33c6eb4420a0a": 3,
+    "t_eda85a08717c7b": 5,
+    "t_ffa66040d6809f": 8,
+    "t_ffdf8b7e1afd6a": 5
+  }
+}
