@@ -423,3 +423,242 @@ class TestCallbackPathTriggersReconcile:
 
         svc._check_batch_completion.assert_awaited()
         svc._reconcile_failed_stage.assert_awaited_once()
+
+
+class TestReopenFailedUpdate:
+    """`_reopen_failed_update` gate branches (retry-time reopen)."""
+
+    def _svc(self, *, publish=None, reclaim=True):
+        svc = _make_service()
+        svc._publish_repo.get_by_id.return_value = publish
+        svc._reclaim_pending_clone = MagicMock(return_value=reclaim)
+        svc._reopen_never_run_records = MagicMock(return_value=0)
+        return svc
+
+    async def test_missing_publish_refuses(self):
+        svc = self._svc(publish=None)
+        with _patch_env():
+            assert (
+                await svc._reopen_failed_update(tenant="t", publish_id=9, operator="op")
+                is False
+            )
+        svc._publish_repo.update_status.assert_not_called()
+
+    async def test_non_failed_publish_is_already_open(self):
+        svc = self._svc(publish=_publish(status="ACTIVE"))
+        with _patch_env():
+            assert (
+                await svc._reopen_failed_update(tenant="t", publish_id=9, operator="op")
+                is True
+            )
+        svc._reclaim_pending_clone.assert_not_called()
+
+    async def test_non_update_publish_is_left_alone(self):
+        pub = _publish()
+        pub.publish_type = "RESTART"
+        svc = self._svc(publish=pub)
+        with _patch_env():
+            assert (
+                await svc._reopen_failed_update(tenant="t", publish_id=9, operator="op")
+                is True
+            )
+        svc._reclaim_pending_clone.assert_not_called()
+
+    async def test_unreclaimable_clone_blocks_reopen(self):
+        svc = self._svc(publish=_publish(), reclaim=False)
+        with _patch_env():
+            assert (
+                await svc._reopen_failed_update(tenant="t", publish_id=9, operator="op")
+                is False
+            )
+        svc._publish_repo.update_status.assert_not_called()
+        svc._reopen_never_run_records.assert_not_called()
+
+    async def test_opens_publish_and_requeues_never_run_records(self):
+        svc = self._svc(publish=_publish(extra_config={"failed_from_status": "ACTIVE"}))
+        svc._publish_repo.update_status.return_value = True
+        with _patch_env():
+            assert (
+                await svc._reopen_failed_update(tenant="t", publish_id=9, operator="op")
+                is True
+            )
+        assert svc._publish_repo.update_status.call_args.kwargs["status"] == "ACTIVE"
+        assert (
+            svc._publish_repo.update_status.call_args.kwargs["expected_status"]
+            == PublishStatus.FAILED.value
+        )
+        # The marker is cleared so a later failure records a fresh value.
+        payload = svc._publish_repo.update_publish.call_args.kwargs["extra_config"]
+        assert "failed_from_status" not in payload
+        svc._reopen_never_run_records.assert_called_once()
+
+
+class TestReopenNeverRunRecords:
+    """`_reopen_never_run_records` requeues cleanup records and their batch."""
+
+    def _svc(self, *, records, batches):
+        svc = _make_service()
+        svc._publish_record_repo.list_by_publish_id.return_value = records
+        svc._publish_record_repo.list_by_publish_id_and_batch_id.side_effect = (
+            lambda pid, bid, t, e: [r for r in records if r.batch_id == bid]
+        )
+        svc._publish_batch_repo.get_by_id.side_effect = lambda bid, t, e: batches.get(
+            bid
+        )
+        return svc
+
+    async def test_requeues_cleanup_record_and_reopens_its_batch(self):
+        cleanup = _make_record(id=3, batch_id=8, result_message=STAGE_CLEANUP_MESSAGE)
+        cleanup.extra_config = {"cleanup_reason": "stage_failed"}
+        batch = MagicMock(id=8, status="FAILED")
+        svc = self._svc(records=[cleanup], batches={8: batch})
+
+        reopened = svc._reopen_never_run_records(
+            tenant="t", publish_id=9, operator="op"
+        )
+
+        assert reopened == 1
+        assert (
+            svc._publish_record_repo.update_result.call_args.kwargs["result_status"]
+            == "PENDING"
+        )
+        assert (
+            svc._publish_batch_repo.update_status.call_args.kwargs["status"]
+            == "PENDING"
+        )
+
+    async def test_real_failure_is_not_requeued(self):
+        real = _make_record(id=4, batch_id=7, result_message="prov boom")
+        svc = self._svc(records=[real], batches={7: MagicMock(status="FAILED")})
+
+        assert (
+            svc._reopen_never_run_records(tenant="t", publish_id=9, operator="op") == 0
+        )
+        svc._publish_record_repo.update_result.assert_not_called()
+
+    async def test_missing_or_completed_batch_is_not_reopened(self):
+        cleanup = _make_record(id=5, batch_id=8, result_message=STAGE_CLEANUP_MESSAGE)
+        svc = self._svc(records=[cleanup], batches={})
+        svc._publish_batch_repo.get_by_id.side_effect = None
+        svc._publish_batch_repo.get_by_id.return_value = MagicMock(
+            id=8, status="COMPLETED"
+        )
+
+        svc._reopen_never_run_records(tenant="t", publish_id=9, operator="op")
+
+        svc._publish_batch_repo.update_status.assert_not_called()
+
+    async def test_batch_with_another_unresolved_record_is_not_reopened(self):
+        cleanup = _make_record(id=6, batch_id=8, result_message=STAGE_CLEANUP_MESSAGE)
+        other = _make_record(id=7, batch_id=8, result_message="prov boom")
+        svc = self._svc(
+            records=[cleanup, other], batches={8: MagicMock(status="FAILED")}
+        )
+
+        svc._reopen_never_run_records(tenant="t", publish_id=9, operator="op")
+
+        svc._publish_batch_repo.update_status.assert_not_called()
+
+
+class TestRetryBlockedWhenUnreclaimable:
+    async def test_retry_raises_when_reopen_is_refused(self):
+        svc = _make_service()
+        svc._assert_device_retryable = MagicMock(
+            return_value=(_make_record(result_status="FAILED"), _publish(), 0)
+        )
+        svc._reopen_failed_update = AsyncMock(return_value=False)
+        svc._drive_record_attempt = AsyncMock(return_value=True)
+
+        with _patch_env():
+            import pytest
+
+            with pytest.raises(ValueError, match="UPDATE_RETRY_BLOCKED"):
+                await svc.retry_device(
+                    tenant="t", publish_id=9, device_uuid="dev-1", operator="op"
+                )
+        svc._drive_record_attempt.assert_not_called()
+
+
+class TestReclaimPendingClone:
+    """`_reclaim_pending_clone` keeps completion off a tombstoned clone."""
+
+    def _svc(self, *, publish, reclaimed=True):
+        svc = _make_service()
+        svc._publish_repo.get_by_id.return_value = publish
+        svc._bot_repo.reclaim_pending_clone.return_value = reclaimed
+        return svc
+
+    async def test_missing_publish_is_not_reclaimable(self):
+        svc = self._svc(publish=None)
+        with _patch_env():
+            assert (
+                svc._reclaim_pending_clone(tenant="t", publish_id=9, operator="op")
+                is False
+            )
+
+    async def test_publish_without_clone_needs_no_reclaim(self):
+        svc = self._svc(publish=_publish(extra_config={}))
+        with _patch_env():
+            assert (
+                svc._reclaim_pending_clone(tenant="t", publish_id=9, operator="op")
+                is True
+            )
+        svc._bot_repo.reclaim_pending_clone.assert_not_called()
+
+    async def test_reclaims_the_publish_own_clone(self):
+        svc = self._svc(publish=_publish(extra_config={"target_bot_id": 7}))
+        with _patch_env():
+            assert (
+                svc._reclaim_pending_clone(tenant="t", publish_id=9, operator="op")
+                is True
+            )
+        assert svc._bot_repo.reclaim_pending_clone.call_args.kwargs["bot_id"] == 7
+
+    async def test_competing_generation_makes_clone_unreclaimable(self):
+        svc = self._svc(
+            publish=_publish(extra_config={"target_bot_id": 7}), reclaimed=False
+        )
+        with _patch_env():
+            assert (
+                svc._reclaim_pending_clone(tenant="t", publish_id=9, operator="op")
+                is False
+            )
+
+
+class TestReconcileStopsWhenCloneUnreclaimable:
+    async def test_does_not_advance_without_its_clone(self):
+        svc = _make_service()
+        svc._publish_repo.get_by_id.return_value = _publish(
+            extra_config={"failed_from_status": "ACTIVE", "target_bot_id": 7}
+        )
+        svc._stage_failures_recovered = MagicMock(return_value=True)
+        svc._reclaim_pending_clone = MagicMock(return_value=False)
+        svc._reopen_never_run_records = MagicMock()
+        svc._advance_after_stage = AsyncMock()
+
+        with _patch_env():
+            await svc._reconcile_failed_stage(tenant="t", publish_id=9, operator="op")
+
+        # The publish was reopened, but advancing would transfer relationships
+        # onto a clone a competing generation now owns.
+        svc._reopen_never_run_records.assert_not_called()
+        svc._advance_after_stage.assert_not_awaited()
+
+
+class TestCompletePublishRefusesUnreclaimableClone:
+    async def test_update_without_reclaimable_clone_raises(self):
+        from secbaas.community.api.publish_manage import PublishConflictError
+
+        svc = _make_service()
+        svc._publish_repo.get_by_id.return_value = _publish(
+            status="ACTIVE", extra_config={"target_bot_id": 7}
+        )
+        svc._reclaim_pending_clone = MagicMock(return_value=False)
+
+        with _patch_env():
+            import pytest
+
+            with pytest.raises(PublishConflictError, match="is not reclaimable"):
+                await svc.complete_publish(tenant="t", publish_id=9, operator="op")
+        # A rejected completion must not record SUCCESS.
+        svc._publish_repo.update_status.assert_not_called()
