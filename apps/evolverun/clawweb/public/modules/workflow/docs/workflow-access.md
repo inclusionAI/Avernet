@@ -56,13 +56,22 @@ therefore removes inherited access while preserving separately assigned grants.
 
 ## Run overview statistics
 
-A host serving the run overview to a Bot-scoped reader must pass the verified
-workflow and resolved Bot/Owner scope to `NodeStatsRepository.forRunScope`.
-Health, daily terminal-run trends, node statistics and error samples then use
-only production runs within that scope. Node measurements without a matching
-visible run do not contribute, even if they name the same workflow. If there
-are visible runs but no node measurements, `health` still reports the success
-percentage among terminal runs (`null` if there are none). The overall score,
+For a live run overview, `forRunScope` binds the exact workflow ID and the
+host-verified grant. A workflow-wide `"all"` grant omits only the Bot/Owner
+filter. After authorization, `forAuthorizedOverview` preserves a bound reader;
+use an unscoped repository there only for a verified workflow-wide grant.
+With either grant, health, daily trends, node statistics and error samples
+select visible production runs by
+`flow_runs.started_at` (at or after the rolling window cutoff, in Unix seconds).
+All four live HTTP endpoints default to the last seven days if `days` is omitted;
+pass one positive whole number to select another window (invalid values return
+400). Nodes count only if they match one of those runs, regardless of their own
+start time. Scoped statistics and error samples distinguish case-sensitive node
+IDs. Error timestamps still reflect node completion. Unscoped analytics and
+snapshot jobs retain their existing windows.
+
+If the scoped reader can see runs but no node measurements, `health` reports
+the success percentage among terminal runs (`null` if there are none). The overall score,
 node failure rate, P95 and retry rate are `null` rather than a measured zero.
 No new client parameters are required.
 

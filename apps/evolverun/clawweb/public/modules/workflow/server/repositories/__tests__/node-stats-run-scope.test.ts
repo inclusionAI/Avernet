@@ -10,10 +10,10 @@ const EXACT = { bots: [{ botId: "Bot", ownerId: "Owner" }] };
 const START = Math.floor(Date.now() / 1000);
 const DAY = new Date(START * 1000).toISOString().slice(0, 10);
 
-type Run = { workflowId: string; origin: string | null; status: string };
+type Run = { workflowId: string; origin: string | null; status: string; startedAt: number };
 type Node = {
   workflowId: string; nodeId: string; status: string; attempt: number;
-  duration: number; tokens: number; error: string | null; completedAt: number;
+  duration: number; tokens: number; error: string | null; startedAt: number; completedAt: number;
 };
 
 function fixture() {
@@ -21,8 +21,9 @@ function fixture() {
   // Deliberately permit orphans and case-only mismatches on both sides of the join.
   raw.exec(`
     CREATE TABLE flow_runs (
-      flow_id TEXT COLLATE NOCASE PRIMARY KEY, workflow_id TEXT COLLATE NOCASE NOT NULL,
-      origin_bot_id TEXT COLLATE NOCASE, status TEXT NOT NULL, started_at INTEGER NOT NULL
+      flow_id TEXT COLLATE NOCASE NOT NULL, workflow_id TEXT COLLATE NOCASE NOT NULL,
+      origin_bot_id TEXT COLLATE NOCASE, status TEXT NOT NULL, started_at INTEGER NOT NULL,
+      PRIMARY KEY (flow_id COLLATE BINARY) -- allow case-only run IDs while comparisons default to NOCASE
     );
     CREATE TABLE node_executions (
       id INTEGER PRIMARY KEY, flow_id TEXT COLLATE NOCASE NOT NULL, workflow_id TEXT COLLATE NOCASE NOT NULL,
@@ -102,6 +103,36 @@ describe("NodeStatsRepository run scope (SQLite NOCASE)", () => {
     }] });
   });
 
+  it.each([EXACT, "all"] as const)("keeps case-only node and run IDs distinct for the same owner (%j)", async scope => {
+    f.run("Flow");
+    f.run("flow");
+    f.node("Flow", { nodeId: "Review", duration: 1000, tokens: 5, completedAt: START + 1, error: "Upper timeout 1" });
+    f.node("flow", { nodeId: "Review", duration: 2000, tokens: 7, completedAt: START + 2, error: "Upper timeout 2" });
+    f.node("flow", { nodeId: "review", duration: 9000, tokens: 30, completedAt: START + 9, error: "Lower timeout" });
+
+    const scoped = f.repo.forRunScope(WORKFLOW, scope);
+    const stats = await scoped.getNodeStats(WORKFLOW);
+    expect.soft(stats.totalRuns).toBe(2);
+    expect.soft(stats.nodes).toMatchObject([
+      { nodeId: "Review", totalExecutions: 2, failedCount: 2, avgDurationMs: 1500, p95DurationMs: 2000,
+        totalTokens: 12, lastErrorAt: START + 2, lastErrorText: "Upper timeout 2",
+        errorCategories: [{ category: "Timeout", count: 2, sampleError: "Upper timeout 1" }] },
+      { nodeId: "review", totalExecutions: 1, failedCount: 1, avgDurationMs: 9000, p95DurationMs: 9000,
+        totalTokens: 30, lastErrorAt: START + 9, lastErrorText: "Lower timeout",
+        errorCategories: [{ category: "Timeout", count: 1, sampleError: "Lower timeout" }] },
+    ]);
+    for (const [nodeId, samples] of [["Review", ["Upper timeout 2", "Upper timeout 1"]], ["review", ["Lower timeout"]]] as const) {
+      expect.soft(await scoped.getErrorBreakdown(WORKFLOW, nodeId)).toEqual({ nodeId, categories: [
+        { category: "Timeout", count: samples.length, samples },
+      ] });
+    }
+    // Legacy readers still use the column collation for grouping, counting and error selection.
+    expect(await f.repo.getNodeStats(WORKFLOW)).toMatchObject({ totalRuns: 1, nodes: [{ totalExecutions: 3 }] });
+    expect(await f.repo.getErrorBreakdown(WORKFLOW, "REVIEW")).toMatchObject({ categories: [
+      { count: 3, samples: ["Lower timeout", "Upper timeout 2", "Upper timeout 1"] },
+    ] });
+  });
+
   it("scopes both breakdown counts and the most recent error samples before LIMIT", async () => {
     seedMixed(f);
     const scoped = f.repo.forRunScope(WORKFLOW, EXACT);
@@ -120,6 +151,42 @@ describe("NodeStatsRepository run scope (SQLite NOCASE)", () => {
       successRate: 66.7, nodeFailureRate: 66.7, totalTokens: 60, p95DurationMs: 60,
       bottleneckNode: "review", fragileNode: "review",
     });
+  });
+
+  it.each([EXACT, "all"] as const)("uses the parent run window for node measurements, errors, health and trend (%j)", async scope => {
+    const cutoff = Date.parse("2026-04-01T00:00:00Z") / 1000;
+    const now = (cutoff + 7 * 86400) * 1000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      f.run("expired", { startedAt: cutoff - 1 });
+      f.node("expired", { startedAt: cutoff + 10, completedAt: cutoff + 19 });
+      f.run("boundary", { startedAt: cutoff, status: "succeeded" });
+      // A skewed node clock must not drop this first attempt from the run's measurements.
+      f.node("boundary", { startedAt: cutoff - 1, completedAt: cutoff + 1, duration: 2000,
+        tokens: 20, error: "Visible timeout" });
+      f.node("boundary", { startedAt: cutoff + 2, completedAt: cutoff + 3, duration: 1000,
+        attempt: 2, tokens: 10, status: "succeeded", error: null });
+
+      const scoped = f.repo.forRunScope(WORKFLOW, scope);
+      expect(await scoped.getNodeStats(WORKFLOW, 7)).toMatchObject({ totalRuns: 1, nodes: [{
+        nodeId: "review", totalExecutions: 2, failedCount: 1, totalTokens: 30, p95DurationMs: 2000,
+        lastErrorAt: cutoff + 1, errorCategories: [{ category: "Timeout", count: 1, sampleError: "Visible timeout" }],
+      }] });
+      expect(await scoped.getErrorBreakdown(WORKFLOW, "review", 7)).toEqual({ nodeId: "review", categories: [
+        { category: "Timeout", count: 1, samples: ["Visible timeout"] },
+      ] });
+      expect(await scoped.getSuccessTrend(WORKFLOW, 7)).toEqual([
+        { date: "2026-04-01", totalRuns: 1, succeededRuns: 1, failedRuns: 0, successRate: 100 },
+      ]);
+      // The unscoped snapshot reader still measures nodes by their own start time.
+      expect(await f.repo.getWorkflowHealth(WORKFLOW, 7)).toMatchObject({ successRate: 100, totalTokens: 7010, p95DurationMs: 9000 });
+
+      // The boundary run must not age out between the node and run queries in one health read.
+      clock.mockReturnValueOnce(now).mockReturnValue(now + 1000);
+      expect(await scoped.getWorkflowHealth(WORKFLOW, 7)).toMatchObject({
+        successRate: 100, nodeFailureRate: 50, totalTokens: 30, p95DurationMs: 2000,
+      });
+    } finally { clock.mockRestore(); }
   });
 
   it.each([
@@ -200,6 +267,44 @@ describe("NodeStatsRepository run scope (SQLite NOCASE)", () => {
     ]);
   });
 
+  it("allows all origins for 'all' but still requires an exact production parent in the bound workflow", async () => {
+    const lookalike = WORKFLOW.toLowerCase();
+    f.run("ownerless", { origin: null, status: "succeeded" });
+    f.node("ownerless", { nodeId: "included" });
+    f.node("ownerless", { workflowId: lookalike }); // Correct run ID, wrong node workflow.
+    f.run("wrong-parent", { workflowId: lookalike });
+    f.node("wrong-parent"); // Node claims the bound workflow.
+    f.node("OWNERLESS"); // Run ID matches only under NOCASE.
+    f.node("orphan");
+    f.run("trial");
+    f.node("trial");
+    f.release("trial", "trial_run");
+
+    const scoped = f.repo.forRunScope(WORKFLOW, "all");
+    expect(await scoped.getNodeStats(WORKFLOW, 7)).toMatchObject({ totalRuns: 1, nodes: [{ nodeId: "included", totalExecutions: 1 }] });
+    expect(await scoped.getSuccessTrend(WORKFLOW, 7)).toEqual([
+      { date: DAY, totalRuns: 1, succeededRuns: 1, failedRuns: 0, successRate: 100 },
+    ]);
+    expect(await scoped.getSuccessTrend(lookalike, 7)).toEqual([]);
+  });
+
+  it("uses an exact workflow for an authorized overview without widening an existing Bot scope", async () => {
+    const lookalike = WORKFLOW.toLowerCase();
+    f.run("mine");
+    f.run("other-owner", { origin: "Bot:Other" });
+    f.run("lookalike", { workflowId: lookalike });
+    for (const id of ["mine", "other-owner", "orphan"]) f.node(id, { nodeId: id });
+    f.node("lookalike", { workflowId: lookalike });
+
+    const all = f.repo.forAuthorizedOverview(WORKFLOW);
+    expect((await all.getNodeStats(WORKFLOW)).nodes.map(n => n.nodeId).sort()).toEqual(["mine", "other-owner"]);
+    const bot = f.repo.forRunScope(WORKFLOW, EXACT);
+    expect((await bot.forAuthorizedOverview(WORKFLOW).getNodeStats(WORKFLOW)).nodes.map(n => n.nodeId)).toEqual(["mine"]);
+    for (const bound of [bot, all]) {
+      expect(await bound.forAuthorizedOverview(lookalike).getSuccessTrend(lookalike)).toEqual([]);
+    }
+  });
+
   it("keeps scopes independent and fails closed for empty or malformed grants", async () => {
     for (const [id, origin] of [
       ["visible", "Bot:Owner"], ["other", "Bot:Other"], ["blank", "Bot: "], ["colon", "Bot:a:b"],
@@ -270,10 +375,25 @@ it("binds the workflow, grants, time window and node ID in the MySQL-driver quer
   expect(sql).not.toMatch(/\b(?:WITH|JSON_TABLE|REGEXP_LIKE)\b/i);
   expect(sql).toContain("NOT REGEXP ?");
   expect(sql.match(/\bIN \(CAST\(\? AS BINARY\)/g)).toHaveLength(2);
+  expect(sql).toContain("CAST(node_id AS BINARY) = CAST(? AS BINARY)");
+  expect(sql).toContain("r.started_at >= ?");
   expect(sql).toContain("CAST(r.flow_id AS BINARY) = CAST(n.flow_id AS BINARY)");
   expect(sql).toContain("CAST(r.workflow_id AS BINARY) = CAST(n.workflow_id AS BINARY)");
   for (const value of [workflowId, botId, nodeId]) expect(sql).not.toContain(value);
   expect(sql.match(/\?/g)).toHaveLength(params.length);
   expect(params).toEqual([workflowId, workflowId, "Bot:Owner", botId,
-    expect.any(String), workflowId, expect.any(Number), nodeId]);
+    expect.any(String), expect.any(Number), workflowId, nodeId]);
+
+  await new NodeStatsRepository(db).forRunScope(workflowId, "all").getSuccessTrend(workflowId, 1);
+  const [trendSql, trendParams] = query.mock.calls[1];
+  expect(trendSql).toContain("CAST(r.workflow_id AS BINARY) = CAST(? AS BINARY)");
+  expect(trendSql).toContain("r.started_at >= ?");
+  expect(trendSql).toContain("DATE_FORMAT(FROM_UNIXTIME(started_at), '%Y-%m-%d')");
+  expect(trendParams).toEqual([workflowId, workflowId, expect.any(Number), workflowId]);
+
+  query.mockClear().mockResolvedValueOnce([[{ node_id: nodeId }], []]);
+  await scoped.getNodeStats(workflowId);
+  const statements = query.mock.calls.map(([statement]) => statement);
+  expect(statements.filter(statement => statement.includes("GROUP BY node_id, CAST(node_id AS BINARY)"))).toHaveLength(2);
+  expect(statements.some(statement => statement.includes("COUNT(DISTINCT CAST(flow_id AS BINARY))"))).toBe(true);
 });

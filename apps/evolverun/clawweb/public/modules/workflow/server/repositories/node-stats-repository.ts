@@ -9,7 +9,7 @@
 import type { IDatabase, Row } from "@avernet/clawweb-shared/server/db";
 import { exactText } from "@avernet/clawweb-shared/server/db/exact-text";
 import { productionRunSql, productionRunsSql, productionNodesSql } from "@avernet/clawweb-shared/server/services/run-purpose";
-import type { RunViewBot } from "@avernet/clawweb-shared/server/services/run-view-permissions";
+import type { RunViewScope } from "@avernet/clawweb-shared/server/services/run-view-permissions";
 import { runViewGrantsSql } from "./run-view-grants-sql.js";
 
 // ── Types ──
@@ -86,14 +86,22 @@ export type DailySuccessTrend = {
 
 type Sql = { sql: string; params: unknown[] };
 
+function daysAgo(days: number): number {
+  return Math.floor(Date.now() / 1000) - days * 86400;
+}
+
+function windowStart(days?: number): number | undefined {
+  return days !== undefined && days > 0 ? daysAgo(days) : undefined;
+}
+
 export class NodeStatsRepository {
   private runScope?: { workflowId: string; allowedRuns: Sql | null };
 
   constructor(private db: IDatabase) {}
 
-  /** Snapshot a host-resolved Bot scope. The original repository remains unrestricted. */
-  forRunScope(workflowId: string, scope: { bots: RunViewBot[] }): NodeStatsRepository {
-    const grants = runViewGrantsSql(this.db, scope.bots);
+  /** Bind a host-verified grant to one exact workflow. The original repository stays unscoped. */
+  forRunScope(workflowId: string, scope: Exclude<RunViewScope, "deny">): NodeStatsRepository {
+    const grants = scope === "all" ? { predicate: "1 = 1", params: [] } : runViewGrantsSql(this.db, scope.bots);
     const allowedRuns = grants && {
       sql: `FROM flow_runs r WHERE r.workflow_id = ?
               AND ${exactText(this.db, "r.workflow_id")} = ${exactText(this.db, "?")}
@@ -105,30 +113,42 @@ export class NodeStatsRepository {
     return scoped;
   }
 
+  /** Caller must have authorized access (workflow-wide if unscoped); never widen a bound reader. */
+  forAuthorizedOverview(workflowId: string): NodeStatsRepository {
+    return this.runScope ? this : this.forRunScope(workflowId, "all");
+  }
+
   /** All analytics, including sample and percentile reads, aggregate over these rows. */
-  private source(table: "flow_runs" | "node_executions", workflowId: string, days?: number): Sql {
+  private source(table: "flow_runs" | "node_executions", workflowId: string, cutoff?: number): Sql {
     let relation: string;
     const params: unknown[] = [];
     if (this.runScope) {
       const { allowedRuns } = this.runScope;
       if (!allowedRuns || this.runScope.workflowId !== workflowId) return { sql: `FROM ${table} WHERE 1 = 0`, params };
       const exact = (expr: string) => exactText(this.db, expr);
-      relation = table === "flow_runs" ? `(SELECT r.* ${allowedRuns.sql})` : `(SELECT n.* FROM node_executions n WHERE EXISTS (
-        SELECT 1 ${allowedRuns.sql} AND r.flow_id = n.flow_id
+      const runs = allowedRuns.sql + (cutoff !== undefined ? " AND r.started_at >= ?" : "");
+      relation = table === "flow_runs" ? `(SELECT r.* ${runs})` : `(SELECT n.* FROM node_executions n WHERE EXISTS (
+        SELECT 1 ${runs} AND r.flow_id = n.flow_id
           AND ${exact("r.flow_id")} = ${exact("n.flow_id")}
           AND ${exact("r.workflow_id")} = ${exact("n.workflow_id")}
       ))`;
       params.push(...allowedRuns.params);
+      if (cutoff !== undefined) params.push(cutoff);
     } else {
       relation = table === "flow_runs" ? productionRunsSql() : productionNodesSql();
     }
     let sql = `FROM ${relation} ${table} WHERE workflow_id = ?`;
     params.push(workflowId);
-    if (days && days > 0) {
+    if (!this.runScope && cutoff !== undefined) {
       sql += " AND started_at >= ?";
-      params.push(Math.floor(Date.now() / 1000) - days * 86400);
+      params.push(cutoff);
     }
     return { sql, params };
+  }
+
+  private nodeGroupKey(): string {
+    // Group the text column too: return text (not binary) under ONLY_FULL_GROUP_BY.
+    return this.runScope ? `node_id, ${exactText(this.db, "node_id")}` : "node_id";
   }
 
   /**
@@ -136,8 +156,10 @@ export class NodeStatsRepository {
    * Returns nodes sorted by failed_count DESC, then avg_duration_ms DESC.
    */
   async getNodeStats(workflowId: string, days?: number): Promise<WorkflowNodeStats> {
-    const source = this.source("node_executions", workflowId, days);
+    return this.readNodeStats(workflowId, this.source("node_executions", workflowId, windowStart(days)));
+  }
 
+  private async readNodeStats(workflowId: string, source: Sql): Promise<WorkflowNodeStats> {
     // 1. Aggregate stats per node
     const sql = `
       SELECT
@@ -154,7 +176,7 @@ export class NodeStatsRepository {
         MAX(CASE WHEN status = 'failed' THEN error_text ELSE NULL END) AS last_error_text,
         MAX(CASE WHEN status = 'failed' THEN completed_at ELSE NULL END) AS last_error_at
       ${source.sql}
-      GROUP BY node_id
+      GROUP BY ${this.nodeGroupKey()}
       ORDER BY failed_count DESC, avg_duration_ms DESC
     `;
 
@@ -165,7 +187,8 @@ export class NodeStatsRepository {
     }
 
     // 2. Get total run count (distinct flow_ids)
-    const countSql = `SELECT COUNT(DISTINCT flow_id) AS total_runs ${source.sql}`;
+    const flowKey = this.runScope ? exactText(this.db, "flow_id") : "flow_id";
+    const countSql = `SELECT COUNT(DISTINCT ${flowKey}) AS total_runs ${source.sql}`;
     const countRows = await this.db.query<Row>(countSql, source.params);
     const totalRuns = Number(countRows[0]?.total_runs ?? 0);
 
@@ -322,7 +345,7 @@ export class NodeStatsRepository {
         COUNT(*) AS cat_count,
         MIN(error_text) AS sample_error
       ${source.sql} AND status = 'failed' AND error_text IS NOT NULL
-      GROUP BY node_id, error_category
+      GROUP BY ${this.nodeGroupKey()}, error_category
       ORDER BY cat_count DESC
     `;
     const rows = await this.db.query<Row>(sql, source.params);
@@ -347,7 +370,10 @@ export class NodeStatsRepository {
     nodeId: string;
     categories: Array<{ category: string; count: number; samples: string[] }>;
   }> {
-    const source = this.source("node_executions", workflowId, days);
+    const source = this.source("node_executions", workflowId, windowStart(days));
+
+    const nodeMatch = this.runScope ? `${exactText(this.db, "node_id")} = ${exactText(this.db, "?")}` : "node_id = ?";
+    const failures = `${source.sql} AND ${nodeMatch} AND status = 'failed' AND error_text IS NOT NULL`;
 
     // Get categorized counts (reusing the same CASE WHEN logic)
     const catSql = `
@@ -371,7 +397,7 @@ export class NodeStatsRepository {
             END
         END AS error_category,
         COUNT(*) AS cat_count
-      ${source.sql} AND node_id = ? AND status = 'failed' AND error_text IS NOT NULL
+      ${failures}
       GROUP BY error_category
       ORDER BY cat_count DESC
     `;
@@ -382,7 +408,7 @@ export class NodeStatsRepository {
     for (const cr of catRows) {
       const cat = String(cr.error_category);
       const sampleSql = `
-        SELECT error_text ${source.sql} AND node_id = ? AND status = 'failed' AND error_text IS NOT NULL
+        SELECT error_text ${failures}
         AND (
           ${this.categoryToSqlCondition(cat)}
         )
@@ -429,8 +455,7 @@ export class NodeStatsRepository {
     const dateExpr = isMysql
       ? `DATE_FORMAT(FROM_UNIXTIME(started_at), '%Y-%m-%d')`
       : `date(started_at, 'unixepoch')`;
-    const source = this.source("flow_runs", workflowId);
-    const cutoffSeconds = Math.floor(Date.now() / 1000) - days * 86400;
+    const source = this.source("flow_runs", workflowId, daysAgo(days));
 
     const rows = await this.db.query<Row>(
       `SELECT
@@ -439,11 +464,10 @@ export class NodeStatsRepository {
          SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS succeeded_runs,
          SUM(CASE WHEN status IN ('failed', 'aborted', 'cancelled', 'canceled') THEN 1 ELSE 0 END) AS failed_runs
        ${source.sql}
-         AND started_at >= ?
          AND status IN ('succeeded', 'failed', 'aborted', 'cancelled', 'canceled')
        GROUP BY run_date
        ORDER BY run_date ASC`,
-      [...source.params, cutoffSeconds],
+      source.params,
     );
 
     return rows.map((r) => {
@@ -461,14 +485,15 @@ export class NodeStatsRepository {
   }
 
   async getWorkflowHealth(workflowId: string, days?: number): Promise<WorkflowHealth> {
-    const stats = await this.getNodeStats(workflowId, days);
+    const cutoff = windowStart(days);
+    const stats = await this.readNodeStats(workflowId, this.source("node_executions", workflowId, cutoff));
 
     const hasNodeData = stats.nodes.length > 0 && stats.totalRuns > 0;
     // Unscoped snapshot jobs historically return the empty result without reading runs.
     if (!hasNodeData && !this.runScope) return noRunHealth();
 
-    // Success rate — query flow_runs table for run-level accuracy (not node-level approximation)
-    const source = this.source("flow_runs", workflowId, days);
+    // Pin scoped run and node reads to the same cutoff; keep snapshot timing unchanged.
+    const source = this.source("flow_runs", workflowId, this.runScope ? cutoff : windowStart(days));
     const runRateRows = await this.db.query<Row>(
       `SELECT COUNT(*) AS total_runs,
          SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS succeeded_runs,
