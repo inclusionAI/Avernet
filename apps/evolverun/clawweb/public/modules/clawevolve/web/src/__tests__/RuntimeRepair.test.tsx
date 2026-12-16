@@ -163,3 +163,35 @@ it('retains session context and both goals when session repair was requested', a
   expect(screen.getByText('对话修复')).toBeTruthy()
   expect(screen.getByText(/会话 original/)).toBeTruthy()
 })
+
+it('shows one linked history entry per check and keeps truncated output off the page until expanded', async () => {
+  const excerpt = '{"stdout":"' + 'workspace/'.repeat(200)
+  show({ ...task, status: 'completed', plan: null,
+    judgment: { summary: '已检查', goals: { runtime: { effect: 'not_recovered', evidence_ids: ['ev'] } } },
+    evidence: [{ ...task.evidence[0], source: 'runtime_inspect', location: 'tool-call:tc-demo', excerpt }],
+    timeline: [{ kind: 'operation', event_id: 'op', at_ms: Date.now(), summary: '检查工作区目录',
+      payload: { evidence_id: 'ev', tool_name: 'runtime_inspect', status: 'failed' } }],
+  })
+  await screen.findByText('检查工作区目录')
+  expect(screen.getByText('调用失败')).toBeTruthy()
+  expect(screen.getByRole('link', { name: '证据 1' }).getAttribute('href')).toBe('#evidence-ev')
+  expect(document.getElementById('evidence-ev')).toBeTruthy()
+  expect(screen.queryByText(/tool-call:|workspace\//)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '查看证据 1' }))
+  expect(screen.getByText(excerpt)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '收起证据 1' }))
+  expect(screen.queryByText(excerpt)).toBeNull()
+  expect(fetchJson).toHaveBeenCalledTimes(1)
+})
+
+it('keeps orphan evidence accessible and selects the pending permission instead of the plan', async () => {
+  show({ ...task, canOperate: false, ownerRequest: { requestId: 'p1', status: 'pending', summary: '需要授权', instructions: '启用服务' },
+    evidence: [{ ...task.evidence[0], source: 'runtime_inspect',
+      excerpt: JSON.stringify({ operation: 'fs_stat', status: 'success', durationMs: 17, stdout: 'private output' }) }] })
+  await screen.findByText('启用服务')
+  expect(screen.getByRole('link', { current: 'step' }).getAttribute('href')).toBe('#permission')
+  expect(screen.getByText('检查文件或目录')).toBeTruthy()
+  expect(screen.getByText('17 ms')).toBeTruthy()
+  expect(screen.queryByText(/private output/)).toBeNull()
+  expect(screen.queryByRole('textbox')).toBeNull()
+})
