@@ -1164,3 +1164,162 @@ class TestRecoveredUpdateReclaimsClone:
         assert reclaimed is False
         _assert_tombstoned_clone(bot_repository, tenant_name, clone_id)
         _assert_live_pending(bot_repository, tenant_name, competitor_id)
+
+
+@pytest.mark.integration
+class TestUpdateWithEmptySource:
+    """An UPDATE whose source lost its relationships must still finish."""
+
+    async def test_empty_source_retires_source_and_completes(
+        self,
+        bot_repository,
+        device_repository,
+        rel_repository,
+        created_bot_ids,
+        created_device_ids,
+        created_rel_ids,
+        created_publish_ids,
+        created_tenant_ids,
+        created_template_ids,
+    ):
+        """No relationships left must not destroy the bot or strand the publish.
+
+        Completion used to mark the new generation FAILED and destroy the
+        source, then return without writing SUCCESS — so the publish sat on
+        ACTIVE with a live target nobody could reach, and the bot was gone.
+        """
+        tenant_name, source_id, _ = _seed_active_update_source(
+            bot_repository,
+            device_repository,
+            rel_repository,
+            created_bot_ids,
+            created_device_ids,
+            created_rel_ids,
+            created_tenant_ids,
+            created_template_ids,
+        )
+
+        publish = await _ps().create_publish(
+            tenant=tenant_name,
+            bot_id=source_id,
+            publish_type=PublishType.UPDATE,
+            operator="test_user",
+            request_id=uuid4().hex,
+        )
+        created_publish_ids.append(publish.id)
+        clone_id = _target_bot_id(publish)
+        created_bot_ids.append(clone_id)
+        bot_uuid = bot_repository.get_by_id(source_id, tenant_name, TEST_ENV).bot_uuid
+
+        # Drop every relationship on the source, the way a stale or
+        # externally-cleaned generation looks at completion time.
+        rel_repository.soft_delete_by_bot_id(
+            bot_id=source_id,
+            tenant=tenant_name,
+            env=TEST_ENV,
+            modifier="test_user",
+        )
+        assert rel_repository.list_by_bot_id(source_id, tenant_name, TEST_ENV) == []
+
+        await _ps().complete_publish(
+            tenant=tenant_name, publish_id=publish.id, operator="test_user"
+        )
+
+        finished = _publish_repo().get_by_id(publish.id, tenant_name, TEST_ENV)
+        assert finished.status == PublishStatus.SUCCESS.value, (
+            f"an UPDATE with no relationships must complete, got {finished.status}"
+        )
+
+        # The new generation is the live one; the source is retired, not reused
+        # and not left ACTIVE alongside it.
+        promoted = bot_repository.get_by_id(clone_id, tenant_name, TEST_ENV)
+        assert promoted is not None and promoted.status == BotStatus.ACTIVE.value
+        retired = bot_repository.get_by_id_including_deleted(
+            source_id, tenant_name, TEST_ENV
+        )
+        assert retired is not None and retired.is_deleted == source_id
+        live = {
+            r.id
+            for r in bot_repository.list_by_bot_uuid(bot_uuid, tenant_name, TEST_ENV)
+        }
+        assert live == {clone_id}, f"exactly one live generation expected, got {live}"
+
+
+@pytest.mark.integration
+class TestUpdateCompletionIsAtomic:
+    """The generation switch and its SUCCESS must commit together."""
+
+    async def test_transfer_and_success_share_one_transaction(
+        self,
+        bot_repository,
+        device_repository,
+        rel_repository,
+        created_bot_ids,
+        created_device_ids,
+        created_rel_ids,
+        created_publish_ids,
+        created_tenant_ids,
+        created_template_ids,
+    ):
+        """A failing SUCCESS write must roll the switch back with it.
+
+        The switch is the point of no return. If SUCCESS were a separate
+        commit, a failure between the two would leave a fully switched bot
+        whose publish still reads ACTIVE — the window this covers.
+        """
+        tenant_name, source_id, _ = _seed_active_update_source(
+            bot_repository,
+            device_repository,
+            rel_repository,
+            created_bot_ids,
+            created_device_ids,
+            created_rel_ids,
+            created_tenant_ids,
+            created_template_ids,
+        )
+
+        publish = await _ps().create_publish(
+            tenant=tenant_name,
+            bot_id=source_id,
+            publish_type=PublishType.UPDATE,
+            operator="test_user",
+            request_id=uuid4().hex,
+        )
+        created_publish_ids.append(publish.id)
+        clone_id = _target_bot_id(publish)
+        created_bot_ids.append(clone_id)
+
+        service = _ps()
+        real_update_status = service._publish_repo.update_status
+
+        def _explode(**kwargs):
+            raise RuntimeError("agi: SUCCESS write failed")
+
+        # Fail only the SUCCESS write, after the transfer has been staged.
+        def _update_status(**kwargs):
+            if kwargs.get("status") == PublishStatus.SUCCESS.value:
+                return _explode(**kwargs)
+            return real_update_status(**kwargs)
+
+        service._publish_repo.update_status = _update_status
+        try:
+            import pytest
+
+            with pytest.raises(RuntimeError, match="SUCCESS write failed"):
+                await service.complete_publish(
+                    tenant=tenant_name, publish_id=publish.id, operator="test_user"
+                )
+        finally:
+            service._publish_repo.update_status = real_update_status
+
+        # Nothing moved: the source still owns its devices and the clone is
+        # still the untouched PENDING reservation.
+        source = bot_repository.get_by_id(source_id, tenant_name, TEST_ENV)
+        assert source is not None and source.status == BotStatus.ACTIVE.value
+        assert rel_repository.list_by_bot_id(source_id, tenant_name, TEST_ENV), (
+            "a failed SUCCESS write must not leave the source stripped of devices"
+        )
+        clone = bot_repository.get_by_id(clone_id, tenant_name, TEST_ENV)
+        assert clone is not None and clone.status == BotStatus.PENDING.value
+        unfinished = _publish_repo().get_by_id(publish.id, tenant_name, TEST_ENV)
+        assert unfinished.status != PublishStatus.SUCCESS.value

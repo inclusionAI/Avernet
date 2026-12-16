@@ -6219,7 +6219,7 @@ class TestCompletePublishUpdateTransfer:
             )
 
     @pytest.mark.asyncio
-    async def test_complete_publish_update_no_device_rels_marks_target_failed(self):
+    async def test_complete_publish_update_no_device_rels_still_promotes_target(self):
         """complete_publish UPDATE with no device rels marks target bot FAILED."""
         from secbaas.community.api.bot_manage import BotStatus
 
@@ -6284,16 +6284,17 @@ class TestCompletePublishUpdateTransfer:
                     bot_record=mock_bot,
                 )
 
-                # Target bot should be set to FAILED
-                _publish_service_instance._bot_repo.update_status.assert_called_once_with(
-                    bot_id=2,
-                    tenant="test_tenant",
-                    env=ANY,
-                    status=BotStatus.FAILED,
-                    modifier="admin",
-                )
-                # Old bot should be completed_destroy
-                _publish_service_instance._bot_repo.complete_destroy.assert_called_once()
+                # The new generation is promoted even when the source has
+                # nothing left to hand over; destroying the bot here used to
+                # strand the publish on ACTIVE with an unreachable target.
+                _publish_service_instance._bot_repo.complete_update_transfer.assert_called_once()
+                transfer = (
+                    _publish_service_instance._bot_repo.complete_update_transfer
+                ).call_args.kwargs
+                assert transfer["old_bot_id"] == 1
+                assert transfer["new_bot_id"] == 2
+                assert transfer["device_uuids"] == []
+                _publish_service_instance._bot_repo.complete_destroy.assert_not_called()
 
                 assert result.status == PublishStatus.SUCCESS.value
 
