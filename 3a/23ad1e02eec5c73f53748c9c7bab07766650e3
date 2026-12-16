@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/engine/router.py
+  h_a17f92f6f7b2b9 288-293,299,312-314
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/engine/schemas.py
+  h_a17f92f6f7b2b9 91,94-96
+apps/backend/src/agentclaw/community/core/engine_runtime/README.md
+  h_a17f92f6f7b2b9 167-175
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_engine_restart.py
+  h_a17f92f6f7b2b9 43,48,77,79,90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3a23ad1e02eec5c73f53748c9c7bab07766650e3",
+  "prompts": {},
+  "humans": {
+    "h_a17f92f6f7b2b9": {
+      "author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

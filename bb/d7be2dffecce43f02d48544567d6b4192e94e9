@@ -1,0 +1,14 @@
+apps/backend/tests/corp/singlebox/test_cron_adapter_contract.py
+  h_7a798d84ef6599 139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bbd7be2dffecce43f02d48544567d6b4192e94e9",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

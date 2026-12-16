@@ -1,0 +1,16 @@
+simulator/scripts/image/build.sh
+  h_a129abc57ede46 605,638,654-656
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 1765-1775,5144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a8b7e2adb8c96c55b8bcd46a2f9a92f22402b336",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+simulator/scripts/tests/test_arca_private_checkout.py
+  h_61281d7158529e 22-23,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dbaf239567914406331673ce9dbfc0a2e6bef4ad",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}
