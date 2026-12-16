@@ -401,8 +401,8 @@ def baseline(e2e_recorder):
     """Read the identifiers of dedicated Simulator resources for a journey."""
     import os
 
-    def required(name):
-        value = os.environ.get(name)
+    def required(name, *, default=None):
+        value = os.environ.get(name, default)
         if not value:
             reason = f"{name} must identify the Simulator baseline for this case"
             e2e_recorder.mark_blocked(reason)

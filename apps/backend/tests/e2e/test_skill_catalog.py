@@ -70,8 +70,8 @@ def test_published_marketplace_skill(api, baseline, sim_api, e2e_recorder):
 
     root = "/openapi/v1/bots"
     catalog = root + "/market/skill-center"
-    code = baseline("SIM_TEST_MARKET_SKILL_CODE")
-    tag = baseline("SIM_TEST_MARKET_SKILL_TAG")
+    code = baseline("SIM_TEST_MARKET_SKILL_CODE", default="yuque-doc-skill")
+    tag = baseline("SIM_TEST_MARKET_SKILL_TAG", default="docs")
 
     def names(nodes):
         for node in nodes:
