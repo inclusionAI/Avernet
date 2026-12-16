@@ -127,7 +127,17 @@ def load_mounted_strategy(
     if resolved_str not in sys.path:
         sys.path.insert(0, resolved_str)
     importlib.invalidate_caches()
-    return manifest, image_strategy(manifest)[manifest.ref]
+    raw_factory = image_strategy(manifest)[manifest.ref]
+
+    def _no_bytecode_factory() -> EvolutionStrategy:
+        prev = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            return raw_factory()
+        finally:
+            sys.dont_write_bytecode = prev
+
+    return manifest, _no_bytecode_factory
 
 
 def stage_runtime_bundle(package_dirs: Sequence[Path], staging_dir: Path) -> tuple[str, int]:
