@@ -35,6 +35,7 @@ from agentclaw.community.core.bot_inventory.types import (
     ServiceLifecycleCard,
 )
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+from agentclaw.community.core.bot_collaborator.collaboration_scope import is_personal_cloud_collaboration_candidate
 from agentclaw.community.core.workspace.runtime_identity import (
     AICODING_ENGINE_FORM,
     normalize_runtime_engine,
@@ -130,6 +131,20 @@ class BotInventoryService(BotInventoryServiceProtocol):
                 for row in cloud_rows
                 if row.get("bot_type") != "service"
             )
+            # Personal cloud Bots in a Team Space share the same Bot-level lock.
+            # Keep coding and desktop assets out of this additional projection.
+            for row in cloud_rows:
+                row_space = self._business_space.bot_space(
+                    bot=row, owner_id=str(row.get("owner_id") or owner_id), current_space=space
+                )
+                if (
+                    row_space is not None and row_space.kind == "team"
+                    and is_personal_cloud_collaboration_candidate(row)
+                ):
+                    pair = (str(row["bot_id"]), str(row.get("owner_id") or owner_id))
+                    service_rows_by_pair[pair] = row
+                    service_levels_by_pair[pair] = levels.get(int(row.get("id") or 0), PermissionLevel.NONE)
+                    service_draft_pairs.add(pair)
             service_cards = self._lifecycle.service_cards(bots=service_rows)
             for row in service_rows:
                 bot_id = str(row.get("bot_id") or "")
@@ -227,8 +242,7 @@ class BotInventoryService(BotInventoryServiceProtocol):
             {
                 (card.bot_id, card.owner_entity_id)
                 for card in cards
-                if card.kind == BotInventoryKind.SERVICE
-                and service_levels_by_pair.get(
+                if service_levels_by_pair.get(
                     (card.bot_id, card.owner_entity_id), PermissionLevel.NONE
                 )
                 >= PermissionLevel.MEMBER
@@ -479,6 +493,8 @@ class BotInventoryService(BotInventoryServiceProtocol):
             disabled=dict(disabled),
             level=level,
             explicit=explicit,
+            team_personal=bool(current_space and current_space.kind == "team"
+                               and is_personal_cloud_collaboration_candidate(row)),
         )
         bot_id = str(row.get("bot_id") or "")
         publication_id = lifecycle_card.publication_id if lifecycle_card else None
@@ -538,6 +554,7 @@ class BotInventoryService(BotInventoryServiceProtocol):
         disabled: dict[str, str],
         level: PermissionLevel,
         explicit: bool,
+        team_personal: bool = False,
     ) -> tuple[tuple[BotAction, ...], dict[str, str]]:
         # ``explicit=False``: the caller's MEMBER is Space-synthesized — no
         # collaborator row, just membership of the Bot's Space. The product
@@ -617,6 +634,10 @@ class BotInventoryService(BotInventoryServiceProtocol):
             if action is BotAction.VIEW or action in kept:
                 continue
             disabled.setdefault(action.value, "Bot editor permission required")
+        if team_personal and explicit and level >= PermissionLevel.MEMBER and BotAction.EDIT not in kept:
+            # Standing survives lifecycle states with no EDIT action. Avoid
+            # offering approved editors another permission application.
+            kept.append(BotAction.VIEW_CONFIG)
         return (BotAction.VIEW, *kept), disabled
 
 

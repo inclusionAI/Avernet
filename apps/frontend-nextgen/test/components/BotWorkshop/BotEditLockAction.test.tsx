@@ -118,3 +118,20 @@ describe('canManageLock 门控（fix-edit-lock-steal-permission-ux）', () => {
     expect(screen.getByRole('button', { name: `抢占 ${bot.name} 的编辑锁` })).toBeEnabled();
   });
 });
+
+test('团队空间普通个人 Bot 展示获取锁，个人空间、Coding 和桌面维持隐藏', () => {
+  const personal = mapBotDto({ bot_id: 'p1', bot_type: 'personal', engine: 'openclaw',
+    display_state: 'running', space: { space_id: '22', kind: 'team' },
+    edit_lock: { locked: false, need_lock: true, has_collaborators: true }, actions: ['edit'] }).item;
+  const { rerender } = render(<BotEditLockAction bot={personal} onClaimLock={jest.fn()} />);
+  expect(screen.getByText('获取锁')).toBeInTheDocument();
+  for (const excluded of [
+    { ...personal, spaceKind: 'personal' as const },
+    { ...personal, deployment: 'local' as const },
+    { ...personal, runtime: { ...personal.runtime, engine: 'claude_code' } },
+    { ...personal, runtime: { ...personal.runtime, engine: 'aicoding', isAgentCodingBot: true } },
+  ]) {
+    rerender(<BotEditLockAction bot={excluded} onClaimLock={jest.fn()} />);
+    expect(screen.queryByText('获取锁')).not.toBeInTheDocument();
+  }
+});

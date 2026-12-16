@@ -287,8 +287,13 @@ def _result_from_record(record: dict[str, Any]) -> TaskReportResult:
 
 
 def accepted_plan_report(graph: Any, node_id: str) -> TaskReportResult | None:
+    attempt = 0
+    for node in graph.tasks:
+        if node.node_id == node_id:
+            attempt = int(node.run_info.extend_props.get("harness_retries", 0) or 0)
+            break
     record = (graph.extend_props.get("_relay_report_receipts") or {}).get(
-        f"{node_id}:PLAN_RESULT"
+        f"{node_id}:PLAN_RESULT:{attempt}"
     )
     return _result_from_record(record) if record else None
 
@@ -326,11 +331,71 @@ def apply_relay_report(
             current_token, command.relay_token
         ):
             raise TaskStateError("relay execution attempt has expired")
+
+        def validate_execution_report() -> None:
+            patch = command.event
+            if not isinstance(patch, TaskNodePatch):
+                raise TaskStateError("EXECUTION_RESULT requires TaskNodePatch")
+            if patch.task_id != command.task_id or patch.node_id != command.node_id:
+                raise TaskStateError("execution patch targets another node")
+            if command.task_acceptance_result is not None:
+                raise TaskStateError("execution report cannot carry task acceptance")
+            decision = str(patch.execution_decision or "").upper()
+            if decision not in {"ACCEPTED", "DECLINED"}:
+                raise TaskStateError("execution_decision must be ACCEPTED or DECLINED")
+            if decision == "ACCEPTED":
+                if patch.actual_goal is None or patch.local_acceptance_result is None:
+                    raise TaskStateError(
+                        "accepted execution requires goal and local acceptance"
+                    )
+            elif (
+                patch.actual_goal is not None
+                or patch.local_acceptance_result is not None
+                or patch.output_patch
+                or getattr(patch, "artifact_patch", None) is not None
+            ):
+                # DECLINED 夹带 artifacts 属非法事件(§4):整体拒绝,不静默丢弃。
+                raise TaskStateError("declined execution cannot carry business facts")
+            return decision, patch
+
+        # An EXECUTION_RESULT for a node that stopped on waiting_for_user_input is
+        # the user's reply: reopen the node as its next execution attempt so the
+        # report can be accepted and the node can close again. It runs only
+        # after the report passed validation, so a rejected report changes nothing.
+        resumed_from: Status | None = None
+        if (
+            command.event_type == TaskReportEventType.EXECUTION_RESULT
+            and node.status == Status.HUNG
+            and str(node.run_info.failure_reason or "").startswith(
+                "waiting_for_user_input"
+            )
+            and not any(edge.src_id == command.node_id for edge in graph.relations)
+        ):
+            validate_execution_report()
+            previous_attempt = int(
+                node.run_info.extend_props.get("harness_retries", 0) or 0
+            )
+            receipts = graph.extend_props.setdefault("_relay_report_receipts", {})
+            previous_plan = receipts.pop(f"{command.node_id}:PLAN_RESULT", None)
+            if previous_plan is not None:
+                receipts[
+                    f"{command.node_id}:PLAN_RESULT:{previous_attempt}"
+                ] = previous_plan
+            node.run_info.extend_props["harness_retries"] = previous_attempt + 1
+            node.run_info.extend_props["user_resume_count"] = (
+                int(node.run_info.extend_props.get("user_resume_count", 0) or 0) + 1
+            )
+            node.run_info.failure_reason = None
+            node.run_info.end_time = None
+            node.status = Status.RUNNING
+            graph.status = Status.RUNNING
+            graph.extend_props.pop("hung_reason", None)
+            resumed_from = Status.HUNG
         attempt = int(node.run_info.extend_props.get("harness_retries", 0) or 0)
         key = (
             f"{command.node_id}:EXECUTION_RESULT:{attempt}"
             if command.event_type == TaskReportEventType.EXECUTION_RESULT
-            else f"{command.node_id}:PLAN_RESULT"
+            else f"{command.node_id}:PLAN_RESULT:{attempt}"
         )
         receipts = dict(graph.extend_props.get("_relay_report_receipts") or {})
         previous = receipts.get(key)
@@ -385,22 +450,21 @@ def apply_relay_report(
             node.run_info.action_log.append(event)
             action_events.append(event)
 
+        if resumed_from is not None:
+            record_action(
+                NodeAction.RESET,
+                {
+                    "reason": "user_input_received",
+                    "action_result": "resume",
+                    "attempt_before": attempt - 1,
+                },
+                status_from=resumed_from,
+                status_to=Status.RUNNING,
+            )
+
         if command.event_type == TaskReportEventType.EXECUTION_RESULT:
-            patch = command.event
-            if not isinstance(patch, TaskNodePatch):
-                raise TaskStateError("EXECUTION_RESULT requires TaskNodePatch")
-            if patch.task_id != command.task_id or patch.node_id != command.node_id:
-                raise TaskStateError("execution patch targets another node")
-            if command.task_acceptance_result is not None:
-                raise TaskStateError("execution report cannot carry task acceptance")
-            decision = str(patch.execution_decision or "").upper()
-            if decision not in {"ACCEPTED", "DECLINED"}:
-                raise TaskStateError("execution_decision must be ACCEPTED or DECLINED")
+            decision, patch = validate_execution_report()
             if decision == "ACCEPTED":
-                if patch.actual_goal is None or patch.local_acceptance_result is None:
-                    raise TaskStateError(
-                        "accepted execution requires goal and local acceptance"
-                    )
                 node.run_info.actual_goal = patch.actual_goal
                 node.run_info.acceptance_result = patch.local_acceptance_result
                 node.run_info.output.update(patch.output_patch or {})
@@ -412,14 +476,6 @@ def apply_relay_report(
                     now_ms=now,
                     derive_text_from_output=False,
                 )
-            elif (
-                patch.actual_goal is not None
-                or patch.local_acceptance_result is not None
-                or patch.output_patch
-                or getattr(patch, "artifact_patch", None) is not None
-            ):
-                # DECLINED 夹带 artifacts 属非法事件(§4):整体拒绝,不静默丢弃。
-                raise TaskStateError("declined execution cannot carry business facts")
             node.run_info.extend_props["execution_decision"] = decision
             node.run_info.progress_reason = command.progress_reason or None
             node.run_info.failure_reason = (

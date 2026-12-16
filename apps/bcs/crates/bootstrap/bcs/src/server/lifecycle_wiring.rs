@@ -1,39 +1,20 @@
-//! Extracted verbatim from `server.rs`: fusion service and leader-election lifecycle wiring.
+//! Local fusion, Fuse v2 catalog and leader-election lifecycle wiring.
 use super::*;
 
-/// Create fusion service: bcsfuse HTTP delegation or local fallback.
+/// Create the local fusion service and optional Fuse v2 Card catalog client.
 pub(super) fn create_fusion_service(
     config: &BcsConfig,
 ) -> (
     Arc<dyn bcs_service_api::FusionCoreService>,
     Option<Arc<FuseClient>>,
 ) {
-    if config.bcsfuse.enabled && config.bcsfuse.api_version == bcs_fuse_client::BcsFuseApiVersion::V2 {
-        let client = FuseClient::new(&config.bcsfuse)
-            .expect("valid BCSFuse client configuration");
-        return (Arc::new(LocalFusionService::new(config.bots_base_dir.clone())), Some(Arc::new(client)));
-    }
-    if config.bcsfuse.enabled {
-        match FuseClientService::new(&config.bcsfuse, &config.bots_base_dir) {
-            Ok(svc) => {
-                info!(url = %config.bcsfuse.url, "bcsfuse integration enabled");
-                let shared_client = svc.client();
-                (Arc::new(svc), Some(shared_client))
-            }
-            Err(e) => {
-                warn!(error = %e, "Failed to create FuseClientService, falling back to local fusion");
-                (
-                    Arc::new(LocalFusionService::new(config.bots_base_dir.clone())),
-                    None,
-                )
-            }
-        }
-    } else {
-        (
-            Arc::new(LocalFusionService::new(config.bots_base_dir.clone())),
-            None,
-        )
-    }
+    // Configuration loading rejects enabled V1 before runtime construction.
+    // This assertion also protects callers of the embedded constructor.
+    config.bcsfuse.validate().expect("valid BCSFuse version configuration");
+    let client = config.bcsfuse.enabled.then(|| {
+        Arc::new(FuseClient::new(&config.bcsfuse).expect("valid BCSFuse client configuration"))
+    });
+    (Arc::new(LocalFusionService::new(config.bots_base_dir.clone())), client)
 }
 
 pub(super) fn create_standalone_leader_lifecycle() -> (
@@ -130,7 +111,7 @@ pub(super) fn register_late_lifecycles(
     card_changes: Option<Arc<bcs_fusion::CardChangeQueue>>,
     fuse_card_writer: Option<Arc<dyn bcs_service_api::port::FuseCardCatalogWritePort>>,
     bots: Arc<dyn BotControlPlaneRepoPort>,
-    cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>>,
+    cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort>>,
     groups: Arc<dyn GroupCoreService>,
     config: &BcsConfig,
 ) {

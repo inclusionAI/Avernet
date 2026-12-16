@@ -39,6 +39,7 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
         api_key_prefix: str,
         message_long: str,
         metadata: dict[str, Any] | None,
+        external_task_id: str | None = None,
     ) -> str:
         log.info(
             "insert_run: run_id=%s, bot_id=%s, api_key_prefix=%s",
@@ -54,10 +55,28 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
             message_long=message_long,
             metadata_=json.dumps(metadata, ensure_ascii=False) if metadata else None,
             status="PENDING",
+            external_task_id=external_task_id,
         )
         self._session.add(row)
         self._session.flush()
         log.info("[bot-run:insert_run] result: run_id=%s", run_id)
+        return run_id
+
+    @with_orm_session
+    def get_run_id_by_external_task_id(self, external_task_id: str) -> str | None:
+        log.info(
+            "get_run_id_by_external_task_id: external_task_id=%s",
+            external_task_id,
+        )
+        run_id = (
+            self._session.query(BotRunModel.run_id)
+            .filter(BotRunModel.external_task_id == external_task_id)
+            .scalar()
+        )
+        log.info(
+            "[bot-run:get_run_id_by_external_task_id] result: run_id=%s",
+            run_id or "None",
+        )
         return run_id
 
     @with_orm_session

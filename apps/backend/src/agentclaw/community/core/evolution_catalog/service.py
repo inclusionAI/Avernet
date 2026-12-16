@@ -34,7 +34,7 @@ class EvolutionCatalogService(EvolutionCatalogServiceProtocol):
     def register(
         self,
         tenant: str,
-        namespace: str,
+        namespace: str | tuple[str, ...],
         image_prefix: str,
         kind: ReleaseKind,
         payload: dict[str, Any],
@@ -47,7 +47,8 @@ class EvolutionCatalogService(EvolutionCatalogServiceProtocol):
         record = verified["registration"]
         owner, _, _ = record["id"].partition("/")
         image = record["runtime"]["image"]
-        if owner != namespace or not image.startswith(image_prefix + "/"):
+        namespaces = (namespace,) if isinstance(namespace, str) else namespace
+        if owner not in namespaces or not image.startswith(image_prefix + "/"):
             raise ReleaseOutsideScope
         return self.releases.insert(get_current_env(), tenant, verified)
 
@@ -94,6 +95,12 @@ class EvolutionCatalogService(EvolutionCatalogServiceProtocol):
             record = self.releases.lookup(env, tenant, kind, plugin_id, version)
             if record is None:
                 raise ReleaseNotFound
-            return PinnedRelease(ref, record["runtime"]["image"])
+            runtime = record["runtime"]
+            return PinnedRelease(
+                ref,
+                runtime["image"],
+                bundle_uri=runtime.get("bundle_uri"),
+                bundle_sha256=runtime.get("bundle_sha256"),
+            )
 
         return PluginSelection(pin("strategy", strategy), pin("evaluator", evaluator))

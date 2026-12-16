@@ -62,9 +62,9 @@ async function seed(decision: string) {
       created_at INTEGER DEFAULT 100, resolved_at INTEGER DEFAULT 200,
       processed_at INTEGER, gmt_modified INTEGER DEFAULT 100
     );
-    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
-    INSERT INTO flow_runs VALUES ('waiting-flow', 'bot-a:owner', 'waiting'),
-      ('finished-flow', 'bot-a:owner', 'succeeded');
+    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
+    INSERT INTO flow_runs (flow_id, origin_bot_id, status, completed_at) VALUES
+      ('waiting-flow', 'bot-a:owner', 'waiting', NULL), ('finished-flow', 'bot-a:owner', 'succeeded', 200);
   `);
   const insert = instance.raw.prepare(`INSERT INTO approval_cards
     (id, flow_id, status, approved_by, rejected_by) VALUES (?, ?, ?, ?, ?)`);
@@ -157,6 +157,37 @@ describe("legacy failed-callback ACKs remain recoverable across server and polle
       expect(await finalLifetime.repo.findById(2)).toMatchObject({ processed_at: null });
     });
   }
+
+  it("accepts a late empty ACK for an orphan and preserves legacy redelivery after restart", async () => {
+    const { file, instance } = await seed("approved");
+    const history = instance.raw.prepare("SELECT * FROM approval_cards ORDER BY id").all();
+    expect((await resolved(instance.base, "?botId=bot-a")).map(card => card.id)).toEqual([1]);
+    instance.raw.prepare("DELETE FROM flow_runs WHERE flow_id = 'waiting-flow'").run();
+
+    // An old engine may have the card in hand even though its run no longer exists.
+    await acknowledge(instance.base, 1, {});
+    await instance.close();
+    const restarted = await openServer(file);
+    for (const query of ["", "?botId=bot-a"]) expect((await resolved(restarted.base, query)).map(card => card.id)).toEqual([1]);
+    expect(restarted.raw.prepare("SELECT * FROM approval_cards ORDER BY id").all()).toEqual(history);
+  });
+
+  it("records late explicit success once without recreating or redelivering the missing run", async () => {
+    const { file, instance } = await seed("approved");
+    expect((await resolved(instance.base, "?botId=bot-a")).map(card => card.id)).toEqual([1]);
+    instance.raw.prepare("DELETE FROM flow_runs WHERE flow_id = 'waiting-flow'").run();
+    await acknowledge(instance.base, 1, { consumed: true });
+    const first = (await instance.repo.findById(1))?.processed_at;
+    expect(first).toEqual(expect.any(Number));
+    await instance.close();
+    const restarted = await openServer(file);
+    vi.spyOn(Date, "now").mockReturnValue((Number(first) + 10) * 1000);
+    await acknowledge(restarted.base, 1, {});
+    await acknowledge(restarted.base, 1, { consumed: true });
+    expect((await restarted.repo.findById(1))?.processed_at).toBe(first);
+    expect(restarted.raw.prepare("SELECT 1 FROM flow_runs WHERE flow_id = 'waiting-flow'").get()).toBeUndefined();
+    for (const query of ["", "?botId=bot-a"]) expect(await resolved(restarted.base, query)).toEqual([]);
+  });
 
   it.each(["succeeded", "failed", "cancelled", "canceled", "completed"])("still excludes a legacy-acknowledged run after it becomes %s", async terminal => {
     const { file, instance } = await seed("approved");

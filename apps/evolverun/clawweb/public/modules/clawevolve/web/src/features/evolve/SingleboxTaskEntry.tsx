@@ -14,7 +14,7 @@ export default function SingleboxTaskEntry({ version, taskType, governance = fal
   return <section className="mx-auto max-w-5xl px-6 py-10" role="status">
     <h1 className="text-xl font-semibold">{label}</h1>
     <p className="mt-4 text-sm text-amber-800">该入口暂未在开源版开放；不会替换为其他任务。</p>
-    <p className="mt-2 text-sm text-gray-500">会话诊断、Bot修复、治理优化本期不开放，当前不可提交。</p>
+    <p className="mt-2 text-sm text-gray-500">会话诊断、任务修复本期不开放，当前不可提交。</p>
     <a className="mt-5 inline-block text-sm text-blue-600" href={taskType === 'pack' || taskType === 'pack_restore' ? '/evolve/packs' : '/evolve'}>返回</a>
   </section>
 }

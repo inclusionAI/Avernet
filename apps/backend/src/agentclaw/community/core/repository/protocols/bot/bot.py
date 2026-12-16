@@ -32,6 +32,20 @@ class BotRepository(Protocol):
     """
 
     @abstractmethod
+    def list_for_bot_pagination(
+        self, user_id: str, *, bot_id: str | None = None,
+        owner_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Complete live owner/collaborator metadata in the current tenant/env.
+
+        Deduplicate immutable Bot PK; order creation descending (null last),
+        then PK ascending. Optional exact business ID/current owner filters
+        restrict the SQL query, not a post-fetch single-Bot filter. No runtime
+        enrichment or silent truncation; metadata failures propagate.
+        """
+        ...
+
+    @abstractmethod
     def insert(self, bot_data: Dict[str, Any]) -> Dict[str, Any]:
         """Create a new bot record."""
         ...

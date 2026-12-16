@@ -3,8 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { SqliteDatabase } from "@avernet/clawweb-shared/server/db";
 import express from "express";
+import { once } from "node:events";
 import type { Server } from "node:http";
 import { createInternalApprovalCardsRouter, invalidateResolvedCache } from "../internal/approval-cards";
+import type { ReadyPollPolicy } from "../../config/approval-ready-polling";
 import { ApprovalCardRepository } from "../../repositories/approval-card-repository";
 
 const servers: Server[] = [];
@@ -106,10 +108,11 @@ function makeRepo(opts: {
   };
 }
 
-async function createServer(repo: ApprovalCardRepository, strictJson = true) {
+async function createServer(repo: ApprovalCardRepository | null,
+  { strictJson = true, currentPolicy }: { strictJson?: boolean; currentPolicy?: () => ReadyPollPolicy } = {}) {
   const app = express();
   app.use(express.json({ strict: strictJson }));
-  app.use("/approval-cards", createInternalApprovalCardsRouter(repo));
+  app.use("/approval-cards", createInternalApprovalCardsRouter(repo, currentPolicy));
   const server = app.listen(0, "127.0.0.1");
   servers.push(server);
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -202,7 +205,7 @@ describe("POST /approval-cards", () => {
   });
 
   it("returns 503 when repository is not configured", async () => {
-    const { base } = await createServer(null as any);
+    const { base } = await createServer(null);
 
     const res = await fetch(base, {
       method: "POST",
@@ -216,41 +219,97 @@ describe("POST /approval-cards", () => {
 });
 
 describe("GET /approval-cards/resolved", () => {
-  it("filters by the bot-id prefix while retaining historical unowned rows", async () => {
-    const { repo, queries } = makeRepo({});
-    const db = (repo as any).db;
-    db.query = async (sql: string, params: unknown[]) => {
-      queries.push({ sql, params });
-      return [resolvedCard(1, "flow-bot-a"), resolvedCard(2, "flow-legacy")];
-    };
-    const { base } = await createServer(repo);
+  async function mountReaders(mode: ReadyPollPolicy["mode"]) {
+    const { repo } = makeRepo({});
+    const baseline = vi.spyOn(repo, "findResolvedCardWeb").mockResolvedValue([]);
+    const indexed = vi.fn<ReturnType<typeof repo.createReadyPoller>>().mockResolvedValue([]);
+    const createPoller = vi.spyOn(repo, "createReadyPoller").mockReturnValue(indexed);
+    const policy = { mode };
+    const currentPolicy = vi.fn<() => ReadyPollPolicy>(() => policy);
+    const { base } = await createServer(repo, { currentPolicy });
+    return { base, baseline, indexed, createPoller, currentPolicy };
+  }
 
-    const res = await fetch(`${base}/resolved?botId=bot-a&limit=7`);
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({
-      success: true,
-      data: [{ flow_id: "flow-bot-a" }, { flow_id: "flow-legacy" }],
-    });
-    expect(queries).toHaveLength(1);
-    expect(queries[0].sql).toContain("LEFT JOIN flow_runs");
-    expect(queries[0].sql).toContain("origin_bot_id = ?");
-    expect(queries[0].sql).toContain("origin_bot_id LIKE ?");
-    expect(queries[0].sql).toContain("origin_bot_id IS NULL");
-    expect(queries[0].params).toEqual(["bot-a", "bot-a:%", 7]);
+  it.each(["off", "ready"] as const)("passes numeric limits to the %s reader", async (mode) => {
+    const { base, baseline, indexed } = await mountReaders(mode);
+    for (const suffix of ["", "&limit=0001", "&limit=200"]) {
+      await pollIds(base, `?botId=bot-a${suffix}`);
+    }
+    const [reader, unused] = mode === "off" ? [baseline, indexed] : [indexed, baseline];
+    expect(reader.mock.calls).toEqual([[50, "bot-a"], [1, "bot-a"], [200, "bot-a"]]);
+    expect(unused).not.toHaveBeenCalled();
   });
 
-  it("keeps legacy cross-bot polling while joining flow status when botId is omitted", async () => {
-    const { repo, queries } = makeRepo({});
+  it.each([
+    ["limit=", 50], ["limit=0", 50], ["limit=nope", 50], ["limit%5B%5D=1", 50],
+    ["limit=201", 201], ["limit=12junk", 12], ["limit=14&limit=1", 14], ["limit=-1", -1],
+  ] as const)("preserves the OFF parseInt contract for %s", async (query, limit) => {
+    const { base, baseline, createPoller } = await mountReaders("off");
+    await pollIds(base, `?botId=bot-a&${query}`);
+    expect(baseline).toHaveBeenCalledExactlyOnceWith(limit, "bot-a");
+    expect(createPoller).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid limits in ready mode before starting a reader", async () => {
+    const { base, baseline, indexed, createPoller } = await mountReaders("ready");
+    const invalid = ["", "0", "-1", "%2B1", "1.0", "1e2", "0x1", "1junk", "%201", "1%20", "1%0A",
+      "201", "9007199254740992", "1&limit=1"].map(value => `limit=${value}`);
+    for (const query of [...invalid, "limit%5B%5D=1", "limit%5Bn%5D=1", "limit=1&limit%5B%5D=1"]) {
+      const res = await fetch(`${base}/resolved?botId=bot-a&${query}`);
+      expect(res.status, query).toBe(400);
+      expect(await res.json()).toMatchObject({ success: false, error: "Bad Request" });
+    }
+    expect(baseline).not.toHaveBeenCalled();
+    expect(indexed).not.toHaveBeenCalled();
+    expect(createPoller).not.toHaveBeenCalled();
+  });
+
+  it("validates ready limits even without a database; OFF preserves the missing-DB response", async () => {
+    const ready = await createServer(null, { currentPolicy: () => ({ mode: "ready" }) });
+    expect((await fetch(`${ready.base}/resolved?limit=201`)).status).toBe(400);
+    expect((await fetch(`${ready.base}/resolved?limit=200`)).status).toBe(503);
+    const off = await createServer(null);
+    expect((await fetch(`${off.base}/resolved?limit=201`)).status).toBe(503);
+  });
+
+  it("rejects unknown policy before limit parsing, reader selection, or a legacy cache hit", async () => {
+    const { base, baseline, createPoller, currentPolicy } = await mountReaders("off");
+    const warm = "?botId=bot-a&limit=1";
+    await pollIds(base, warm);
+    expect(baseline).toHaveBeenCalledTimes(1);
+    baseline.mockClear();
+    currentPolicy.mockReturnValue({ mode: "unknown" });
+    for (const query of [warm, "?limit=201"]) {
+      const response = await fetch(`${base}/resolved${query}`);
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe("2");
+      expect(await response.json()).toMatchObject({ success: false });
+    }
+    expect(baseline).not.toHaveBeenCalled();
+    expect(createPoller).not.toHaveBeenCalled();
+  });
+
+  it("uses the same ready reader with or without a Bot ID", async () => {
+    const { base, baseline, indexed, createPoller } = await mountReaders("ready");
+    expect(await pollIds(base, "?botId=bot-b")).toEqual([]);
+    expect(await pollIds(base, "")).toEqual([]);
+    expect(indexed.mock.calls).toEqual([[50, "bot-b"], [50, undefined]]);
+    expect(createPoller).toHaveBeenCalledExactlyOnceWith("ready");
+    expect(baseline).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["?botId=bot-a&limit=3", [4, 3, 1]],
+    ["?limit=3", [4, 3, 2]],
+  ] as const)("applies the requested limit after flow and Bot filtering (%s)", async (query, expectedIds) => {
+    const { repo, add } = sqliteFixture();
+    add(1, { owner: "bot-a:instance" });
+    add(2, { owner: "bot-b" });
+    add(3, { owner: null });
+    add(4, { missingRun: true });
     const { base } = await createServer(repo);
 
-    const res = await fetch(`${base}/resolved?limit=9`);
-
-    expect(res.status).toBe(200);
-    expect(queries).toHaveLength(1);
-    expect(queries[0].sql).toContain("LEFT JOIN flow_runs");
-    expect(queries[0].sql).not.toContain("origin_bot_id = ?");
-    expect(queries[0].params).toEqual([9]);
+    expect(await pollIds(base, query)).toEqual(expectedIds);
   });
 
   it("does not reuse one bot's cached response for another bot", async () => {
@@ -287,19 +346,19 @@ function sqliteFixture() {
       created_at INTEGER DEFAULT 100, resolved_at INTEGER,
       processed_at INTEGER, comment TEXT DEFAULT 'preserve review', gmt_create INTEGER, gmt_modified INTEGER DEFAULT 100
     );
-    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
+    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
   `);
   const add = (id: number, opts: {
-    status?: string; flowStatus?: string | null; owner?: string | null;
+    status?: string; flowStatus?: string | null; completedAt?: number; owner?: string | null;
     deliveryMode?: string; processedAt?: number; missingRun?: boolean;
   } = {}) => {
     raw.prepare(`INSERT INTO approval_cards (id, flow_id, status, delivery_mode, resolved_at, processed_at)
       VALUES (?, ?, ?, ?, ?, ?)`).run(id, `flow-${id}`, opts.status ?? "approved",
       opts.deliveryMode ?? "card-web", id * 10, opts.processedAt ?? null);
     if (!opts.missingRun) {
-      raw.prepare("INSERT INTO flow_runs (flow_id, origin_bot_id, status) VALUES (?, ?, ?)")
+      raw.prepare("INSERT INTO flow_runs (flow_id, origin_bot_id, status, completed_at) VALUES (?, ?, ?, ?)")
         .run(`flow-${id}`, opts.owner === undefined ? "bot-a:owner" : opts.owner,
-          opts.flowStatus === undefined ? "waiting" : opts.flowStatus);
+          opts.flowStatus === undefined ? "waiting" : opts.flowStatus, opts.completedAt ?? null);
     }
   };
   return { raw, db, repo: new ApprovalCardRepository(db), add };
@@ -313,6 +372,12 @@ async function pollIds(base: string, query = "") {
   return body.data.map((row: { id: number }) => row.id);
 }
 
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
 function acknowledge(base: string, id: string | number, body?: unknown) {
   return fetch(`${base}/${id}/processed`, {
     method: "POST",
@@ -321,7 +386,7 @@ function acknowledge(base: string, id: string | number, body?: unknown) {
 }
 
 describe("approval poller consumption over HTTP with SQLite", () => {
-  it.each(["", "?botId=bot-a"])("hides historical terminal/unacked cards without changing history (%s)", async (query) => {
+  it.each(["", "?botId=bot-a"])("preserves OFF orphan and nonterminal completion delivery without changing history (%s)", async (query) => {
     const { raw, repo, add } = sqliteFixture();
     let id = 0;
     for (const flowStatus of ["succeeded", "failed", "cancelled", "canceled", "completed"]) {
@@ -336,6 +401,9 @@ describe("approval poller consumption over HTTP with SQLite", () => {
       }
     }
     add(++id, { missingRun: true }); expected.push(id);
+    add(++id, { flowStatus: "waiting", completedAt: 0 }); expected.push(id);
+    add(++id, { flowStatus: null, completedAt: 200, owner: null }); expected.push(id);
+    add(++id, { flowStatus: " SUCCEEDED " }); expected.push(id); // HEAD does not normalize status.
     add(++id, { owner: null }); expected.push(id);
     add(++id, { status: "rejected", owner: "" }); expected.push(id);
     add(++id, { status: "pending" });
@@ -535,25 +603,79 @@ describe("approval poller consumption over HTTP with SQLite", () => {
     expect(await pollIds(base)).toEqual([1]);
   });
 
+  it("shares overlapping baseline reads only within the same mounted router", async () => {
+    const a = sqliteFixture(), b = sqliteFixture();
+    a.add(1); b.add(2);
+    const first = await createServer(a.repo), second = await createServer(b.repo);
+    const readA = a.repo.findResolvedCardWeb.bind(a.repo);
+    const entered = signal(), release = signal();
+    const findA = vi.spyOn(a.repo, "findResolvedCardWeb").mockImplementation(async (...args) => {
+      entered.resolve();
+      await release.promise;
+      return readA(...args);
+    });
+    const findB = vi.spyOn(b.repo, "findResolvedCardWeb");
+    const query = "?botId=bot-a";
+    const original = pollIds(first.base, query);
+    await entered.promise;
+    // Wait until both followers reach their HTTP servers, not for a timer or a cache hit.
+    const arrivals = Promise.all([once(first.server, "request"), once(second.server, "request")]);
+    const follower = pollIds(first.base, query), independent = pollIds(second.base, query);
+    try { await arrivals; } finally { release.resolve(); }
+    expect(await Promise.all([original, follower, independent])).toEqual([[1], [1], [2]]);
+    expect(await pollIds(first.base, query)).toEqual([1]);
+    expect(await pollIds(second.base, query)).toEqual([2]);
+    expect(findA).toHaveBeenCalledTimes(1);
+    expect(findB).toHaveBeenCalledTimes(1);
+  });
+
+  it("never joins or restores an old in-flight legacy read after a policy rollback", async () => {
+    const { repo, raw, add } = sqliteFixture();
+    raw.exec("CREATE TABLE schema_version (id INTEGER PRIMARY KEY, version INTEGER, description TEXT)");
+    add(1);
+    let policy: ReadyPollPolicy = { mode: "off" };
+    const { base } = await createServer(repo, { currentPolicy: () => policy });
+    const captured = signal(), release = signal();
+    const read = repo.findResolvedCardWeb.bind(repo);
+    const spy = vi.spyOn(repo, "findResolvedCardWeb").mockImplementationOnce(async (...args) => {
+      const rows = await read(...args);
+      captured.resolve(); await release.promise;
+      return rows;
+    });
+    const original = pollIds(base);
+    await captured.promise;
+    try {
+      policy = { mode: "ready" };
+      raw.exec("UPDATE approval_cards SET processed_at=1 WHERE id=1");
+      const unavailable = await fetch(`${base}/resolved`);
+      expect(unavailable.status).toBe(503);
+      expect(unavailable.headers.get("Retry-After")).toBe("2");
+      expect(await unavailable.json()).toMatchObject({ success: false });
+      expect(spy).toHaveBeenCalledTimes(1); // Only the legacy request admitted before the transition.
+      policy = { mode: "off" };
+      expect(await pollIds(base)).toEqual([]);
+    } finally { release.resolve(); }
+    expect(await original).toEqual([1]); // admitted before the transition
+    expect(await pollIds(base)).toEqual([]);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
   it("does not let a pre-ack in-flight poll repopulate invalidated cache", async () => {
     const { repo, add } = sqliteFixture();
     add(1);
     const find = repo.findResolvedCardWeb.bind(repo);
-    let release!: () => void;
-    let captured!: () => void;
-    const capturedRows = new Promise<void>((resolve) => { captured = resolve; });
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const captured = signal(), release = signal();
     const spy = vi.spyOn(repo, "findResolvedCardWeb").mockImplementationOnce(async (limit, botId) => {
       const rows = await find(limit, botId);
-      captured();
-      await gate;
+      captured.resolve();
+      await release.promise;
       return rows;
     });
     const { base } = await createServer(repo);
     const inFlight = fetch(`${base}/resolved?botId=bot-a`);
-    await capturedRows;
+    await captured.promise;
     const ack = await acknowledge(base, 1, { consumed: true });
-    release();
+    release.resolve();
     expect(ack.status).toBe(200);
     expect((await (await inFlight).json()).data.map((row: { id: number }) => row.id)).toEqual([1]);
     expect(await pollIds(base, "?botId=bot-a")).toEqual([]);
@@ -647,7 +769,7 @@ describe("legacy and explicit consumption protocol over HTTP", () => {
     const mark = vi.spyOn(repo, "markProcessed");
     // A permissive JSON parser ensures the route, not only Express's default
     // strict parser, enforces the plain-object transport contract.
-    const { base } = await createServer(repo, false);
+    const { base } = await createServer(repo, { strictJson: false });
     expect(await pollIds(base)).toEqual([1]);
     const exec = vi.spyOn(db, "exec");
     const query = vi.spyOn(db, "query");

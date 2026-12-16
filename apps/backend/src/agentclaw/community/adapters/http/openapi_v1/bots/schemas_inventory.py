@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from agentclaw.community.adapters.http.openapi_v1.service_publications.schemas import (
-    EditLock,
+    EditLockState,
 )
 from agentclaw.community.core.bot_copy.types import BotCopyStateSummary
 
@@ -171,7 +171,7 @@ class BotInventoryItem(BaseModel):
         default=None,
         description="Unavailable actions mapped to caller-facing reasons, when any.",
     )
-    edit_lock: EditLock | None = Field(
+    edit_lock: EditLockState | None = Field(
         default=None,
         description="Current Bot-level collaborative edit lock for an operable service Bot; null for other cards.",
     )

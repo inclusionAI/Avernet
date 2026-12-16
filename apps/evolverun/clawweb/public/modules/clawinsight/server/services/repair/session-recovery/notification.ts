@@ -1,3 +1,4 @@
+import {cardText,ownerCardText} from "../common/card-text.js";
 import { DingTalkCardNotDispatchedError, type DingTalkNotificationSender } from "../../notifications/dingtalk-sender.js";
 import type { RecoveryTaskNotifier } from "./task-service.js";
 import { redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
@@ -15,17 +16,6 @@ export function recoveryOwnerCardTrackId(taskId: string, environment: AgentContr
   return `sr-owner:${environment}:${taskId}`;
 }
 
-function cardText(text: string): string {
-  if (Buffer.byteLength(text) <= 1000) return text;
-  let prefix = ""; for (const char of text) { if (Buffer.byteLength(prefix + char) > 900) break; prefix += char; }
-  return `${prefix}\n（完整事项见任务页）`;
-}
-
-// Actionable text is either complete or explicitly delegated to the full Task.
-// Never cut a material list or a permission URL in the middle.
-function ownerCardText(text: string, overflow: string): string {
-  return Buffer.byteLength(text) <= 1024 ? text : overflow;
-}
 
 export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   constructor(private readonly sender: RecoveryNotificationSender | null | undefined,
@@ -131,7 +121,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
     if (!this.sender) throw new Error("Notification unavailable");
     const recovered = input.kind === "result" && input.effect === "recovered";
     const materials = input.handoff?.reason === "owner_material_needed";
-    const title = input.kind === "plan" ? (input.repairTicket ? "Repair V2 修复方案待确认" : "会话自愈方案待确认") : recovered ? "会话自愈已恢复，有后续建议" : materials ? "请补充任务材料" : "会话自愈需要人工处理";
+    const title = input.kind === "plan" ? "会话自愈方案待确认" : recovered ? "会话自愈已恢复，有后续建议" : materials ? "请补充任务材料" : "会话自愈需要人工处理";
     const url = new URL("/insight", this.publicBaseUrl);
     url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", input.taskId);
     if (input.kind === "result") {

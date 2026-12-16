@@ -47,7 +47,6 @@ provides:
   - "BotCreateDeploymentMode"
   - "PreparedBotCreate"
   - "BotRepository protocol + impl"
-  - "EngineResolver"
   - "DataInitService"
   - "RenderScreenService"
   - "TeclawProvisionService"
@@ -215,6 +214,21 @@ Create-with-manifest freezes `nick_name` in the durable job's `spec` at submissi
 so background completion does not depend on request identity context. Jobs queued
 before this field was introduced remain readable and fall back to their `user_id`.
 This requires no database migration and does not backfill historical Bot rows.
+
+## Identity inheritance
+
+For manifest creation, `identity_bot_id` selects a live source Bot in the
+same entity. Before persisting the manifest, [create_flow.py](create_flow.py)
+uses [identity_source.py](identity_source.py) to validate the source agent
+code and reject declared CLI or Passport-scoped MCP capabilities outside
+the source grant. Local stdio MCPs fall outside this comparison.
+
+The child skips its own Passport application. Completion re-reads the
+source to obtain the inherited agent code and fails if it cannot resolve
+one. The Bot row records the source in nullable `identity_bot_id` and the
+inherited code in `ext`. Ordinary Bots have no source.
+[BotService](services/bot_service.py) skips Passport destruction for a child
+and refuses to delete a source with live children.
 
 ## Ordinary coding restart
 

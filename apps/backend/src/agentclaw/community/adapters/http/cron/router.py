@@ -25,12 +25,12 @@
 
 import re
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
-from agentclaw.community.adapters.http.cron.schemas import ApiResponse, CronListApiResponse, CronTargetRequest
+from agentclaw.community.adapters.http.cron.schemas import ApiResponse, CronListApiResponse, CronBotPageApiResponse, CronTargetRequest
 from agentclaw.community.api.bot_service import BotServiceProtocol
 from agentclaw.community.api.cron_relay_service import CronRelayServiceProtocol
 from agentclaw.community.core.bot_collaborator.interceptor import (
@@ -131,7 +131,25 @@ async def extract_cron_body_params(ctx) -> PermissionParams:
 # API Endpoints
 # =============================================================================
 
-@router.get("", response_model=CronListApiResponse)
+def _cron_bot_page(
+    bot_page: int | None = Query(None, ge=1),
+    bot_page_size: int | None = Query(None, ge=1, le=20),
+    bot_id: str | None = Query("all"), owner_id: str | None = Query(None),
+    runtime_stage: str | None = Query(None), device_uuid: str | None = Query(None),
+    operator_id: str | None = Query(None),
+) -> tuple[int, int] | None:
+    # Dependency validation runs before the collaborator interceptor, without
+    # tightening historical single-Bot target or owner parameter semantics.
+    if bot_page is None and bot_page_size is None:
+        return None
+    if (bot_page is None or bot_page_size is None or bot_id not in (None, "all")
+            or owner_id is not None or device_uuid is not None or operator_id is not None
+            or runtime_stage not in (None, "draft", "verify", "online")):
+        raise HTTPException(422, "Invalid Bot pagination parameters")
+    return bot_page, bot_page_size
+
+
+@router.get("", response_model=CronBotPageApiResponse | CronListApiResponse)
 @with_interceptors(CollaboratorPermissionInterceptor(
     bot_id="$bot_id",
     owner_id="$owner_id",
@@ -143,11 +161,16 @@ async def list_crons(
     runtime_stage: str | None = Query(None, description="运行态：draft/verify/online"),
     device_uuid: str | None = Query(None, description="Target runtime instance UUID"),
     operator_id: str | None = Query(None, description="Creator and Caller identity"),
+    bot_pagination: tuple[int, int] | None = Depends(_cron_bot_page),
     user: AuthenticatedUser = Depends(get_current_user),
     service: CronRelayServiceProtocol = Injected(CronRelayServiceProtocol),
     bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
-) -> CronListApiResponse:
+) -> CronBotPageApiResponse | CronListApiResponse:
     """获取定时任务列表（平铺展示）"""
+    # Direct callers bypass FastAPI dependency resolution, leaving the
+    # ``Depends`` marker in place. Only a resolved tuple is a page request.
+    if not isinstance(bot_pagination, tuple):
+        bot_pagination = None
     if not _is_valid_bot_id(bot_id):
         # Do not echo the caller-supplied value: it is untrusted input, and
         # keeping it out of the logs is the point of rejecting it here.
@@ -160,6 +183,22 @@ async def list_crons(
             failed_targets=[],
         )
     logger.info(f"[list_crons] user={user.staffId}, bot_id={bot_id}, owner_id={owner_id}")
+    if bot_pagination is not None:
+        try:
+            result = await service.list_crons_by_bot_page(
+                user_id=user.staffId, nick_name=user.nickName or user.staffId,
+                bot_page=bot_pagination[0], bot_page_size=bot_pagination[1],
+                runtime_stage=runtime_stage, authenticated_user_id=user.staffId,
+            )
+            return CronBotPageApiResponse(
+                success=result["success"], data=result["data"], total=result["total"],
+                failed_targets=result["failed_targets"],
+            )
+        except CronRelayError as exc:
+            raise HTTPException(exc.error_code, str(exc)) from exc
+        except Exception as exc:
+            logger.exception("[list_crons] Bot page enumeration failed")
+            raise HTTPException(500, "Bot page query failed") from exc
     try:
         target_parameters = _target_parameters(runtime_stage, device_uuid, operator_id, user)
         effective_user_id, effective_nick_name = _resolve_user_identity(

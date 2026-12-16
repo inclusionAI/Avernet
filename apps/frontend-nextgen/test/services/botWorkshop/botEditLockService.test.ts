@@ -9,7 +9,7 @@ jest.mock('@/services/backendApi/httpClient', () => {
   return { ...actual, backendRequest: jest.fn() };
 });
 jest.mock('@/services/backendApi/bots/botEditorController', () => ({
-  botEditorController: { acquireEditLock: jest.fn(), stealEditLock: jest.fn(), releaseEditLock: jest.fn() },
+  botEditorController: { getEditLock: jest.fn(), acquireEditLock: jest.fn(), stealEditLock: jest.fn(), releaseEditLock: jest.fn() },
 }));
 const bot = mapBotDto({
   bot_id: 'bot-1',
@@ -109,4 +109,17 @@ describe('锁权限拒绝分类（fix-edit-lock-steal-permission-ux）', () => {
 test.each(['acquireEditLock', 'stealEditLock', 'releaseEditLock'])('%s 请求路径统一为 /openapi/v1/bots 前缀', (method) => {
   expect(typeof (botEditorController as Record<string, unknown>)[method]).toBe('function');
   expect(backendRequest).not.toHaveBeenCalled();
+});
+
+
+test('读取锁状态区分显式权限与持锁身份，并复用 Human 身份规范化', async () => {
+  (botEditorController.getEditLock as jest.Mock).mockResolvedValue({ code: 200000, data: {
+    can_edit: true, locked: true, holder_user_id: 'owner-1', need_lock: true, has_collaborators: true,
+  } });
+  expect(await botEditLockService.read(bot, 'human_owner-1')).toMatchObject({ canEdit: true, lock: { status: 'mine' } });
+  expect(botEditorController.getEditLock).toHaveBeenCalledWith('bot-1', 'owner-1', SUPPRESSED);
+  (botEditorController.getEditLock as jest.Mock).mockResolvedValue({ code: 200000, data: {
+    locked: false, need_lock: false, has_collaborators: false,
+  } });
+  expect(await botEditLockService.read(bot, 'owner-1')).toMatchObject({ canEdit: false });
 });

@@ -1,6 +1,6 @@
 import { appendGovernanceEvent } from "../services/insight/governance-item.js";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
-import { InsightImprovementRepository } from "./insight-improvement-repository.js";
+import { InsightImprovementRepository, preserveRepairProgress } from "./insight-improvement-repository.js";
 import { appendManagementEvent, managementEvents, ManagementError, type ManagementActor, type ManagementCommand } from "../services/insight/management/contracts.js";
 import type { ManagementChange, ManagementSnapshot, ManagementStore } from "../services/insight/management/service.js";
 
@@ -31,7 +31,7 @@ export class InsightManagementRepository implements ManagementStore {
       const result = await tx.exec(`UPDATE insight_improvement_item
         SET status = ?, title = ?, source_type = ?, user_guidance = ?, version = version + 1, gmt_modified = ?
         WHERE id = ? AND version = ?`, [change.status, change.title, change.sourceType,
-        appendManagementEvent(guidance, change.event), tx.dialect.now(), id, command.version]);
+        preserveRepairProgress(item, appendManagementEvent(guidance, change.event)), tx.dialect.now(), id, command.version]);
       if (result.affectedRows !== 1) throw new ManagementError("VERSION_CONFLICT", "改进项已更新，请重新读取", 409);
       const updated = await repo.getDetailById(id);
       if (!updated || updated.version !== change.event.afterVersion) throw new Error("Management readback failed");

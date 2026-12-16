@@ -34,7 +34,12 @@ pub fn project_agent_card_capabilities(
     }
 
     let summary = match card.get("description") {
-        Some(value) => Some(nonempty_string(value, "agent_card.description")?),
+        Some(value) => Some(
+            value
+                .as_str()
+                .ok_or_else(|| invalid("agent_card.description"))?
+                .to_owned(),
+        ),
         None => None,
     };
     let skills = match card.get("skills") {

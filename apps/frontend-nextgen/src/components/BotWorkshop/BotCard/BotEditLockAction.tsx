@@ -1,3 +1,4 @@
+import { isTeamPersonalCollaborationBot, canEnterPersonalBotEditorAfterLock } from '@/services/botWorkshop/botPolicy';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
@@ -21,10 +22,10 @@ export function BotEditLockAction({
   const lock = bot.lock;
   const retired = ['released', 'upgraded'].includes(bot.rawPublishStatus?.toLowerCase() ?? '');
   if (
-    bot.serviceMode !== 'service' || bot.lifecycle === 'deploying' || retired ||
+    (bot.serviceMode !== 'service' && !isTeamPersonalCollaborationBot(bot)) || bot.lifecycle === 'deploying' || retired ||
     (!lock && !bot.needsEditLock && !bot.hasCollaborators)
   ) return null;
-  const enterEditor = bot.lifecycle === 'draft';
+  const enterEditor = bot.lifecycle === 'draft' || canEnterPersonalBotEditorAfterLock(bot);
   if (!canManageLock) {
     const holder = lock?.holderName || lock?.holderUserId;
     return (

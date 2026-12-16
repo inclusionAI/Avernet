@@ -1,4 +1,5 @@
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
 from secbaas.community.logger import get_logger
@@ -24,7 +25,7 @@ class OrmBotRunQueueChunkRepository(OrmConnectionMixin):
         chunk_type: str,
         content: str | None = None,
         metadata: str | None = None,
-    ) -> None:
+    ) -> bool:
         row = BotRunQueueChunkModel(
             run_id=run_id,
             seq=seq,
@@ -33,7 +34,21 @@ class OrmBotRunQueueChunkRepository(OrmConnectionMixin):
             metadata_=metadata,
         )
         self._session.add(row)
-        self._session.flush()
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            # (run_id, seq) conflicts are expected during read-allocate-write
+            # races.  Roll this short transaction back and report the lost
+            # insert so the caller can retry with the new maximum sequence.
+            log.warning(
+                "insert_chunk conflict run_id=%s seq=%s: %s",
+                run_id,
+                seq,
+                exc.orig,
+            )
+            self._session.rollback()
+            return False
+        return True
 
     @with_orm_session
     def get_chunks_after(

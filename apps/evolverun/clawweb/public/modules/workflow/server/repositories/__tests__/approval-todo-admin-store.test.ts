@@ -2,6 +2,7 @@
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database'
+import { migrationsV37To74 } from '@avernet/clawweb-shared/server/schema-v37-74'
 import { TODO_BATCH_LIMIT, TodoIndexUnavailable, type TodoId } from '../../../shared/approval-todo-admin.js'
 import { createApprovalTodoAdminStore } from '../approval-todo-admin-store.js'
 
@@ -30,6 +31,18 @@ const cardIds = (rows: {cardId: TodoId}[]) => rows.map(row => row.cardId)
 const selected = (n: number) => Array.from({length: n}, (_, i) => i + 1)
 
 describe('approval todo admin repository', () => {
+  it('reports the persisted policy even before the next runtime refresh, independently of index readiness', async () => {
+    await expect(store.readPollEnabled()).rejects.toThrow() // missing config table, not a confirmed OFF
+    for (const sql of migrationsV37To74.find(entry => entry.version === 71)!.sql) raw.exec(sql)
+    raw.exec('DROP TABLE approval_ready_index')
+    expect(await store.readPollEnabled()).toBe(false) // missing row in a readable table
+    raw.exec("INSERT INTO cm_app_config(config_key,config_yaml,enabled) VALUES('approvalReadyPolling','true',1)")
+    expect(await store.readPollEnabled()).toBe(true)
+    raw.exec('UPDATE cm_app_config SET enabled=0')
+    expect(await store.readPollEnabled()).toBe(false)
+    raw.exec("UPDATE cm_app_config SET enabled=1, config_yaml='mode: ready'")
+    expect(await store.readPollEnabled()).toBe(false)
+  })
   it('uses the same precise eligibility for search, explicit preview and conditional compensation', async () => {
     card(1); flow(1, null, null)
     card(2, 'rejected'); flow(2, 'waiting', '')

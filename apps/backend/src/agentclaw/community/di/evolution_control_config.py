@@ -8,17 +8,22 @@ from dataclasses import dataclass
 class PublisherScope:
     token_sha256: str
     tenant: str
-    namespace: str
+    namespace: str | tuple[str, ...]
     image_prefix: str
 
     def __post_init__(self):
+        names = (self.namespace,) if isinstance(self.namespace, str) else self.namespace
         if any(
             (self.token_sha256, self.tenant, self.namespace, self.image_prefix)
         ) and not (
             re.fullmatch(r"[0-9a-f]{64}", self.token_sha256)
             and self.tenant.strip() == self.tenant
             and 0 < len(self.tenant) <= 64
-            and re.fullmatch(r"[a-z0-9][a-z0-9._-]*", self.namespace)
+            and names
+            and all(
+                isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name)
+                for name in names
+            )
             and re.fullmatch(
                 r"[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9][a-z0-9._-]*)+", self.image_prefix
             )
@@ -33,7 +38,7 @@ class EvolutionControlConfig:
     catalog_source: str = "disabled"
     publisher_token_sha256: str = ""
     publisher_tenant: str = ""
-    publisher_namespace: str = ""
+    publisher_namespace: str | list[str] | tuple[str, ...] = ""
     publisher_image_prefix: str = ""  # registry/repository namespace, no trailing slash
 
     evaluator_publisher_token_sha256: str = ""
@@ -45,6 +50,7 @@ class EvolutionControlConfig:
     smoke_env: str = ""
     smoke_entity: str = ""
     smoke_bot: str = ""
+    allow_all_bots_in_smoke_env: bool = False
     smoke_strategy_image: str = ""
     smoke_evaluator_image: str = ""
 
@@ -92,7 +98,9 @@ class EvolutionControlConfig:
         return PublisherScope(
             self.publisher_token_sha256,
             self.publisher_tenant,
-            self.publisher_namespace,
+            tuple(self.publisher_namespace)
+            if isinstance(self.publisher_namespace, list)
+            else self.publisher_namespace,
             self.publisher_image_prefix,
         )
 
@@ -108,6 +116,10 @@ class EvolutionControlConfig:
     def __post_init__(self):
         if self.catalog_source not in {"backend", "disabled"}:
             raise ValueError("invalid evolution_control.catalog_source")
+        if not isinstance(self.publisher_namespace, (str, list, tuple)) or not isinstance(
+            self.evaluator_publisher_namespace, str
+        ):
+            raise ValueError("invalid publisher namespace")
         strategy, evaluator = self.strategy_publisher, self.evaluator_publisher
         if strategy.token_sha256 and strategy.token_sha256 == evaluator.token_sha256:
             raise ValueError(
@@ -121,6 +133,10 @@ class EvolutionControlConfig:
                 raise ValueError("Missing callback identity")
         if self.clawevolve_enabled and not self.clawevolve_space.strip():
             raise ValueError("missing ClawEvolve space")
+        if self.allow_all_bots_in_smoke_env and self.smoke_env not in {"dev", "pre"}:
+            raise ValueError(
+                "allow_all_bots_in_smoke_env is only allowed when smoke_env is dev or pre"
+            )
         if any(
             (
                 self.clawevolve_space,

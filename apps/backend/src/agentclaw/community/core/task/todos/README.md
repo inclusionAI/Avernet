@@ -68,6 +68,17 @@ are creator-owned. Archive is rejected while any enabled automatic
 Dima import rule still selects that BotTeam; existing Todos and disabled rules are
 not affected.
 
+Each BotTeam node may carry an optional `stage_instruction` (bounded to 4,000
+characters). It is distinct from `completion_gate`: the instruction is saved in the
+immutable revision's template `definition_json`, participates in its canonical
+definition hash, and is returned by the BotTeam facade. Old revisions without the
+field decode as an empty instruction. A nonempty instruction is compiled into the
+revision's ProductProfile stage YAML and is preserved by the Profile config,
+compiled Stage and runtime-snapshot codecs. When the Product runtime dispatches
+that Stage, a nonempty instruction is prepended to the readable task description.
+Completion reporting, acceptance verification and the prerequisite-skill message
+do not consume it.
+
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
 published revision, expands its stages, and stores the responsible Human as the
@@ -77,6 +88,9 @@ BotTeam revision first creates and brings ONLINE the deterministic Profile
 create its Collet. A direct-Bot Todo likewise starts as `not_started`; runtime
 preparation creates the name-idempotent one-stage Profile
 `todo_single_bot:{todo_id}` and binds its Collet before the state transition.
+Dima work items persist their source binding, and the runtime task instruction
+appends the saved Dima URL after the title and description. The URL is read-only
+source context, not a second provider input surface.
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 

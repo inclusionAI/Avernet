@@ -212,6 +212,9 @@ pub struct RegisterProviderBotRequest {
     pub webhook_url: Option<String>,
     #[serde(default)]
     pub summary: Option<String>,
+    /// Explicit opt-in for server-owned Card template; explicit Card sources take precedence.
+    #[serde(default, deserialize_with = "super::strict_bool::deserialize_default_false")]
+    pub a2a_supported: bool,
     #[serde(default)]
     /// Registration snapshot: first user is owner, remaining users are initial managers.
     /// Requires 1..=101 raw user IDs; replay never synchronizes existing authority.
@@ -459,4 +462,26 @@ pub enum CallerConfigSyncStatusDto {
 pub struct SyncProviderBotCallerConfigResponse {
     pub snapshot: Option<CallerIdentitySnapshotDto>,
     pub sync_status: CallerConfigSyncStatusDto,
+}
+
+#[cfg(test)]
+mod agent_card_flag_tests {
+    use super::RegisterProviderBotRequest;
+
+    #[test]
+    fn provider_bot_accepts_only_explicit_booleans_or_absence() {
+        let base = serde_json::json!({"provider_bot_ref": "bot-123"});
+        for (input, expected) in [(None, false), (Some(serde_json::json!(false)), false),
+                                  (Some(serde_json::json!(true)), true)] {
+            let mut value = base.clone();
+            if let Some(input) = input { value["a2a_supported"] = input; }
+            assert_eq!(serde_json::from_value::<RegisterProviderBotRequest>(value).unwrap().a2a_supported, expected);
+        }
+        for invalid in [serde_json::Value::Null, serde_json::json!(1),
+                        serde_json::json!("true"), serde_json::json!({})] {
+            let mut value = base.clone();
+            value["a2a_supported"] = invalid;
+            assert!(serde_json::from_value::<RegisterProviderBotRequest>(value).is_err());
+        }
+    }
 }

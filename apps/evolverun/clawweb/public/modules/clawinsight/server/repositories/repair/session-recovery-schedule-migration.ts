@@ -41,8 +41,8 @@ export async function assertRecoveryScheduleRouting(expected: RecoveryScheduleRo
   if (JSON.stringify(await readRecoveryScheduleRouting(db, lock)) !== JSON.stringify(expected)) throw scheduleConflict();
 }
 
-export const exactRecoveryIdentity = (db: IDatabase, expression: string) => db.dbType === 'sqlite'
-  ? `(${expression}) COLLATE BINARY` : `CONVERT(${expression} USING utf8mb4) COLLATE utf8mb4_bin`;
+import {exactRecoveryIdentity} from "./exact-identity.js";
+export {exactRecoveryIdentity} from "./exact-identity.js";
 
 /** Column expressions are internal constants; values always use bindings. Schedule columns already have binary collation. */
 export function recoverySchedulePredicate(db: IDatabase, route: RecoveryScheduleRouting,

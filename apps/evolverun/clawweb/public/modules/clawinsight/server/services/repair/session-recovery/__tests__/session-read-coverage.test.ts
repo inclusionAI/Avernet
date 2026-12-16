@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { addSessionReadCoverage, boundedSessionReadCoverage, sessionReadCoverage } from "../session-read-coverage.js";
+import { addSessionReadCoverage, boundedSessionReadCoverage, sessionReadCoverage } from "../../common/session-read-coverage.js";
 
 const page = (session_id: string, lines: unknown[]) => ({ session_id, messages: lines.map(line_no => ({ line_no })) });
 

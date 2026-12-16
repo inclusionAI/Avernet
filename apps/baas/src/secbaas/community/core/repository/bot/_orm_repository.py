@@ -388,6 +388,75 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
         log.info("[bot:soft_delete] result: done")
 
     @with_orm_session
+    def reclaim_pending_clone(
+        self, *, bot_id: int, tenant: str, env: str, modifier: str
+    ) -> bool:
+        log.info(
+            "reclaim_pending_clone: bot_id=%s, tenant=%s, env=%s",
+            bot_id,
+            tenant,
+            env,
+        )
+        from sqlalchemy import func as sa_func
+
+        target = (
+            self._session.query(BotModel)
+            .filter(
+                BotModel.id == bot_id,
+                BotModel.tenant == tenant,
+                BotModel.env == env,
+            )
+            .first()
+        )
+        if target is None or target.status != "PENDING":
+            log.info(
+                "[bot:reclaim_pending_clone] result: not a PENDING clone bot_id=%s",
+                bot_id,
+            )
+            return False
+        if target.is_deleted == 0:
+            return True
+
+        # A different live PENDING generation owns the slot. Promoting this
+        # tombstone would collide on uk_tnt_bot_uuid_env_status_del and, worse,
+        # transfer relationships onto a clone the publish no longer owns.
+        occupying = (
+            self._session.query(BotModel.id)
+            .filter(
+                BotModel.tenant == tenant,
+                BotModel.env == env,
+                BotModel.bot_uuid == target.bot_uuid,
+                BotModel.status == "PENDING",
+                BotModel.is_deleted == 0,
+                BotModel.id != bot_id,
+            )
+            .first()
+        )
+        if occupying is not None:
+            log.warning(
+                "[bot:reclaim_pending_clone] slot taken: bot_id=%s by=%s",
+                bot_id,
+                occupying[0],
+            )
+            return False
+
+        self._session.query(BotModel).filter(
+            BotModel.id == bot_id,
+            BotModel.tenant == tenant,
+            BotModel.env == env,
+            BotModel.is_deleted == bot_id,
+        ).update(
+            {
+                "is_deleted": 0,
+                "modifier": modifier,
+                "gmt_modified": sa_func.now(),
+            },
+            synchronize_session=False,
+        )
+        log.info("[bot:reclaim_pending_clone] result: restored bot_id=%s", bot_id)
+        return True
+
+    @with_orm_session
     def insert_bot_record(
         self,
         *,

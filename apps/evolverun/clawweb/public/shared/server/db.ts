@@ -64,8 +64,10 @@ export type ExecResult = {
   insertId?: number;
 };
 
-/** Optional transaction diagnostics; no connection or session policy changes. */
+/** Options for this transaction only; pooled session defaults must not change. */
 export type TransactionOptions = {
+  /** Require one snapshot for all ordinary reads on the acquired connection. */
+  isolation?: "repeatable-read";
   /** Acquisition time, including pool queueing; observer failures never alter the transaction. */
   onConnectionWait?: (milliseconds: number) => void;
 };

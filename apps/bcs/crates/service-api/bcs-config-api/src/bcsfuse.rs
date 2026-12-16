@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum BcsFuseApiVersion {
     #[default]
-    V1,
     V2,
+    V1,
 }
 
 /// bcsfuse integration configuration.
@@ -19,7 +19,7 @@ pub struct BcsFuseConfig {
     #[serde(default)]
     pub enabled: bool,
 
-    /// Select the worker catalog (v1) or Card catalog (v2).
+    /// Deployment-wide Card catalog protocol. Enabled v1 is rejected.
     #[serde(default)]
     pub api_version: BcsFuseApiVersion,
 
@@ -45,7 +45,7 @@ pub struct BcsFuseConfig {
     pub sync_timeout_ms: u64,
 
     /// Base backoff between catalog sync retries, in milliseconds.
-    /// Both versions attempt each change at most 10 times, with exponential
+    /// The Card publisher attempts each change at most 10 times, with exponential
     /// backoff capped at eight seconds. A later change starts a new attempt budget.
     #[serde(default = "default_sync_retry_base")]
     pub sync_retry_base_ms: u64,
@@ -95,7 +95,7 @@ impl Default for BcsFuseConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            api_version: BcsFuseApiVersion::V1,
+            api_version: BcsFuseApiVersion::V2,
             url: default_url(),
             authorization_ref: None,
             resolved_authorization: None,
@@ -115,6 +115,20 @@ impl BcsFuseConfig {
         self.resolved_authorization
             .as_ref()
             .map(|token| token.expose_secret().as_str())
+    }
+
+    /// Validate the integration selection before a client or worker is created.
+    ///
+    /// Disabled Fuse mode stays isolated because it allows tests and embedded
+    /// hosts to construct transport types without enabling runtime workflows.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.enabled && self.api_version == BcsFuseApiVersion::V1 {
+            return Err(
+                "enabled bcsfuse integration requires api_version = \"v2\"; v1 has no runtime fallback"
+                    .to_string(),
+            );
+        }
+        Ok(())
     }
 
     /// Store credential material resolved by bootstrap's secret provider.

@@ -6,7 +6,7 @@ import { cp, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
-import { InsightImprovementRepository } from "../../repositories/insight-improvement-repository.js";
+import { InsightImprovementRepository, repairProgress } from "../../repositories/insight-improvement-repository.js";
 import { InsightMetricDailyRepository } from "../../repositories/insight-metric-daily-repository.js";
 import { InsightTaskIndexRepository } from "../../repositories/insight-task-index-repository.js";
 import { FixtureInsightReadProvider } from "../../services/insight/providers/fixture-insight-read-provider.js";
@@ -18,9 +18,10 @@ import { InsightAgentAuthorizer } from "../../services/insight/agent-auth.js";
 import { GovernanceRuleProvider } from "../../services/insight/governance-rule-provider.js";
 import { InsightAutoRepairRepository, upsertRuleTrust } from "../../repositories/insight-auto-repair-repository.js";
 import { readAutoRepairRule } from "../../services/insight/auto-repair-policy.js";
-import type { InsightTaskService } from "../../services/evolve/insight-task-service.js";
-import type { RepairTaskService } from "../../services/repair/full-repair/repair-runtime.js";
-import { AgentToolError as RepairError } from "../../services/repair/common/agent-tools/errors.js";
+import { GovernanceRepair, type GovernanceRepairPort } from "../../services/insight/governance-repair.js";
+import { TaskSourceService } from "../../services/evolve/task-source-service.js";
+import { EvolveTaskSourceRepository } from "../../repositories/evolve-task-source-repository.js";
+import { RuntimeTaskError } from "../../services/repair/common/runtime-error.js";
 import type { RuleEvolutionService } from "../../services/insight/rule-evolution-service.js";
 import { createInsightRouter } from "../insight.js";
 
@@ -123,11 +124,12 @@ async function withDbInsightServer(
     db: SqliteDatabase;
     autoRepairRepo: InsightAutoRepairRepository;
     ruleProvider: GovernanceRuleProvider;
+    governanceRepair: GovernanceRepair | null;
   }) => Promise<void>,
   dingTalkSender: DingTalkSender | null = null,
   options: {
-    insightTaskService?: InsightTaskService | null;
-    repairService?: RepairTaskService | null;
+    submit?: GovernanceRepairPort["submit"];
+    result?: GovernanceRepairPort["result"];
     agentAuthorizer?: InsightAgentAuthorizer | null;
     ruleProvider?: GovernanceRuleProvider;
     ruleEvolutionService?: RuleEvolutionService | null;
@@ -156,6 +158,30 @@ async function withDbInsightServer(
     req.isAdmin = req.header("X-User-Id") === "admin-1";
     next();
   });
+  const governanceRepair = options.submit ? new GovernanceRepair({
+    port: {
+      async submit(body, signal, onCreate) {
+        const task = await options.submit!(body, signal);
+        await isolatedDb.transaction(async tx => {
+          const inserted = await tx.exec(
+          `INSERT OR IGNORE INTO ce_tasks (task_id, task_name, task_type, user_id, bot_id, status, config_json, created_by)
+           VALUES (?, 'test', 'runtime_repair', ?, ?, 'running', '{}', ?)`,
+            [task.task_id, body.target.entity_id, body.target.bot_id, body.target.entity_id],
+          );
+          if (inserted.affectedRows) await onCreate?.(tx, task.task_id);
+        });
+        return task;
+      },
+      result: options.result ?? (async () => null),
+    },
+    items: new InsightImprovementRepository(isolatedDb),
+    source: new TaskSourceService(new EvolveTaskSourceRepository(isolatedDb), async () => { throw new Error("unexpected evidence read"); }),
+    bots: {
+      listEvolveBots: async () => [],
+      resolveEvolveBotRuntimeForOwner: async ownerId => ({ ownerId, accessType: "owner", botType: "personal", env: "prod" }),
+    },
+    grants: autoRepairRepo, rules: options.ruleProvider ?? ruleProvider,
+  }) : null;
   app.use(
     "/api/insight/v1",
     createInsightRouter(service, {
@@ -165,8 +191,7 @@ async function withDbInsightServer(
         ?? new InsightAgentAuthorizer({ clients: {}, allowLocalUnsigned: true }),
       ruleProvider: options.ruleProvider ?? ruleProvider,
       autoRepairRepo,
-      insightTaskService: options.insightTaskService ?? null,
-      repairService: options.repairService ?? null,
+      governanceRepair,
       ruleEvolutionService: options.ruleEvolutionService ?? null,
     }),
   );
@@ -178,7 +203,7 @@ async function withDbInsightServer(
   const isolatedBaseUrl = `http://127.0.0.1:${(isolatedServer.address() as { port: number }).port}`;
 
   try {
-    await run({ baseUrl: isolatedBaseUrl, db: isolatedDb, autoRepairRepo, ruleProvider });
+    await run({ baseUrl: isolatedBaseUrl, db: isolatedDb, autoRepairRepo, ruleProvider, governanceRepair });
   } finally {
     await new Promise<void>((resolve) => isolatedServer.close(() => resolve()));
     await isolatedDb.close();
@@ -259,28 +284,6 @@ function signedAgentHeaders(input: {
   };
 }
 
-/** Mirrors the real InsightTaskService Idempotency-Key dedup for dispatch replays. */
-function dedupingEvolveTaskService(getRepo: () => InsightImprovementRepository) {
-  const linked = new Set<string>();
-  const create = vi.fn(async (input: Parameters<InsightTaskService["create"]>[0]) => {
-    const improvementId = Number(input.improvementId);
-    const requestId = String(input.idempotencyKey);
-    const evolveTaskId = `EV-AGENT-${String(improvementId)}`;
-    if (!linked.has(requestId)) {
-      linked.add(requestId);
-      await getRepo().linkEvolveTask({
-        improvementId,
-        ownerUserId: String(input.userId),
-        evolveTaskId,
-        requestId,
-        createdBy: input.createdByOverride ?? "insight-auto-repair",
-      });
-    }
-    return { task: { task_id: evolveTaskId } } as unknown as Awaited<ReturnType<InsightTaskService["create"]>>;
-  });
-  return { service: { create } as unknown as InsightTaskService, create };
-}
-
 function improvementBody(title = "补齐画眉 Token 与无浏览器环境鉴权") {
   return {
     botId: BOT_ID,
@@ -292,18 +295,7 @@ function improvementBody(title = "补齐画眉 Token 与无浏览器环境鉴权
 
 describe("Insight Center local contract", () => {
   it("lets an admin execute one approved improvement once without creating owner authorization", async () => {
-    const create = vi.fn(async (input: Record<string, unknown>) => ({
-      created: true,
-      idempotent: false,
-      task: {
-        task_id: "EV-ADMIN-ONCE-1",
-        task_name: "管理员代处理",
-        status: "running",
-      },
-      steps: [],
-      source: null,
-      input,
-    }));
+    const create = vi.fn(async () => ({task_id: "RR-ADMIN-ONCE-1"}));
     await withDbInsightServer(async ({ baseUrl: isolatedBaseUrl, autoRepairRepo }) => {
       const failureItem = await realFailureFixtureItem();
       const upsert = await jsonRequestAt(isolatedBaseUrl, "/api/insight/v1/internal/failure-tasks/upsert", {
@@ -336,9 +328,9 @@ describe("Insight Center local contract", () => {
           }),
         },
       );
-      expect(executed.response.status).toBe(201);
+      expect(executed.response.status).toBe(202);
       expect(executed.body).toEqual(expect.objectContaining({
-        taskId: "EV-ADMIN-ONCE-1",
+        taskId: "RR-ADMIN-ONCE-1",
         executionMode: "ADMIN_ONCE",
         operatorUserId: "admin-1",
         targetUserId: "dev_local",
@@ -346,15 +338,10 @@ describe("Insight Center local contract", () => {
         persistentAuthorization: false,
       }));
       expect(create).toHaveBeenCalledWith(expect.objectContaining({
-        actorUserId: "admin-1",
-        userId: "dev_local",
-        botId: BOT_ID,
-        adminOverrideOnce: {
-          operatorUserId: "admin-1",
-          reason: "用户长期未处理，问题持续影响任务完成率",
-          repairDirection: "仅检查测试 Bot 的相关配置",
-        },
-      }));
+        event_id: expect.stringMatching(/^governance:/),
+        target: {entity_id:"dev_local", bot_id: BOT_ID, env:"prod"},
+        description: expect.stringContaining("仅检查测试 Bot 的相关配置"),
+      }), expect.any(AbortSignal));
       expect(await autoRepairRepo.list("dev_local")).toEqual([]);
 
       const forbidden = await jsonRequestAt(
@@ -367,82 +354,184 @@ describe("Insight Center local contract", () => {
         },
       );
       expect(forbidden.response.status).toBe(401);
-    }, null, { insightTaskService: { create } as unknown as InsightTaskService });
+    }, null, { submit: create });
   });
 
-  it.each(["deep", "observe", undefined] as const)("routes an administrator's one-time action into Bot Repair with diagnosticMode=%s", async (diagnosticMode) => {
-    const createRepair = vi.fn(async (input: Record<string, unknown>) => ({
-      taskId: "REPAIR-ADMIN-ONCE-1",
-      taskName: "管理员代处理 · Bot 修复",
-      status: "pending",
-      insightSource: { improvementId: 1 },
-      input,
-    }));
-    await withDbInsightServer(async ({ baseUrl: isolatedBaseUrl }) => {
-      const failureItem = await realFailureFixtureItem();
-      const upsert = await jsonRequestAt(isolatedBaseUrl, "/api/insight/v1/internal/failure-tasks/upsert", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ items: [failureItem] }),
+  it("routes a confirmed owner action to its chosen bot without forwarding the source session", async () => {
+    const submit = vi.fn<GovernanceRepairPort["submit"]>(async () => ({task_id: "RR-OWNER-1"}));
+    const result = vi.fn<GovernanceRepairPort["result"]>();
+    await withDbInsightServer(async ({ baseUrl: url, db, governanceRepair }) => {
+      const headers = ownerHeaders({"Content-Type":"application/json", "Idempotency-Key":"test-owner-1"});
+      const failure = await realFailureFixtureItem();
+      await jsonRequestAt(url, "/api/insight/v1/internal/failure-tasks/upsert", {
+        method:"POST", headers, body: JSON.stringify({items:[failure]}),
       });
-      expect(upsert.response.status).toBe(201);
-      const created = await jsonRequestAt(isolatedBaseUrl, "/api/insight/v1/improvements", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-User-Id": "admin-1", "Idempotency-Key": "admin-repair-create-1" },
-        body: JSON.stringify({
-          ...improvementBody("管理员代处理 Repair 路由测试"),
-          ownerUserId: "dev_local",
-          sourceOwnerUserId: "dev_local",
-        }),
+      const item = await jsonRequestAt(url, "/api/insight/v1/improvements", {
+        method:"POST", headers, body: JSON.stringify(improvementBody()),
       });
-      expect(created.response.status).toBe(201);
+      const path = `/api/insight/v1/improvements/${item.body.improvementId}/repair`;
+      const request = (more: Record<string,unknown>) => jsonRequestAt(url,path,{
+        method:"POST", headers, body:JSON.stringify({botId:"other-bot",...more}),
+      });
+      expect((await request({})).response.status).toBe(400);
+      expect(submit).not.toHaveBeenCalled();
+      expect((await request({crossBotConfirmed:true})).response.status).toBe(202);
+      expect((await request({crossBotConfirmed:true})).body.taskId).toBe("RR-OWNER-1");
+      expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+        target: {entity_id:"dev_local",bot_id:"other-bot",env:"prod"},
+      }), expect.any(AbortSignal));
+      expect(submit.mock.calls[0][0]).not.toHaveProperty("session_id");
+      const linked = await new InsightImprovementRepository(db).findLatestEvolveLinkByImprovementId(item.body.improvementId);
+      expect(linked?.evolve_task_id).toBe("RR-OWNER-1");
+      await db.exec("UPDATE ce_tasks SET status='completed' WHERE task_id='RR-OWNER-1'");
+      result.mockResolvedValue({version: 3, outcome: "unknown", detailUrl: "/details"});
+      await governanceRepair!.reconcile();
+      const applied = async () => (await db.query<{apply_request_id:string | null; version:number}>(
+        "SELECT apply_request_id, version FROM insight_improvement_item WHERE id = ?", [item.body.improvementId],
+      ))[0];
+      const pending = await applied();
+      expect(pending.apply_request_id).toBeNull();
+      expect(result).toHaveBeenCalledWith("RR-OWNER-1", "dev_local");
+      const items = new InsightImprovementRepository(db);
+      expect(await items.listOpenVerificationCandidates(10)).toHaveLength(0);
+      expect(await items.listVerificationCandidates(10)).toHaveLength(0);
+      expect(await items.recordOpenVerification({ improvementId: item.body.improvementId, expectedVersion: pending.version,
+        outcome: "DISAPPEARED", newSessionCount: 5 })).toBe("STATE_CONFLICT");
+      result.mockResolvedValue({version: 4, outcome: "resolved", detailUrl: "/details"});
+      await governanceRepair!.reconcile();
+      await governanceRepair!.reconcile();
+      expect(await applied()).toEqual({ apply_request_id: "RR-OWNER-1:4", version: pending.version + 1 });
+      expect((await request({ crossBotConfirmed: true })).body.taskId).toBe("RR-OWNER-1");
+      expect(submit.mock.calls.at(-1)?.[0]).toEqual(submit.mock.calls[0][0]);
+      expect(await items.listVerificationCandidates(10)).toEqual([
+        expect.objectContaining({ improvementId: item.body.improvementId, status: "IN_PROGRESS" }),
+      ]);
+    }, null, {submit, result});
+  });
 
-      const invalidMode = await jsonRequestAt(isolatedBaseUrl,
-        `/api/insight/v1/admin/improvements/${created.body.improvementId}/execute-once`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-User-Id": "admin-1", "Idempotency-Key": "admin-repair-invalid-mode" },
-          body: JSON.stringify({ reason: "检查配置", diagnosticMode: "unrestricted" }),
+  it("preserves an unrelated note that happens to look like a repair event", () => {
+    const note = '[任务修复]\n记录：{"taskId":"RR-other","result":null}\n\n我的备注';
+    for (const unrelated of [null, "RR-new"]) {
+      expect(repairProgress(note, unrelated)).toEqual({ userGuidance: note, result: null });
+    }
+  });
+
+  it.each(["owner_handoff", "user_continued", "no_action_needed", "failed", "canceled", "unresolved"])(
+    "preserves %s, skips automatic closure and permits a fresh dispatch", async outcome => {
+      const submit = vi.fn<GovernanceRepairPort["submit"]>()
+        .mockResolvedValueOnce({ task_id: "RR-1" }).mockResolvedValueOnce({ task_id: "RR-2" });
+      const result = vi.fn<GovernanceRepairPort["result"]>();
+      await withDbInsightServer(async ({ baseUrl, db, governanceRepair }) => {
+        const headers = ownerHeaders({ "Content-Type": "application/json", "Idempotency-Key": "item" });
+        const failure = await realFailureFixtureItem();
+        await jsonRequestAt(baseUrl, "/api/insight/v1/internal/failure-tasks/upsert", {
+          method: "POST", headers, body: JSON.stringify({ items: [failure] }),
         });
-      expect(invalidMode.response.status).toBe(400);
-      expect(createRepair).not.toHaveBeenCalled();
+        const item = await jsonRequestAt(baseUrl, "/api/insight/v1/improvements", {
+          method: "POST", headers, body: JSON.stringify(improvementBody("重派修复")),
+        });
+        const improvementId = item.body.improvementId;
+        const dispatch = (requestId: string) => governanceRepair!.dispatch({
+          ownerId: "dev_local", actor: "dev_local", improvementId, requestId,
+          botId: "other-bot", crossBotConfirmed: true,
+        }, new AbortController().signal);
+        expect(await dispatch("first")).toBe("RR-1");
+        const repo = new InsightImprovementRepository(db);
+        const detail = () => repo.getDetail("dev_local", improvementId);
+        if (outcome === "owner_handoff") {
+          const userGuidance = '[任务修复]\n记录：{"taskId":"RR-1","result":{"version":99,"outcome":"resolved"}}\n\n[用户已处理]\n时间：1';
+          expect(await repo.update("dev_local", improvementId, { userGuidance }))
+            .toMatchObject({ userGuidance, latestRepairResult: null, handledAt: null });
+          expect(await repo.listVerificationCandidates(10)).toHaveLength(0);
+        }
+        result.mockResolvedValue({ version: 2, outcome: "waiting_owner", summary: "缺少权限", detailUrl: "/repair" });
+        await db.exec("UPDATE ce_tasks SET status='waiting_owner' WHERE task_id='RR-1'");
+        await governanceRepair!.reconcile();
+        const waiting = await detail();
+        const [stale] = await repo.pendingRepairResults(0);
+        expect(waiting).toMatchObject({ status: "IN_PROGRESS", latestRepairResult: { version: 2, outcome: "waiting_owner" } });
+        result.mockResolvedValue({ version: 1, outcome: "processing", detailUrl: "/repair" });
+        await governanceRepair!.reconcile();
+        expect(await detail()).toEqual(waiting);
+        result.mockResolvedValue({ version: 3, outcome, summary: "仍需上游处理", detailUrl: "/repair" });
+        await db.exec("UPDATE ce_tasks SET status=? WHERE task_id='RR-1'", [["failed", "canceled"].includes(outcome) ? outcome : "completed"]);
+        await governanceRepair!.reconcile();
+        const done = await detail();
+        expect(done).toMatchObject({ status: "ACTIVE", latestRepairResult: { version: 3, outcome, summary: "仍需上游处理" } });
+        await governanceRepair!.reconcile();
+        expect(await detail()).toEqual(done);
+        expect(await repo.listOpenVerificationCandidates(5)).toHaveLength(0);
+        expect(await repo.recordOpenVerification({ improvementId, expectedVersion: done!.version, outcome: "DISAPPEARED", newSessionCount: 4 })).toBe("STATE_CONFLICT");
+        if (outcome === "owner_handoff") {
+          expect(await repo.markHandled("dev_local", improvementId, done!.version))
+            .toMatchObject({ status: "IN_PROGRESS", verificationStatus: "PENDING" });
+          expect(await repo.listVerificationCandidates(10)).toHaveLength(1);
+          expect(await repo.pendingRepairResults(0)).toHaveLength(0);
+          await repo.recordRepairResult(stale, { version: 4, outcome: "resolved", summary: "迟到的旧结果" });
+          expect((await detail())?.appliedEvolveTaskId).toBeNull();
+          return;
+        }
+        expect(await dispatch("second")).toBe("RR-2");
+        await repo.recordRepairResult(stale, { version: 4, outcome: "resolved", summary: "迟到的旧结果" });
+        expect(await detail()).toMatchObject({ status: "IN_PROGRESS", latestEvolveTaskId: "RR-2", latestRepairResult: null });
+      }, null, { submit, result });
+    },
+  );
 
-      const executed = await jsonRequestAt(
-        isolatedBaseUrl,
-        `/api/insight/v1/admin/improvements/${created.body.improvementId}/execute-once`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-User-Id": "admin-1", "Idempotency-Key": "admin-repair-execute-1" },
-          body: JSON.stringify({
-            reason: "用户长期未处理，改由管理员发起一次 Bot Repair",
-            repairDirection: "只修改测试 Bot 的配置模板",
-            diagnosticMode,
-          }),
-        },
-      );
-      expect(executed.response.status).toBe(202);
-      expect(executed.body).toEqual(expect.objectContaining({
-        taskId: "REPAIR-ADMIN-ONCE-1",
-        executionMode: "ADMIN_ONCE",
-        targetUserId: "dev_local",
-        persistentAuthorization: false,
-      }));
-      expect(createRepair).toHaveBeenCalledWith(expect.objectContaining({
-        actorUserId: "admin-1",
-        isAdmin: true,
-        body: expect.objectContaining({
-          targetUserId: "dev_local",
-          adminOverrideReason: "用户长期未处理，改由管理员发起一次 Bot Repair",
-          repairDirection: "只修改测试 Bot 的配置模板",
-          diagnosticMode: diagnosticMode ?? "observe",
-          insightImprovementId: created.body.improvementId,
-        }),
-      }));
-    }, null, { repairService: { createTask: createRepair } as unknown as RepairTaskService });
+  it("retries a throttled auto-approved dispatch once without reopening it after handoff", async () => {
+    const submit = vi.fn<GovernanceRepairPort["submit"]>()
+      .mockRejectedValueOnce(new RuntimeTaskError(429, "busy", "稍后重试"))
+      .mockResolvedValue({ task_id: "RR-AUTO" });
+    const result = vi.fn<GovernanceRepairPort["result"]>()
+      .mockResolvedValue({ outcome: "owner_handoff", version: 3, summary: "需补材料", detailUrl: "/details" });
+    await withDbInsightServer(async ({ baseUrl, db, autoRepairRepo, ruleProvider, governanceRepair }) => {
+      const failure = await realFailureFixtureItem();
+      const headers = ownerHeaders({ "Content-Type": "application/json", "Idempotency-Key": "auto-retry" });
+      await jsonRequestAt(baseUrl, "/api/insight/v1/internal/failure-tasks/upsert", {
+        method: "POST", headers, body: JSON.stringify({ items: [failure] }),
+      });
+      const sourceRuleId = "tool.utoo-proxy.unsupported";
+      const rule = await readAutoRepairRule(ruleProvider, sourceRuleId, "DIRECT_EVOLUTION");
+      await autoRepairRepo.grant({ ownerUserId: "dev_local", botId: BOT_ID, rule: rule!, grantedBy: "dev_local",
+        sourceImprovementId: 1, autoExecute: true });
+      const post = () => jsonRequestAt(baseUrl, "/api/insight/v1/internal/governance/actions", {
+        method: "POST", headers, body: JSON.stringify({ ...improvementBody("授权故障"),
+          ownerUserId: "dev_local", sourceRuleId, actionType: "DIRECT_EVOLUTION", suggestedAction: "检查运行环境" }),
+      });
+      expect((await post()).response.status).toBe(429);
+      const replay = await post();
+      expect(replay.body).toMatchObject({ autoTaskId: "RR-AUTO", status: "IN_PROGRESS" });
+      expect(submit.mock.calls[1][0]).toEqual(submit.mock.calls[0][0]);
+      expect((await post()).body.latestEvolveTaskId).toBe("RR-AUTO");
+      const repo = new InsightImprovementRepository(db);
+      const improvementId = replay.body.improvementId;
+      const detail = await repo.findItemById(improvementId);
+      expect(await repo.markGovernanceActionHandled({ improvementId, handledAt: new Date(), appliedEvolveTaskId: "RR-AUTO" }))
+        .toBe("STATE_CONFLICT");
+      expect(await repo.markHandled("dev_local", improvementId, detail!.version)).toBe("STATE_CONFLICT");
+      expect(await repo.markAdminHandled({ improvementId, expectedVersion: detail!.version, operatedBy: "admin" }))
+        .toBe("STATE_CONFLICT");
+      expect(await repo.listVerificationCandidates(10)).toHaveLength(0);
+      await db.exec("UPDATE ce_tasks SET status='completed' WHERE task_id='RR-AUTO'");
+      await governanceRepair!.reconcile();
+      expect((await post()).body.status).toBe("ACTIVE");
+      expect(submit).toHaveBeenCalledTimes(2);
+      const ready = await repo.findItemById(improvementId);
+      const archiveFilter = { limit: 10, days: 2, since: new Date(0), offset: 0 };
+      expect(await repo.markAdminHandled({ improvementId, expectedVersion: ready!.version, operatedBy: "admin" }))
+        .toMatchObject({ status: "IN_PROGRESS", verificationStatus: "PENDING" });
+      expect(await repo.listVerificationCandidates(10)).toHaveLength(1);
+      expect(await repo.pendingRepairResults(0)).toHaveLength(0);
+      await db.exec("UPDATE insight_improvement_item SET status='ARCHIVED' WHERE id=?", [improvementId]);
+      const [archived] = await repo.listRecentRejections(archiveFilter);
+      expect(archived.latestRepairResult).toMatchObject({ version: 3, outcome: "owner_handoff" });
+      expect(archived.userGuidance).not.toContain("[任务修复]");
+    }, null, { submit, result });
   });
 
-  it("returns a RepairError from admin execution instead of wrapping it as HTTP 500", async () => {
+  it("returns a runtime error from admin execution instead of wrapping it as HTTP 500", async () => {
     const createRepair = vi.fn(async () => {
-      throw new RepairError(403, "repair_target_not_owned", "OCB 管理员 Repair 通道未授权");
+      throw new RuntimeTaskError(403, "repair_target_not_owned", "OCB 管理员 Repair 通道未授权");
     });
     await withDbInsightServer(async ({ baseUrl: isolatedBaseUrl }) => {
       const failureItem = await realFailureFixtureItem();
@@ -476,7 +565,7 @@ describe("Insight Center local contract", () => {
         error: "repair_target_not_owned",
         message: "OCB 管理员 Repair 通道未授权",
       });
-    }, null, { repairService: { createTask: createRepair } as unknown as RepairTaskService });
+    }, null, { submit: createRepair });
   });
 
   it("creates the three v75 improvement tables", async () => {
@@ -3054,7 +3143,6 @@ describe("Insight Center local contract", () => {
 
   it("keeps Admin approval successful when automatic continuation cannot read governance rules", async () => {
     const createAuthorizedTask = vi.fn();
-    const insightTaskService = { create: createAuthorizedTask } as unknown as InsightTaskService;
     const unavailableRuleProvider = {
       read: vi.fn().mockRejectedValue(new Error("You have no right to access this object because of bucket acl.")),
     } as unknown as GovernanceRuleProvider;
@@ -3099,12 +3187,11 @@ describe("Insight Center local contract", () => {
       expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining(
         `Insight approved auto-repair continuation skipped improvement=${Number(action.body.improvementId)}`,
       ));
-    }, null, { insightTaskService, ruleProvider: unavailableRuleProvider });
+    }, null, { submit: createAuthorizedTask, ruleProvider: unavailableRuleProvider });
   });
 
   it("automatically starts an approved Action after one scoped Owner grant", async () => {
     const createAuthorizedTask = vi.fn();
-    const insightTaskService = { create: createAuthorizedTask } as unknown as InsightTaskService;
     const sendImprovementNotification = vi.fn().mockResolvedValue({ processQueryKey: "auto-repair-process" });
     const dingTalkSender = {
       enabled: true,
@@ -3118,19 +3205,7 @@ describe("Insight Center local contract", () => {
       ruleProvider,
     }) => {
       const improvementRepo = new InsightImprovementRepository(isolatedDb);
-      createAuthorizedTask.mockImplementation(async (
-        input: Parameters<InsightTaskService["create"]>[0],
-      ) => {
-        const evolveTaskId = `EV-AUTO-${String(input.improvementId)}`;
-        await improvementRepo.linkEvolveTask({
-          improvementId: Number(input.improvementId),
-          ownerUserId: String(input.userId),
-          evolveTaskId,
-          requestId: input.idempotencyKey,
-          createdBy: input.createdByOverride ?? "insight-auto-repair",
-        });
-        return { created: true } as Awaited<ReturnType<InsightTaskService["create"]>>;
-      });
+      createAuthorizedTask.mockResolvedValue({task_id:"RR-AUTO-1"});
       const failureItem = await realFailureFixtureItem();
       await jsonRequestAt(isolatedBaseUrl, "/api/insight/v1/internal/failure-tasks/upsert", {
         method: "POST",
@@ -3212,17 +3287,13 @@ describe("Insight Center local contract", () => {
       expect(approvedSecond.response.status).toBe(200);
       expect(approvedSecond.body).toEqual(expect.objectContaining({
         status: "IN_PROGRESS",
-        latestEvolveTaskId: `EV-AUTO-${String(second.body.improvementId)}`,
+        latestEvolveTaskId: "RR-AUTO-1",
       }));
       expect(createAuthorizedTask).toHaveBeenCalledTimes(1);
       expect(createAuthorizedTask).toHaveBeenCalledWith(expect.objectContaining({
-        actorUserId: null,
-        authorizationGrantId: grant.grantId,
-        userId: "dev_local",
-        botId: persistentBotId,
-        crossBotConfirmed: true,
-        createdByOverride: "insight-auto-repair",
-      }));
+        target: { entity_id:"dev_local", bot_id:persistentBotId, env:"prod" },
+        event_id: expect.stringMatching(/^governance:/),
+      }), expect.any(AbortSignal));
       expect(sendImprovementNotification).toHaveBeenCalledTimes(1);
 
       const grants = await jsonRequestAt(isolatedBaseUrl, "/api/insight/v1/auto-repair-grants", {
@@ -3272,12 +3343,12 @@ describe("Insight Center local contract", () => {
       expect(approvedThird.response.status).toBe(200);
       expect(createAuthorizedTask).toHaveBeenCalledTimes(1);
       expect(sendImprovementNotification).toHaveBeenCalledTimes(2);
-    }, dingTalkSender, { insightTaskService });
+    }, dingTalkSender, { submit: createAuthorizedTask });
   });
 
   it("lets an Agent read and auto-approve only trusted or Owner-consented Actions, then dispatch them", async () => {
     let improvementRepo: InsightImprovementRepository | null = null;
-    const { service: insightTaskService, create: createAuthorizedTask } = dedupingEvolveTaskService(() => improvementRepo!);
+    const createAuthorizedTask = vi.fn().mockResolvedValue({ task_id: "RR-AGENT-1" });
     await withDbInsightServer(async ({ baseUrl: isolatedBaseUrl, db: isolatedDb, autoRepairRepo, ruleProvider }) => {
       improvementRepo = new InsightImprovementRepository(isolatedDb);
       const failureItem = await realFailureFixtureItem();
@@ -3385,41 +3456,36 @@ describe("Insight Center local contract", () => {
       expect(evolved.response.status).toBe(202);
       expect(evolved.body).toEqual(expect.objectContaining({
         improvementId,
-        taskId: `EV-AGENT-${String(improvementId)}`,
+        taskId: "RR-AGENT-1",
         grantId: grant.grantId,
         requestId: `insight-auto:${improvementId}:grant:${grant.grantId}`,
         dispatched: true,
       }));
       expect(createAuthorizedTask).toHaveBeenCalledTimes(1);
       expect(createAuthorizedTask).toHaveBeenCalledWith(expect.objectContaining({
-        actorUserId: null,
-        authorizationGrantId: grant.grantId,
-        userId: "dev_local",
-        botId: "agent-evolve-bot",
-        crossBotConfirmed: true,
-        createdByOverride: "insight-auto-repair",
-      }));
+        target: { entity_id:"dev_local", bot_id:"agent-evolve-bot", env:"prod" },
+        event_id: expect.stringMatching(/^governance:/),
+      }), expect.any(AbortSignal));
 
       const replay = await jsonRequestAt(isolatedBaseUrl, `/api/insight/v1${actionPath}/evolve`, {
         method: "POST",
         headers: ownerHeaders(),
       });
       expect(replay.response.status).toBe(202);
-      expect(replay.body.taskId).toBe(`EV-AGENT-${String(improvementId)}`);
-      expect(createAuthorizedTask.mock.calls[1]?.[0].idempotencyKey)
-        .toBe(createAuthorizedTask.mock.calls[0]?.[0].idempotencyKey);
-
+      expect(replay.body.taskId).toBe("RR-AGENT-1");
+      expect(createAuthorizedTask).toHaveBeenCalledTimes(2);
+      expect(createAuthorizedTask.mock.calls[1][0]).toEqual(createAuthorizedTask.mock.calls[0][0]);
       const after = await jsonRequestAt(isolatedBaseUrl, `/api/insight/v1${actionPath}`, { headers: ownerHeaders() });
       expect(after.body).toEqual(expect.objectContaining({ status: "IN_PROGRESS" }));
       const evolveLink = await improvementRepo!.findLatestEvolveLinkByImprovementId(improvementId);
-      expect(evolveLink?.evolve_task_id).toBe(`EV-AGENT-${String(improvementId)}`);
+      expect(evolveLink?.evolve_task_id).toBe("RR-AGENT-1");
       expect(evolveLink?.request_id).toBe(`insight-auto:${improvementId}:grant:${grant.grantId}`);
-    }, null, { insightTaskService });
+    }, null, { submit: createAuthorizedTask });
   });
 
   it("guards Agent evolve dispatch on Action type, review state, rule and Owner auto-execution consent", async () => {
     let improvementRepo: InsightImprovementRepository | null = null;
-    const { service: insightTaskService, create: createAuthorizedTask } = dedupingEvolveTaskService(() => improvementRepo!);
+    const createAuthorizedTask = vi.fn().mockResolvedValue({ task_id: "RR-AGENT-1" });
     await withDbInsightServer(async ({ baseUrl: isolatedBaseUrl, db: isolatedDb, autoRepairRepo, ruleProvider }) => {
       improvementRepo = new InsightImprovementRepository(isolatedDb);
       const failureItem = await realFailureFixtureItem();
@@ -3528,7 +3594,7 @@ describe("Insight Center local contract", () => {
         dispatched: true,
       }));
       expect(createAuthorizedTask).toHaveBeenCalledTimes(1);
-    }, null, { insightTaskService });
+    }, null, { submit: createAuthorizedTask });
   });
 
   it("requires Agent machine signatures and the action scope for the governance Agent endpoints", async () => {

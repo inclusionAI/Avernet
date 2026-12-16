@@ -40,8 +40,12 @@ class BotRunModel(Base):
         nullable=True,
     )
     completed_at = Column(DateTime, nullable=True)
+    external_task_id = Column(String(128), nullable=True)
 
-    __table_args__ = (UniqueConstraint("run_id", name="uq_baas_bot_run_run_id"),)
+    __table_args__ = (
+        UniqueConstraint("run_id", name="uq_baas_bot_run_run_id"),
+        UniqueConstraint("external_task_id", name="uq_baas_bot_run_external_task_id"),
+    )
 
     def to_record(self) -> BotRunRecord:
         return BotRunRecord(
@@ -61,6 +65,7 @@ class BotRunModel(Base):
             error=self.error,
             completed_at=self.completed_at,
             error_code=self.error_code,
+            external_task_id=self.external_task_id,
         )
 
     def _parse_metadata(self) -> dict | None:

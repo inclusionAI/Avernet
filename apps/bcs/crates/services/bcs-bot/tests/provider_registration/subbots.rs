@@ -154,7 +154,7 @@ async fn admin_avatar_update_preserves_provider_parent_identity() {
         let id = &registered.record.bot_uuid;
         let parent = registered.identity.agent_code;
         let onboarding = BotOnboarding::new(f.registry.clone(), f.relations.clone(), true, None);
-        let result = onboarding.admin_onboard_bot(AdminBotOnboardCommand {
+        let result = onboarding.admin_onboard_bot(AdminBotOnboardCommand { a2a_supported: false,
             bot_uuid: id.clone(),
             name: None,
             summary: None,
@@ -190,7 +190,7 @@ async fn profile_update_rejects_reparenting_before_mutating_avatar() {
         let mut caps = f.registry.try_get(id).await.unwrap().unwrap().capabilities;
         caps.agent_code = Some("other-parent".into());
 
-        let result = f.registry.update_profile_existing(id, ExistingProfileUpdate {
+        let result = f.registry.update_profile_existing(id, ExistingProfileUpdate { agent_card: None,
             capabilities: caps,
             avatar: AvatarChange::Set("https://example.test/rejected.png".into()),
         }).await;
@@ -221,7 +221,7 @@ async fn profile_update_of_deleted_provider_bot_returns_missing_without_mutation
         assert!(f.registry.soft_delete(id).await);
         assert!(f.membership.get_provider_bot(id).await.unwrap().unwrap().is_deleted);
 
-        let result = f.registry.update_profile_existing(id, ExistingProfileUpdate {
+        let result = f.registry.update_profile_existing(id, ExistingProfileUpdate { agent_card: None,
             capabilities: caps,
             avatar: AvatarChange::Set("https://example.test/rejected.png".into()),
         }).await.unwrap();

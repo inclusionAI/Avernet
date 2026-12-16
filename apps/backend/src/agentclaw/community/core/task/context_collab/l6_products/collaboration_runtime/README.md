@@ -41,11 +41,15 @@ public selection concept. Standard runtime operations use the existing runtime
 authorization hook; ordinary callers cannot select a template row. The explicit
 `install_system` operation is atomic/idempotent, never overwrites a custom row,
 never resurrects OFFLINE rows, and rejects same-version digest conflicts.
-The internal template record can be repaired through
+The internal template record can be created and repaired through
 `CollaborationTemplateAdminProtocol` with SQL revision CAS and no caller
-authorization; publication of a new custom definition still uses the existing
-register/publish operations and compiler validation. Frozen Profiles and Collets
-retain their resolved DSL and are not rewritten by a row edit.
+authorization. The maintenance create operation accepts only a complete
+`product_custom` definition, validates its schema and representative DSL
+expansion before SQL, and inserts it as `DRAFT`; exact definition replay is
+idempotent while a same-version digest mismatch conflicts. Publication of a new
+custom definition still uses the existing register/publish operations and compiler
+validation. Frozen Profiles and Collets retain their resolved DSL and are not
+rewritten by a row edit or maintenance create replay.
 
 The dispatch table is named `ac_context_collab_task_dispatch`; columns, index
 names and Task/attempt identities are unchanged by this rename. Fresh installs
@@ -196,6 +200,8 @@ provides:
   - TemplateRepository
   - CollaborationTemplateAdminProtocol
   - CollaborationTemplateAdmin
+  - CollaborationTemplateCreate
+  - CollaborationTemplateCreateResult
   - CollaborationTemplatePatch
   - CollaborationTemplateUpdateResult
 consumes:

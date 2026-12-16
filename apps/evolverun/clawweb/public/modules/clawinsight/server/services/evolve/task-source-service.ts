@@ -1,3 +1,4 @@
+import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import type { EvolveTaskSourceRow } from "../../repositories/evolve-task-source-repository.js";
 import { EvolveTaskSourceRepository } from "../../repositories/evolve-task-source-repository.js";
 import type {
@@ -134,6 +135,25 @@ function publicError(row: EvolveTaskSourceRow): TaskSourceView["error"] {
   return { code: row.error_code, message: row.error_message, stage };
 }
 
+export function validateInsightEvidence(detail: ImprovementDetail): void {
+  if (!detail.evidence.length || detail.evidence.length !== detail.evidenceCount) {
+    throw new TaskSourceError(
+      "SOURCE_SNAPSHOT_INVALID",
+      `Improvement Evidence 计数不一致: expected=${detail.evidenceCount}, actual=${detail.evidence.length}`,
+      "freeze",
+      false,
+    );
+  }
+  const identities = new Set<string>();
+  for (const item of detail.evidence) {
+    const identity = `${item.sessionId}:${item.taskIndex}`;
+    if (identities.has(identity) || !item.payloadRef.trim() || !item.payloadEtag.trim()) {
+      throw new TaskSourceError("SOURCE_SNAPSHOT_INVALID", `Evidence 冻结引用无效: ${identity}`, "freeze", false);
+    }
+    identities.add(identity);
+  }
+}
+
 export class TaskSourceService {
   constructor(
     private readonly repo: EvolveTaskSourceRepository,
@@ -146,23 +166,9 @@ export class TaskSourceService {
     target?: { ownerUserId: string; botId: string; selectedBy: string; crossBotConfirmed: boolean },
     adminOverride?: InsightAdminOverride,
     repairDirection?: string | null,
+    tx?: IDatabase,
   ): Promise<TaskSourceView> {
-    if (!detail.evidence.length || detail.evidence.length !== detail.evidenceCount) {
-      throw new TaskSourceError(
-        "SOURCE_SNAPSHOT_INVALID",
-        `Improvement Evidence 计数不一致: expected=${detail.evidenceCount}, actual=${detail.evidence.length}`,
-        "freeze",
-        false,
-      );
-    }
-    const identities = new Set<string>();
-    for (const item of detail.evidence) {
-      const identity = `${item.sessionId}:${item.taskIndex}`;
-      if (identities.has(identity) || !item.payloadRef.trim() || !item.payloadEtag.trim()) {
-        throw new TaskSourceError("SOURCE_SNAPSHOT_INVALID", `Evidence 冻结引用无效: ${identity}`, "freeze", false);
-      }
-      identities.add(identity);
-    }
+    validateInsightEvidence(detail);
     const frozenAt = new Date().toISOString();
     const frozenTarget: InsightExecutionTarget | undefined = target ? {
       ownerUserId: target.ownerUserId,
@@ -204,7 +210,8 @@ export class TaskSourceService {
       ...(adminOverride ? { adminOverride } : {}),
       frozenAt,
     };
-    const row = await this.repo.createFrozen({
+    const repo = tx ? new EvolveTaskSourceRepository(tx) : this.repo;
+    const row = await repo.createFrozen({
       taskId,
       sourceType: "insight_improvement",
       sourceId: `improvement:${detail.improvementId}`,
@@ -213,6 +220,12 @@ export class TaskSourceService {
       sourceRef: sourceRef as unknown as Record<string, unknown>,
     });
     return this.view(row);
+  }
+
+  async frozenInsight(taskId: string) {
+    const row = await this.repo.findByTaskId(taskId);
+    if (!row) throw new TaskSourceError("SOURCE_SNAPSHOT_INVALID", "未找到派单证据快照", "freeze", false);
+    return parseSourceRef(row);
   }
 
   async findView(taskId: string): Promise<TaskSourceView | null> {

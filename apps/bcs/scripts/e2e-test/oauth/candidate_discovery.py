@@ -16,7 +16,7 @@ INTERNAL = '/api/v1/collaboration'
 
 @contextmanager
 def recommendations():
-    state = {'ids': [], 'calls': [], 'mode': 'semantic', 'batches': [], 'errors': []}
+    state = {'ids': [], 'calls': [], 'mode': 'semantic', 'writes': [], 'deletes': [], 'errors': []}
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -32,29 +32,32 @@ def recommendations():
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))) or b'{}')
-            if self.path == '/api/v1/recommend':
+            if self.path == '/api/v2/search':
                 state['calls'].append(body)
                 if state['mode'] == 'failure':
                     return self.reply(503, {'error': 'recommendation unavailable'})
                 ids = [] if state['mode'] == 'empty' else state['ids']
-                return self.reply(200, {'recommendations': [
-                    {'worker_id': bot, 'profile_key': f'{bot}:default',
-                     'score': 0.99 - i * 0.01, 'short_profile': 'candidate profile'}
-                    for i, bot in enumerate(ids)]})
-            if self.path == '/v1/workers/batch':
-                state['batches'].append(body['worker_ids'])
-                return self.reply(200, {'success': True, 'data': {
-                    bot: {'name': bot, 'profile_tags': {'specialty': 'planning'}}
-                    for bot in body['worker_ids']}, 'not_found_ids': []})
-            if self.path.startswith('/v1/workers/') and self.path.endswith('/sync'):
-                return self.reply(200, {'worker_id': self.path.split('/')[3],
-                    'created': True, 'profile_activated': True})
+                return self.reply(200, {'items': [
+                    {'id': bot, 'name': bot, 'summary': 'candidate profile',
+                     'score': 0.99 - i * 0.01, 'score_source': 'reranker'}
+                    for i, bot in enumerate(ids)], 'status': 'ok', 'reasons': []})
             state['errors'].append(self.path)
             self.reply(404, {})
 
         def do_PUT(self):
-            self.rfile.read(int(self.headers.get('Content-Length', '0')))
-            self.reply(200, {})
+            body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', '0'))) or b'{}')
+            if self.path.startswith('/api/v2/agent-cards/'):
+                state['writes'].append(body)
+                return self.reply(202, {'saved': True, 'card_version': 1})
+            state['errors'].append(self.path)
+            self.reply(404, {})
+
+        def do_DELETE(self):
+            if self.path.startswith('/api/v2/agent-cards/'):
+                state['deletes'].append(self.path)
+                return self.reply(202, {'deleted': True})
+            state['errors'].append(self.path)
+            self.reply(404, {})
 
         def do_GET(self):
             self.reply(200, {'status': 'ok'})
@@ -102,7 +105,7 @@ def assert_hits(result, mode, ids, friends=()):
         if mode == 'semantic':
             assert isinstance(hit['score'], (int, float)), hit
             assert hit['short_profile'] == 'candidate profile', hit
-            assert hit['tags'] == {'specialty': 'planning'}, hit
+            assert hit['tags'] == {}, hit  # v2 has no legacy Worker/Profile batch lookup
         else:
             assert 'score' not in hit and 'short_profile' not in hit, hit
 
@@ -135,10 +138,10 @@ def candidate_discovery(env):
             assert len(provider['calls']) == before, 'unauthorized search reached provider'
 
             assert_hits(search(alice, base, human), 'semantic', [human_only, protected])
-            assert provider['calls'][-1]['filters']['availability'] == ['public', 'protected', 'private']
+            assert provider['calls'][-1]['filters'] == {'resource_type': ['agent']}
             assert len(provider['calls']) == before + 1, 'unexpected top-up recall'
             assert_hits(search(alice, base, acting), 'semantic', [bot_only, protected])
-            assert 'filters' not in provider['calls'][-1], 'Bot discovery changed recall scope'
+            assert provider['calls'][-1]['filters'] == {'resource_type': ['agent']}
             assert_hits(search(alice, base, human, purpose='collaboration'), 'semantic', [human_only])
 
             # A pending Human request does not confer friendship. The actual
@@ -167,7 +170,7 @@ def candidate_discovery(env):
                         [human_only, protected], [protected])
             assert_hits(search(alice, base, human), 'semantic', [human_only])
             assert_hits(search(alice, base, acting, purpose='collaboration'), 'semantic', [bot_only])
-            assert provider['calls'][-1]['filters']['availability'] == ['public', 'protected', 'private']
+            assert provider['calls'][-1]['filters'] == {'resource_type': ['agent']}
 
             # Genuine provider failure, empty recall and fully filtered recall
             # all fall back through the real viewer-scoped SQL name query.
@@ -180,7 +183,7 @@ def candidate_discovery(env):
                 assert len(provider['calls']) == before + 1
             provider['mode'] = 'empty'
             assert_hits(search(alice, base, human, 'NoSuchCandidate'), 'name_fallback', [])
-            assert all(call['topK'] == 20 for call in provider['calls'])
+            assert all(call['limit'] == 20 for call in provider['calls'])
             assert not provider['errors'], provider['errors']
 
     # No provider is a supported deployment, not a swallowed connection error.

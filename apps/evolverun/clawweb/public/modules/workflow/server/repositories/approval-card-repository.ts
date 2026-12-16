@@ -15,6 +15,9 @@ import { hasAuditedRetryOwner } from "./legacy-retry-write-fence.js";
  */
 
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { APPROVAL_CARD_LEGACY_COLUMNS, approvalCardLegacyProjection } from './approval-ready-sql.js';
+export { APPROVAL_CARD_LEGACY_COLUMNS, approvalCardLegacyProjection } from './approval-ready-sql.js';
+import { createReadyPoller } from '../services/approval-ready-polling.js';
 import { captureApprovalInputSnapshot } from "@avernet/clawweb-shared/server/approval-input-snapshot";
 
 function logDbError(context: "create" | "recordAction"): void {
@@ -81,23 +84,11 @@ export type ApprovalActionResult = {
   code?: typeof INVALID_AUDITED_APPROVAL_OUTPUT;
 };
 
-/** Explicit legacy wire shape; adding storage columns must not widen public/poller reads. */
-export const APPROVAL_CARD_LEGACY_COLUMNS = [
-  "id", "flow_id", "node_id", "workflow_id", "workflow_title", "approval_type",
-  "message", "card_fields_json", "approver_ids", "approver_names", "approval_policy",
-  "approved_by", "rejected_by", "status", "delivery_mode", "created_at", "resolved_at",
-  "comment", "gmt_create", "gmt_modified", "processed_at",
-] as const;
-
 /** Opt-in only: workbench stores must use this projection behind their own authorization. */
 export const APPROVAL_CARD_WORKBENCH_COLUMNS = [
   ...APPROVAL_CARD_LEGACY_COLUMNS,
   "params_json", "input_json", "input_snapshot_at", "notification_ids", "notification_names",
 ] as const;
-
-export function approvalCardLegacyProjection(alias?: string): string {
-  return APPROVAL_CARD_LEGACY_COLUMNS.map(column => alias ? `${alias}.${column}` : column).join(", ");
-}
 
 export function approvalCardWorkbenchProjection(alias?: string): string {
   return APPROVAL_CARD_WORKBENCH_COLUMNS.map(column => alias ? `${alias}.${column}` : column).join(", ");
@@ -128,6 +119,8 @@ export const publicApprovalDeliveryMode = (mode: string) => mode === AUDITED_CAR
 
 export class ApprovalCardRepository {
   constructor(private db: IDatabase) {}
+
+  createReadyPoller(mode: 'shadow' | 'ready') { return createReadyPoller(this.db, mode); }
 
   /** Create a new approval card. Returns the inserted row ID. */
   async create(card: ApprovalCardCreate): Promise<number> {
@@ -555,9 +548,9 @@ export class ApprovalCardRepository {
   }
 
   /**
-   * Find unconsumed approved/rejected card-web cards that runtime should process.
-   * Confirmed terminal flows are filtered without changing approval history, so
-   * unconsumed cards become eligible again if their flow is reopened.
+   * Legacy (OFF) polling contract. Preserve the LEFT JOIN and stored-status
+   * predicate: missing parents and nonterminal rows with completed_at set
+   * can still be delivered. The stricter ready-index oracle is not this query.
    *
    * New runtimes send their botId so they do not scan other bots' cards.
    * Rows without origin metadata remain visible for historical workflows, and

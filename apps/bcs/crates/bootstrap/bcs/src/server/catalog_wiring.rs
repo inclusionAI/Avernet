@@ -29,6 +29,7 @@ pub(super) fn select_fuse_card_catalog_writer(
 pub(super) fn select_card_changes(
     config: &crate::BcsConfig, supplied: Option<Arc<CardChangeQueue>>,
 ) -> crate::Result<Option<Arc<CardChangeQueue>>> {
+    config.bcsfuse.validate().map_err(crate::BcsError::InvalidConfig)?;
     if !enabled(config) {
         if supplied.is_some() {
             return Err(crate::BcsError::InvalidConfig(
@@ -96,7 +97,13 @@ mod tests {
                 config.bcsfuse.enabled = enabled;
                 config.bcsfuse.api_version = version;
                 let supplied = select_card_changes(&config, Some(queue.clone()));
-                let default = select_card_changes(&config, None).unwrap();
+                let default = select_card_changes(&config, None);
+                if enabled && version == bcs_fuse_client::BcsFuseApiVersion::V1 {
+                    assert!(supplied.is_err());
+                    assert!(default.is_err());
+                    continue;
+                }
+                let default = default.unwrap();
                 if enabled && version == bcs_fuse_client::BcsFuseApiVersion::V2 {
                     assert!(Arc::ptr_eq(&supplied.unwrap().unwrap(), &queue));
                     assert!(default.is_some());

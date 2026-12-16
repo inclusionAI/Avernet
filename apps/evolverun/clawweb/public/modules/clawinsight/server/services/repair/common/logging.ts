@@ -53,7 +53,7 @@ function writeRecoveryLog(line: string): void {
 }
 
 /** Metadata only: never serialize raw errors, credentials, tool inputs or provider payloads. */
-export function logRepairEvent(scope: "session-recovery" | "agent-execution-monitor", job: string, event: string, fields: RepairLogFields = {}): void {
+export function logRepairEvent(scope: "session-recovery" | "runtime-repair" | "agent-execution-monitor", job: string, event: string, fields: RepairLogFields = {}): void {
   try {
     const safe = Object.fromEntries(Object.entries(fields).filter(([key, value]) => allowed.has(key)
       && (typeof value === "string" || typeof value === "boolean" || typeof value === "number" && Number.isFinite(value))));

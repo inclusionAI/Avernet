@@ -472,3 +472,62 @@ def test_restart_and_competing_claims_never_duplicate_an_assignment(tmp_path, mo
         first, second = pool.map(review, ("approve", "reject"))
     assert first == second == journal().get("scope", completed["id"])["payload"]["review"]
     assert journal().claim("scope") is None
+
+
+def test_admitted_scope_allow_all_bots_in_smoke_env(monkeypatch):
+    from fastapi import HTTPException
+    from agentclaw.community.adapters.http.openapi_v1.evolution_offline import (
+        admitted_scope,
+    )
+
+    monkeypatch.setattr(
+        "agentclaw.community.adapters.http.openapi_v1.evolution_offline.get_current_env",
+        lambda: "pre",
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.adapters.http.openapi_v1.evolution_offline.get_current_avernet_tenant",
+        lambda: "default",
+    )
+    req = SimpleNamespace(method="GET")
+    other_bot = SimpleNamespace(entity_id="other_entity", bot_id="other_bot")
+    caller = SimpleNamespace(is_application=False)
+    base_cfg = EvolutionControlConfig(
+        catalog_source="backend",
+        builtin_data_tenant="default",
+        smoke_env="pre",
+        smoke_entity="smoke_entity",
+        smoke_bot="smoke_bot",
+        smoke_strategy_image="registry.test/plugins/s@sha256:" + "1" * 64,
+        smoke_evaluator_image="registry.test/plugins/e@sha256:" + "2" * 64,
+    )
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(admitted_scope(req, other_bot, "op", caller, base_cfg))
+    assert exc.value.status_code == 503
+
+    open_cfg = replace(base_cfg, allow_all_bots_in_smoke_env=True)
+    from agentclaw.community.api.evolution_run_service import key as run_scope_key
+
+    env, tenant, scope = asyncio.run(
+        admitted_scope(req, other_bot, "op", caller, open_cfg)
+    )
+    assert (env, tenant) == ("pre", "default")
+    assert scope == run_scope_key("pre", "default", "other_entity", "other_bot")
+
+    monkeypatch.setattr(
+        "agentclaw.community.adapters.http.openapi_v1.evolution_offline.get_current_env",
+        lambda: "prod",
+    )
+    with pytest.raises(HTTPException) as prod_exc:
+        asyncio.run(admitted_scope(req, other_bot, "op", caller, open_cfg))
+    assert prod_exc.value.status_code == 503
+
+    with pytest.raises(ValueError, match="allow_all_bots_in_smoke_env"):
+        EvolutionControlConfig(
+            catalog_source="backend",
+            builtin_data_tenant="default",
+            smoke_env="prod",
+            smoke_entity="smoke_entity",
+            smoke_bot="smoke_bot",
+            allow_all_bots_in_smoke_env=True,
+        )
+

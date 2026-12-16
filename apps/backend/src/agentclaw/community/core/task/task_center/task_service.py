@@ -131,6 +131,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         task_context_service: "TaskContextServiceProtocol | None" = None,
         delivery_intents=None,
         intake_handler=None,
+        task_loop_skill_availability=None,
     ) -> None:
         """Build the facade from graph, execution ports and optional repositories.
 
@@ -159,6 +160,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         self._task_context_service = task_context_service
         self._delivery_intents = delivery_intents
         self._intake_handler = intake_handler
+        self._task_loop_skill_availability = task_loop_skill_availability
         self._centralized_adapter = self._build_centralized_adapter(
             bot=bot, bcs=bcs, discover=discover
         )

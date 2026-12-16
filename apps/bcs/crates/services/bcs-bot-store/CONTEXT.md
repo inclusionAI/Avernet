@@ -515,3 +515,48 @@ external Rust consumers rebuild together. Labels are not raw Card or authorizati
 state. Bootstrap loads the independent policy file once; no environment overlay
 or request can extend it. See the change validation record for actual test and
 release evidence; local code is not a published or deployed revision.
+
+## Fuse v2 read-only Bot catalog snapshot
+
+`A2aCatalogRepoPort::catalog_snapshot` is a catalog consumer read, not the A2A
+management `get` contract: a live Bot without an AgentCard still has a snapshot
+with `agent_card=None`. SQL reads the Card and `catalog_labels` from the same
+nondeleted environment-scoped Bot row; SQL NULL labels mean `{}`, while malformed
+non-null labels or Cards fail instead of publishing an incomplete projection.
+
+Standalone `MemoryA2aCatalogRepo` implements only the narrow catalog port for the Fuse v2
+worker. A missing or retired Bot returns no snapshot. A live Bot without a
+committed disk profile (including an ephemeral registration) yields an empty
+Card/label snapshot so its generic directory entry remains publishable. A
+malformed disk profile, mismatched environment or non-object Card is an error,
+not an absent Bot; memory catalog labels are empty because this adapter does
+not persist them. It does not implement `A2aBotRepoPort` at all: never inject it into
+registration, refresh or management chains.
+
+The shared `a2a_catalog_repo_port_contract_tests` runs against SQL and memory fixtures,
+with absent/plain/full identities and expected Card/labels prepared by each
+caller. Backend-specific corruption and management-rejection cases remain in
+store-local tests; the read-only memory adapter does not implement the full
+A2A management repository contract.
+
+
+## Generated Card legacy affiliation
+
+`generated_card_source` reads one live Bot and its same-environment active
+binding through a keyed LEFT JOIN (both tables have unique Bot/environment
+keys). Nonempty canonical Provider ID takes precedence. SQL NULL, empty or
+whitespace-only Provider ID can use the binding identity, provided any nonempty
+canonical reference agrees. Canonical Gateway mode requires a matching binding;
+canonical Plugin mode does not. Binding-only legacy rows may have no delivery
+mode. Unknown nonempty modes, inactive/missing bindings, foreign identities and
+cross-environment rows fail closed. This is backfill-only compatibility, not a
+change to native Card management or runtime admission.
+
+The snapshot carries both resolved affiliation and raw nullable Provider/ref/mode
+columns. Card-only CAS fences the raw columns byte-for-byte, name, bot_info,
+revision and live lifecycle, and rechecks the resolved binding for Gateway or
+legacy fallback. It writes only Card/revision; it never repairs affiliation or
+binding rows. Cost remains one bounded joined read and one guarded UPDATE per
+successful item, with no transaction held across throttling or Fuse delivery.
+`tests/support/generated_card_binding.rs` supplies the same membership and race
+matrix to SQLite conformance and the existing real-MySQL full-chain gate.

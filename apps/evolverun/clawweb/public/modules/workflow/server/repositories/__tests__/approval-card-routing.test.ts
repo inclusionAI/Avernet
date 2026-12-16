@@ -33,7 +33,7 @@ describe("resolved approval-card routing", () => {
         gmt_modified INTEGER,
         processed_at INTEGER
       );
-      CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
+      CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
       INSERT INTO approval_cards (id, flow_id, status, delivery_mode, resolved_at) VALUES
         (1, 'flow-a', 'approved', 'card-web', 10),
         (2, 'flow-b', 'rejected', 'card-web', 20),
@@ -88,7 +88,7 @@ function consumptionFixture() {
       created_at INTEGER DEFAULT 100, resolved_at INTEGER DEFAULT 200,
       processed_at INTEGER, comment TEXT, gmt_create INTEGER, gmt_modified INTEGER DEFAULT 100
     );
-    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
+    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
   `);
   const add = (id: number, status: string, flowStatus?: string | null, owner: string | null = "bot-a:owner") => {
     raw.prepare(`INSERT INTO approval_cards
@@ -106,7 +106,7 @@ function consumptionFixture() {
 const terminalStatuses = ["succeeded", "failed", "cancelled", "canceled", "completed"];
 
 describe("resolved approval-card consumption", () => {
-  it.each([undefined, "bot-a"])("excludes only confirmed terminal and acknowledged cards (%s)", async (botId) => {
+  it.each([undefined, "bot-a"])("keeps legacy orphan and nonterminal completion deliveries but excludes terminal and acknowledged cards (%s)", async (botId) => {
     const { raw, repo, add } = consumptionFixture();
     let id = 0;
     for (const status of terminalStatuses) {
@@ -121,6 +121,9 @@ describe("resolved approval-card consumption", () => {
         expected.push(id);
       }
     }
+    add(++id, "approved", "waiting");
+    raw.prepare("UPDATE flow_runs SET completed_at = 123 WHERE flow_id = ?").run(`flow-${id}`);
+    expected.push(id); // HEAD filters by stored status, not completed_at.
     // A missing owner is not proof of consumption.
     add(++id, "approved", "waiting", null);
     expected.push(id);

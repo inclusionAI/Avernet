@@ -129,7 +129,7 @@ impl BcsServer {
         let organization_repo = memory_organization_repo();
         let (provider_core, provider_bot_core, provider_management) =
             build_provider_services_with_webhook_url_guard_and_organization(
-                config.a2a_allow_anonymous,
+                &config,
                 &provider_repos,
                 bot_registry.clone(),
                 relation_store.clone() as Arc<dyn bcs_service_api::RelationCoreService>,
@@ -139,7 +139,8 @@ impl BcsServer {
                 channel_binding_cleanup.clone(),
                 build_bot_catalog_cleanup(&config, card_changes.as_ref()),
                 Some(organization_repo.clone()),
-            );
+                card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
+            ).expect("valid in-memory provider configuration");
         let (organization_core, organization_management) = build_organization_services(
             organization_repo,
             &provider_repos,
@@ -440,7 +441,7 @@ impl BcsServer {
             connect_service.clone(),
             bot_authority.hook.clone(),
             session_authorization_core.clone(),
-        );
+        ).expect("valid in-memory provider configuration");
         let (message_flow, channel_slot) =
             finalize_message_flow(message_flow_builder, use_cases.system_message.clone());
 
@@ -706,8 +707,23 @@ impl BcsServer {
         spawn_session_files_pending_sweep(services.session_files.clone());
 
         let (leader_election, lifecycle) = create_standalone_leader_lifecycle();
-        register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(), None,
-            control_plane_repo, None, sessions.clone(), &config);
+        let catalog_cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort>> =
+            card_changes.as_ref().map(|_| {
+                Arc::new(bcs_bot_store::MemoryA2aCatalogRepo::new(
+                    bot_repo.clone(),
+                    crate::env::resolve_env(),
+                )) as Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort>
+            });
+        register_late_lifecycles(
+            &lifecycle,
+            fuse_client.as_ref(),
+            card_changes.clone(),
+            None,
+            control_plane_repo,
+            catalog_cards,
+            sessions.clone(),
+            &config,
+        );
         register_eventing_lifecycles(
             &lifecycle,
             eventing_runtime.lifecycle.as_ref(),

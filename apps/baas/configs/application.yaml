@@ -15,6 +15,7 @@ module_config:
 user_config:
   # 插件配置
   plugins:
+    a2a: stub  # stub | sdk (enterprise overlay)
     auth: "stub"
     secret: "stub"          # stub | real
     cache: "stub"           # stub | redis
@@ -34,6 +35,11 @@ user_config:
       poolab: stub # real or stub
     bot:
       teclaw: stub # real or stub
+
+  # A2A Gateway 配置
+  a2a:
+    enabled: false
+    public_base_url: "http://localhost:8888"
 
   # 数据库连接配置
   database:

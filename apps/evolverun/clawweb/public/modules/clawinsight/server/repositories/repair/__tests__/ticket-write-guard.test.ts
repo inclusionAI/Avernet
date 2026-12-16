@@ -7,7 +7,7 @@ import { AgentToolCallRepository } from "../agent-tool-call-repository.js";
 import { guardTicketWrite } from "../ticket-write-guard.js";
 
 let db: SqliteDatabase;
-const store = () => new AgentToolCallRepository(db, "session_recovery", guardTicketWrite);
+const store = (repair=true) => new AgentToolCallRepository(db, repair?"runtime_repair":"session_recovery", guardTicketWrite);
 const digest = "a".repeat(64);
 
 beforeEach(async () => {
@@ -20,14 +20,14 @@ async function task(taskId: string, ticket = true, fingerprint = "same", environ
   const stepId = "step-" + taskId, executionId = "exec-" + taskId;
   const config = {
     taskId, status: "running", phase: "assess", controlPlaneEnvironment: environment,
-    request: { event_id: taskId, target: { entity_id: "owner", bot_id: "bot" },
-      ...(ticket && { ticket: { ticketId: taskId, diagnosisEventId: "event-" + taskId } }) },
+    request: {event_id:ticket?"event-"+taskId:taskId,target:{entity_id:"owner",bot_id:"bot",env:"prod"}},
     current: { stepId }, execution: { stepId, executionId }, authorizationScopeDigest: digest,
     runtimeTarget: { version: 1, fingerprint },
   };
-  await new EvolveRepository(db).createTask({ taskId, taskName: taskId, taskType: "session_recovery",
+  await new EvolveRepository(db).createTask({ taskId, taskName: taskId, taskType: ticket?"runtime_repair":"session_recovery",
     userId: "owner", botId: "bot", configJson: JSON.stringify(config), createdBy: "fixture" });
   return {
+    ticket,
     approve: () => db.exec("UPDATE ce_tasks SET status='running', config_json=? WHERE task_id=?",
       [JSON.stringify({ ...config, phase: "apply", plan: { approvedAt: Date.now() } }), taskId]),
     input: { taskId, stepId, executionId, authorizationScopeDigest: digest, callId: "call-" + taskId,
@@ -38,7 +38,7 @@ async function task(taskId: string, ticket = true, fingerprint = "same", environ
 it.each([[true, true], [false, true], [true, false]])(
   "prevents an older approval overtaking a newer write (tickets %s and %s)", async (one, two) => {
     const older = await task("older", one), newer = await task("newer", two);
-    const left = store(), right = store();
+    const left = store(one), right = store(two);
     await newer.approve();
     const first = await right.createToolCall(newer.input);
     await older.approve();
@@ -69,7 +69,7 @@ it("isolates instances and control planes and keeps independent self-healing tas
   for (const row of [await task("self", false), await task("second", false),
     await task("other", true, "different"), await task("prod", true, "same", "prod")]) {
     await row.approve();
-    expect((await store().createToolCall(row.input)).created).toBe(true);
+    expect((await store(row.ticket).createToolCall(row.input)).created).toBe(true);
   }
 });
 
@@ -102,7 +102,7 @@ it("rolls back the reservation and ledger together if registration aborts", asyn
   const a = await task("a"), b = await task("b");
   await a.approve(); await b.approve();
   await expect(db.transaction(async tx => {
-    await new AgentToolCallRepository(tx, "session_recovery", guardTicketWrite).createToolCall(a.input);
+    await new AgentToolCallRepository(tx, "runtime_repair", guardTicketWrite).createToolCall(a.input);
     throw new Error("abort registration");
   })).rejects.toThrow("abort registration");
   expect(await store().findToolCall(a.input.callId)).toBeNull();
@@ -141,8 +141,8 @@ it("releases a verified non-delivery for a later diagnosis and separates differe
   await finish("apply_action", "succeeded", {});
   await db.exec("UPDATE ce_tasks SET status='completed' WHERE task_id='prior'");
   const current = JSON.parse((await db.query<{ config_json: string }>("SELECT config_json FROM ce_tasks WHERE task_id=?", [later.input.taskId]))[0].config_json);
-  await guardTicketWrite(db, current, "retry_message");
+  await guardTicketWrite(db, current, "retry_message",undefined,"session_recovery");
   const scope = (target: string) => JSON.stringify({ approvedScope: { operation: "file.write", target } });
-  await expect(guardTicketWrite(db, current, "apply_action", scope("/a"))).rejects.toMatchObject({ code: "related_repair" });
-  await guardTicketWrite(db, current, "apply_action", scope("/b"));
+  await expect(guardTicketWrite(db, current, "apply_action", scope("/a"),"session_recovery")).rejects.toMatchObject({ code: "related_repair" });
+  await guardTicketWrite(db, current, "apply_action", scope("/b"),"session_recovery");
 });

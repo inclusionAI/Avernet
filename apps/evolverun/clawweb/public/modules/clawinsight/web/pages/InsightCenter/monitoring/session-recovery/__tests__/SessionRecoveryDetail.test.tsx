@@ -593,14 +593,13 @@ it('retains the red execution alert for an actual execution failure', async () =
   expect(await screen.findByText('自愈执行失败')).toBeVisible();
 });
 
-it('allows ticket revision before Owner cooperation is complete', async () => {
+it('keeps self-healing rejection independent of repair revision', async () => {
   const user = userEvent.setup();
-  vi.mocked(sessionRecoveryApi.detail).mockResolvedValue({ ...task,
-    request: { ...task.request, ticket: { ticketId: 'R', description: '启动异常' } } } as never);
+  vi.mocked(sessionRecoveryApi.detail).mockResolvedValue(task as never);
   render(<SessionRecoveryDetail taskId="task" onBack={() => {}} />);
   expect(await screen.findByRole('button', { name: '确认完整方案' })).toBeDisabled();
   expect(screen.getByLabelText('我已处理方案中的配合事项')).not.toBeChecked();
   await user.type(screen.getByLabelText('补充信息或处理说明'), '请补充回退条件');
-  await user.click(screen.getByRole('button', { name: '退回并修改方案' }));
+  await user.click(screen.getByRole('button', { name: '拒绝方案' }));
   expect(sessionRecoveryApi.decide).toHaveBeenCalledWith('task', 'plan-digest', false, false, '请补充回退条件');
 });
