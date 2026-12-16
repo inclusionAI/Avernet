@@ -1,0 +1,14 @@
+simulator/modules/bcs-distributed/acceptance_cells.py
+  h_f4a73db4ad12be 72-87,262-263
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "994908f97fbd9818a2782f2d37a5b783a293a545",
+  "prompts": {},
+  "humans": {
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

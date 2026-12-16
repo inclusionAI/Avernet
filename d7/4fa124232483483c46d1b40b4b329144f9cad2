@@ -1,0 +1,66 @@
+engine/bootloader/tests/test_service_permission_artifact_scope.py
+  s_ea9e6c4566eec9::t_0f2572c0dc3d62 99-100,102,104,112,119-161,182,184
+  s_ea9e6c4566eec9::t_e352465b53b8f5 203-260
+  s_ea9e6c4566eec9::t_441e42a926fbe0 261-288
+  s_ea9e6c4566eec9::t_2706bb43818917 1-42,44-63,65-76,78,83,86-87,187,192
+  s_ea9e6c4566eec9::t_333e0682a81098 43,64,77,92,173
+  s_ea9e6c4566eec9::t_510b534661bafd 79-81,84-85,88-91,93-98,101,105-111,113-118,175-180,185-186,188-191,193-202
+  s_ea9e6c4566eec9::t_795ba460aadecb 82,103,162-172,174,181,183
+engine/bootloader/tests/test_service_bot_transition_permissions.py
+  s_ea9e6c4566eec9::t_077839a5cdaf00 332-333,338,342-343
+  s_ea9e6c4566eec9::t_441e42a926fbe0 350-362
+  s_ea9e6c4566eec9::t_594ef78d891b38 336-337
+  s_ea9e6c4566eec9::t_91a94191580338 89,110,167,175-176,308
+engine/bootloader/bootstrapping/README.md
+  s_ea9e6c4566eec9::t_441e42a926fbe0 6-7
+  s_ea9e6c4566eec9::t_0f2572c0dc3d62 2-5
+engine/bootloader/tests/test_service_bot_transition_transfer.py
+  s_ea9e6c4566eec9::t_91a94191580338 39
+  s_ea9e6c4566eec9::t_0f2572c0dc3d62 231-246
+  s_ea9e6c4566eec9::t_3bf7380153f46f 7,263-292
+  s_ea9e6c4566eec9::t_9a7378e72ebc1a 247-262
+engine/bootloader/bootstrapping/service_bot_transition.sh
+  s_ea9e6c4566eec9::t_d2e343652f0f78 330-335,337-338,353,359,481,493-494,541-543
+  s_ea9e6c4566eec9::t_26e29866532709 284-286,289,300-301
+  s_ea9e6c4566eec9::t_594ef78d891b38 362
+  s_ea9e6c4566eec9::t_ed94fb2cd7c1ad 497-498,500
+  s_ea9e6c4566eec9::t_91a94191580338 360,363,479
+engine/bootloader/tests/test_service_bot_skills_replacement.py
+  s_ea9e6c4566eec9::t_91a94191580338 33
+engine/bootloader/bootstrapping/service_permission_snapshot.py
+  s_ea9e6c4566eec9::t_98f04e375143e2 21-22,24-25,35-38,40-45,47-48,50-51,53-58,61-68,70-76,84-88,91-93,171,189-191,221-224,269,278-281,287
+  s_ea9e6c4566eec9::t_333e0682a81098 20,23,26-34,39,46,52,59-60,69,77-83,89-90,132-136,143-144,192-193
+  s_ea9e6c4566eec9::t_795ba460aadecb 49,200-203,264-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d74fa124232483483c46d1b40b4b329144f9cad2",
+  "prompts": {},
+  "sessions": {
+    "s_ea9e6c4566eec9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e63-724e-7722-b975-6602840fa623",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0f2572c0dc3d62": 9,
+    "t_26e29866532709": 9,
+    "t_2706bb43818917": 9,
+    "t_333e0682a81098": 5,
+    "t_3bf7380153f46f": 9,
+    "t_441e42a926fbe0": 5,
+    "t_594ef78d891b38": 5,
+    "t_795ba460aadecb": 9,
+    "t_91a94191580338": 9,
+    "t_98f04e375143e2": 16,
+    "t_9a7378e72ebc1a": 9,
+    "t_e352465b53b8f5": 5,
+    "t_ed94fb2cd7c1ad": 9,
+    "t_f909a7a37a15b1": 5
+  }
+}

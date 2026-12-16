@@ -1,0 +1,68 @@
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  s_481a57512977d3::t_e56e05cf1f7c76 279,284
+  s_481a57512977d3::t_9892a7f3033abe 282
+  s_481a57512977d3::t_6dc428b0ba4d6b 280-281,283
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressModal.tsx
+  s_481a57512977d3::t_3b51b50bfa4ed1 296-301
+  s_481a57512977d3::t_f5a55c799f3c2d 88
+  s_481a57512977d3::t_51b29f87eb7125 196-197,209
+  s_481a57512977d3::t_f9d55203a0b2a3 8
+  s_481a57512977d3::t_4f619860058445 90-94
+  s_481a57512977d3::t_022381da3b3cd5 270
+  s_481a57512977d3::t_b807c5432bddd1 259-260
+  s_481a57512977d3::t_89d3d9f1bf356e 176-195,198-208,210,431
+  s_481a57512977d3::t_086dd1a0e55363 9
+  s_481a57512977d3::t_748878f4015479 87
+  s_481a57512977d3::t_744e1cc1636eb7 256-258
+  s_481a57512977d3::t_5867621f7fd673 261-263
+  s_481a57512977d3::t_9cd7238cc33876 428-430
+  s_481a57512977d3::t_b7f69fe787f293 432-434
+  s_2984509e6ce40d::t_e96b71c1aff612 5,43,59-61,85,228-231,236-255,264-268,309-368,421-427,435-441
+apps/frontend-nextgen/src/hooks/useBotPublicationMenu.ts
+  s_481a57512977d3::t_f0073a906e8059 10-11
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/config.tsx
+  s_2984509e6ce40d::t_5f65eea18161dd 1,3,6-12
+apps/frontend-nextgen/src/domain/botWorkshop.ts
+  s_2984509e6ce40d::t_da50e1799b13fe 379-389
+apps/frontend-nextgen/src/hooks/useBotWorkshopActions.ts
+  s_2984509e6ce40d::t_ed7ab8c015623f 11-13
+apps/frontend-nextgen/src/services/botWorkshop/botWorkshopService.ts
+  s_2984509e6ce40d::t_9d6a75f1b549fd 377-378
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_2984509e6ce40d::t_42f68c419c804f 20-21
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_2984509e6ce40d::t_cecebf9efedd33 1008-1010
+apps/frontend-nextgen/test/components/BotWorkshop/PublishProgressModal.restartPublish.test.tsx
+  s_2984509e6ce40d::t_db1a39d981ebe6 1-130
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  s_2984509e6ce40d::t_7c1a4051d01a85 46,479-481
+apps/frontend-nextgen/test/services/botWorkshop/botWorkshopService.test.ts
+  s_2984509e6ce40d::t_ceba0acee9a74e 576-577
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c6f20b76db62853a0dc822d1cf39e9cc95013ff",
+  "prompts": {},
+  "sessions": {
+    "s_2984509e6ce40d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_2984509e6ce40d",
+        "model": "unknown"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    },
+    "s_481a57512977d3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "02b9dc3a-703d-431b-8abd-d5b697e24deb",
+        "model": "glink/GLM-5.2:glink_domestic"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_cd3bf01e729793": 68
+  }
+}

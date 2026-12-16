@@ -1,0 +1,50 @@
+apps/bcs-internal/Cargo.lock
+  h_45bbed694cc8b0 275,286-316,1565-1582,2398,4107,5623,6208,6228,6249,6262,6944,7023,7410,7785,8782
+apps/bcs-internal/Cargo.toml
+  h_45bbed694cc8b0 34,159
+apps/bcs-internal/configs/bcs-config.toml
+  h_45bbed694cc8b0 48-56
+apps/bcs-internal/configs/cli-chat-a2a-gray-dev.toml
+  h_45bbed694cc8b0 1-2
+apps/bcs-internal/configs/cli-chat-a2a-gray-gray.toml
+  h_45bbed694cc8b0 1-2
+apps/bcs-internal/configs/cli-chat-a2a-gray-local.toml
+  h_45bbed694cc8b0 1-2
+apps/bcs-internal/configs/cli-chat-a2a-gray-pre.toml
+  h_45bbed694cc8b0 1-2
+apps/bcs-internal/configs/cli-chat-a2a-gray-prod.toml
+  h_45bbed694cc8b0 1-2
+apps/bcs-internal/configs/cli-chat-a2a-gray.toml
+  h_45bbed694cc8b0 1-8
+apps/bcs-internal/crates/bootstrap/bcs-internal/Cargo.toml
+  h_45bbed694cc8b0 28
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/main.rs
+  h_45bbed694cc8b0 172-175,178-206
+apps/bcs-internal/crates/plugins/bcs-cli-a2a-gray/Cargo.toml
+  h_45bbed694cc8b0 1-29
+apps/bcs-internal/crates/plugins/bcs-cli-a2a-gray/src/config.rs
+  h_45bbed694cc8b0 1-243
+apps/bcs-internal/crates/plugins/bcs-cli-a2a-gray/src/filter.rs
+  h_45bbed694cc8b0 1-215
+apps/bcs-internal/crates/plugins/bcs-cli-a2a-gray/src/invoker.rs
+  h_45bbed694cc8b0 1-655
+apps/bcs-internal/crates/plugins/bcs-cli-a2a-gray/src/lib.rs
+  h_45bbed694cc8b0 1-19
+apps/bcs-internal/crates/plugins/bcs-cli-a2a-gray/src/policy.rs
+  h_45bbed694cc8b0 1-66
+apps/bcs-internal/crates/plugins/bcs-cli-a2a-gray/src/projector.rs
+  h_45bbed694cc8b0 1-380
+apps/bcs-internal/scripts/check-p4.sh
+  h_45bbed694cc8b0 21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b2334c7f62a5b532323813f2c90b0b013f9ca8bb",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

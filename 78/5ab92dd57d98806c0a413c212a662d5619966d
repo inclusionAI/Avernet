@@ -1,0 +1,50 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  s_32226ebb21e66b::t_b9b3e4c76d3d03 3,15-21,34-35,46
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/ticket-cases.ts
+  s_32226ebb21e66b::t_b9b3e4c76d3d03 226-230
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/contracts.ts
+  s_32226ebb21e66b::t_b9b3e4c76d3d03 75
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/session-recovery.test.ts
+  s_32226ebb21e66b::t_7d37d36622878a 4,74-76,83-84,97-106
+  s_32226ebb21e66b::t_4ece89819a83a9 3,5-6,61-73,77-82,85-96,107-112
+  s_32226ebb21e66b::t_d385fcaec738d0 113-114
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/session-recovery.ts
+  s_32226ebb21e66b::t_7d37d36622878a 137-138,142-147
+  s_32226ebb21e66b::t_b9b3e4c76d3d03 158
+  s_32226ebb21e66b::t_4ece89819a83a9 10,139-141,148-157
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/bootstrap-context.test.ts
+  s_32226ebb21e66b::t_b9b3e4c76d3d03 24,31-34,39-43
+  s_32226ebb21e66b::t_2876f6f5f33ea4 44
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  s_32226ebb21e66b::t_b9b3e4c76d3d03 565-579
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  s_32226ebb21e66b::t_b9b3e4c76d3d03 376-377
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  s_32226ebb21e66b::t_b9b3e4c76d3d03 90-92,101-105,112-113
+apps/evolverun/clawweb/public/modules/clawinsight/package.json
+  s_32226ebb21e66b::t_314b0367012205 49
+apps/evolverun/clawweb/package-lock.json
+  s_32226ebb21e66b::t_e3d23d179be492 10910
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "785ab92dd57d98806c0a413c212a662d5619966d",
+  "prompts": {},
+  "sessions": {
+    "s_32226ebb21e66b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278dc-a638-7b40-b3a6-d419f8c92a79",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_314b0367012205": 46,
+    "t_4ece89819a83a9": 46,
+    "t_7d37d36622878a": 46,
+    "t_b9b3e4c76d3d03": 46
+  }
+}

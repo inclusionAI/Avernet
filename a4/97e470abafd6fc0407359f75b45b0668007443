@@ -1,0 +1,26 @@
+apps/backend/tests/community/adapters/http/test_http_adapters_use_resolver.py
+  s_b6184e0513a9b7::t_ac2bbb8ee7d49d 478
+  s_b6184e0513a9b7::t_4af194f2f584a4 532-533,542-544
+apps/backend/src/agentclaw/community/adapters/http/resources/router.py
+  s_b6184e0513a9b7::t_c505eff23e88d5 652-654
+  s_b6184e0513a9b7::t_97e26a9c1f20ae 54,651,655-658,663-665
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a497e470abafd6fc0407359f75b45b0668007443",
+  "prompts": {},
+  "sessions": {
+    "s_b6184e0513a9b7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27b7c-6a58-7922-9f12-9ac021ef6068",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ac2bbb8ee7d49d": 1
+  }
+}

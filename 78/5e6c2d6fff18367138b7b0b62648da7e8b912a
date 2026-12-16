@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/public/modules/clawevolve/server/routes/__tests__/skill-assets.test.ts
+  s_f9ec5eab8f4aa4::t_98b5a8b182ed04 699-727
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "785e6c2d6fff18367138b7b0b62648da7e8b912a",
+  "prompts": {},
+  "sessions": {
+    "s_f9ec5eab8f4aa4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0c2d2-ba2d-7031-8b2f-68d24b6afb0c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_98b5a8b182ed04": 67
+  }
+}
