@@ -1,4 +1,4 @@
-"""Closed product lifecycle vocabulary; stop is a separate persisted fact."""
+"""Closed lifecycle vocabulary; a persisted stop projects to RUN_FAILED."""
 
 from enum import Enum
 

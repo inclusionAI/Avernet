@@ -270,11 +270,13 @@ control/route facts merely because the business graph has been inserted.
    Event (`product-runtime-stop@1`) in the same transaction as its receipt and
    cancellation intents. `ProductBusinessHistory.stopped` and the runtime snapshot
    reconstruct it by exact current-rollout identity and tenant/env, not by
-   scanning feedback text or replacing success/failure status. New interaction
-   UUIDs cannot reopen it; receipt replay remains available and engine advance
-   skips it. Existing shutdown receipts written before this change are not
-   automatically backfilled. Provider cancellation still requires its real
-   terminal observation.
+   scanning feedback text. Active Collet/current Rollout statuses are projected
+   to the existing `RUN_FAILED` enum immediately so status-only readers do not
+   show an active task; existing terminal outcomes are preserved. Stage status
+   remains unchanged until provider cancellation has a real terminal observation.
+   New interaction UUIDs cannot reopen it; receipt replay remains available and
+   engine advance skips it. Existing shutdown receipts written before this change
+   are not automatically backfilled.
 4. Human RE_DO/OPTIMIZE feedback creates a bounded successor rollout with fresh
    business stage IDs, retains the predecessor relationship, points the Collet at
    the successor and dispatches its first ready stage. A new execution key is

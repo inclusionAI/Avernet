@@ -329,16 +329,19 @@ DDL, HTTP body or response-field change is required. See the
   RE_DO/OPTIMIZE invalidate
   targets and successors and create fresh IDs. Accepted unaffected evidence can
   be reused explicitly, but not its session ID. SHUTDOWN persists a stop fact
-  and cancellation intents; it does not manufacture another business status.
+  and cancellation intents, then projects active Collet/current Rollout statuses
+  to the existing `RUN_FAILED` terminal enum for readers. Existing terminal
+  outcomes and running Stage status remain factual; a Stage fails only after
+  provider cancellation is actually confirmed.
 - `request_shutdown(collet_id, shutdown_uuid)` is the library-facing whole-runtime
-  stop operation. It avoids duplicate Product stops for an already-stopped Collet;
-  otherwise it resolves the current rollout (or the configured DSL rollout) and
-  calls the same explicit-stop path as `interactive` under the supplied stable
-  shutdown identity. The command remains `请停止当前待办执行。` for the ordinary
-  runtime and `{"kind":"stop"}` for DSL collaboration. A protocol `SHUTDOWN`
-  result returns `ProductShutdownResult`; other results are rejected by the
-  caller. Todo cancellation queues this method and retries it without exposing
-  an intermediate Product state.
+  stop operation. It avoids duplicate Product stops for an already-stopped Collet.
+  For the ordinary runtime it first commits the stopped fact, cancellation intents,
+  and a stable receipt atomically; only the request that committed that state then
+  makes one best-effort `请停止当前待办执行。` interaction. The interaction result or
+  failure cannot undo the stop or trigger another send. DSL collaboration retains
+  its typed `{"kind":"stop"}` command. Todo cancellation retries only when the
+  durable stop write itself is not confirmed, without exposing an intermediate
+  Product state.
 
   DSL stop may also supply `settle_routeless` in the typed JSON command. It is
   not a retry or replacement for reconciliation: the caller must supply the exact

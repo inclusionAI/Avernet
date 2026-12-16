@@ -68,9 +68,9 @@ class _Configs:
 
 
 @pytest.mark.parametrize(
-    "active,allowed", [(0, True), (9, True), (10, False), (11, False)]
+    "active,allowed", [(0, True), (49, True), (50, False), (51, False)]
 )
-def test_missing_config_defaults_to_ten(active, allowed):
+def test_missing_config_defaults_to_fifty(active, allowed):
     repository, configs = _Repository(active), _Configs()
     policy = TodoResourceControl(repository, configs, "test")
 
@@ -111,7 +111,7 @@ def test_invalid_config_fails_closed(value, kind):
         policy.can_start(_todo())
 
 
-def test_config_read_failure_does_not_fall_back_to_ten():
+def test_config_read_failure_does_not_fall_back_to_the_default():
     policy = TodoResourceControl(
         _Repository(), _Configs(error=RuntimeError("db down")), "test"
     )
