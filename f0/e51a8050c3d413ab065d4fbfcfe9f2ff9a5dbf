@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  h_d4c664c87f7cc5 71-72,75-78,107-108,211-213,294,302-324,440-488
+apps/backend/tests/community/contracts/test_mount_v1_e2e_driver.py
+  h_d4c664c87f7cc5 1088-1089,1092-1093,1109-1111,1113,1115-1117,1119-1122,1192-1240
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f0e51a8050c3d413ab065d4fbfcfe9f2ff9a5dbf",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

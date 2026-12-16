@@ -1,0 +1,21 @@
+apps/bcs/crates/adapters/http/bcs-api-http/CONTEXT.md
+  s_1f855e42b9a323::t_d09f173b8c8514 239-240
+apps/bcs/docs/bcsfuse-catalog.md
+  s_1f855e42b9a323::t_094182d71a25f4 29,46-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c684ead1ee270b70d511d976094221643f803e16",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}
