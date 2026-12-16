@@ -171,6 +171,8 @@ export function mcpSchemaResult(request: SchemaRequest, runtime: Record<string, 
   }
   if (request.operation === "mcp_list_tools") {
     const names = result.toolNames;
+    // redactEvidenceValue retains at most 500 array entries. Reject before persistence.
+    if (Array.isArray(names) && names.length > 500) return failed("mcp_catalog_too_large");
     if (result.serverName !== request.serverName || !Array.isArray(names) || !names.length
       || names.some(name => typeof name !== "string" || !namePattern.test(name))
       || new Set(names).size !== names.length) return failed("mcp_catalog_invalid");

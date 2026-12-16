@@ -78,10 +78,28 @@ function catalogPath(content: unknown, server: string): string | null | undefine
   }
 }
 
+// OpenClaw can omit cwd from both the invocation and the failed exec result.
+// Only the first physical line of this same audited transcript is a session header.
+function sessionDirectory(receipts: readonly unknown[]): string | undefined {
+  const directories = new Set<string>();
+  for (const receipt of receipts) {
+    const { messages, session_id } = row(receipt);
+    if (!Array.isArray(messages) || typeof session_id !== "string" || !session_id) continue;
+    for (const item of messages) {
+      const record = row(row(item).record);
+      if (row(item).line_no !== 1 || record.type !== "session" || record.id !== session_id) continue;
+      if (!path(record.cwd)) return;
+      directories.add(record.cwd);
+    }
+  }
+  return directories.size === 1 ? [...directories][0] : undefined;
+}
+
 // Join calls to their own tool results across pages of the same original session.
 export function originalMcpOrigin(receipts: readonly unknown[], server: string, tool?: string): McpSchemaOrigin | undefined {
   const messages = receipts.flatMap(receipt => [row(receipt).messages, row(receipt).failure_context])
     .flatMap(items => Array.isArray(items) ? items.map(item => row(row(item).record)) : []);
+  const defaultCwd = tool === undefined ? sessionDirectory(receipts) : undefined;
   const calls = new Map<string, { list: boolean; explicit?: string; cwd?: string }>();
   for (const record of messages) {
     const msg = row(record.message);
@@ -94,7 +112,7 @@ export function originalMcpOrigin(receipts: readonly unknown[], server: string, 
       const command = invocation(args.command, server, tool);
       if (!command) continue;
       if (command === "unresolved" || args.env !== undefined) return;
-      const cwd = args.workdir ?? record.cwd;
+      const cwd = args.workdir ?? record.cwd ?? (oc ? defaultCwd : undefined);
       if (cwd !== undefined && !path(cwd)) return;
       calls.set(b.id, { ...command, cwd });
     }
