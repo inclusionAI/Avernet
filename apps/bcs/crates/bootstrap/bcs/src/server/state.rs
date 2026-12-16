@@ -200,6 +200,8 @@ pub struct BcsServerExtensions {
     pub a2a_http: Option<Arc<dyn bcs_a2a_binding_api::delivery::HttpDeliveryPeer>>,
     /// Shared with separately assembled adapters; public bootstrap owns its sole worker.
     pub card_changes: Option<Arc<bcs_fusion::CardChangeQueue>>,
+    /// Optional transport-neutral writer. Absence retains the existing V2 HTTP behavior.
+    pub fuse_card_catalog_writer: Option<Arc<dyn bcs_service_api::port::FuseCardCatalogWritePort>>,
     pub auth_plugin_factories: Vec<AuthPluginFactory>,
     pub llm_provider: Option<Arc<dyn LlmChatCompletionPort>>,
     pub user_directory_plugin: Option<Arc<dyn UserDirectoryPlugin>>,
@@ -270,9 +272,11 @@ mod card_change_extension_tests {
         config.bcsfuse.api_version = bcs_fuse_client::BcsFuseApiVersion::V2;
         let disabled = BcsServerExtensions::with_shared_card_changes(&config);
         assert!(disabled.card_changes.is_none());
+        assert!(disabled.fuse_card_catalog_writer.is_none());
 
         config.bcsfuse.enabled = true;
         let enabled = BcsServerExtensions::with_shared_card_changes(&config);
         assert!(enabled.card_changes.is_some());
+        assert!(enabled.fuse_card_catalog_writer.is_none());
     }
 }

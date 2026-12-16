@@ -97,9 +97,7 @@ impl BcsServer {
         let provider_repos = memory_provider_repos(bot_repo.clone(), config.provider_http.downlink_detection_source);
         let control_plane_repo: Arc<dyn BotControlPlaneRepoPort> = bot_repo.clone();
         let bot_metrics_snapshot: Arc<dyn BotMetricsSnapshotPort> = bot_repo.clone();
-        let card_changes = (config.bcsfuse.enabled
-            && config.bcsfuse.api_version == bcs_fuse_client::BcsFuseApiVersion::V2)
-            .then(|| Arc::new(bcs_fusion::CardChangeQueue::default()));
+        let card_changes = super::catalog_wiring::new_card_changes(&config);
         // Task 4.3a: the SAME bot repo Arc backs the shared
         // runtime permission-profile port (replacing the
         // Noop previously injected on this chain). One
@@ -708,7 +706,7 @@ impl BcsServer {
         spawn_session_files_pending_sweep(services.session_files.clone());
 
         let (leader_election, lifecycle) = create_standalone_leader_lifecycle();
-        register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
+        register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(), None,
             control_plane_repo, None, sessions.clone(), &config);
         register_eventing_lifecycles(
             &lifecycle,

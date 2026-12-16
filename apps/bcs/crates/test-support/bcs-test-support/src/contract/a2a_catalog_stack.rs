@@ -17,7 +17,7 @@ use bcs_bot::{
 use bcs_bot_store::{MemoryProviderStore, a2a::DbA2aBotStore};
 use bcs_config::resolve_env_str;
 use bcs_fuse_client::{BcsFuseConfig, FuseClient};
-use bcs_fusion::{CardChangeQueue, FuseCardSyncLifecycle};
+use bcs_fusion::{CardChangeQueue, FuseCardSyncLifecycle, HttpFuseCardCatalogWritePort};
 use bcs_service_api::port::{repo::a2a_bot::A2aBotRepoPort, a2a_card::A2aCardPort};
 use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy;
 
@@ -98,7 +98,7 @@ pub fn fuse_card_sync_worker(
     };
     FuseCardSyncLifecycle::new(
         queue,
-        Arc::new(FuseClient::new(&config).unwrap()),
+        Arc::new(HttpFuseCardCatalogWritePort::new(Arc::new(FuseClient::new(&config).unwrap()))),
         chain.bot_repo.clone(),
         Some(cards),
         Arc::new(NoopGroupCoreService),

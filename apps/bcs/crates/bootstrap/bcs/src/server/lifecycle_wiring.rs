@@ -128,6 +128,7 @@ pub(super) fn register_late_lifecycles(
     lifecycle: &Arc<Mutex<LifecycleOrchestrator>>,
     fuse_client: Option<&Arc<FuseClient>>,
     card_changes: Option<Arc<bcs_fusion::CardChangeQueue>>,
+    fuse_card_writer: Option<Arc<dyn bcs_service_api::port::FuseCardCatalogWritePort>>,
     bots: Arc<dyn BotControlPlaneRepoPort>,
     cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>>,
     groups: Arc<dyn GroupCoreService>,
@@ -142,8 +143,11 @@ pub(super) fn register_late_lifecycles(
             .expect("orchestrator should be uncontended at registration time");
         guard.register("fuse_client", adapter as Arc<dyn ServiceLifecycle>);
         if let Some(queue) = card_changes {
+            let writer = fuse_card_writer.unwrap_or_else(|| {
+                Arc::new(bcs_fusion::HttpFuseCardCatalogWritePort::new(client.clone()))
+            });
             guard.register("fuse_card_sync", Arc::new(bcs_fusion::FuseCardSyncLifecycle::new(
-                queue, client.clone(), bots, cards, groups, crate::env::resolve_env(), config.bcsfuse.sync_retry_base_ms,
+                queue, writer, bots, cards, groups, crate::env::resolve_env(), config.bcsfuse.sync_retry_base_ms,
             )));
         }
     }
@@ -183,5 +187,171 @@ pub(super) fn register_eventing_lifecycles(
     }
     if let Some(service) = provisioning_lifecycle {
         guard.register("group-provisioning-reconciler", service.clone());
+    }
+}
+#[cfg(test)]
+mod fuse_card_writer_tests {
+    use super::*;
+    use bcs_bot_store::MemoryBotRepo;
+    use std::result::Result;
+    use std::time::Duration;
+    use bcs_service_api::BotRepoPort;
+    use bcs_service_api::port::CatalogChangePort;
+    use bcs_service_api::port::fuse_card_catalog_write::{
+        FuseCardCatalogWriteAck, FuseCardCatalogWriteError, FuseCardCatalogWritePort,
+        FuseCardCatalogWriteRequest,
+    };
+    use bcs_service_api::BotCapabilities;
+    use bcs_test_support::NoopGroupCoreService;
+    use serde_json::{Value, json};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    #[derive(Default)]
+    struct RecordingWriter {
+        upserts: tokio::sync::Mutex<Vec<(String, FuseCardCatalogWriteRequest)>>,
+        deletes: tokio::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl FuseCardCatalogWritePort for RecordingWriter {
+        async fn upsert(
+            &self,
+            card_id: &str,
+            request: FuseCardCatalogWriteRequest,
+        ) -> Result<FuseCardCatalogWriteAck, FuseCardCatalogWriteError> {
+            self.upserts
+                .lock()
+                .await
+                .push((card_id.to_owned(), request));
+            Ok(FuseCardCatalogWriteAck::saved(1, Value::Null))
+        }
+
+        async fn delete(
+            &self,
+            card_id: &str,
+        ) -> Result<FuseCardCatalogWriteAck, FuseCardCatalogWriteError> {
+            self.deletes.lock().await.push(card_id.to_owned());
+            Ok(FuseCardCatalogWriteAck::deleted())
+        }
+    }
+
+    async fn registered_agent_bots() -> (Arc<MemoryBotRepo>, Arc<bcs_fusion::CardChangeQueue>) {
+        let repository = Arc::new(MemoryBotRepo::default());
+        repository
+            .register(
+                "agent".to_owned(),
+                BotCapabilities {
+                    name: Some("Agent".to_owned()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        let queue = Arc::new(bcs_fusion::CardChangeQueue::default());
+        queue.agent_changed("agent");
+        (repository, queue)
+    }
+
+    fn enabled_v2_config() -> BcsConfig {
+        let mut config = BcsConfig::default();
+        config.bcsfuse.enabled = true;
+        config.bcsfuse.api_version = bcs_fuse_client::BcsFuseApiVersion::V2;
+        config
+    }
+
+    async fn http_put_card_server() -> (Arc<FuseClient>, tokio::task::JoinHandle<Value>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let client = Arc::new(FuseClient::for_test_with_url(url).unwrap());
+        let task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            let end = loop {
+                let mut chunk = [0; 1024];
+                let count = socket.read(&mut chunk).await.unwrap();
+                assert!(count > 0);
+                bytes.extend_from_slice(&chunk[..count]);
+                if let Some(end) = bytes.windows(4).position(|value| value == b"\r\n\r\n") {
+                    break end + 4;
+                }
+            };
+            let headers = String::from_utf8(bytes[..end].to_vec()).unwrap();
+            let size: usize = headers
+                .lines()
+                .find_map(|line| {
+                    let (key, value) = line.split_once(':')?;
+                    key.eq_ignore_ascii_case("content-length")
+                        .then(|| value.trim().parse().unwrap())
+                })
+                .unwrap_or(0);
+            while bytes.len() < end + size {
+                let mut chunk = [0; 1024];
+                let count = socket.read(&mut chunk).await.unwrap();
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+            let body: Value = serde_json::from_slice(&bytes[end..end + size]).unwrap();
+            let ack = json!({"saved":true,"card_version":1,"warnings_json":[]}).to_string();
+            socket
+                .write_all(format!("HTTP/1.1 202 Accepted\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{ack}", ack.len()).as_bytes())
+                .await
+                .unwrap();
+            body
+        });
+        (client, task)
+    }
+
+    #[tokio::test]
+    async fn injected_writer_replaces_the_fuse_card_lifecycle_transport() {
+        let (bots, queue) = registered_agent_bots().await;
+        let writer = Arc::new(RecordingWriter::default());
+        let injected: Option<Arc<dyn FuseCardCatalogWritePort>> = Some(writer.clone());
+        let client = Arc::new(FuseClient::for_test_with_url("http://127.0.0.1:1").unwrap());
+        let (_, lifecycle) = create_standalone_leader_lifecycle();
+        register_late_lifecycles(
+            &lifecycle,
+            Some(&client),
+            Some(queue),
+            injected,
+            bots.clone(),
+            None,
+            Arc::new(NoopGroupCoreService),
+            &enabled_v2_config(),
+        );
+        lifecycle.lock().await.initialize_all().await.unwrap();
+
+        let mut attempts = 0;
+        while writer.upserts.lock().await.is_empty() && attempts < 100 {
+            attempts += 1;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let calls = writer.upserts.lock().await;
+        let (id, request) = calls.first().unwrap();
+        assert_eq!(id, "agent");
+        assert!(request.card.get("name").is_some_and(Value::is_string));
+        lifecycle.lock().await.shutdown_all().await.unwrap();
+        assert!(writer.deletes.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn absent_writer_keeps_the_http_transport() {
+        let (bots, queue) = registered_agent_bots().await;
+        let (client, server) = http_put_card_server().await;
+        let (_, lifecycle) = create_standalone_leader_lifecycle();
+        register_late_lifecycles(
+            &lifecycle,
+            Some(&client),
+            Some(queue),
+            None,
+            bots,
+            None,
+            Arc::new(NoopGroupCoreService),
+            &enabled_v2_config(),
+        );
+        lifecycle.lock().await.initialize_all().await.unwrap();
+        let body = tokio::time::timeout(Duration::from_secs(5), server).await.unwrap().unwrap();
+        assert_eq!(body["resource_type"], json!("agent"));
+        assert!(body["card"].get("name").is_some_and(Value::is_string));
+        lifecycle.lock().await.shutdown_all().await.unwrap();
     }
 }

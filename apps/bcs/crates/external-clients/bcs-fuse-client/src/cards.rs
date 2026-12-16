@@ -26,6 +26,10 @@ pub enum CardResourceType {
 pub struct CardWriteResponse {
     pub saved: bool,
     pub card_version: u64,
+    /// Optional transport warning payload. Absence retains the historical V2
+    /// acknowledgement shape; HTTP request behavior is unchanged.
+    #[serde(default)]
+    pub warnings_json: Option<Value>,
 }
 
 #[derive(Debug, Serialize)]
