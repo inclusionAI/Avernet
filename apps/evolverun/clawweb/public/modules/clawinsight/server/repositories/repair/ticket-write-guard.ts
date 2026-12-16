@@ -1,19 +1,18 @@
 import { DistributedLockRepository } from "@avernet/clawweb-shared/server/repositories/distributed-lock-repository";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
-import { SessionRecoveryError } from "../../services/repair/session-recovery/errors.js";
-import type { RecoveryStoredTask } from "../../services/repair/session-recovery/task-contracts.js";
-import { exactRecoveryIdentity } from "./session-recovery-schedule-migration.js";
+import { RuntimeTaskError } from "../../services/repair/common/runtime-error.js";
+import type { ExecutionTask } from "../../services/repair/common/execution-contracts.js";
+import { exactRecoveryIdentity } from "./exact-identity.js";
 
 function busy(): never {
-  throw new SessionRecoveryError(409, "runtime_write_busy", "同一实例已有环境操作正在执行或结果未核实，请核实回执后重试。");
+  throw new RuntimeTaskError(409, "runtime_write_busy", "同一实例已有环境操作正在执行或结果未核实，请核实回执后重试。");
 }
 
 /** The caller owns the entire transaction, including the pending ledger insert. */
-export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, tool: string, requestJson?: string) {
+export async function guardTicketWrite(db: IDatabase, task: ExecutionTask, tool: string, requestJson: string | undefined, type: "session_recovery" | "runtime_repair") {
   const { request, runtimeTarget } = task;
   if (!runtimeTarget || task.simulation) return;
-  const ticket = request.ticket;
-  const event = ticket ? ticket.diagnosisEventId : request.event_id;
+  const event = request.event_id;
   const extract = (path: string) => {
     const value = "JSON_EXTRACT(config_json, '$." + path + "')";
     return exactRecoveryIdentity(db, db.dbType === "sqlite" ? value : "JSON_UNQUOTE(" + value + ")");
@@ -21,10 +20,7 @@ export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, 
   const same: string[] = [];
   const bindings: (string | number)[] = [];
   if (event) {
-    // A ticket's event_id is a synthetic delivery identity. Compare original diagnoses on both sides.
-    const originalEvent = "CASE WHEN JSON_EXTRACT(config_json, '$.request.ticket') IS NULL THEN " +
-      extract("request.event_id") + " ELSE " + extract("request.ticket.diagnosisEventId") + " END";
-    same.push("(" + originalEvent + ") = ?");
+    same.push(extract("request.event_id") + " = ?");
     bindings.push(event);
   }
   if (request.trace_id && request.fault_at_ms) {
@@ -32,13 +28,12 @@ export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, 
     bindings.push(request.trace_id, request.fault_at_ms);
   }
   if (!same.length && tool !== "apply_action") return;
-  // The two admission checks share an exact runtime identity. Self-healing
-  // pairs retain their existing rules even when the host registers tickets.
-  const scope = " FROM ce_tasks WHERE user_id = ? AND bot_id = ? AND task_type = 'session_recovery'" +
-    (ticket ? "" : " AND JSON_EXTRACT(config_json, '$.request.ticket') IS NOT NULL") +
+  const scope = " FROM ce_tasks WHERE user_id = ? AND bot_id = ?" +
+    (type === "runtime_repair" ? " AND task_type IN ('session_recovery','runtime_repair')" : " AND task_type = 'runtime_repair'") +
+    " AND " + extract("request.target.env") + " = ?" +
     " AND " + extract("runtimeTarget.fingerprint") + " = ?" +
     " AND " + extract("controlPlaneEnvironment") + " = ?";
-  const params = [request.target.entity_id, request.target.bot_id, runtimeTarget.fingerprint,
+  const params = [request.target.entity_id, request.target.bot_id, request.target.env, runtimeTarget.fingerprint,
     task.controlPlaneEnvironment!, task.taskId];
 
   // A confirmed non-write also clears the same-incident guard. A confirmed
@@ -69,7 +64,7 @@ export async function guardTicketWrite(db: IDatabase, task: RecoveryStoredTask, 
       " AND c.is_write = 1 AND c.tool_name = ? AND c.status IN ('pending','executing','succeeded','unknown')" +
       " AND (c.status <> 'unknown' OR NOT " + reconciled(true) + ")" + sameAction + ")) LIMIT 1",
       [...params, ...bindings, tool, ...(scoped ? [action.operation, action.target] : [])]);
-    if (prior) throw new SessionRecoveryError(409, "related_repair",
+    if (prior) throw new RuntimeTaskError(409, "related_repair",
       "同一现场已有处理任务。核实已有进展，不重复发送消息或执行变更。");
   }
   if (tool !== "apply_action") return;

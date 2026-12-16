@@ -48,6 +48,7 @@ def _make_service(
 ):
     """构造 CronRelayService — 注入 resolver。"""
     return CronRelayService(
+        bot_repository=MagicMock(),
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
         bot_provider=bot_provider or MagicMock(),

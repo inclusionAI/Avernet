@@ -4,8 +4,10 @@ use serde_json::json;
 use async_trait::async_trait;
 use bcs_db_api::{DbPlugin, DbStatement, DbValue, DbSqlFlavor};
 use bcs_service_api::{ServiceError, ServiceResult};
-use bcs_service_api::port::repo::a2a_bot::{A2aBotAvailability, A2aBotRecord, A2aBotRepoPort};
+use bcs_service_api::port::repo::a2a_bot::{A2aBotAvailability, A2aBotRecord, A2aBotRepoPort, A2aCatalogRepoPort, CatalogCardSnapshot};
 use bcs_service_api::types::a2a_card_projection::project_agent_card_capabilities;
+
+mod generated_card;
 
 pub struct DbA2aBotStore { db: Arc<dyn DbPlugin>, env: String, flavor:DbSqlFlavor, registry:Option<std::sync::Weak<crate::PersistentBotRepo>> }
 
@@ -29,7 +31,32 @@ impl DbA2aBotStore {
 }
 
 #[async_trait]
+impl A2aCatalogRepoPort for DbA2aBotStore {
+    async fn catalog_snapshot(&self, bot_uuid: &str) -> ServiceResult<Option<CatalogCardSnapshot>> {
+        let rows = self.db.query(DbStatement::with_params(
+            "SELECT agent_card,catalog_labels FROM bcs_bots WHERE env=? AND bot_uuid=? AND is_deleted=0 LIMIT 1",
+            vec![self.env.clone().into(), bot_uuid.into()],
+        )).await.map_err(error)?;
+        rows.first().map(|row| {
+            let card = row.get_string("agent_card").map_err(error)?
+                .map(|raw| parse_card(&raw)).transpose()?;
+            let labels = bcs_db_api::db_get_column_opt::<String>(row, "catalog_labels").map_err(error)?;
+            Ok(CatalogCardSnapshot {
+                agent_card: card,
+                catalog_labels: bcs_service_api::types::catalog_labels::CatalogLabels::from_storage(labels.as_deref())?,
+            })
+        }).transpose()
+    }
+}
+
+#[async_trait]
 impl A2aBotRepoPort for DbA2aBotStore {
+    async fn generated_card_source(&self, provider_id:&str, bot_uuid:&str) -> ServiceResult<Option<bcs_service_api::port::repo::a2a_bot::GeneratedCardSource>> {
+        self.read_generated_card_source(provider_id,bot_uuid).await
+    }
+    async fn write_generated_card(&self, source:&bcs_service_api::port::repo::a2a_bot::GeneratedCardSource, card:&serde_json::Value) -> ServiceResult<bool> {
+        self.store_generated_card(source,card).await
+    }
     async fn discovery_cards(&self, bot_uuids: &[String], query: Option<&str>, skills: &[String])
         -> ServiceResult<std::collections::BTreeMap<String, Option<serde_json::Value>>> {
         if bot_uuids.is_empty() { return Ok(Default::default()); }

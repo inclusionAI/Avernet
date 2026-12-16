@@ -8,6 +8,11 @@ import { BenchTemplateRepository } from "@avernet/clawevolve/server/repositories
 import { InsightImprovementRepository } from "../../repositories/insight-improvement-repository.js";
 import { InsightAutoRepairRepository } from "../../repositories/insight-auto-repair-repository.js";
 import type { SessionEvidence } from "../../services/insight/contracts.js";
+import { initializeMonitoringSqlite } from "../../services/monitoring/schema.js";
+import { createRuntimeRepairRuntime } from "../../services/repair/index.js";
+import { GovernanceRepair, type GovernanceRepairPort } from "../../services/insight/governance-repair.js";
+import { createAdminConsentToken } from "../../services/insight/admin-consent.js";
+import { readAutoRepairRule } from "../../services/insight/auto-repair-policy.js";
 import { GovernanceRuleProvider } from "../../services/insight/governance-rule-provider.js";
 import { TaskSourceService } from "../../services/evolve/task-source-service.js";
 import { InsightPlanStepService } from "../../services/evolve/insight-plan-step-service.js";
@@ -22,6 +27,7 @@ let autoRepairRepo: InsightAutoRepairRepository;
 let ruleProvider: GovernanceRuleProvider;
 let taskSourceRepo: EvolveTaskSourceRepository;
 let taskSourceService: TaskSourceService;
+let insightTaskService: InsightTaskService;
 let benchTemplateRepo: BenchTemplateRepository;
 let server: ReturnType<express.Application["listen"]> | null;
 let baseUrl: string;
@@ -68,6 +74,7 @@ beforeEach(async () => {
     `CREATE TABLE ac_bots (
       id INTEGER PRIMARY KEY,
       bot_id TEXT NOT NULL,
+      bot_name TEXT,
       owner_id TEXT,
       entity_id TEXT,
       entity_type TEXT NOT NULL DEFAULT 'staff',
@@ -107,7 +114,7 @@ beforeEach(async () => {
     sessionId: "session-1",
     platformResponse: { echoedCommand: input.command },
   }));
-  const insightTaskService = new InsightTaskService(
+  insightTaskService = new InsightTaskService(
     repo,
     improvementRepo,
     taskSourceService,
@@ -121,9 +128,6 @@ beforeEach(async () => {
     dispatch,
     improvementRepo,
     taskSourceService,
-    insightTaskService,
-    autoRepairRepo,
-    ruleProvider,
     benchTemplateRepo,
     artifactUrlStore: { createSignedUrl: vi.fn(async () => "https://signed.example/object") },
   }));
@@ -182,30 +186,15 @@ async function createInsightTask(improvementId: number, overrides: {
   nodeCommandYamls?: Record<string, string>;
   persistAutoRepairGrant?: boolean;
 } = {}) {
-  const response = await fetch(`${baseUrl}/api/evolve/tasks`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-User-Id": overrides.actorUserId ?? "specialist-1",
-      "Idempotency-Key": overrides.idempotencyKey ?? "insight-task-1",
-    },
-    body: JSON.stringify({
-      taskType: "full",
-      taskName: "Insight 全流程",
-      userId: overrides.userId ?? "specialist-1",
-      botId: overrides.botId ?? "target-bot-1",
-      botEnv: overrides.botEnv,
-      input: {
-        type: "insight_improvement",
-        improvementId,
-        crossBotConfirmed: overrides.crossBotConfirmed ?? true,
-        persistAutoRepairGrant: overrides.persistAutoRepairGrant,
-      },
-      maxRounds: 3,
-      nodeCommandYamls: overrides.nodeCommandYamls,
-    }),
+  return insightTaskService.create({
+    taskType: "full", taskName: "Insight 全流程", remark: undefined,
+    userId: overrides.userId ?? "specialist-1", botId: overrides.botId ?? "target-bot-1",
+    botEnv: overrides.botEnv, improvementId, crossBotConfirmed: overrides.crossBotConfirmed ?? true,
+    maxRounds: 3, nodeCommandYamls: overrides.nodeCommandYamls, forceMessage: false,
+    actorUserId: overrides.actorUserId ?? "specialist-1", idempotencyKey: overrides.idempotencyKey ?? "insight-task-1",
+    persistAutoRepairGrant: overrides.persistAutoRepairGrant,
+    callbackUrl: (taskId, stepId) => `${baseUrl}/api/evolve/internal/tasks/${taskId}/steps/${stepId}/bot-callback`,
   });
-  return { response, body: await response.json() as Record<string, unknown> };
 }
 
 async function seedDirectGovernanceImprovement(): Promise<number> {
@@ -241,6 +230,19 @@ async function seedDirectGovernanceImprovement(): Promise<number> {
 }
 
 describe("Evolve Insight Improvement input", () => {
+  it("rejects attempts to send an improvement to the full evolution route", async () => {
+    const improvementId = await seedImprovement();
+    const response = await fetch(`${baseUrl}/api/evolve/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-User-Id": "specialist-1", "Idempotency-Key": "legacy" },
+      body: JSON.stringify({ taskType: "full", userId: "specialist-1", botId: "target-bot-1",
+        taskName: "Insight 全流程", input: { type: "insight_improvement", improvementId, crossBotConfirmed: true } }),
+    });
+    expect(response.status).toBe(400);
+    expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("allows an admin to execute one improvement once without creating owner authorization", async () => {
     const improvementId = await seedDirectGovernanceImprovement();
     const taskService = new InsightTaskService(
@@ -311,9 +313,9 @@ describe("Evolve Insight Improvement input", () => {
     const improvementId = await seedImprovement();
     const result = await createInsightTask(improvementId, { botEnv: "pre" });
 
-    expect(result.response.status).toBe(201);
-    const steps = result.body.steps as Array<{ stepId: string; stepType: string; status: string; command: string }>;
-    expect(steps.map((step) => step.stepType)).toEqual(["plan"]);
+    expect(result.created).toBe(true);
+    const steps = result.steps;
+    expect(steps.map((step) => step.step_type)).toEqual(["plan"]);
     expect(steps[0].command).not.toContain("api-key");
     expect(steps[0].status).toBe("dispatched");
     expect(dispatch).toHaveBeenCalledTimes(1);
@@ -399,11 +401,11 @@ describe("Evolve Insight Improvement input", () => {
   it("creates an Insight task without source-specific credentials", async () => {
     const improvementId = await seedImprovement();
     const result = await createInsightTask(improvementId);
-    expect(result.response.status).toBe(201);
-    expect(result.body.steps).toEqual([
-      expect.objectContaining({ stepType: "plan", command: expect.not.stringContaining("--resolve-plan-source") }),
+    expect(result.created).toBe(true);
+    expect(result.steps).toEqual([
+      expect.objectContaining({ step_type: "plan", command: expect.not.stringContaining("--resolve-plan-source") }),
     ]);
-    expect(JSON.stringify(result.body)).not.toContain("plan-source-token");
+    expect(JSON.stringify(result)).not.toContain("plan-source-token");
     expect(await db.query("SELECT * FROM ce_task_sources")).toHaveLength(1);
     expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({
       runtime: expect.objectContaining({ env: "pre" }),
@@ -416,9 +418,9 @@ describe("Evolve Insight Improvement input", () => {
     const first = await createInsightTask(improvementId, {
       idempotencyKey: "insight-task-initial",
     });
-    expect(first.response.status).toBe(201);
+    expect(first.created).toBe(true);
 
-    const taskIds = new Set([String(first.body.task_id)]);
+    const taskIds = new Set([String(first.task.task_id)]);
     for (const status of ["IN_PROGRESS", "RESOLVED", "ARCHIVED"] as const) {
       await db.exec(
         "UPDATE insight_improvement_item SET status = ? WHERE id = ?",
@@ -427,8 +429,8 @@ describe("Evolve Insight Improvement input", () => {
       const created = await createInsightTask(improvementId, {
         idempotencyKey: `insight-task-from-${status.toLowerCase()}`,
       });
-      expect(created.response.status).toBe(201);
-      taskIds.add(String(created.body.task_id));
+      expect(created.created).toBe(true);
+      taskIds.add(String(created.task.task_id));
       expect((await improvementRepo.getDetail("specialist-1", improvementId))?.status).toBe("IN_PROGRESS");
     }
 
@@ -445,7 +447,7 @@ describe("Evolve Insight Improvement input", () => {
     const improvementId = await seedDirectGovernanceImprovement();
     const result = await createInsightTask(improvementId, { persistAutoRepairGrant: true });
 
-    expect(result.response.status).toBe(201);
+    expect(result.created).toBe(true);
     const grants = await autoRepairRepo.list("specialist-1");
     expect(grants).toEqual([
       expect.objectContaining({
@@ -459,7 +461,7 @@ describe("Evolve Insight Improvement input", () => {
         sourceImprovementId: improvementId,
       }),
     ]);
-    expect(result.body.config).toEqual(expect.objectContaining({
+    expect(JSON.parse(result.task.config_json)).toEqual(expect.objectContaining({
       autoRepairAuthorization: expect.objectContaining({
         grantId: grants[0].grantId,
         mode: "OWNER_CONSENT",
@@ -472,9 +474,9 @@ describe("Evolve Insight Improvement input", () => {
     const improvementId = await seedDirectGovernanceImprovement();
     const result = await createInsightTask(improvementId, { persistAutoRepairGrant: false });
 
-    expect(result.response.status).toBe(201);
+    expect(result.created).toBe(true);
     expect(await autoRepairRepo.list("specialist-1")).toEqual([]);
-    expect(result.body.config).toEqual(expect.objectContaining({
+    expect(JSON.parse(result.task.config_json)).toEqual(expect.objectContaining({
       autoRepairAuthorization: { consentMode: "ONCE" },
     }));
   });
@@ -487,30 +489,27 @@ describe("Evolve Insight Improvement input", () => {
       [3, "service-bot-1", "specialist-1", "specialist-1"],
     );
     const improvementId = await seedDirectGovernanceImprovement();
-    const result = await createInsightTask(improvementId, {
+    await expect(createInsightTask(improvementId, {
       botId: "service-bot-1",
       crossBotConfirmed: true,
+    })).rejects.toMatchObject({
+      code: "AUTO_REPAIR_SERVICE_BOT_FORBIDDEN", category: "forbidden",
     });
-
-    expect(result.response.status).toBe(403);
-    expect(result.body).toEqual(expect.objectContaining({
-      code: "AUTO_REPAIR_SERVICE_BOT_FORBIDDEN",
-    }));
     expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(0);
   });
 
   it("passes the execution owner when an Insight Plan advances to Optimize", async () => {
     const improvementId = await seedImprovement();
     const created = await createInsightTask(improvementId);
-    expect(created.response.status).toBe(201);
-    const taskId = String(created.body.task_id);
-    const planStep = (created.body.steps as Array<{ stepId: string }>)[0];
+    expect(created.created).toBe(true);
+    const taskId = String(created.task.task_id);
+    const planStep = (created.steps)[0];
 
     expect((await fetch(
-      `${baseUrl}/api/evolve/internal/tasks/${taskId}/steps/${planStep.stepId}/input`,
+      `${baseUrl}/api/evolve/internal/tasks/${taskId}/steps/${planStep.step_id}/input`,
     )).status).toBe(200);
     const reportResponse = await fetch(
-      `${baseUrl}/api/evolve/internal/tasks/${taskId}/steps/${planStep.stepId}/report`,
+      `${baseUrl}/api/evolve/internal/tasks/${taskId}/steps/${planStep.step_id}/report`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -546,10 +545,9 @@ describe("Evolve Insight Improvement input", () => {
 
   it("requires an explicit confirmation when Evidence and execution target differ", async () => {
     const improvementId = await seedImprovement();
-    const result = await createInsightTask(improvementId, { crossBotConfirmed: false });
-
-    expect(result.response.status).toBe(400);
-    expect(result.body).toEqual(expect.objectContaining({ code: "CROSS_BOT_CONFIRMATION_REQUIRED" }));
+    await expect(createInsightTask(improvementId, { crossBotConfirmed: false })).rejects.toMatchObject({
+      code: "CROSS_BOT_CONFIRMATION_REQUIRED", category: "validation",
+    });
     expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(0);
     expect(await db.query("SELECT * FROM ce_task_sources")).toHaveLength(0);
     expect(dispatch).not.toHaveBeenCalled();
@@ -557,23 +555,21 @@ describe("Evolve Insight Improvement input", () => {
 
   it("rejects a target user space other than the assigned Improvement owner", async () => {
     const improvementId = await seedImprovement();
-    const result = await createInsightTask(improvementId, {
+    await expect(createInsightTask(improvementId, {
       userId: "owner-1",
       botId: "bot-1",
+    })).rejects.toMatchObject({
+      code: "TARGET_USER_FORBIDDEN", category: "forbidden",
     });
-
-    expect(result.response.status).toBe(403);
-    expect(result.body).toEqual(expect.objectContaining({ code: "TARGET_USER_FORBIDDEN" }));
     expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(0);
     expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("rejects a Bot outside the assigned Improvement owner's accessible Bot set", async () => {
     const improvementId = await seedImprovement();
-    const result = await createInsightTask(improvementId, { botId: "unowned-bot" });
-
-    expect(result.response.status).toBe(403);
-    expect(result.body).toEqual(expect.objectContaining({ code: "TARGET_BOT_FORBIDDEN" }));
+    await expect(createInsightTask(improvementId, { botId: "unowned-bot" })).rejects.toMatchObject({
+      code: "TARGET_BOT_FORBIDDEN", category: "forbidden",
+    });
     expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(0);
     expect(dispatch).not.toHaveBeenCalled();
   });
@@ -587,12 +583,11 @@ describe("Evolve Insight Improvement input", () => {
     );
     const improvementId = await seedImprovement();
     const first = await createInsightTask(improvementId);
-    expect(first.response.status).toBe(201);
+    expect(first.created).toBe(true);
 
-    const conflicting = await createInsightTask(improvementId, { botId: "target-bot-2" });
-
-    expect(conflicting.response.status).toBe(409);
-    expect(conflicting.body).toEqual(expect.objectContaining({ code: "IDEMPOTENCY_TARGET_CONFLICT" }));
+    await expect(createInsightTask(improvementId, { botId: "target-bot-2" })).rejects.toMatchObject({
+      code: "IDEMPOTENCY_TARGET_CONFLICT", category: "conflict",
+    });
     expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(1);
     expect(dispatch).toHaveBeenCalledTimes(1);
   });
@@ -605,8 +600,8 @@ describe("Evolve Insight Improvement input", () => {
         optimize: `version: "1.0"\ncommand: /clawevolve-workflow --stage optimize --model antchat/Custom --suite smoke\n`,
       },
     });
-    expect(result.response.status).toBe(201);
-    expect(result.body.config).toEqual(expect.objectContaining({
+    expect(result.created).toBe(true);
+    expect(JSON.parse(result.task.config_json)).toEqual(expect.objectContaining({
       nodeCommands: expect.objectContaining({
         plan: expect.stringContaining("--strategy conservative"),
         optimize: expect.stringContaining("antchat/Custom"),
@@ -617,14 +612,14 @@ describe("Evolve Insight Improvement input", () => {
   it("freezes one source, starts at Plan, and serves the same source across edits and retries", async () => {
     const improvementId = await seedImprovement();
     const first = await createInsightTask(improvementId);
-    expect(first.response.status).toBe(201);
-    const steps = first.body.steps as Array<{ stepId: string; stepType: string; command: string }>;
+    expect(first.created).toBe(true);
+    const steps = first.steps;
     expect(steps).toHaveLength(1);
-    expect(steps[0]).toEqual(expect.objectContaining({ stepType: "plan" }));
+    expect(steps[0]).toEqual(expect.objectContaining({ step_type: "plan" }));
     expect(steps[0].command).not.toContain("--resolve-plan-source");
     expect(steps[0].command).not.toContain("--plan-source-token");
     expect(await db.query("SELECT * FROM ce_steps WHERE step_type = 'diagnose'")).toHaveLength(0);
-    expect(first.body.source).toEqual(expect.objectContaining({
+    expect(first.source).toEqual(expect.objectContaining({
       sourceType: "insight_improvement",
       sourceId: `improvement:${improvementId}`,
       status: "frozen",
@@ -640,7 +635,7 @@ describe("Evolve Insight Improvement input", () => {
     const dispatchCommand = String(dispatch.mock.calls[0]?.[0]?.command ?? "");
     expect(dispatchCommand).not.toContain("--plan-source-token");
     expect(dispatchCommand).toContain("--owner-id specialist-1");
-    const storedStep = await repo.findStep(steps[0].stepId);
+    const storedStep = await repo.findStep(steps[0].step_id);
     expect(storedStep?.bot_response_json).not.toContain("plan-source-token");
 
     await improvementRepo.update("specialist-1", improvementId, {
@@ -648,7 +643,7 @@ describe("Evolve Insight Improvement input", () => {
       expectedVersion: 2,
     });
 
-    const inputUrl = `${baseUrl}/api/evolve/internal/tasks/${String(first.body.task_id)}/steps/${steps[0].stepId}/input`;
+    const inputUrl = `${baseUrl}/api/evolve/internal/tasks/${String(first.task.task_id)}/steps/${steps[0].step_id}/input`;
     const firstInputResponse = await fetch(inputUrl);
     expect(firstInputResponse.status).toBe(200);
     const firstInput = await firstInputResponse.json() as {
@@ -672,16 +667,16 @@ describe("Evolve Insight Improvement input", () => {
     const secondInput = await (await fetch(inputUrl)).json() as typeof firstInput;
     expect(secondInput.inputs.planSource.digest).toBe(firstInput.inputs.planSource.digest);
     expect(secondInput.inputs.planSource.delivery.content).toEqual(firstInput.inputs.planSource.delivery.content);
-    expect((await taskSourceRepo.findByTaskId(String(first.body.task_id)))?.status).toBe("ready");
+    expect((await taskSourceRepo.findByTaskId(String(first.task.task_id)))?.status).toBe("ready");
 
     const duplicate = await createInsightTask(improvementId);
-    expect(duplicate.response.status).toBe(200);
-    expect(duplicate.body.task_id).toBe(first.body.task_id);
-    expect(duplicate.body.idempotent).toBe(true);
+    expect(duplicate.created).toBe(false);
+    expect(duplicate.task.task_id).toBe(first.task.task_id);
+    expect(duplicate.idempotent).toBe(true);
     expect(dispatch).toHaveBeenCalledTimes(1);
 
     const failureResponse = await fetch(
-      `${baseUrl}/api/evolve/internal/tasks/${String(first.body.task_id)}/steps/${steps[0].stepId}/report`,
+      `${baseUrl}/api/evolve/internal/tasks/${String(first.task.task_id)}/steps/${steps[0].step_id}/report`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -698,7 +693,7 @@ describe("Evolve Insight Improvement input", () => {
     );
     expect(failureResponse.status).toBe(200);
     const failedTask = await (await fetch(
-      `${baseUrl}/api/evolve/tasks/${String(first.body.task_id)}`,
+      `${baseUrl}/api/evolve/tasks/${String(first.task.task_id)}`,
     )).json() as { source: { status: string; error: { code: string; stage: string } } };
     expect(failedTask.source).toEqual(expect.objectContaining({
       status: "failed",
@@ -706,7 +701,7 @@ describe("Evolve Insight Improvement input", () => {
     }));
 
     const retryResponse = await fetch(
-      `${baseUrl}/api/evolve/tasks/${String(first.body.task_id)}/steps/${steps[0].stepId}/retry`,
+      `${baseUrl}/api/evolve/tasks/${String(first.task.task_id)}/steps/${steps[0].step_id}/retry`,
       { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
     );
     expect(retryResponse.status).toBe(201);
@@ -714,8 +709,171 @@ describe("Evolve Insight Improvement input", () => {
     expect(retry.step.command).not.toContain("--plan-source-token");
     const retryDispatchCommand = String(dispatch.mock.calls[1]?.[0]?.command ?? "");
     expect(retryDispatchCommand).not.toContain("--plan-source-token");
-    const retryInputUrl = `${baseUrl}/api/evolve/internal/tasks/${String(first.body.task_id)}/steps/${retry.step.stepId}/input`;
+    const retryInputUrl = `${baseUrl}/api/evolve/internal/tasks/${String(first.task.task_id)}/steps/${retry.step.stepId}/input`;
     const retryInput = await (await fetch(retryInputUrl)).json() as typeof firstInput;
     expect(retryInput.inputs.planSource.digest).toBe(firstInput.inputs.planSource.digest);
+  });
+});
+
+function setupGovernance() {
+  const submit = vi.fn<GovernanceRepairPort["submit"]>(async (_body, _signal, onCreate) => {
+    await db.transaction(async tx => { await onCreate?.(tx, "RR-governance"); });
+    return { task_id: "RR-governance" };
+  });
+  const repair = new GovernanceRepair({
+    port: { submit, result: async () => null }, items: improvementRepo,
+    grants: autoRepairRepo, rules: ruleProvider, bots: repo, source: taskSourceService,
+  });
+  const input = { actor: "specialist-1", ownerId: "specialist-1", botId: "target-bot-1",
+    requestId: "request-1", crossBotConfirmed: true };
+  return { repair, submit, input, signal: new AbortController().signal };
+}
+
+describe("Governance repair dispatch", () => {
+  it.each(["owner", "admin", "grant", "race", "replay", "closed", "rollback"])("dispatches %s through the live Repair service and reuses an accepted task", async mode => {
+    await initializeMonitoringSqlite(db);
+    await db.exec("INSERT INTO ce_app_config (config_key, config_json, enabled, version) VALUES (?, ?, 1, 1)",
+      ["runtime_repair_quota", JSON.stringify({ bot: 5, total: 1000 })]);
+    const objects = new Map<string, Buffer>();
+    const ais = { execute: vi.fn().mockResolvedValue("job-id"), getJobStatusDetail: vi.fn(),
+      getJobStatus: vi.fn(), stopExecution: vi.fn() };
+    const runtime = createRuntimeRepairRuntime({
+      db, repo, snapshotId: 1, publicBaseUrl: "https://service.invalid", nasRoots: [], ais,
+      runtime: { sendMessage: vi.fn(), request: vi.fn(), executeShell: vi.fn() },
+      artifactStore: {
+        putObject: async (key, content) => { objects.set(key, Buffer.from(content)); return { etag: null }; },
+        getObject: async key => ({ content: objects.get(key)!, etag: null, contentType: "application/json" }),
+      },
+      lookup: async () => { throw new Error("must not read the source session"); },
+      targets: { resolve: async target => ({ ...target, provider: "arca", activeEngine: "openclaw", bindingId: "12", deviceId: "device" }) },
+    })!;
+    try {
+      const repair = new GovernanceRepair({ port: runtime.governance, items: improvementRepo,
+        grants: autoRepairRepo, rules: ruleProvider, bots: repo, source: taskSourceService });
+      const improvementId = await seedDirectGovernanceImprovement();
+      const ownerId = "specialist-1", botId = "target-bot-1";
+      const grant = mode === "grant" ? await autoRepairRepo.grant({
+        ownerUserId: ownerId, botId, sourceImprovementId: improvementId, grantedBy: ownerId, autoExecute: true,
+        rule: (await readAutoRepairRule(ruleProvider, "tool.utoo-proxy.unsupported", "DIRECT_EVOLUTION"))!,
+      }) : undefined;
+      const request = { ownerId, botId, improvementId, grant, requestId: "dispatch-1", crossBotConfirmed: true,
+        actor: mode === "admin" ? "admin-1" : ownerId, adminReason: mode === "admin" ? "管理员代办" : undefined };
+      const signal = new AbortController().signal;
+      if (mode === "closed") {
+        const submit = runtime.governance.submit;
+        runtime.governance.submit = async (...args) => {
+          await db.exec("UPDATE insight_improvement_item SET status='ARCHIVED', version=version+1 WHERE id=?", [improvementId]);
+          return submit(...args);
+        };
+        await expect(repair.dispatch(request, signal)).rejects.toThrow();
+        expect((await improvementRepo.findItemById(improvementId))?.status).toBe("ARCHIVED");
+        expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(0);
+        expect(ais.execute).not.toHaveBeenCalled();
+        return;
+      }
+      if (mode === "rollback") {
+        const freeze = vi.spyOn(taskSourceService, "freezeInsight").mockRejectedValueOnce(new Error("snapshot unavailable"));
+        await expect(repair.dispatch({ ...request, persistent: true }, signal)).rejects.toThrow("snapshot unavailable");
+        expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(0);
+        expect(await db.query("SELECT * FROM insight_improvement_evolve_link")).toHaveLength(0);
+        expect(await autoRepairRepo.list(ownerId)).toHaveLength(0);
+        expect(ais.execute).not.toHaveBeenCalled();
+        freeze.mockRestore();
+      }
+      let id: string;
+      if (mode === "replay") {
+        const [one, two] = await Promise.all([repair.dispatch(request, signal), repair.dispatch(request, signal)]);
+        expect(one).toBe(two);
+        id = one;
+      } else if (mode === "race") {
+        const attempts = await Promise.allSettled(["one", "two"].map(requestId =>
+          repair.dispatch({ ...request, requestId }, signal)));
+        expect(attempts.filter(attempt => attempt.status === "fulfilled")).toHaveLength(1);
+        const winner = attempts.findIndex(attempt => attempt.status === "fulfilled");
+        request.requestId = winner ? "two" : "one";
+        id = (attempts[winner] as PromiseFulfilledResult<string>).value;
+      } else id = await repair.dispatch(request, signal);
+      expect(await repair.dispatch(request, signal)).toBe(id);
+      expect(await db.query("SELECT task_id, task_type, user_id FROM ce_tasks")).toEqual([
+        { task_id: id, task_type: "runtime_repair", user_id: ownerId },
+      ]);
+      expect(await improvementRepo.getDetail(ownerId, improvementId)).toMatchObject({
+        status: "IN_PROGRESS", latestEvolveTaskId: id, latestEvolveTaskType: "runtime_repair",
+        evolveLinks: [{ evolveTaskId: id, taskType: "runtime_repair" }],
+      });
+      expect(await runtime.governance.result(id, ownerId)).toMatchObject({ outcome: "processing", taskId: id });
+      expect(dispatch).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(ais.execute).toHaveBeenCalledOnce());
+    } finally { await runtime.dispose(); }
+  });
+
+  it("retains the admin audit and frozen evidence without sending source credentials or session identity", async () => {
+    const { repair, submit, input, signal } = setupGovernance();
+    const improvementId = await seedImprovement();
+    const taskId = await repair.dispatch({ ...input, improvementId, actor: "admin", adminReason: "owner requested support" }, signal);
+    expect(submit.mock.calls[0][0]).toEqual({
+      event_id: expect.stringMatching(/^governance:/),
+      target: { entity_id: "specialist-1", bot_id: "target-bot-1", env: "pre" },
+      description: expect.stringContaining("工具失败后结束"),
+    });
+    expect(submit.mock.calls[0][0].description).not.toMatch(/owner-1|session-1|oss:|admin/);
+    const row = await taskSourceRepo.findByTaskId(taskId);
+    expect(JSON.parse(row!.source_ref_json)).toMatchObject({
+      evidence: [expect.objectContaining({ sessionId: "session-1", payloadEtag: "etag-1" })],
+      target: expect.objectContaining({ relationship: "cross_bot", selectedBy: "admin" }),
+      adminOverride: { mode: "ADMIN_ONCE", reason: "owner requested support", operatorUserId: "admin" },
+    });
+    expect(await autoRepairRepo.list("specialist-1")).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("requires an owned personal Bot with explicit confirmation before crossing Bots", async () => {
+    const { repair, submit, input, signal } = setupGovernance();
+    const improvementId = await seedImprovement();
+    const request = { ...input, improvementId };
+    expect(await repair.listBots(input.ownerId)).toEqual([expect.objectContaining({ botId: input.botId })]);
+    await expect(repair.dispatch({ ...request, crossBotConfirmed: false }, signal)).rejects.toThrow("跨 Bot");
+    await expect(repair.dispatch({ ...request, botId: "bot-1" }, signal)).rejects.toThrow("Owner");
+    await db.exec("UPDATE ac_bots SET bot_type='service' WHERE bot_id='target-bot-1'");
+    await expect(repair.dispatch(request, signal)).rejects.toThrow("Owner");
+    expect(await repair.listBots(input.ownerId)).toHaveLength(0);
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it("verifies signed consent before persisting a grant for the selected Bot", async () => {
+    const { repair, submit, input, signal } = setupGovernance();
+    const improvementId = await seedDirectGovernanceImprovement();
+    const rule = await readAutoRepairRule(ruleProvider, "tool.utoo-proxy.unsupported", "DIRECT_EVOLUTION");
+    vi.stubEnv("INSIGHT_ADMIN_CONSENT_SECRET", "test-consent-only");
+    try {
+      const claims = { improvementId, ownerUserId: input.ownerId, botId: input.botId, sourceRuleId: rule!.sourceRuleId,
+        ruleVersion: rule!.ruleVersion, exp: Math.floor(Date.now() / 1000) + 100 };
+      const request = { ...input, improvementId, persistent: true };
+      await expect(repair.dispatch({ ...request, consent: createAdminConsentToken({ ...claims, botId: "other" }) }, signal))
+        .rejects.toThrow("授权链接");
+      expect(submit).not.toHaveBeenCalled();
+      expect(await autoRepairRepo.list(input.ownerId)).toHaveLength(0);
+      await repair.dispatch({ ...request, consent: createAdminConsentToken(claims) }, signal);
+      expect(await autoRepairRepo.list(input.ownerId)).toEqual([expect.objectContaining({ autoExecute: true, botId: input.botId })]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("never creates a full task or an association when Repair rejects dispatch", async () => {
+    const { repair, submit, input, signal } = setupGovernance();
+    const improvementId = await seedImprovement();
+    submit.mockRejectedValueOnce(new Error("quota"));
+    await expect(repair.dispatch({ ...input, improvementId }, signal)).rejects.toThrow("quota");
+    expect(await db.query("SELECT * FROM ce_tasks")).toHaveLength(0);
+    expect(await db.query("SELECT * FROM ce_task_sources")).toHaveLength(0);
+    expect(await improvementRepo.findLatestEvolveLinkByImprovementId(improvementId)).toBeNull();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("fails before dispatch when evidence cannot be frozen", async () => {
+    const { repair, submit, input, signal } = setupGovernance();
+    const improvementId = await seedImprovement();
+    await db.exec("UPDATE insight_improvement_item SET evidence_count=0 WHERE id=?", [improvementId]);
+    await expect(repair.dispatch({ ...input, improvementId }, signal)).rejects.toThrow();
+    expect(submit).not.toHaveBeenCalled();
   });
 });

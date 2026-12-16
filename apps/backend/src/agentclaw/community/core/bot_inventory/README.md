@@ -70,8 +70,8 @@ offloaded configuration artifacts: inventory cards use publication metadata
 only. The page's template configuration is loaded separately.
 
 `actions` distinguishes the public/basic-information `view` face from the
-configuration surface. `view_config` is emitted for an explicit service-Bot
-collaborator whose permission level is at least `MEMBER`; it is not emitted for
+configuration surface. `view_config` is emitted for an explicit service-Bot collaborator or an eligible
+Team Space personal cloud Bot collaborator whose permission level is at least `MEMBER`; it is not emitted for
 a user whose `MEMBER` level is synthesized only from Space membership. The
 action grants read-only navigation and does not grant `edit` or any write
 operation. Owners continue to be identified by `owner_entity_id`, and existing
@@ -83,3 +83,18 @@ collaborators do not. `RECYCLING` and `REACTIVATING` without a legacy dormant
 flag remain `pending`, with no activation action while the transition runs.
 The raw `status`, local/service card mappings, and activation endpoint are
 unchanged. Clients still need to render and invoke the advertised action.
+
+## Team Space personal Bot lock projection
+
+Ordinary personal cloud Bots in Team Spaces share the batched collaborator/lock
+projection used by service cards. `edit_lock.need_lock` is true when collaborators
+exist. Coding engines and desktop assets retain their previous projection.
+Space-only members still receive view/chat actions; lock visibility never grants
+editing. An approved personal editor retains `view_config` standing when its
+current lifecycle has no `edit` action, preventing duplicate applications.
+Personal-space Bots and service-card lifecycle rules are unchanged.
+
+The inventory `edit_lock` schema contains lock state only. Caller-specific
+`can_edit` belongs to the standalone edit-lock endpoint response; inventory
+consumers continue to derive permissions from `actions` and ownership. Sharing
+lock state fields must not add an uncomputed `can_edit=false` to inventory cards.

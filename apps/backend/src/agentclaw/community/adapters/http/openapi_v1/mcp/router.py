@@ -471,10 +471,7 @@ async def check_mcp_permission(
     call, whereas failing closed would make an outage look like a permission
     revocation.
     """
-    # The fail-open ruling is recorded in the MCP track's spec (Open Question
-    # 1); the identity property is what the internal route's free-form user_id
-    # query param does not have — the parameter states whose permission is
-    # being asked about, it does not widen whose it may be.
+    # UserIdDep scopes this personal lookup to the authenticated caller.
     result = auth_service.check_mcp_permission_detail(owner_id, server_code)
     return envelope(
         McpPermission(

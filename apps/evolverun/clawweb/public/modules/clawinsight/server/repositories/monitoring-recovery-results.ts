@@ -21,8 +21,13 @@ function latestRecoveryEffect(entries: readonly MonitoringRecoveryResult[]): Mon
 export async function appendRecoveryResult(db: IDatabase, input: MonitoringRecoveryResult): Promise<boolean> {
   const result = parseRecoveryResult(input);
   for (let attempt = 0; attempt < 8; attempt++) {
-    const [row] = await db.query(`SELECT self_healing_results FROM ${DIAGNOSES_TABLE} WHERE event_id = ?`, [result.event_id]);
-    if (!row) throw new MonitoringError("RESULT_TARGET_NOT_FOUND", "原诊断记录不存在。");
+    // Only the original self-healing task may report an effect for this diagnosis.
+    const eventId = "JSON_EXTRACT(t.config_json, '$.request.event_id')";
+    const [row] = await db.query(`SELECT d.self_healing_results FROM ${DIAGNOSES_TABLE} d
+      JOIN ce_tasks t ON t.task_id = ? AND t.task_type = 'session_recovery'
+      WHERE d.event_id = ? AND ${db.dbType === "sqlite" ? eventId : `JSON_UNQUOTE(${eventId})`} = d.event_id`,
+      [result.task_id, result.event_id]);
+    if (!row) throw new MonitoringError("RESULT_TARGET_NOT_FOUND", "原诊断记录或对应的自愈任务不存在。");
     const previous = row.self_healing_results;
     if (previous !== null && typeof previous !== "string") throw new Error("Invalid stored recovery history");
     const history: unknown = previous === null ? [] : JSON.parse(previous);

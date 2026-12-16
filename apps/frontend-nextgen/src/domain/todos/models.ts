@@ -44,6 +44,7 @@ export interface BotTeamNode {
   approvalRequired: boolean;
   completionGate: string;
   gateFailureAction: BotTeamGateFailureAction;
+  stageInstruction: string;
 }
 
 export interface BotTeamRecord {

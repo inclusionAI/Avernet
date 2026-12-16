@@ -138,6 +138,23 @@ class BotRepository(Protocol):
         """Soft delete bot with tenant+env isolation by setting is_deleted to the record ID (per D-04)."""
         ...
 
+    def reclaim_pending_clone(
+        self, *, bot_id: int, tenant: str, env: str, modifier: str
+    ) -> bool:
+        """Restore a soft-deleted PENDING clone to the live slot.
+
+        A recoverable UPDATE failure releases its clone (``soft_delete``), then
+        a successful retry promotes that same clone at completion. Reclaiming is
+        conditional: the row must still be PENDING, and no live PENDING row may
+        already occupy the ``(tenant, env, bot_uuid, status)`` unique key.
+
+        Returns True when the row is live PENDING afterwards, including when it
+        was never released. Returns False when the clone is missing, no longer
+        PENDING, or the slot was taken by a competing generation — the caller
+        must not transfer relationships in any of those cases.
+        """
+        ...
+
     def insert_bot_record(
         self,
         *,

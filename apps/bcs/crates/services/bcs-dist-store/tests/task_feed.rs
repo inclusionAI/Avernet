@@ -541,6 +541,7 @@ async fn append_referenced(f: &Fixture, count: usize, length: usize) -> TaskCurs
                 source: CorrelationKey("source".into()),
                 artifact_id: ArtifactId(format!("artifact-{index}")),
                 class: OutputClass::Output,
+                completion: ArtifactCompletion::InProgress,
                 update: ArtifactUpdate::Upsert {
                     content: Payload::Ref(reference),
                 },

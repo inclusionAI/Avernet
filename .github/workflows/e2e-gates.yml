@@ -37,10 +37,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Validate active agent documentation
+      - name: Validate active agent documentation and ADRs
         run: |
           python3 -I scripts/check_agent_docs.py
           python3 -I scripts/test_check_agent_docs.py
+          python3 -I scripts/check_adr_docs.py
+          python3 -I scripts/test_check_adr_docs.py
 
       - name: Install uv
         uses: astral-sh/setup-uv@v5
@@ -69,6 +71,11 @@ jobs:
 
       - name: Gate 1b - Run E2E static quality linter
         run: python3 tests/e2e/cli.py lint --openapi-spec /tmp/head_backend_openapi.json --openapi-spec /tmp/head_baas_openapi.json
+
+      - name: Gate 1c - Verify documented operations match the backend spec
+        run: |
+          python3 -I scripts/test_check_openapi_docs.py
+          python3 -I scripts/check_openapi_docs.py --spec /tmp/head_backend_openapi.json
 
       - name: Gate 2 - Verify base-branch ready cases anti-tampering
         env:
@@ -127,3 +134,8 @@ jobs:
             --head-openapi /tmp/head_backend_openapi.json \
             --head-openapi /tmp/head_baas_openapi.json \
             --exempt-file docs/verify/e2e-openapi-exempt.json
+
+      - name: Validate app documentation references
+        run: |
+          python3 -I scripts/check_doc_references.py
+          python3 -I scripts/test_check_doc_references.py

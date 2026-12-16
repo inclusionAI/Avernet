@@ -28,6 +28,7 @@ def _make_service(
     publish_repo=None,
 ):
     return CronRelayService(
+        bot_repository=MagicMock(),
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
         bot_provider=bot_provider or MagicMock(),

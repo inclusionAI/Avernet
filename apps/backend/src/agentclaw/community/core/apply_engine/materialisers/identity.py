@@ -198,18 +198,20 @@ class IdentityMaterialiser(Materialiser):
         """Classify each intent against the file set; compute removals."""
         entity_type, entity_id = _coords(ctx)
         coords = (entity_type, entity_id, ctx.bot_id)
+        # The device connection needs the current user. File paths stay on the stable entity.
+        device_owner = ctx.mcp_owner_id
         declared = {intent.identity for intent in intents}
         if isinstance(self._identity, IdentityFileSnapshotPort):
             contents = await self._identity.read_bot_file_contents(
-                *coords, ctx.owner_id
+                *coords, device_owner
             )
             present = {name for name, body in contents.items() if body}
         else:
-            presence = await self._identity.list_bot_files(*coords, ctx.owner_id)
+            presence = await self._identity.list_bot_files(*coords, device_owner)
             present = {name for name, exists in presence if exists}
             contents = {
                 name: await self._identity.read_identity_file(
-                    *coords, name, ctx.owner_id
+                    *coords, name, device_owner
                 )
                 for name, exists in presence
                 if exists and name in declared

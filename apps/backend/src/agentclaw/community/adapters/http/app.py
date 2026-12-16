@@ -322,6 +322,7 @@ from agentclaw.community.core.skill_center.errors import (  # noqa: E402
     McpEndpointUnavailableError,
     McpPermissionDeniedError,
     LocalSkillNotReadyError,
+    McpOwnerRequiredError,
     SkillSetAccessDeniedError,
     SkillRuntimeNameConflictError,
     SkillSetControlPlaneConflictError,
@@ -351,13 +352,10 @@ _DOMAIN_ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     CallerCliSyncError: 500,
     CallerCallTypeInvalidError: 500,
     # ── SkillSet control plane ────────────────────────────────────────────
-    # The legacy /api/skillsets routes used to translate these themselves, in a
-    # router-level helper that returned a hand-built HTTPException. That put the
-    # status decision inside the route and replaced the raised exception with a
-    # fresh one, so the ``__cause__`` chain never reached a log. Mapping them
-    # here instead means the route raises the situation and this layer alone
-    # decides the wire, exactly as every other domain error already works.
+    # Translate domain failures here so /api/skillsets keeps the original
+    # exception chain for logging and the router stays free of status policy.
     SkillSetControlPlaneNotFoundError: 404,
+    McpOwnerRequiredError: 403,
     SkillSetAccessDeniedError: 403,
     McpEndpointUnavailableError: 422,
     McpPermissionDeniedError: 403,
@@ -484,6 +482,8 @@ async def _domain_error_handler(request: Request, exc: DomainError) -> JSONRespo
             exc_info=exc,
         )
     if _uses_envelope_contract(request):
+        if isinstance(exc, McpOwnerRequiredError):
+            return _public_mapped_error(request, exc) or _public_error_envelope(status, request)
         return _public_error_envelope(status, request)
     return JSONResponse(
         status_code=status,
@@ -986,14 +986,12 @@ from agentclaw.community.adapters.http.openapi_v1 import build_public_router  # 
 app.include_router(build_public_router())
 from agentclaw.community.adapters.http.evolution_publisher import router as evolution_publisher_router  # noqa: E402
 app.include_router(evolution_publisher_router)
+from agentclaw.community.adapters.http.evolution_external import router as evolution_external_router  # noqa: E402
+app.include_router(evolution_external_router)
 
 
-# =============================================================================
-# Phase 2 — worker runtime
-# =============================================================================
-# ``eager`` is the default and completes initialization inline, so importing
-# this module returns an app that is ready to serve, exactly as before this seam
-# existed. ``preload`` stops here: the app is constructed, owns no thread,
-# connection or secret, and is safe to fork — the consumer finalizes each worker.
+# Phase 2 — worker runtime. Eager (default) finishes initialization on import.
+# Preload leaves the app fork-safe, without threads, connections or secrets.
+# The consumer finalizes each worker after forking.
 if _boot_mode is BootMode.EAGER:
     finalize_worker_runtime()

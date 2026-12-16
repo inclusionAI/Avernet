@@ -31,6 +31,7 @@ export function emptyBotTeamNode(nodes: BotTeamNode[]): BotTeamNode {
     approvalRequired: false,
     completionGate: '',
     gateFailureAction: 'human_intervention',
+    stageInstruction: '',
   };
 }
 

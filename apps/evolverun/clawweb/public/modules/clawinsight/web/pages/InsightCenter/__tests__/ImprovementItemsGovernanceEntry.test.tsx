@@ -6,7 +6,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 const mocks = vi.hoisted(() => ({
   improvements: vi.fn(),
   improvement: vi.fn(),
-  bots: vi.fn(),
+  repairBots: vi.fn(),
   repairCreate: vi.fn(),
   markHandled: vi.fn(),
 }))
@@ -16,13 +16,6 @@ vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', () => ({
 }))
 
 vi.mock('../../../api/insight', () => ({ insightApi: mocks }))
-vi.mock('@avernet/clawweb-shared/web/api/client', () => ({
-  api: {
-    tclog: { bots: mocks.bots },
-    repair: { create: mocks.repairCreate },
-  },
-}))
-
 import ImprovementItems from '../ImprovementItems'
 
 const improvement = {
@@ -52,13 +45,13 @@ describe('Insight improvement governance entry', () => {
       statusCounts: { active: 1, inProgress: 0, resolved: 0, archived: 0 },
     })
     mocks.improvement.mockResolvedValue({ ...improvement, evidence: [], evolveLinks: [] })
-    mocks.bots.mockResolvedValue({
+    mocks.repairBots.mockResolvedValue({
       bots: [
         { botId: 'service-bot', displayBotId: 'service-bot', botName: '线上服务 Bot', status: 'active', source: 'test', activeEngine: 'openclaw', botType: 'service', deviceProvider: 'baas' },
         { botId: 'test-bot', displayBotId: 'test-bot', botName: '自动修复测试 Bot', status: 'active', source: 'test', activeEngine: 'openclaw', botType: 'personal', deviceProvider: 'baas' },
       ],
     })
-    mocks.repairCreate.mockResolvedValue({ taskId: 'REPAIR-AUTO-1', status: 'pending' })
+    mocks.repairCreate.mockResolvedValue({ taskId: 'RR-AUTO-1', status: 'pending' })
 
     const user = userEvent.setup()
     render(
@@ -97,15 +90,42 @@ describe('Insight improvement governance entry', () => {
     // even when the source bot could not be auto-selected.
     await user.selectOptions(botSelect, 'test-bot')
     await user.click(screen.getByRole('radio', { name: /持续授权同类问题/ }))
+    expect(screen.getByRole('button', { name: /持续授权并创建自动修复任务/ })).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: /确认跨 Bot 修复/ }))
     await user.click(screen.getByRole('button', { name: /持续授权并创建自动修复任务/ }))
 
-    expect(mocks.repairCreate).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.repairCreate).toHaveBeenCalledWith(35, expect.objectContaining({
       botId: 'test-bot',
-      insightImprovementId: 35,
       crossBotConfirmed: true,
       persistAutoRepairGrant: true,
-    }))
-    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/evolve/repair-runs/REPAIR-AUTO-1'))
+    }), expect.any(String))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/evolve/repair-runs/RR-AUTO-1'))
+  })
+
+  it('keeps administrator consent on the original Bot and disambiguates environments', async () => {
+    mocks.improvements.mockResolvedValue({ items: [improvement], nextCursor: null, statusCounts: { active: 1, inProgress: 0, resolved: 0, archived: 0 } })
+    mocks.improvement.mockResolvedValue({ ...improvement, evidence: [], evolveLinks: [] })
+    mocks.repairBots.mockResolvedValue({ bots: [
+      { botId: 'bot-source', botName: '源 Bot', env: 'prod' },
+      { botId: 'bot-source', botName: '源 Bot', env: 'pre' },
+      { botId: 'other', botName: '无关 Bot', env: 'prod' },
+    ] })
+    mocks.repairCreate.mockResolvedValue({ taskId: 'RR-1' })
+    render(<MemoryRouter initialEntries={['/insight?tab=todo&improvementId=35&adminConsent=consent-fixture']}>
+      <ImprovementItems selectedImprovementId={35} botOptions={[]} onBotChange={() => {}}
+        onSelectImprovement={() => {}} onGoFailures={() => {}} />
+    </MemoryRouter>)
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: '自动修复' }))
+    const select = await screen.findByRole('combobox', { name: '测试 Bot' })
+    expect(select).toHaveValue('')
+    expect(select).not.toHaveTextContent('无关 Bot')
+    await user.selectOptions(select, screen.getByRole('option', { name: /源 Bot.*pre/ }))
+    await user.click(screen.getByRole('radio', { name: /持续授权同类问题/ }))
+    await user.click(screen.getByRole('button', { name: /持续授权并创建自动修复任务/ }))
+    expect(mocks.repairCreate).toHaveBeenCalledWith(35, expect.objectContaining({
+      botId: 'bot-source', botEnv: 'pre', adminConsentToken: 'consent-fixture', crossBotConfirmed: false,
+    }), expect.any(String))
   })
 
   it('lets the owner skip Evolve after manually fixing an automatic improvement', async () => {
@@ -163,6 +183,32 @@ describe('Insight improvement governance entry', () => {
     expect(screen.queryByText('为什么找你')).not.toBeInTheDocument()
     expect(screen.queryByText('该问题需要当前处理人完成权限、配置或业务逻辑操作。')).not.toBeInTheDocument()
     expect(screen.getByText('更新 tools.md')).toBeInTheDocument()
+  })
+
+  it('shows an unresolved handoff and starts a new repair without marking the item handled', async () => {
+    const active = {
+      ...improvement, latestEvolveTaskId: 'RR-OLD', latestEvolveTaskType: 'runtime_repair',
+      latestEvolveTaskStatus: 'completed',
+      latestRepairResult: { version: 4, outcome: 'owner_handoff', summary: '请补充材料' },
+    }
+    mocks.improvements.mockResolvedValue({ items: [active], nextCursor: null, statusCounts: { active: 1, inProgress: 0, resolved: 0, archived: 0 } })
+    mocks.improvement.mockResolvedValue({ ...active, evidence: [], evolveLinks: [] })
+    mocks.repairBots.mockResolvedValue({ bots: [{ botId: 'bot-source', botType: 'personal' }] })
+    mocks.repairCreate.mockClear().mockResolvedValue({ taskId: 'RR-NEW' })
+    mocks.markHandled.mockClear()
+    const user = userEvent.setup()
+    render(<MemoryRouter><ImprovementItems selectedImprovementId={35} botOptions={[]}
+      onBotChange={() => {}} onSelectImprovement={() => {}} onGoFailures={() => {}} /><LocationProbe /></MemoryRouter>)
+
+    expect(await screen.findByText(/上次修复未解决.*请补充材料/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看修复进度' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '重新发起修复' }))
+    const submit = await screen.findByRole('button', { name: '仅授权本次并创建自动修复任务' })
+    await waitFor(() => expect(submit).toBeEnabled())
+    await user.click(submit)
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/evolve/repair-runs/RR-NEW'))
+    expect(mocks.repairCreate).toHaveBeenCalledWith(35, expect.objectContaining({ botId: 'bot-source' }), expect.any(String))
+    expect(mocks.markHandled).not.toHaveBeenCalled()
   })
 
   it('shows an automatically continued item as repair in progress', async () => {

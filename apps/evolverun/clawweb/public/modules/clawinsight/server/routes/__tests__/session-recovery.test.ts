@@ -153,3 +153,32 @@ it("bounds rejected bootstrap reads across execution IDs while established clien
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
+
+
+it("keeps recovery routes isolated and passes assessment hints only on bootstrap", async () => {
+  const task = { taskId: "SR-task" };
+  const agent = { verify: vi.fn().mockResolvedValue(task), bootstrap: vi.fn().mockResolvedValue({ task }),
+    report: vi.fn().mockResolvedValue({ ok: true }) };
+  const app = express().use(createSessionRecoveryRouter({ service: {} as never, agent: agent as never }));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const origin = "http://127.0.0.1:" + (server.address() as { port: number }).port;
+    const path = "/SR-task/executions/exec-test";
+    const base = origin + "/internal/monitoring/session-recoveries" + path;
+    const { ticket } = issueAgentExecutionTicket();
+    const headers = { authorization: "Bearer " + ticket, "Content-Type": "application/json" };
+    expect((await fetch(origin + "/internal/monitoring/repairs" + path + "/bootstrap", { headers })).status).toBe(404);
+    expect((await fetch(origin + "/monitoring/session-recoveries/SR-task/reconcile-write", { method: "POST" })).status).toBe(404);
+    expect(agent.verify).not.toHaveBeenCalled();
+    expect((await fetch(base + "/bootstrap?assessment_hint=1", { headers })).status).toBe(200);
+    expect(agent.verify).toHaveBeenCalledWith("SR-task", "exec-test", ticket, true, true);
+    expect(agent.bootstrap).toHaveBeenCalledWith(task, true);
+    expect((await fetch(base + "/report", { method: "POST", headers, body: "{}" })).status).toBe(200);
+    expect(agent.verify).toHaveBeenLastCalledWith("SR-task", "exec-test", ticket, false, false);
+    expect(agent.report).toHaveBeenCalledWith(task, {});
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});

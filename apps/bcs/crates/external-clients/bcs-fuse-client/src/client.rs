@@ -32,6 +32,9 @@ impl std::fmt::Debug for FuseClient {
 impl FuseClient {
     /// Create a new FuseClient from config.
     pub fn new(config: &BcsFuseConfig) -> Result<Self, FuseClientError> {
+        config
+            .validate()
+            .map_err(FuseClientError::InvalidConfig)?;
         let mut headers = HeaderMap::new();
         if let Some(token) = config.auth_token() {
             let mut value = HeaderValue::from_str(&format!("Bearer {token}"))

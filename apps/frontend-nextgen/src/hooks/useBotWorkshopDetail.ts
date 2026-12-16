@@ -43,7 +43,8 @@ export function useBotWorkshopDetail(
       const perfOp = perf.actionStart('save_bot_config', { dims: { bot_id: id } });
       try {
         const updated = await botWorkshopService.update(id, values);
-        setBot(updated);
+        // 基础信息写回不含空间/锁/权限投影，保留已加载的协作上下文。
+        setBot((current) => current ? { ...current, name: updated.name, description: updated.description } : updated);
         toast.success('Bot 基础信息已保存');
         if (perfOp) {
           void (async () => {

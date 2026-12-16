@@ -42,6 +42,20 @@ stage-gate approvals:
   and a scheduled sweep advances timed-out device attempts
   (`PublishRetrySweepTask`, ADR-0014); `RESTART` can target
   `all` or only `unhealthy` devices (`RestartScope`).
+- **Recovery invariants** (a retried `UPDATE` is the hard case):
+  - *Recoverable evidence*: a `PENDING` batch is outstanding work, not a
+    failure, so `_stage_failures_recovered` accepts it — but at least one
+    batch must be `COMPLETED`, and a cleanup record in a `COMPLETED` batch
+    blocks recovery because that device never re-ran.
+  - *Clone reclaim*: failure cleanup releases the `PENDING` clone to free the
+    unique key. A recovered publish reclaims it (`reclaim_pending_clone`)
+    before advancing; when a competing generation owns the slot, recovery
+    stops instead of transferring relationships onto a tombstone.
+  - *Success ordering*: an `UPDATE` with a clone writes `SUCCESS` only after
+    `complete_update_transfer` returns, so a failed transfer cannot leave a
+    `SUCCESS` publish whose source is still the live generation.
+  - *No empty-stage advance*: a stage under evaluation with zero batches is
+    not complete; `all()` over an empty set must never advance the pipeline.
 - The admin/audit surface (`_admin_service.py`) exposes submit/approve/
   reject/revoke so gates are enforceable through the API.
 - **Terminal-eligible devices**: `DESTROY` and `STOP` target every

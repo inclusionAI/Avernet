@@ -23,7 +23,7 @@ export type SessionRecoveryTask = {
   completionReason?: 'user_continued' | 'target_unavailable' | 'owner_handoff' | 'mcp_permission_required' | 'no_recovery_needed' | 'owner_timeout' | 'insufficient_evidence';
   phase: 'assess' | 'observe' | 'plan' | 'apply' | 'verify';
   ownerRequest?: SessionRecoveryOwnerRequest;
-  request: { ticket?: { ticketId: string; description: string; expected?: string }; diagnosis: string; error_location?: string; target: { bot_id: string; entity_id: string; env: 'pre' | 'prod'; engine: 'OC' | 'CC' | 'TE' }; session_key: string; session_id?: string; event_id: string; delivery_key: string; tc_fault_label: string | null };
+  request: { diagnosis: string; error_location?: string; target: { bot_id: string; entity_id: string; env: 'pre' | 'prod'; engine: 'OC' | 'CC' | 'TE' }; session_key: string; session_id?: string; event_id: string; delivery_key: string; tc_fault_label: string | null };
   plan: null | {
     digest: string; approvedAt: number | null;
     summary: string; basis: string; scope: string; verification: string;

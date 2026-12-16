@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { containsSecret } from "@avernet/clawweb-shared/server/services/redaction";
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
 import type { RecoveryStoredTask, RecoveryNoRecoveryReason, RecoverySelfRecoveryTiming } from "./task-contracts.js";
-import { originalRecoverySessionId } from "./session-identity.js";
+import { originalRecoverySessionId } from "../common/session-identity.js";
 import { noRecoveryClassification, validateNoRecoveryClassification } from "./validation.js";
 import { SessionRecoveryError } from "./errors.js";
 

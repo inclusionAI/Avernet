@@ -43,6 +43,7 @@ from ._publish_clone_support import (
     _assert_live_pending,
     _assert_tombstoned_clone,
     _backdate_publish_gmt_modified,
+    _batch_repo,
     _insert_publish_row,
     _live_pending_rows_for_uuid,
     _ps,
@@ -998,3 +999,168 @@ class TestCrossGenerationCoverage:
         _assert_live_pending(bot_repository, tenant_name, claimed_clone_id)
         inflight = _publish_repo().get_by_id(inflight_publish_id, tenant_name, TEST_ENV)
         assert inflight.status == PublishStatus.PENDING.value
+
+
+@pytest.mark.integration
+class TestRecoveredUpdateReclaimsClone:
+    """A recovered UPDATE must promote the clone it released, not a tombstone."""
+
+    async def test_reconcile_reclaims_released_clone_before_advancing(
+        self,
+        bot_repository,
+        device_repository,
+        rel_repository,
+        created_bot_ids,
+        created_device_ids,
+        created_rel_ids,
+        created_publish_ids,
+        created_tenant_ids,
+        created_template_ids,
+    ):
+        """Failure releases the clone; recovery must put it back on the slot.
+
+        Without the reclaim, completion transfers every relationship onto the
+        tombstoned clone and retires the source, so the publish reads SUCCESS
+        while a lookup by ``bot_uuid`` returns no live instance.
+        """
+        tenant_name, source_id, _ = _seed_active_update_source(
+            bot_repository,
+            device_repository,
+            rel_repository,
+            created_bot_ids,
+            created_device_ids,
+            created_rel_ids,
+            created_tenant_ids,
+            created_template_ids,
+        )
+
+        publish = await _ps().create_publish(
+            tenant=tenant_name,
+            bot_id=source_id,
+            publish_type=PublishType.UPDATE,
+            operator="test_user",
+            request_id=uuid4().hex,
+        )
+        created_publish_ids.append(publish.id)
+        clone_id = _target_bot_id(publish)
+        created_bot_ids.append(clone_id)
+        bot_uuid = bot_repository.get_by_id(source_id, tenant_name, TEST_ENV).bot_uuid
+
+        service = _ps()
+        _assert_live_pending(bot_repository, tenant_name, clone_id)
+
+        # Failure path: the release happens before the terminal status write.
+        service._cleanup_pending_clone_on_update_failure(
+            tenant_name, publish.id, "callback"
+        )
+        _assert_tombstoned_clone(bot_repository, tenant_name, clone_id)
+        service._publish_repo.update_status(
+            publish_id=publish.id,
+            tenant=tenant_name,
+            env=TEST_ENV,
+            status=PublishStatus.FAILED.value,
+            modifier="callback",
+        )
+
+        # Recovery: every batch completes, the retried device is SUCCESS.
+        for batch in _batch_repo().list_by_publish_id(
+            publish.id, tenant_name, TEST_ENV
+        ):
+            _batch_repo().update_status(
+                batch_id=batch.id,
+                tenant=tenant_name,
+                env=TEST_ENV,
+                status="COMPLETED",
+                modifier="callback",
+            )
+        record_repo = get_container().repository.publish_record_repository()
+        for record in record_repo.list_by_publish_id(publish.id, tenant_name, TEST_ENV):
+            if record.result_status != "SUCCESS":
+                record_repo.update_result(
+                    record_id=record.id,
+                    tenant=tenant_name,
+                    env=TEST_ENV,
+                    result_status="SUCCESS",
+                    result_message="Device updated after retry",
+                    modifier="callback",
+                )
+
+        await service._reconcile_failed_stage(
+            tenant=tenant_name, publish_id=publish.id, operator="callback"
+        )
+
+        # The reclaimed clone is promoted and the source retired — the bot stays
+        # reachable by UUID instead of being orphaned on a tombstone.
+        promoted = bot_repository.get_by_id(clone_id, tenant_name, TEST_ENV)
+        assert promoted is not None
+        assert promoted.status == BotStatus.ACTIVE.value
+        assert promoted.is_deleted == 0
+        live = {
+            r.id
+            for r in bot_repository.list_by_bot_uuid(bot_uuid, tenant_name, TEST_ENV)
+        }
+        assert clone_id in live, "recovered bot must be discoverable by bot_uuid"
+
+        retired = bot_repository.get_by_id_including_deleted(
+            source_id, tenant_name, TEST_ENV
+        )
+        assert retired is not None
+        assert retired.is_deleted == source_id
+
+    async def test_unreclaimable_clone_blocks_reconcile(
+        self,
+        bot_repository,
+        device_repository,
+        rel_repository,
+        created_bot_ids,
+        created_device_ids,
+        created_rel_ids,
+        created_publish_ids,
+        created_tenant_ids,
+        created_template_ids,
+    ):
+        """A competing live PENDING generation must stop recovery, not be overwritten."""
+        tenant_name, source_id, _ = _seed_active_update_source(
+            bot_repository,
+            device_repository,
+            rel_repository,
+            created_bot_ids,
+            created_device_ids,
+            created_rel_ids,
+            created_tenant_ids,
+            created_template_ids,
+        )
+
+        publish = await _ps().create_publish(
+            tenant=tenant_name,
+            bot_id=source_id,
+            publish_type=PublishType.UPDATE,
+            operator="test_user",
+            request_id=uuid4().hex,
+        )
+        created_publish_ids.append(publish.id)
+        clone_id = _target_bot_id(publish)
+        created_bot_ids.append(clone_id)
+
+        service = _ps()
+        service._cleanup_pending_clone_on_update_failure(
+            tenant_name, publish.id, "callback"
+        )
+        _assert_tombstoned_clone(bot_repository, tenant_name, clone_id)
+
+        # A competing generation claims the live PENDING slot.
+        competitor_id = bot_repository.insert_bot_record(
+            source_bot_id=source_id,
+            tenant=tenant_name,
+            env=TEST_ENV,
+            status=BotStatus.PENDING.value,
+            modifier="test_user",
+        )
+        created_bot_ids.append(competitor_id)
+
+        reclaimed = bot_repository.reclaim_pending_clone(
+            bot_id=clone_id, tenant=tenant_name, env=TEST_ENV, modifier="callback"
+        )
+        assert reclaimed is False
+        _assert_tombstoned_clone(bot_repository, tenant_name, clone_id)
+        _assert_live_pending(bot_repository, tenant_name, competitor_id)

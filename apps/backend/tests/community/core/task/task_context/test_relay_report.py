@@ -917,3 +917,128 @@ def test_no_trace_bbs_plan_has_no_preselected_executor() -> None:
     assert result.bbs_publish_pending is True
     assert result.target_node_id is not None
     assert service.query_task_dashboard("task-1").tasks[1].run_info.assignee is None
+
+
+def _waiting_input_failure(event_id: str = "plan-waiting") -> TaskReportCommand:
+    return TaskReportCommand(
+        task_id="task-1",
+        node_id="task-1",
+        event_id=event_id,
+        relay_token="attempt-1",
+        event_type=TaskReportEventType.PLAN_RESULT,
+        event=None,
+        failure_reason="waiting_for_user_input: confirm publish scope",
+    )
+
+
+def test_user_reply_reopens_waiting_input_node_and_closes_it_again() -> None:
+    service = _graph_service()
+    service.apply_relay_report(_execution())
+    assert service.apply_relay_report(_waiting_input_failure()).task_hung
+
+    resumed = replace(_execution(), event_id="execution-after-reply")
+    assert service.apply_relay_report(resumed).status == TaskReportStatus.APPLIED
+    node = service.query_task_dashboard("task-1").tasks[0]
+    graph = service.query_task_dashboard("task-1")
+    assert node.status == Status.RUNNING
+    assert graph.status == Status.RUNNING
+    assert node.run_info.extend_props["harness_retries"] == 1
+    assert node.run_info.extend_props["user_resume_count"] == 1
+    assert service.get_node_context("task-1", "task-1").accepted_plan_report is None
+
+    complete = TaskReportCommand(
+        task_id="task-1",
+        node_id="task-1",
+        event_id="plan-after-reply",
+        relay_token="attempt-1",
+        event_type=TaskReportEventType.PLAN_RESULT,
+        event=None,
+        task_acceptance_result=AcceptanceResult(AcceptanceVerdict.DONE),
+    )
+    result = service.apply_relay_report(complete)
+    assert result.task_completed
+    node = service.query_task_dashboard("task-1").tasks[0]
+    assert node.status == Status.SUCCESS
+    assert service.query_task_dashboard("task-1").status == Status.DONE
+
+    # The archived waiting report still replays its original receipt.
+    assert service.apply_relay_report(_waiting_input_failure()).task_hung
+
+
+def test_plan_result_after_waiting_input_does_not_reopen_the_node() -> None:
+    service = _graph_service()
+    service.apply_relay_report(_execution())
+    service.apply_relay_report(_waiting_input_failure())
+
+    with pytest.raises(TaskStateError, match="conflicts with an accepted event"):
+        service.apply_relay_report(
+            TaskReportCommand(
+                task_id="task-1",
+                node_id="task-1",
+                event_id="plan-without-execution",
+                relay_token="attempt-1",
+                event_type=TaskReportEventType.PLAN_RESULT,
+                event=None,
+                task_acceptance_result=AcceptanceResult(AcceptanceVerdict.DONE),
+            )
+        )
+
+    node = service.query_task_dashboard("task-1").tasks[0]
+    assert node.status == Status.HUNG
+    assert node.run_info.extend_props.get("harness_retries", 0) == 0
+
+
+def test_other_hung_reason_is_not_reopened_as_a_new_attempt() -> None:
+    service = _graph_service()
+    service.apply_relay_report(_execution())
+    service.apply_relay_report(_waiting_input_failure())
+    service.apply_relay_report(replace(_execution(), event_id="execution-after-reply"))
+    service.apply_relay_report(
+        TaskReportCommand(
+            task_id="task-1",
+            node_id="task-1",
+            event_id="plan-failed",
+            relay_token="attempt-1",
+            event_type=TaskReportEventType.PLAN_RESULT,
+            event=None,
+            failure_reason="planning_unavailable",
+        )
+    )
+
+    node = service.query_task_dashboard("task-1").tasks[0]
+    assert node.status == Status.HUNG
+
+    replan = TaskReportCommand(
+        task_id="task-1",
+        node_id="task-1",
+        event_id="plan-replaced",
+        relay_token="attempt-1",
+        event_type=TaskReportEventType.PLAN_RESULT,
+        event=None,
+        task_acceptance_result=AcceptanceResult(AcceptanceVerdict.DONE),
+    )
+    with pytest.raises(TaskStateError, match="conflicts with an accepted event"):
+        service.apply_relay_report(replan)
+    assert node.run_info.extend_props["harness_retries"] == 1
+
+
+def test_invalid_execution_report_does_not_reopen_waiting_input_node() -> None:
+    service = _graph_service()
+    service.apply_relay_report(_execution())
+    service.apply_relay_report(_waiting_input_failure())
+
+    with pytest.raises(TaskStateError, match="accepted execution requires"):
+        service.apply_relay_report(
+            replace(
+                _execution(),
+                event_id="invalid-after-reply",
+                event=TaskNodePatch(
+                    task_id="task-1", node_id="task-1", execution_decision="ACCEPTED"
+                ),
+            )
+        )
+
+    node = service.query_task_dashboard("task-1").tasks[0]
+    assert node.status == Status.HUNG
+    assert node.run_info.extend_props.get("harness_retries", 0) == 0
+    assert node.run_info.failure_reason.startswith("waiting_for_user_input")

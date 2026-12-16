@@ -150,6 +150,10 @@ pub struct BcsConfig {
     #[serde(default)]
     pub a2a_input:super::a2a_input::A2aInputConfig,
 
+    /// Optional profile Card generation; endpoints are supplied by the deployment.
+    #[serde(default)]
+    pub agent_card_template: Option<super::AgentCardTemplateConfig>,
+
     /// BCS's own A2A interfaces added to business AgentCards; environment files only.
     #[serde(default)]
     pub a2a_card_bcs_interfaces: super::a2a_card_bcs_interfaces::A2aCardBcsInterfacesConfig,
@@ -504,6 +508,7 @@ impl Default for BcsConfig {
             a2a_allow_anonymous:false,
             a2a_input:super::a2a_input::A2aInputConfig::default(),
             a2a_card_bcs_interfaces: Default::default(),
+            agent_card_template: None,
             collaboration: CollaborationConfig::default(),
             openapi_v1: OpenApiV1Config::default(),
             max_groups_as_driver: default_max_groups_as_driver(),

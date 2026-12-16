@@ -37,7 +37,7 @@ class EvolutionCatalogServiceProtocol(Protocol):
     def register(
         self,
         tenant: str,
-        namespace: str,
+        namespace: str | tuple[str, ...],
         image_prefix: str,
         kind: ReleaseKind,
         payload: dict[str, Any],

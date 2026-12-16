@@ -23,6 +23,8 @@ use bcs_service_api::types::bot_profile::{AvatarChange, ProfileWrite};
 use bcs_user_directory_api::UserDirectoryPlugin;
 
 #[derive(Clone)]
+enum ProviderBotRegistration { Plain, Generated }
+
 pub struct ProviderManagement {
     provider_core: Arc<dyn ProviderCoreService>,
     provider_bot_core: Arc<dyn ProviderBotCoreService>,
@@ -415,12 +417,10 @@ impl ProviderManagementService for ProviderManagement {
             .get_provider_bot_binding_by_ref(&command.provider_id, &identity.provider_bot_ref)
             .await?
             .is_some_and(|binding| !binding.disabled);
-        let (binding, bot_runtime_token) = self
-            .provider_bot_core
-            .register_provider_bot_with_initial_managers(
-                &command.provider_id,
-                &command.provider_admin_token,
-                RegisterProviderBotParams {
+        let register = if command.a2a_supported {
+            ProviderBotRegistration::Generated
+        } else { ProviderBotRegistration::Plain };
+        let params = RegisterProviderBotParams {
                     webhook_url: command.webhook_url,
                     bot_name: command.name,
                     summary: command.summary,
@@ -432,10 +432,13 @@ impl ProviderManagementService for ProviderManagement {
                     bot_uuid: command.bot_uuid,
                     connection_mode: command.connection_mode,
                     initial_caller: None,
-                },
-                initial_managers.clone(),
-            )
-            .await?;
+                };
+        let (binding, bot_runtime_token) = match register {
+            ProviderBotRegistration::Generated => self.provider_bot_core.register_provider_bot_with_generated_card(
+                &command.provider_id, &command.provider_admin_token, params, initial_managers.clone()).await?,
+            ProviderBotRegistration::Plain => self.provider_bot_core.register_provider_bot_with_initial_managers(
+                &command.provider_id, &command.provider_admin_token, params, initial_managers.clone()).await?,
+        };
         // A binding is not an authority-completion marker (Plugin Bots have no
         // Gateway binding). Only version 0 can accept the creation snapshot;
         // retries of initialized Bots preserve transfers and manager revocations.

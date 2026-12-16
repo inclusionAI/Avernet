@@ -154,7 +154,18 @@ describe('mapBotTeamNodeDto gate failure action contract', () => {
   };
 
   it('缺失字段时兼容旧数据并默认通知人工', () => {
-    expect(mapBotTeamNodeDto(node).gateFailureAction).toBe('human_intervention');
+    const mapped = mapBotTeamNodeDto(node);
+    expect(mapped.gateFailureAction).toBe('human_intervention');
+    expect(mapped.stageInstruction).toBe('');
+  });
+
+  it('保留节点附加指令', () => {
+    expect(
+      mapBotTeamNodeDto({
+        ...node,
+        stage_instruction: '执行本节点前先阅读需求文档。',
+      }).stageInstruction,
+    ).toBe('执行本节点前先阅读需求文档。');
   });
 
   it('保留自动调整配置并拒绝未知 action', () => {

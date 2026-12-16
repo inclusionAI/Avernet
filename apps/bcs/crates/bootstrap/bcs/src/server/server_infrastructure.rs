@@ -157,7 +157,7 @@ impl BcsServer {
         let organization_repo = db_organization_repo(db_plugin.clone(), &db_kind);
         let (provider_core, provider_bot_core, provider_management) =
             build_provider_services_with_webhook_url_guard_and_organization(
-                config.a2a_allow_anonymous,
+                &config,
                 &provider_repos,
                 bot_registry.clone(),
                 relation_svc.clone(),
@@ -167,15 +167,22 @@ impl BcsServer {
                 channel_binding_cleanup.clone(),
                 build_bot_catalog_cleanup(&config, card_changes.as_ref()),
                 Some(organization_repo.clone()),
-            );
-        let (a2a_bot_management, a2a_card_queries, a2a_cards) = super::a2a_wiring::build_card_management(
+                card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
+            )?;
+        let (a2a_bot_management, a2a_card_queries, _a2a_cards) = super::a2a_wiring::build_card_management(
             db_plugin.clone(), db_flavor, provider_repos.bot_providers.clone(),
             provider_core.clone(), bot_registry.clone(), bot_repo.clone(), config.catalog_label_policy.clone(), outbound_url_guard.clone(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
             &config.a2a_card_bcs_interfaces,
+            config.agent_card_template_for(crate::config_loader::Environment::resolve()).map_err(crate::BcsError::InvalidConfig)?,
         )?;
+        // Catalog delivery reads only committed Card/labels, not management APIs.
+        let catalog_cards: Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort> =
+            Arc::new(bcs_bot_store::a2a::DbA2aBotStore::new(
+                db_plugin.clone(), crate::env::resolve_env(), db_flavor,
+            ));
         register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
-            control_plane_repo.clone(), Some(a2a_cards), sessions.clone(), &config);
+            control_plane_repo.clone(), Some(catalog_cards), sessions.clone(), &config);
         let (organization_core, organization_management) = build_organization_services(
             organization_repo,
             &provider_repos,
@@ -596,7 +603,7 @@ impl BcsServer {
             connect_service.clone(),
             bot_authority.hook.clone(),
             session_authorization_core.clone(),
-        );
+        )?;
         let message_flow_builder = message_flow_builder.with_system_message(use_cases.system_message.clone()).with_direct_chat(a2a_chat_impl);
         let channel_slot = message_flow_builder.channel_slot();
         let (wired_message_flow, lease_store) = super::infrastructure_helpers::wire_caller_flow(

@@ -25,6 +25,28 @@ class CollaborationTemplatePatch:
 
 
 @dataclass(frozen=True)
+class CollaborationTemplateCreate:
+    """A trusted, complete product-custom template draft request."""
+
+    template_key: str
+    template_version: str
+    owner_product_key: str
+    name: str
+    description: str
+    dsl: str
+    parameter_schema: dict
+    required_capabilities: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CollaborationTemplateCreateResult:
+    template_record_id: int
+    revision: int
+    definition_digest: str
+    created: bool
+
+
+@dataclass(frozen=True)
 class CollaborationTemplateUpdateResult:
     template_record_id: int
     revision: int
@@ -41,6 +63,16 @@ class CollaborationTemplateAdminProtocol(Protocol):
     """
 
     @abstractmethod
+    async def create_record(
+        self, definition: CollaborationTemplateCreate
+    ) -> CollaborationTemplateCreateResult:
+        """Create a DRAFT product-custom template and return its row identity.
+
+        An exact definition replay returns the existing row without changing its
+        lifecycle or audit fields; a same-version digest mismatch is a conflict.
+        """
+        ...
+
     async def update_record(
         self,
         template_record_id: int,
@@ -54,6 +86,25 @@ class CollaborationTemplateAdminProtocol(Protocol):
 class CollaborationTemplateAdmin(CollaborationTemplateAdminProtocol):
     def __init__(self, repository) -> None:
         self._repository = repository
+
+    async def create_record(
+        self, definition: CollaborationTemplateCreate
+    ) -> CollaborationTemplateCreateResult:
+        if type(definition) is not CollaborationTemplateCreate:
+            raise Invalid("invalid template definition")
+        identity = audit_identity(
+            ActorContext(
+                PrincipalRef("system", "collaboration-template-api"), "internal_api"
+            )
+        )
+        template_record_id, revision, value, created = await asyncio.to_thread(
+            self._repository.create_record,
+            definition,
+            identity,
+        )
+        return CollaborationTemplateCreateResult(
+            template_record_id, revision, value, created
+        )
 
     async def update_record(
         self,

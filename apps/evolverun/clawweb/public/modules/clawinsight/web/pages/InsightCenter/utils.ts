@@ -1,4 +1,31 @@
-import type { CompletionState } from '../../types/insight'
+import type { CompletionState, ImprovementView } from '../../types/insight'
+
+const unresolvedReasons: Record<string, string> = {
+  owner_handoff: '需负责人进一步处理',
+  user_continued: '用户已继续原会话，本次修复已停止',
+  code_defect: '需要修改代码',
+  need_more_info: '缺少必要信息',
+  no_action_needed: '未发现需要修复的问题',
+  unresolved: '尚未确认问题已解决',
+  failed: '任务执行失败',
+  canceled: '任务已取消',
+}
+
+// A re-dispatch can still carry verification fields from the preceding attempt.
+export function awaitingRepair(item: ImprovementView | null): boolean {
+  if (item?.latestEvolveTaskType !== 'runtime_repair' || !item.latestEvolveTaskId
+    || !['ACTIVE', 'IN_PROGRESS'].includes(item.status.toUpperCase())) return false
+  if (item.appliedEvolveTaskId === item.latestEvolveTaskId) return false
+  const outcome = item.latestRepairResult?.outcome
+  return !outcome || !Object.hasOwn(unresolvedReasons, outcome)
+}
+
+export function unresolvedRepairReason(item: ImprovementView | null): string | null {
+  if (item?.status.toUpperCase() !== 'ACTIVE' || item.latestEvolveTaskType !== 'runtime_repair') return null
+  const result = item.latestRepairResult
+  if (!result || !Object.hasOwn(unresolvedReasons, result.outcome)) return null
+  return result.summary?.trim() || unresolvedReasons[result.outcome]
+}
 
 type BotNameOption = { botId: string; botName: string; ownerUserId?: string }
 

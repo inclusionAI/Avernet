@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check active documentation links, local script paths and root file sizes."""
+"""Check active documentation links, script paths, root sizes and snapshot metrics."""
 
 import re
 import sys
@@ -37,6 +37,38 @@ HEADING_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 HEADING_HTML = re.compile(r"</?[a-zA-Z][^>]*>")
 UNDERSCORE_EMPHASIS = re.compile(r"(?<!\w)(_+)(\S(?:.*?\S)?)\1(?!\w)")
 SHELL_LANGUAGES = {"bash", "sh", "shell", "zsh"}
+ADR_FILE = re.compile(r"^(\d{4})-.*\.md$")
+ADR_REF = re.compile(r"ADR-(\d{4})")
+ADR_RANGE = re.compile(r"ADR-(\d{4})\s*(?:…|\.\.\.)\s*ADR-(\d{4})")
+ADR_NEXT = re.compile(r"next number is\s+(\d{4})")
+ADR_APPS = ("backend", "baas")
+# Exact counts and percentages in prose are stale as soon as the suite changes.
+# Thresholds ("requires 87.5% coverage", "gate >= 90%") state a rule, not a
+# snapshot, and stay allowed. Suite-scale counts (3+ digits) and qualified
+# counts are snapshots; singular "test" in "27 test scenarios" is not a count.
+SNAPSHOT_TEST_COUNT = re.compile(
+    r"\b\d[\d,]{2,}(?<!,)\+?\s+tests\b"
+    r"|\b(?:current(?:ly)?|today|now|as\s+of)\b[^\n]{0,80}"
+    r"\b\d[\d,]*(?<!,)\+?\s+tests\b",
+    re.IGNORECASE,
+)
+SNAPSHOT_COVERAGE_AFTER = re.compile(
+    r"\b(\d+(?:\.\d+)?)%\s+(?:branch\s+)?coverage\b", re.IGNORECASE
+)
+SNAPSHOT_COVERAGE_BEFORE = re.compile(
+    r"\bcoverage\b[^\n]{0,40}?\b(\d+(?:\.\d+)?)%", re.IGNORECASE
+)
+RULE_MARKER = re.compile(
+    r"\b(?:require[sd]?|threshold|gate|minimum|min|at\s+least|at\s+most|"
+    r"target|must)\b|>=|<=|≥|≤",
+    re.IGNORECASE,
+)
+SNAPSHOT_QUALIFIER = re.compile(
+    r"\b(?:current(?:ly)?|today|now|as\s+of)\b|^\s*(?:coverage|tests?|suite)\s*:",
+    re.IGNORECASE,
+)
+LABELED_COVERAGE = re.compile(r"\bcoverage\s*(?:is|:|=)", re.IGNORECASE)
+BOUNDARY_HEADING = re.compile(r"^#{2,6}\s+Context Boundary\s*$")
 
 
 def active_docs():
@@ -52,6 +84,96 @@ def active_docs():
             path = ROOT / "apps" / app / name
             if path.is_file():
                 yield path
+        for pattern in (
+            "docs/agents/*.md",
+            "docs/arch/*.md",
+            "docs/flows/README.md",
+            "docs/diagnostics/README.md",
+        ):
+            yield from sorted((ROOT / "apps" / app).glob(pattern))
+
+
+def declares_boundary(text):
+    """Return whether a real (non-fenced) Context Boundary heading exists."""
+    fence = ""
+    for line in text.splitlines():
+        marker = FENCE.match(line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            continue
+        if not fence and BOUNDARY_HEADING.match(line):
+            return True
+    return False
+
+
+def boundary_docs():
+    """Yield module READMEs that declare an agent-facing Context Boundary."""
+    for app in ("backend", "baas"):
+        root = ROOT / "apps" / app
+        if not root.is_dir():
+            continue
+        for doc in sorted(root.rglob("README.md")):
+            if ".venv" in doc.parts or "node_modules" in doc.parts:
+                continue
+            try:
+                text = doc.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if declares_boundary(text):
+                yield doc
+
+
+def threshold_states_rule(line, match):
+    """The last marker before this metric distinguishes rules from results."""
+    prefix = line[: match.end()]
+    rules = list(RULE_MARKER.finditer(prefix))
+    if not rules:
+        return False
+    return not SNAPSHOT_QUALIFIER.search(prefix, rules[-1].end())
+
+
+def is_snapshot_coverage(line):
+    """A percentage is a snapshot if precise or explicitly qualified."""
+    matches = list(SNAPSHOT_COVERAGE_AFTER.finditer(line))
+    matches += list(SNAPSHOT_COVERAGE_BEFORE.finditer(line))
+    for match in matches:
+        if threshold_states_rule(line, match):
+            continue
+        if (
+            "." in match[1]
+            or SNAPSHOT_QUALIFIER.search(line)
+            or LABELED_COVERAGE.search(line)
+        ):
+            return True
+    return False
+
+
+def snapshot_metrics(doc):
+    """Yield exact test or coverage snapshots, which drift away from CI."""
+    fence = ""
+    for number, line in enumerate(
+        doc.read_text(encoding="utf-8").splitlines(), 1
+    ):
+        marker = FENCE.match(line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            continue
+        if fence:
+            continue
+        counts = SNAPSHOT_TEST_COUNT.finditer(line)
+        if any(not threshold_states_rule(line, match) for match in counts) or (
+            is_snapshot_coverage(line)
+        ):
+            yield (
+                number,
+                "volatile snapshot metric; read test counts and coverage from CI",
+            )
 
 
 def local_link(target):
@@ -186,9 +308,60 @@ def check_doc(doc):
                     directory /= change_dir[1]
 
 
+def check_adr_index(app_dir):
+    """Validate ADR numbering facts that app instructions restate in prose."""
+    adr_dir = app_dir / "docs" / "adr"
+    if not adr_dir.is_dir():
+        return []
+    numbers = set()
+    for path in adr_dir.glob("*.md"):
+        match = ADR_FILE.match(path.name)
+        if match:
+            numbers.add(int(match.group(1)))
+    if not numbers:
+        return []
+
+    errors = []
+    top = max(numbers)
+    missing = [number for number in range(1, top + 1) if number not in numbers]
+    if missing:
+        errors.append(
+            f"{adr_dir.relative_to(ROOT)}: missing ADR number(s) "
+            + ", ".join(f"{number:04d}" for number in missing)
+        )
+
+    agents = app_dir / "AGENTS.md"
+    if not agents.is_file():
+        return errors
+    text = re.sub(r"\s+", " ", agents.read_text(encoding="utf-8"))
+    lowest = min(numbers)
+
+    claim = ADR_NEXT.search(text)
+    if claim and int(claim.group(1)) != top + 1:
+        errors.append(
+            f"{agents.relative_to(ROOT)}: ADR next number is {claim.group(1)}, "
+            f"expected {top + 1:04d}"
+        )
+    claim = ADR_RANGE.search(text)
+    if claim and (int(claim.group(1)), int(claim.group(2))) != (lowest, top):
+        errors.append(
+            f"{agents.relative_to(ROOT)}: ADR range "
+            f"{claim.group(1)}-{claim.group(2)} does not match "
+            f"{lowest:04d}-{top:04d}"
+        )
+    for reference in sorted(set(ADR_REF.findall(text))):
+        if int(reference) not in numbers:
+            errors.append(
+                f"{agents.relative_to(ROOT)}: references missing ADR-{reference}"
+            )
+    return errors
+
+
 def main():
     errors = []
     docs = list(active_docs())
+    active = set(docs)
+    boundary = [doc for doc in boundary_docs() if doc not in active]
     for doc in docs:
         name = doc.relative_to(ROOT).as_posix()
         if not doc.is_file():
@@ -200,11 +373,23 @@ def main():
                 f"{name}: {doc.stat().st_size} bytes exceeds {budget}-byte budget"
             )
         errors.extend(f"{name}:{line}: {message}" for line, message in check_doc(doc))
+        errors.extend(
+            f"{name}:{line}: {message}" for line, message in snapshot_metrics(doc)
+        )
+    for doc in boundary:
+        name = doc.relative_to(ROOT).as_posix()
+        errors.extend(
+            f"{name}:{line}: {message}" for line, message in snapshot_metrics(doc)
+        )
+    for app in ADR_APPS:
+        errors.extend(check_adr_index(ROOT / "apps" / app))
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
     print(
-        f"Checked {len(docs)} active agent docs (links and anchors, script paths, root byte budgets)."
+        f"Checked {len(docs)} active agent docs (links and anchors, script paths, "
+        f"ADR numbering, root byte budgets) and {len(boundary)} context-boundary module docs "
+        "(snapshot metrics)."
     )
     return 0
 

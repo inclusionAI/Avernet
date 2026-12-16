@@ -100,9 +100,9 @@ class SkillSetApplyService:
         for code in sorted(codes):
             if not is_manifest_mcp_install():
                 if code in explicit_codes:
-                    self._require_mcp_permission(actor_id=actor_id, server_code=code)
+                    self._require_mcp_permission(owner_id=str(bot["owner_id"]), server_code=code)
                 else:
-                    verdict = self._mcp_center.check_mcp_permission_detail(actor_id, code)
+                    verdict = self._mcp_center.check_mcp_permission_detail(str(bot["owner_id"]), code)
                     if not verdict.get("access_level"):
                         raise ValueError("MCP permission service or catalogue returned incomplete detail")
             detail = resolve_mcp_catalog_detail(self._mcp_center, code)

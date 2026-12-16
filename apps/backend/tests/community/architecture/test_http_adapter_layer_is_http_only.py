@@ -117,6 +117,10 @@ _NON_ENDPOINT_PATHS: frozenset[str] = frozenset({
     # with the current node generation, deliberately without importing FastAPI,
     # so the guard is testable without instantiating the HTTP stack.
     "task/relay_guard.py",
+    # Declarative per-route lock policy consumed by PublicAPIRoute, like the
+    # authorization_rules tables above. Only endpoint-shape classification is
+    # exempt; the concrete-service import scan still covers this exact file.
+    "openapi_v1/authorization_rules_personal_collaboration.py",
 })
 
 _NON_ENDPOINT_NAME_PATTERNS: tuple[str, ...] = (

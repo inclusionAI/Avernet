@@ -21,8 +21,13 @@ class BotRunQueueChunkRepository(Protocol):
         chunk_type: str,
         content: str | None = None,
         metadata: str | None = None,
-    ) -> None:
-        """插入一条 chunk 记录。(run_id, seq) 联合唯一，重复写 INSERT IGNORE。"""
+    ) -> bool:
+        """Insert one chunk and return whether it claimed ``seq``.
+
+        ``(run_id, seq)`` is unique.  A concurrent writer that already claimed
+        the sequence returns ``False`` after rolling back this insert; callers
+        must re-read the maximum sequence and retry.
+        """
         ...
 
     def get_chunks_after(

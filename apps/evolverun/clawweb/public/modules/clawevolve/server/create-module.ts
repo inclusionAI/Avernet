@@ -34,7 +34,7 @@ import { configureArtifactBucket, type ObjectStore } from "./services/object-sto
 import { startRunAnalysisTimeoutSweeper } from "./services/evolve/run-analysis-timeout.js";
 import { startSuggestionApplyTimeoutSweeper } from "./services/evolve/suggestion-apply-timeout.js";
 import { configureClawWebPublicBaseUrl } from "./env.js";
-import type { ClawEvolveInternalApi, ClawInsightInternalApi } from "./internal/module-api.js";
+import type { ClawInsightInternalApi } from "./internal/module-api.js";
 import type { BotSkillGateway } from "./contracts/bot-skill-gateway.js";
 import type { SpaceDirectory } from "./contracts/space-directory.js";
 import { createEvolveSpacesRouter } from "./routes/evolve-spaces.js";
@@ -63,8 +63,8 @@ export type ClawevolveModuleOptions = {
   artifactBucket?: string;
   skillPackageStorage?: SkillPackageStorageOptions;
   clawInsight?: ClawInsightInternalApi;
-  insightTaskService?: EvolveRouterDeps["insightTaskService"];
   taskSourceService?: EvolveRouterDeps["taskSourceService"];
+  resolveRepairActor?: EvolveRouterDeps["resolveRepairActor"];
   publicBaseUrl?: string;
   trustedPublicOrigins?: readonly string[];
   workflowRuntime?: InternalEvolveWorkflowRuntime;
@@ -86,7 +86,6 @@ export type ClawevolveModule = {
   internalRouter: Router;
   taskGuardRouter: Router;
   benchRouter: Router;
-  internalApi: ClawEvolveInternalApi;
   repositories: {
     evolve: EvolveRepository;
     benchDomain: BenchDomainRepository;
@@ -129,7 +128,6 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
   const dispatch = options.dispatch ?? ((input) => dispatchEvolveCommand({ ...input, ...options.resolveExecutionOptions?.(input) }, {
     artifactStore: options.artifactStore, artifactUrlStore: options.artifactUrlStore,
   }));
-  const insightTaskService = options.insightTaskService ?? null;
   const modelConfig = normalizeEvolveModelConfig(options.modelConfig);
 
   const capabilities = resolveEvolveHostCapabilities(options);
@@ -146,7 +144,7 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
     })),
     improvementRepo: improvement,
     taskSourceService,
-    insightTaskService,
+    resolveRepairActor: options.resolveRepairActor,
     benchDomainRepo: benchDomain,
     benchTemplateRepo: benchTemplate,
     benchRunRepo: benchRun,
@@ -218,12 +216,6 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
     benchRouter: createRouter()
       .use("/teamclaw", createTeamclawRouter({kind:"bench",legacy:benchRouter,spaces:options.hostTeamclawSpaces ?? options.hostSpaces,bots:options.hostTeamclawBots,tasks:evolve,domains:benchDomain,runs:benchRun}))
       .use(benchRouter),
-    internalApi: {
-      async createInsightTask(input) {
-        if (!insightTaskService) throw new Error("ClawInsight integration is unavailable");
-        return insightTaskService.create(input);
-      },
-    },
     repositories: {
       evolve,
       benchDomain,

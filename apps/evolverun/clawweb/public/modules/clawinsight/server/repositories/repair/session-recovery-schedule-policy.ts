@@ -17,7 +17,7 @@ export async function refreshRecoverySchedulePolicy(db: IDatabase, schedules: Se
   if (state.policy === policy && state.cursor === null) return;
   const cursor = state.policy === policy ? state.cursor ?? '' : '';
   const records = await db.query<{ task_id: string; version: number; control_plane_env: string }>(`SELECT task_id, version, control_plane_env FROM insight_session_recovery_schedule
-    WHERE task_id > ? ORDER BY task_id LIMIT 200`, [cursor]);
+    WHERE task_type = 'session_recovery' AND task_id > ? ORDER BY task_id LIMIT 200`, [cursor]);
   for (const item of records) { assertLease(); if (item.control_plane_env === environment) await schedules.refresh(item.task_id, Number(item.version)); }
   assertLease();
   const next = JSON.stringify({ policy, cursor: records.length < 200 ? null : records.at(-1)!.task_id });

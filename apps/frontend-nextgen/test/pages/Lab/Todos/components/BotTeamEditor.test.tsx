@@ -64,6 +64,14 @@ describe('BotTeamEditor（创建 Bot 小队）', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '添加首个节点' }));
     expect(screen.getByRole('button', { name: '创建并发布' })).toBeDisabled();
+    expect(screen.getByLabelText('附加指令')).toHaveValue('');
+
+    fireEvent.change(screen.getByLabelText('附加指令'), {
+      target: { value: '执行本节点前先确认需求中没有待澄清问题。' },
+    });
+    expect(screen.getByLabelText('附加指令')).toHaveValue(
+      '执行本节点前先确认需求中没有待澄清问题。',
+    );
     expect(screen.getByRole('checkbox', { name: '选择执行 Bot 写作助手' })).not.toBeChecked();
     expect(screen.getByRole('checkbox', { name: '选择执行 Bot 研发助手' })).not.toBeChecked();
     expect(screen.getByText('已选择 0 个 Bot；该节点会把全部候选 Bot 写入小队协议。')).toBeInTheDocument();

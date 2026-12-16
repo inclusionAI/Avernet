@@ -20,6 +20,7 @@ import os
 from dependency_injector import containers, providers
 
 from secbaas.community.api.device_manage import K8sCredentials
+from secbaas.community.plugins.a2a import StubA2aGatewayPlugin
 from secbaas.community.plugins.auth.oauth import OAuthPlugin
 from secbaas.community.plugins.auth.stub import StubAuthPlugin
 from secbaas.community.plugins.bot.teclaw import StubTeClawBotPlugin
@@ -201,6 +202,11 @@ class PluginContainer(containers.DeclarativeContainer):
         config.plugins.auth,
         oauth=providers.Singleton(OAuthPlugin),
         stub=providers.Singleton(StubAuthPlugin),
+    )
+
+    a2a_gateway_plugin = providers.Selector(
+        config.plugins.a2a,
+        stub=providers.Singleton(StubA2aGatewayPlugin),
     )
 
     arca_sandbox_plugin_factory = providers.Selector(

@@ -28,9 +28,8 @@ describe('ClawEvolve routes below the host wildcard', () => {
     ['/evolve/bench/runs', '||||'],
     ['/evolve', '||||'],
     ['/evolve/tasks', '||||'],
-    ['/evolve/new?type=repair', '||||'],
     ['/evolve/runs/EV-example', '||||'],
-    ['/evolve/repair-runs/REPAIR-example', '||||'],
+    ['/evolve/repair-runs/RR-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '||||'],
     ['/evolve/session-runs/SA-example', '||||'],
     ['/evolve/packs/PACK-example', '||||'],
   ])('preserves parameters and URL when opening %s directly', (url, params) => {

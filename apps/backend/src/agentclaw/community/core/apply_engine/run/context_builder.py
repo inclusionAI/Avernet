@@ -44,8 +44,7 @@ def build_apply_context(
     supplies ``engine_type`` / ``bot_type`` from the creation request and
     resolves capabilities from those — which is the second entry point W1
     built for this caller, not a parallel implementation. ``ApplyContext.bot``
-    is then a minimal stand-in; the two shipped materialisers do not read it,
-    and the one that runs in this phase (``script``) reads only the engine,
+    is then a minimal stand-in; the materialiser that runs in this phase (``script``) reads only the engine,
     env and tenant.
     """
     engine, kind = _engine_and_bot_type(bot, engine_type, bot_type)
@@ -61,7 +60,9 @@ def build_apply_context(
         }
     return ApplyContext(
         bot_id=bot_id,
+        # A queued task may predate an ownership transfer.
         owner_id=owner_id,
+        current_owner_id=str(record["owner_id"]) if record.get("owner_id") else None,
         actor_id=actor_id,
         entity_id=entity_id,
         env=env,

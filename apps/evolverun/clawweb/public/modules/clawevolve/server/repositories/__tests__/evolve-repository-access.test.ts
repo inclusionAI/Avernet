@@ -46,7 +46,7 @@ describe("EvolveRepository collaborative Bot access", () => {
     await new EvolveRepository(db).listTasksPage({ createdBy: "member", skillTeamSpaceIds: ["235", "235"],
       page: 2, pageSize: 10, statuses: ["waiting_acceptance"] });
     const [count, page] = db.calls;
-    expect(count.params).toEqual(["member", "235", "waiting_acceptance"]);
+    expect(count.params).toEqual(["member", "235", "member", "waiting_acceptance"]);
     expect(page.params).toEqual([...count.params, 10, 10]);
     expect(count.sql.slice(count.sql.indexOf("WHERE"))).toBe(page.sql.slice(page.sql.indexOf("WHERE"), page.sql.indexOf(" ORDER BY")));
     expect(count.sql).toContain("JSON_TYPE(JSON_EXTRACT(");
@@ -161,7 +161,7 @@ describe("task list target filter SQL", () => {
     const repo = new EvolveRepository(db);
     await repo.listTasksPage({ page: 1, pageSize: 20, statuses: ["completed", "succeeded"] });
     expect(db.calls[0].sql).toContain("status IN (?,?,?)");
-    expect(db.calls[0].sql).toContain("status <> 'settling' OR (task_type = 'session_recovery'");
+    expect(db.calls[0].sql).toContain("status <> 'settling' OR (task_type IN ('session_recovery', 'runtime_repair')");
     expect(db.calls[0].params).toEqual(["completed", "succeeded", "settling", "completed"]);
     db.calls.length = 0;
     await repo.listTasksPage({ page: 1, pageSize: 20, statuses: ["running"] });

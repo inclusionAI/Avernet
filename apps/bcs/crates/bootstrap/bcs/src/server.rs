@@ -77,7 +77,7 @@ use bcs_collaboration_template::{CollaborationTemplateServiceImpl, FileCollabora
 use bcs_db_api::DbSqlFlavor;
 use bcs_invite_code_store::{DbInviteCodeStore, MemoryInviteCodeRepo};
 use bcs_fuse_client::FuseClient;
-use bcs_fusion::{FuseClientService, FuseWorkerProfileService, LocalFusionService};
+use bcs_fusion::LocalFusionService;
 use bcs_group::{GroupConfig, GroupCore, GroupManagement, GroupManagementWithRuntimeCleanup};
 use bcs_group_store::MySqlGroupStore;
 #[cfg(any(test, feature = "test-utils"))]
@@ -135,7 +135,7 @@ use bcs_service_api::{
     ProviderBotBindingRepoPort, ProviderBotCoreService, ProviderBotEventService,
     ProviderCoreService, ProviderCredentialRepoPort, ProviderManagementService, ProviderRepoPort,
     NoopBotCatalogCleanupPort, ProviderStreamGrayList, RelationCoreService, RoutingCoreService,
-    ServiceError, ServiceResult,
+    ServiceResult,
     SessionChannelDeliveryOutcome, SessionChannelOutboundPort, SessionManagementService,
     StateMachineResultPublishCommand, StateMachineResultPublisherPort, StateMachineTerminalEvent,
     SystemMessageService, WsCloseReason, WsErrorKind,
@@ -301,7 +301,7 @@ mod tests {
             ).with_bot_provider_repo(provider_repos.bot_providers.clone()));
         let (_provider_core, _provider_bot_core, provider_management) =
             build_provider_services_with_webhook_url_guard_and_organization(
-                false,
+                &BcsConfig::default(),
                 &provider_repos,
                 bot_registry,
                 relation,
@@ -311,7 +311,8 @@ mod tests {
                 cleanup.clone(),
                 Arc::new(NoopBotCatalogCleanupPort),
                 None,
-            );
+                None,
+            ).expect("valid provider configuration");
 
         let registered = provider_management
             .register_provider(RegisterProviderCommand { a2a: None, caller_capabilities: None,
@@ -328,7 +329,7 @@ mod tests {
             .await
             .expect("register provider");
         let bot = provider_management
-            .register_provider_bot(bcs_service_api::RegisterProviderBotCommand {
+            .register_provider_bot(bcs_service_api::RegisterProviderBotCommand { a2a_supported: false,
                 webhook_url: None,
                 provider_id: registered.provider_id.clone(),
                 provider_admin_token: registered.provider_admin_token.clone(),
