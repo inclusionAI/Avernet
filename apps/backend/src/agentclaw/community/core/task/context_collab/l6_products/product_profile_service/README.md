@@ -2,6 +2,9 @@
 
 ## Optional collaboration selection (config@3)
 
+The original Product Collet route also accepts a [restricted task HandOff](TASK-HANDOFF.md).
+This is an opt-in creation policy, not a new DSL mode or a reusable Profile option.
+
 `create_product_profile(name, stages, *, collaboration=None)` and
 `create_product_collet(profile_id, content, *, collaboration=None, mode="manual", candidate_scope_binding=None, candidate_scope=None)` accept
 [CollaborationOptions](../collaboration_dsl/README.md). The value is either one
@@ -129,6 +132,7 @@ internal_dependencies:
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.task.task_runner.client
   - agentclaw.community.core.task.task_config
+  - agentclaw.community.core.task.task_center.duty_candidate_catalog
   - agentclaw.community.utils.avernet_tenant
 ```
 

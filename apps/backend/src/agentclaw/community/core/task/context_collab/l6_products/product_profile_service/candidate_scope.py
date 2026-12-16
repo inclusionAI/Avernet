@@ -11,8 +11,13 @@ from agentclaw.community.core.task.context_collab.runtime_logging import (
     runtime_event,
     runtime_failure,
 )
+from agentclaw.community.core.task.task_center.duty_candidate_catalog import (
+    is_duty_name,
+    task_duty_names,
+)
 
 INITIATOR_BOT_SPACE_CANDIDATE_HOOK = "initiator_bot_space_candidates"
+TASK_BUSINESS_CANDIDATE_HOOK = "task_business_candidates"
 
 
 class InitiatorBotSpaceCandidateScopeHook:
@@ -91,6 +96,81 @@ class InitiatorBotSpaceCandidateScopeHook:
             rejected_count=sum(rejected.values()),
         )
         return scope
+
+
+class TaskCandidateScopeHook:
+    """Restrict an admission-approved Bot reference to its live duty Space.
+
+    The reference is the authorized entrant, not the shared ingress actor.
+    New-work admission is separate so durable bindings survive rollout shutdown.
+    """
+
+    def __init__(self, bots: BotRepository, environment: str):
+        self.space = InitiatorBotSpaceCandidateScopeHook(bots)
+        self.environment = environment
+
+    def _directory(self) -> dict[str, str]:
+        names = task_duty_names(self.environment)
+        if not names:
+            raise Invalid("task duty directory is unavailable")
+        return names
+
+    def resolve(
+        self, reference: str, *, initiator_type: str, initiator_id: str
+    ) -> CandidateScope:
+        names = self._directory()
+        allowed = self.space.resolve(
+            reference, initiator_type=initiator_type, initiator_id=initiator_id
+        )
+        if allowed.kind != "allowlist":
+            raise Invalid("task requires an authorized Space")
+        ids = (names.keys() | {reference}).intersection(allowed.bot_ids)
+        if not ids:
+            raise Invalid("empty task candidate scope")
+        return CandidateScope("allowlist", tuple(sorted(ids)))
+
+    def resolve_target(
+        self, reference: str, selector: dict[str, str], scope: CandidateScope
+    ) -> str:
+        if (
+            scope.kind != "allowlist"
+            or type(selector) is not dict
+            or len(selector) != 1
+        ):
+            raise Invalid("invalid task target")
+        key, value = next(iter(selector.items()))
+        if (
+            key not in ("bot_id", "bot_name")
+            or type(value) is not str
+            or not value.strip()
+        ):
+            raise Invalid("invalid task target")
+        names = self._directory()
+        bot_id, entity_id = _split_bot_uuid(reference)
+        if key == "bot_id":
+            if value in scope.bot_ids and (value == reference or value in names):
+                return value
+            raise Invalid("task target unavailable or ambiguous")
+        if reference in scope.bot_ids and reference not in names:
+            entrant = self.space.bots.get_by_id_and_entity(bot_id, entity_id)
+            if (
+                not entrant
+                or entrant.get("status") != "ACTIVE"
+                or not _space_id(entrant)
+            ):
+                raise Invalid("task initiator is unavailable")
+            if entrant.get("bot_name") == value:
+                if is_duty_name(value):
+                    raise Invalid("task target unavailable or ambiguous")
+                return reference
+        matches = [
+            uuid
+            for uuid, name in names.items()
+            if uuid in scope.bot_ids and name == value
+        ]
+        if len(matches) != 1:
+            raise Invalid("task target unavailable or ambiguous")
+        return matches[0]
 
 
 def _split_bot_uuid(reference: str) -> tuple[str, str]:
