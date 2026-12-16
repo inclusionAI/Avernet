@@ -8,13 +8,13 @@ same value without importing the engine provisioning registry.
 
 from __future__ import annotations
 
-#: Engines whose runtime supports A2S. Everything else, including a missing
+#: Engines whose runtime supports A2A. Everything else, including a missing
 #: engine, is reported as unsupported.
-A2S_SUPPORTED_ENGINE_TYPES: frozenset[str] = frozenset({"openclaw"})
+A2A_SUPPORTED_ENGINE_TYPES: frozenset[str] = frozenset({"openclaw"})
 
 
-def resolve_bcn_a2s_supported(active_engine: str | None) -> bool:
-    """Return the ``a2s_supported`` value BCN receives for ``active_engine``."""
+def resolve_bcn_a2a_supported(active_engine: str | None) -> bool:
+    """Return the ``a2a_supported`` value BCN receives for ``active_engine``."""
     if not isinstance(active_engine, str):
         return False
-    return active_engine.strip().lower() in A2S_SUPPORTED_ENGINE_TYPES
+    return active_engine.strip().lower() in A2A_SUPPORTED_ENGINE_TYPES

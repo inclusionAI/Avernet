@@ -83,7 +83,7 @@ def test_read_facts_projects_saved_profile_and_owner(db: DatabasePlugin) -> None
             summary="Summary",
             avatar_url="https://example.com/a.png",
             # Seeded rows keep the column default engine, openclaw.
-            a2s_supported=True,
+            a2a_supported=True,
         ),
         owner_user_id="B",
     )
@@ -93,7 +93,7 @@ def test_read_facts_projects_saved_profile_and_owner(db: DatabasePlugin) -> None
     "engine, supported",
     [("openclaw", True), ("claude_code", False), ("aicoding", False), ("teclaw", False)],
 )
-def test_read_facts_projects_a2s_support_from_saved_engine(
+def test_read_facts_projects_a2a_support_from_saved_engine(
     db: DatabasePlugin, engine: str, supported: bool
 ) -> None:
     key = seed_sync_facts(
@@ -101,7 +101,7 @@ def test_read_facts_projects_a2s_support_from_saved_engine(
     )
     _update_bot(db, 17, active_engine=engine)
 
-    assert _reader(db).read_facts(key).profile.a2s_supported is supported
+    assert _reader(db).read_facts(key).profile.a2a_supported is supported
 
 
 def test_facts_re_read_after_avatar_and_owner_update(db: DatabasePlugin) -> None:

@@ -188,7 +188,7 @@ async def test_profile_send_is_single_bounded_onboard_with_stable_reference():
         "name": "N",
         "summary": "D",
         "avatar_url": "",
-        "a2s_supported": False,
+        "a2a_supported": False,
         "timeout_seconds": 3,
     }
     _assert_single_send_only(bcn, "onboard_bot")
@@ -196,15 +196,15 @@ async def test_profile_send_is_single_bounded_onboard_with_stable_reference():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("supported", [True, False])
-async def test_profile_send_carries_snapshot_a2s_support(supported):
+async def test_profile_send_carries_snapshot_a2a_support(supported):
     bcn = Mock(spec=BcnService)
     bcn.onboard_bot.return_value = {"bot_uuid": "b:e", "onboarded": True}
     port = BcnCollaborationMetadataAdapter(bcn, profile_headers={})
     await port.update_profile(
-        ProfileSnapshot("b", "b:e", "N", "D", "", a2s_supported=supported),
+        ProfileSnapshot("b", "b:e", "N", "D", "", a2a_supported=supported),
         timeout_seconds=3,
     )
-    assert bcn.onboard_bot.call_args.kwargs["a2s_supported"] is supported
+    assert bcn.onboard_bot.call_args.kwargs["a2a_supported"] is supported
 
 
 @pytest.mark.asyncio

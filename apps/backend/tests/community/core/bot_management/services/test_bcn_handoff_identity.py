@@ -54,7 +54,7 @@ def test_name_sync_resolves_legacy_locator_before_addressing_bcn(locator):
     svc._sync_bot_to_bcn(bot_id="bot", owner_id=locator)
     svc._bcn_service.onboard_bot.assert_called_once_with(
         bot_id="bot:old", name="Name", summary="Description", avatar_url="",
-        a2s_supported=False,
+        a2a_supported=False,
     )
     svc._repository.list_matches_by_legacy_locator.assert_called_once_with("bot", locator)
 

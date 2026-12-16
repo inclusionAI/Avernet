@@ -1,8 +1,8 @@
-"""``a2s_supported`` projection to BCN register / onboard payloads.
+"""``a2a_supported`` projection to BCN register / onboard payloads.
 
-Rule: only the ``openclaw`` engine reports ``a2s_supported=True``; every other
+Rule: only the ``openclaw`` engine reports ``a2a_supported=True``; every other
 engine (and a missing engine) reports ``False``. The rule lives in
-``bcn_engine_capabilities.resolve_bcn_a2s_supported``; the transport keeps
+``bcn_engine_capabilities.resolve_bcn_a2a_supported``; the transport keeps
 ``None`` as "omit the key" so legacy callers send the historical payload.
 
 Per-lifecycle call sites (create / start / BaaS restart / Aicoding restart
@@ -16,7 +16,7 @@ import httpx
 import pytest
 
 from agentclaw.community.core.bot_management.bcn_engine_capabilities import (
-    resolve_bcn_a2s_supported,
+    resolve_bcn_a2a_supported,
 )
 from agentclaw.community.core.bot_management.services.bcn_service import BcnService
 from agentclaw.community.di.config import BcnConfig
@@ -50,11 +50,11 @@ def _response(body: dict, path: str) -> httpx.Response:
         (None, False),
     ],
 )
-def test_resolve_bcn_a2s_supported(engine, expected):
-    assert resolve_bcn_a2s_supported(engine) is expected
+def test_resolve_bcn_a2a_supported(engine, expected):
+    assert resolve_bcn_a2a_supported(engine) is expected
 
 
-class TestOnboardBotA2sPayload:
+class TestOnboardBotA2aPayload:
     def _service(self) -> tuple[BcnService, Mock]:
         http = Mock(spec=HttpClient)
         http.post.return_value = _response(
@@ -66,9 +66,9 @@ class TestOnboardBotA2sPayload:
     def test_onboard_sends_explicit_value(self, supported):
         service, http = self._service()
 
-        service.onboard_bot("b:e", "N", "D", a2s_supported=supported)
+        service.onboard_bot("b:e", "N", "D", a2a_supported=supported)
 
-        assert http.post.call_args.kwargs["json"]["a2s_supported"] is supported
+        assert http.post.call_args.kwargs["json"]["a2a_supported"] is supported
         assert http.post.call_count == 1
 
     def test_onboard_omitted_value_sends_no_key(self):
@@ -83,7 +83,7 @@ class TestOnboardBotA2sPayload:
         }
 
 
-class TestRegisterProviderBotA2sPayload:
+class TestRegisterProviderBotA2aPayload:
     def _service(self) -> tuple[BcnService, Mock]:
         http = Mock(spec=HttpClient)
         http.post.return_value = _response(
@@ -106,10 +106,10 @@ class TestRegisterProviderBotA2sPayload:
             owner_workno="100000",
             name="Bot",
             summary="s",
-            a2s_supported=supported,
+            a2a_supported=supported,
         )
 
-        assert http.post.call_args.kwargs["json"]["a2s_supported"] is supported
+        assert http.post.call_args.kwargs["json"]["a2a_supported"] is supported
         assert http.post.call_count == 1
 
     @patch(_ENV_PATCH, return_value="pre")
@@ -120,7 +120,7 @@ class TestRegisterProviderBotA2sPayload:
             teamclaw_bot_uuid="b", owner_workno="100000", name="Bot", summary="s"
         )
 
-        assert "a2s_supported" not in http.post.call_args.kwargs["json"]
+        assert "a2a_supported" not in http.post.call_args.kwargs["json"]
 
     @patch(_ENV_PATCH, return_value="dev")
     def test_register_dev_skip_is_unchanged(self, _env):
@@ -132,14 +132,14 @@ class TestRegisterProviderBotA2sPayload:
             owner_workno="100000",
             name="Bot",
             summary="s",
-            a2s_supported=True,
+            a2a_supported=True,
         )
 
         assert result["skipped"] is True
         http.post.assert_not_called()
 
 
-class TestRegisterHelperA2sBoundary:
+class TestRegisterHelperA2aBoundary:
     def _service(self) -> tuple:
         bcn = Mock()
         bcn.register_provider_bot.return_value = {"bot_uuid": "u1"}
@@ -158,10 +158,10 @@ class TestRegisterHelperA2sBoundary:
             bot_name="Name",
             bot_summary="",
             respect_drm=False,
-            a2s_supported=supported,
+            a2a_supported=supported,
         )
 
-        assert bcn.register_provider_bot.call_args.kwargs["a2s_supported"] is supported
+        assert bcn.register_provider_bot.call_args.kwargs["a2a_supported"] is supported
 
     def test_helper_omits_value_when_none(self):
         service, bcn = self._service()
@@ -175,4 +175,4 @@ class TestRegisterHelperA2sBoundary:
             respect_drm=False,
         )
 
-        assert "a2s_supported" not in bcn.register_provider_bot.call_args.kwargs
+        assert "a2a_supported" not in bcn.register_provider_bot.call_args.kwargs

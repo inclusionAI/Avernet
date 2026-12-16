@@ -17,7 +17,7 @@ import httpx
 
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
-from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2s_supported
+from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2a_supported
 from agentclaw.community.core.desktop_bot.errors import (
     DesktopBotOrphanError,
     DesktopBotServiceError,
@@ -229,7 +229,7 @@ class DesktopBotService(DesktopBotServiceProtocol):
                 bot_name=bot.get("bot_name") or bot_id,
                 bot_summary=bot.get("bot_desc") or "",
                 connection_mode=connection_mode,
-                a2s_supported=resolve_bcn_a2s_supported(active_engine),
+                a2a_supported=resolve_bcn_a2a_supported(active_engine),
                 avatar_url=outbound_avatar_from_record(
                     bot, log_context="[DesktopBotService]"
                 ),

@@ -252,7 +252,7 @@ class TestSyncBotToBcn:
             name="New Bot Name",
             summary="New Description",
             avatar_url="",
-            a2s_supported=True,
+            a2a_supported=True,
         )
 
     def test_sync_bot_to_bcn_uses_existing_values_when_none(
@@ -289,7 +289,7 @@ class TestSyncBotToBcn:
             name="New Name",
             summary="Existing Description",  # Uses existing description
             avatar_url="",
-            a2s_supported=False,
+            a2a_supported=False,
         )
 
     def test_sync_bot_to_bcn_forwards_request_headers(
@@ -329,8 +329,8 @@ class TestSyncBotToBcn:
             summary="Existing Description",
             request_headers=request_headers,
             avatar_url="",
-            # No saved engine: never advertise A2S by omission.
-            a2s_supported=False,
+            # No saved engine: never advertise A2A by omission.
+            a2a_supported=False,
         )
 
     def test_sync_bot_to_bcn_handles_bcn_error(

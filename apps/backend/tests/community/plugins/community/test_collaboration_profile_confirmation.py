@@ -38,7 +38,7 @@ async def test_empty_summary_onboard_acknowledgement_is_success(summary):
         name="N",
         summary=summary,
         avatar_url="",
-        a2s_supported=False,
+        a2a_supported=False,
         timeout_seconds=1,
     )
 

@@ -119,7 +119,7 @@ class BcnService(BcnRosterMixin):
         *,
         avatar_url: str | None = None,
         timeout_seconds: float | None = None,
-        a2s_supported: bool | None = None,
+        a2a_supported: bool | None = None,
     ) -> Dict[str, Any]:
         """Bot 入网注册或更新信息。
 
@@ -139,8 +139,8 @@ class BcnService(BcnRosterMixin):
                 清空远端头像，非空值原样发送。
             timeout_seconds: 单次发送的剩余超时预算（秒）；``None`` 沿用服务级
                 ``self._timeout``。
-            a2s_supported: Bot 引擎是否支持 A2S (见
-                ``bcn_engine_capabilities.resolve_bcn_a2s_supported``)；``None``
+            a2a_supported: Bot 引擎是否支持 A2A (见
+                ``bcn_engine_capabilities.resolve_bcn_a2a_supported``)；``None``
                 不发送该字段（payload 与旧调用一致），布尔值原样发送。
 
         Returns:
@@ -157,7 +157,7 @@ class BcnService(BcnRosterMixin):
         logger.info(
             f"[BcnService.onboard_bot] Calling BCN onboard: "
             f"bot_id={bot_id}, name={name}, summary={summary[:50]}..., hidden={hidden}, "
-            f"a2s_supported={a2s_supported}"
+            f"a2a_supported={a2a_supported}"
         )
 
         # Step 1: Call BCN onboard API
@@ -171,8 +171,8 @@ class BcnService(BcnRosterMixin):
             payload["hidden"] = True
         if avatar_url is not None:
             payload["avatar_url"] = avatar_url
-        if a2s_supported is not None:
-            payload["a2s_supported"] = a2s_supported
+        if a2a_supported is not None:
+            payload["a2a_supported"] = a2a_supported
 
         try:
             auth_headers = _build_auth_headers(request_headers)
@@ -235,7 +235,7 @@ class BcnService(BcnRosterMixin):
         connection_mode: Literal["plugin"] | None = None,
         provider_bot_ref: str | None = None,
         avatar_url: str | None = None,
-        a2s_supported: bool | None = None,
+        a2a_supported: bool | None = None,
     ) -> Dict[str, Any]:
         """将 bot 注册为 Provider bot (下行链路)。
 
@@ -253,8 +253,8 @@ class BcnService(BcnRosterMixin):
             avatar_url: 头像 URL；``None`` 在这个既有可省略输入边界表示"不发送
                 该字段"（payload 与旧调用完全一致），空字符串 ``""`` 显式发送以
                 清空远端头像，非空值原样发送。
-            a2s_supported: Bot 引擎是否支持 A2S (见
-                ``bcn_engine_capabilities.resolve_bcn_a2s_supported``)；``None``
+            a2a_supported: Bot 引擎是否支持 A2A (见
+                ``bcn_engine_capabilities.resolve_bcn_a2a_supported``)；``None``
                 不发送该字段（payload 与旧调用一致），布尔值原样发送。
 
         Returns:
@@ -282,7 +282,7 @@ class BcnService(BcnRosterMixin):
             logger.info(
                 f"[BcnService.register_provider_bot] env={env} skipped "
                 f"(no provider credentials), provider_bot_ref={provider_bot_ref} "
-                f"connection_mode={connection_mode} a2s_supported={a2s_supported}"
+                f"connection_mode={connection_mode} a2a_supported={a2a_supported}"
             )
             return {
                 "bot_uuid": "",
@@ -306,8 +306,8 @@ class BcnService(BcnRosterMixin):
             payload["connection_mode"] = connection_mode
         if avatar_url is not None:
             payload["avatar_url"] = avatar_url
-        if a2s_supported is not None:
-            payload["a2s_supported"] = a2s_supported
+        if a2a_supported is not None:
+            payload["a2a_supported"] = a2a_supported
         path = f"/providers/{provider_id}/bots"
         headers = {
             "Content-Type": "application/json",

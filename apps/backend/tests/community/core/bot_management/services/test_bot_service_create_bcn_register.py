@@ -130,7 +130,7 @@ class TestCreateBotBcnRegister:
             summary="",
             avatar_url="",
             provider_bot_ref="cc-1:staff_u1",
-            a2s_supported=False,
+            a2a_supported=False,
         )
 
     def test_claude_code_normalcc_service_triggers_bcn_register(self):
@@ -161,7 +161,7 @@ class TestCreateBotBcnRegister:
             name="cc-svc-bot",
             summary="service desc",
             avatar_url="",
-            a2s_supported=False,
+            a2a_supported=False,
         )
 
     def test_service_bot_create_uses_default_image_and_persists_marker(self):
@@ -279,7 +279,7 @@ class TestCreateBotBcnRegister:
             summary="",
             avatar_url="",
             provider_bot_ref="cc-personal-coding-1:staff_u1",
-            a2s_supported=False,
+            a2a_supported=False,
         )
 
     def test_aicoding_personal_coding_triggers_bcn_register(self):
@@ -309,7 +309,7 @@ class TestCreateBotBcnRegister:
             summary="",
             avatar_url="",
             provider_bot_ref="aicoding-personal-coding-1:staff_u1",
-            a2s_supported=False,
+            a2a_supported=False,
         )
 
     @pytest.mark.parametrize(
@@ -350,7 +350,7 @@ class TestCreateBotBcnRegister:
             summary="",
             avatar_url="",
             provider_bot_ref="cc-missing-template-1:staff_u1",
-            a2s_supported=False,
+            a2a_supported=False,
         )
         assert "register bot to BCN as provider" in caplog.text
 
@@ -380,7 +380,7 @@ class TestCreateBotBcnRegister:
             summary="",
             avatar_url="",
             provider_bot_ref="tc-1:staff_u1",
-            a2s_supported=False,
+            a2a_supported=False,
         )
 
     def test_openclaw_service_triggers_bcn_register(self):
@@ -410,7 +410,7 @@ class TestCreateBotBcnRegister:
             name="oc-svc-bot",
             summary="oc svc desc",
             avatar_url="",
-            a2s_supported=True,
+            a2a_supported=True,
         )
 
     def test_openclaw_personal_registers_plugin_before_device_allocation(self):
@@ -438,7 +438,7 @@ class TestCreateBotBcnRegister:
 
         assert [name for name, _ in timeline[:2]] == ["register", "apply_device"]
         assert timeline[0][1]["connection_mode"] == "plugin"
-        assert timeline[0][1]["a2s_supported"] is True
+        assert timeline[0][1]["a2a_supported"] is True
 
     @pytest.mark.parametrize("capabilities", [{"bcn": {"join_as_provider": False}}, {}])
     def test_create_ignores_disabled_or_missing_bcn_capability(self, capabilities):
@@ -525,7 +525,7 @@ def test_deferred_create_registers_all_engine_types_once(engine, bot_type):
         name="all-bots",
         summary="description",
         avatar_url="",
-        a2s_supported=engine == "openclaw",
+        a2a_supported=engine == "openclaw",
     )
     if bot_type in {"personal", "service"}:
         expected["provider_bot_ref"] = "all-1:staff_u1"

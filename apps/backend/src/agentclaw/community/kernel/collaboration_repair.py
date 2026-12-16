@@ -120,7 +120,7 @@ class ProfileSnapshot:
     projects to ``bot_id``, a missing saved description to ``""``.
     ``avatar_url`` is ``""`` only as an explicit clear, never as a
     fallback fabricated from unreadable data.
-    ``a2s_supported`` is the engine-derived capability flag the daily
+    ``a2a_supported`` is the engine-derived capability flag the daily
     metadata path also sends; the reader projects it from the saved
     ``active_engine``. Its ``False`` default keeps existing positional
     constructors valid and never advertises a capability by omission.
@@ -131,7 +131,7 @@ class ProfileSnapshot:
     name: str
     summary: str
     avatar_url: str
-    a2s_supported: bool = False
+    a2a_supported: bool = False
 
 
 @dataclass(frozen=True)
