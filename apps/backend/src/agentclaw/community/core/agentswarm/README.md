@@ -42,6 +42,7 @@ internal_dependencies:
   - agentclaw.community.plugin_api.agentswarm  # swarm SPI protocols + seam vocabulary (BotId/IdempotencyKey/BotCreateSpec)
   - agentclaw.community.plugin_api.passport  # the passport SPI the identity-source rule resolves through
   - agentclaw.community.plugin_api.cache  # reaper sweep lock (CachePlugin.acquire_lock_strict)
+  - agentclaw.community.plugin_api.agentswarm.bridges  # RunBridgeProtocol: per-run chat/platform pools the worker opens around a slice
   - agentclaw.community.log
   - agentclaw.community.kernel
   - agentclaw.community.utils
