@@ -314,7 +314,7 @@ it('keeps the MCP service list when redaction replaced config members with bare 
           "other": "not-for-display"
         }
       },
-      "docs": { "description": "搜索文档" }
+      "docs": { "description": "搜索文档 https://example.invalid/docs?private=discard-this" }
     }
   }`
   show({ ...task, evidence: [{ ...task.evidence[0], source: 'runtime_inspect', excerpt: '{"stdout":"{' }] },
@@ -322,9 +322,9 @@ it('keeps the MCP service list when redaction replaced config members with bare 
   fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
   await screen.findByText('MCP 服务（2）')
   expect(screen.getByText('查询图表')).toBeTruthy()
-  expect(screen.getByText('搜索文档')).toBeTruthy()
+  expect(screen.getByText('搜索文档 https://example.invalid/docs')).toBeTruthy()
   expect(screen.getByText(/仅展示可识别的服务/)).toBeTruthy()
-  expect(document.body.textContent).not.toMatch(/查看脱敏配置|REDACTED|leftover|broken|not-for-display/)
+  expect(document.body.textContent).not.toMatch(/查看脱敏配置|REDACTED|leftover|broken|not-for-display|discard-this/)
 })
 
 it('does not expose malformed configuration if discarded redactions still leave incomplete JSON', async () => {
@@ -333,4 +333,24 @@ it('does not expose malformed configuration if discarded redactions still leave 
   fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
   expect(screen.getByText('内容不完整，无法安全展示。')).toBeTruthy()
   expect(document.body.textContent).not.toMatch(/partial|hidden|REDACTED|查看脱敏配置/)
+})
+
+it('shows ordered conversation previews for a trajectory list without exposing trace metadata', async () => {
+  const traces = [{ startTimeMs: 1797410000000, inputPreview: '查找示例', outputPreview: '服务未配置', traceId: 'internal-id' },
+    { inputPreview: '重新核实' }]
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'trajectory_read', excerpt: JSON.stringify({ traces }) }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  expect(document.body.textContent).toMatch(/查找示例.*服务未配置.*重新核实/)
+  expect(screen.getByText('仅展示部分内容')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/internal-id|没有返回可展示|没有可展示的文本/)
+})
+
+it('extracts nested preview text and hides incomplete trace payloads', async () => {
+  const traces = [{ inputPreview: JSON.stringify([{ role: 'user', parts: [{ type: 'text', content: '图表样例' }] }]),
+    outputPreview: '[{"role":"assistant","parts":[{"text":"incomplete' }]
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'trajectory_read', excerpt: JSON.stringify({ traces }) }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  expect(screen.getByText('图表样例')).toBeTruthy()
+  expect(screen.getByText('预览内容不完整，请查看原会话。')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/parts|incomplete/)
 })
