@@ -147,8 +147,6 @@ pub(crate) async fn build_http_app_state(state: Arc<BcsServerState>) -> HttpAppS
         .with_judge_enabled(config.llm.is_enabled())
         .with_channel_http_ingress(state.channel_http_ingress.clone())
         .with_auth_chain(state.auth_chain.clone(), state.auth_config.clone())
-        .with_outbound_url_guard(state.outbound_url_guard.clone())
-        .with_admin_invocation_runs(state.admin_invocation_runs.clone())
         .with_admission(state.admission_service.clone())
         .with_user_identity(Arc::new(
             ChainUserIdentityPort::new(state.auth_chain.clone()),
@@ -371,7 +369,6 @@ mod tests {
     use bcs_secret_local::InMemorySecretAccess;
     use futures::future::BoxFuture;
     use bcs_leader_election::StandaloneLeaderElection;
-    use bcs_route_security::OutboundUrlGuard;
     use bcs_service_api::ProviderStreamGrayList;
     use bcs_service_api::{
         BotMetricCount, BotMetricsSnapshotPort, ChatRunMetricCount,
@@ -653,8 +650,6 @@ mod tests {
             openapi_v1: v1_state.openapi_v1,
             user_identity_port: None,
             auth_session_identity: None,
-            outbound_url_guard: OutboundUrlGuard::allowing_private_networks_for_tests(),
-            admin_invocation_runs: Arc::new(bcs_http::state::AdminInvocationStore::default()),
             connect_service: Arc::new(bcs_test_support::NoopConnectService),
             permission_profiles: v1_state.permission_profiles.clone(),
             edge_grants: v1_state.edge_grants.clone(),

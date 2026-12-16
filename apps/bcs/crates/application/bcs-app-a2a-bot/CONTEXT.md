@@ -37,8 +37,7 @@ wait spans the avatar transaction.
 Name-based management uses the existing Provider slug as provider_name, with
 `[a-z][a-z0-9_-]{0,63}` validation. Bot names are exact, case-sensitive Card.name
 values (2–64 Unicode characters, no control characters or surrounding whitespace).
-Name resolution does not grant chat permission: the existing asynchronous chat
-admission use case authenticates and authorizes the caller after resolution.
+Provider reference lookup is a management operation, not chat authorization.
 Name-only registration currently rejects AgentPass modes without a trusted
 external Agent identity mapping; it never invents an AgentPass identity from a UUID.
 Legacy identity-aware registration remains available.
@@ -67,8 +66,7 @@ the stable Bot identity. Public get/update/refresh use only bot_id, never Card.n
 Updates fence the original Bot ID and Provider binding across the fetch, retry local
 CAS conflicts at most three times without refetching, and cannot retarget a renamed/deleted Bot.
 Refresh retains single-CAS protection against newer explicit updates. Unmounted name
-management handlers and their Service API methods are removed. Provider chat resolves
-provider_bot_ref, not mutable names. Public registration requires that ref and returns
+management handlers and their Service API methods are removed. Public registration requires the stable provider_bot_ref and returns
 it with bot_id; Card names may repeat. Reference recovery authenticates the Provider,
 queries existing env/Provider/ref columns exactly, rechecks binding and returns zero
 or one management result. Classification v2 contains optional mutable party, no agentId. It is

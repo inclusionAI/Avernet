@@ -121,12 +121,6 @@ pub struct BcsServerState {
     /// integration tests seed strict sessions via this handle.
     pub auth_session_identity: Option<Arc<dyn bcs_auth_api::session::AuthSessionIdentityPort>>,
 
-    /// User-controlled outbound HTTP URL security policy.
-    pub outbound_url_guard: OutboundUrlGuard,
-
-    /// Process-local organization-admin invocation callback associations.
-    pub admin_invocation_runs: Arc<AdminInvocationStore>,
-
     /// Edge-permission ConnectService (real DB-backed impl in the production
     /// path; the real impl over in-memory repo ports in the in-memory/dev
     /// path). Injected into the HTTP adapter `HttpAppState` for the
@@ -183,7 +177,6 @@ impl std::fmt::Debug for BcsServerState {
                 &"<InternalBotAttributesService>",
             )
             .field("group_session_secret_access", &"<SecretAccessPort>")
-            .field("outbound_url_guard", &self.outbound_url_guard)
             .field("connect_service", &"<ConnectService>")
             .field("admission_service", &"<AdmissionService>")
             .finish()
