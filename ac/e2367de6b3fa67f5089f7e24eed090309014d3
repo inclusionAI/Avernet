@@ -62,6 +62,14 @@ apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
       },
       "human_author": "totalfrank <cencen.cc@antgroup.com>"
     },
+    "s_37bd2460cd6230": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23f1e-badc-7b03-880b-8229e76f3859",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    },
     "s_993b3195f14daa": {
       "agent_id": {
         "tool": "antcc",
