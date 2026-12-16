@@ -221,3 +221,61 @@ class TestGetWsInfoErrorLogging:
         assert location in logged, "redirect Location must be in the warning log"
         assert "bot_uuid=BOT-xyz" in logged
         assert "device_affinity=500207" in logged
+        # Post-sanitization: HTML body is not dumped raw; the sanitized message
+        # indicates it was an HTML response from the gateway.
+        assert "HTML response from gateway" in logged, (
+            "sanitized message must indicate HTML gateway response"
+        )
+
+    def test_baas_400_html_body_is_sanitized_in_error(self):
+        """A 400 with HTML body (gateway rejection) must NOT dump raw HTML into
+        the exception message. Instead the error says it was an HTML gateway
+        response with a truncated preview."""
+        body = (
+            '<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2.0//EN">\n'
+            '<html><head><title>400 Bad Request</title></head>\n'
+            '<body><h1>Bad Request</h1><p>' + "x" * 500 + '</p></body></html>'
+        )
+        service = _make_service_raising(400, body)
+        with pytest.raises(BaasServiceError) as exc_info:
+            service.get_ws_info(bind_id=1)
+
+        msg = str(exc_info.value)
+        assert "HTML response from gateway" in msg, (
+            "400 HTML must be identified as gateway rejection"
+        )
+        assert "400" in msg
+        assert "BaaS may be unreachable" in msg
+        # The error message must not *start* with raw HTML; it must be
+        # the sanitized gateway-rejection form.
+        assert msg.startswith("BaaS API error: 400 (HTML response"), (
+            f"error must be sanitized gateway form, got: {msg[:80]}"
+        )
+        # The error message is compact (preview limited to 200 chars + wrapper)
+        assert len(msg) < 500, (
+            f"sanitized message must be compact (got {len(msg)} chars)"
+        )
+
+    def test_baas_non_html_body_is_not_truncated_short(self):
+        """A short non-HTML body must appear verbatim in the error, not truncated."""
+        body = '{"detail": "missing required field: bot_id"}'
+        service = _make_service_raising(400, body)
+        with pytest.raises(BaasServiceError) as exc_info:
+            service.get_ws_info(bind_id=1)
+
+        msg = str(exc_info.value)
+        assert "missing required field: bot_id" in msg
+        assert "HTML response from gateway" not in msg
+        # Not truncated (well under 500 char limit)
+        assert '{"detail": "missing required field: bot_id"}' in msg
+
+    def test_baas_long_non_html_body_is_truncated(self):
+        """A very long non-HTML body must be truncated to keep error readable."""
+        body = '{"errors": [' + ",".join(["1"] * 1000) + "]}"
+        service = _make_service_raising(400, body)
+        with pytest.raises(BaasServiceError) as exc_info:
+            service.get_ws_info(bind_id=1)
+
+        msg = str(exc_info.value)
+        assert "..." in msg, "long body must be truncated"
+        assert len(msg) < 1000, "truncated message must be compact"
