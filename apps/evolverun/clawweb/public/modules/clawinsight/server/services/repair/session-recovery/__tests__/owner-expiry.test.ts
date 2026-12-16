@@ -125,7 +125,7 @@ it('updates only disabled button fields, without consulting current notification
   const sender = { sendNotification: vi.fn(), sendCard: vi.fn(), updateCard: vi.fn() }; const config = { get: vi.fn(() => { throw new Error('Must not read'); }) };
   const notifier = new SessionRecoveryNotifier(sender, 'https://cw.example.test', config as never, 'pre');
   expect(await notifier.notifyOwnerRequestExpired('task')).toBe(true);
-  expect(sender.updateCard).toHaveBeenCalledWith({ outTrackId: 'sr-owner:pre:task', cardParamMap: { confirm_enabled: 'false', confirm_status: 'disabled', confirm_label: '自愈已过期' } });
+  expect(sender.updateCard).toHaveBeenCalledWith({ outTrackId: 'sr-owner:pre:task', cardParamMap: { confirm_enabled: 'false', confirm_status: 'disabled', confirm_label: '待办已过期' } });
   expect(config.get).not.toHaveBeenCalled(); expect(sender.sendCard).not.toHaveBeenCalled();
 });
 

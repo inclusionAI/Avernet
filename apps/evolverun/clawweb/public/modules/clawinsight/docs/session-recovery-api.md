@@ -381,9 +381,13 @@ Owner 卡片资源独立保存在既有 `ce_app_config` 表的 `session_recovery
 { "pre": { "template_id": "已发布模板ID", "callback_route_key": "已注册预发路由键" } }
 ```
 
-通知启用状态从 Bot 诊断自愈配置的 `config_json.notifications.owner.enabled` 读取；旧 enabled 和 Bot override 仅在 Bot 没有新表记录时由统一配置边界兼容。新卡片配置整条不存在时才读取旧 `session_recovery_owner_notifications.card`；新条目禁用、内容错误、缺少当前环境或读取失败均停止发卡，不回退旧值。迁移时原样复制已有 `.card`，不补造未配置环境。普通 Markdown 方案通知不依赖卡片配置。按CW控制面选择配置，绝不按目标Bot环境选择回调。Agent不提供模板ID或机器人凭据，完整环境方案审批通知沿用现有方式；普通转交使用同一模板，隐藏确认操作且不配置事件回调。`<env>.callback_route_key` 对普通转交可省略，权限待办发送时必须具备。未配置、失败及未知回执在CW可见，页面仍可确认，不假报已通知。卡片创建及更新复用同一发送器、令牌缓存和现有通知审计；相同待办状态最多三次尝试。创建请求确定未发出时可以重试创建；请求可能已经发出时，后续只更新固定 outTrackId。未知创建之后的成功更新不独立证明Owner已收到卡片。
+通知启用状态从 Bot 诊断自愈配置的 `config_json.notifications.owner.enabled` 读取；旧 enabled 和 Bot override 仅在 Bot 没有新表记录时由统一配置边界兼容。新卡片配置整条不存在时才读取旧 `session_recovery_owner_notifications.card`；新条目禁用、内容错误、缺少当前环境或读取失败均停止发卡，不回退旧值。迁移时原样复制已有 `.card`，不补造未配置环境。模板和回调路由按 CW 控制面环境选择。Agent 不提供模板 ID 或机器人凭据。
 
-内部DingTalk适配由OCB组合：现有Gateway验证x-one-id并签名User，CW忽略原始userId／IAM正文与未签名身份头；校验Owner、当前requestId、固定card ID及控制面环境后快速确认，AIS续接异步进行。权限申请显示“已获取权限，继续任务”，普通转交不显示确认按钮；平台模板、应用互动卡片写权限和HTTP回调路由需按OCB接入说明准备，代码提交不代表已发布或真实发卡。新后端在bootstrap声明 `ownerCooperationProtocol=session-recovery-owner/v1`。新包仅在收到该声明时产出owner_request；旧服务未声明时仍用纯转交，并在wrapper解析层拒绝新字段，避免旧服务静默忽略。手册与runtime共包，可先提供新增手册资产，再部署引用它的后端候选。
+Repair V2 的私聊方案、补料转交和权限待办共用 Owner 卡片模板。权限待办独有确认按钮和回调。方案卡按任务和方案摘要标识区分不同版本，Owner 通过任务详情核对和审批当前方案。方案没有可用卡片配置或发送能力时沿用 Markdown 通知，卡片投递结果未知时不重复发送。会话自愈的私聊方案通知仍暂停。群通知保留 Markdown，标题按任务来源显示「Repair V2」或「会话自愈」。未绑定会话的派单省略消息触达和 Bot 响应信息。
+
+`<env>.callback_route_key` 对普通转交可省略，权限待办发送时必须具备。未配置、失败及未知回执在CW可见，页面仍可确认，不假报已通知。卡片创建及更新复用同一发送器、令牌缓存和现有通知审计；相同待办状态最多三次尝试。创建请求确定未发出时可以重试创建；请求可能已经发出时，后续只更新固定 outTrackId。未知创建之后的成功更新不独立证明Owner已收到卡片。
+
+内部DingTalk适配由OCB组合：现有Gateway验证x-one-id并签名User，CW忽略原始userId／IAM正文与未签名身份头；校验Owner、当前requestId、固定card ID及控制面环境后快速确认，AIS续接异步进行。权限申请显示“已处理，继续任务”，过期后显示“待办已过期”。方案和普通转交不显示确认按钮；平台模板、应用互动卡片写权限和HTTP回调路由需按OCB接入说明准备，代码提交不代表已发布或真实发卡。新后端在bootstrap声明 `ownerCooperationProtocol=session-recovery-owner/v1`。新包仅在收到该声明时产出owner_request；旧服务未声明时仍用纯转交，并在wrapper解析层拒绝新字段，避免旧服务静默忽略。手册与runtime共包，可先提供新增手册资产，再部署引用它的后端候选。
 
 原生卡片的 `cardData.cardParamMap` 同时用于首次发送与后续更新，值均为字符串：`title`、`summary`、`instructions`、`bot_id`、`session_key`、`task_url`、`session_url`、`status`、`confirm_label`、`confirm_visible`、`confirm_enabled`、`confirm_status`、`task_id`、`request_id`、`control_plane`。`summary` 和 `instructions` 分别映射已验证的交接问题说明及 Owner 处理事项，不发送恢复状态兜底句或完整调查报告的片段。`session_key` 是原任务逻辑会话键，不是物理 `session_id`；超长定位字段按 UTF-8 字节截短，完整身份保留在任务中。`task_url` 对应“查看自愈任务”；`session_url` 对应“查看原会话”，由宿主根据任务保存的 Bot、Owner 和原逻辑会话键解析，首次发送和后续更新均提供。宿主未提供入口或完整 URL 超过 1KB 时传空字符串，模板隐藏该入口，不截断 URL。模板只保留一个确认按钮，其可见性绑定 `confirm_visible`（`"true"`／`"false"`），可点击状态绑定 `confirm_status`（`normal`／`disabled`）。仅权限待办显示确认操作，并在任务未结束且请求为 pending 时启用；普通转交传 `confirm_visible="false"`、`confirm_status="disabled"`，不发送回调参数。`confirm_enabled` 仍作为字符串同步传递，当前设计器导出的按钮实际以 `confirm_status` 控制禁用。所有 Owner 卡片均不显示任务状态。`status` 展示参数已停用，创建和更新时始终传空字符串，避免按字段更新旧卡片时保留历史文字；权限待办、反馈、终态和普通转交均遵循此约定。卡片使用钉钉平台默认布局和宽度，发送与更新均不传额外的布局 `config`。
 

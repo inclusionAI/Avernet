@@ -86,7 +86,7 @@ export function registerTicketTests(fixture: () => {
     expect(detail.plan?.owner_cooperation).toHaveLength(1);
     expect(detail.canOperate).toBe(true);
     const waiting = await current(id);
-    expect(notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "plan", ownerId: "owner", repairTicket: true }));
+    expect(notifier.notify).toHaveBeenCalledWith(expect.objectContaining({ kind: "plan", ownerId: "owner", repairTicket: true, planDigest: waiting.plan!.digest }));
     expect(ticketView(waiting, "https://host.invalid").outcome).toBe("waiting_owner");
     const action = { actionId: "fix", clientRequestId: "fix", purpose: "修正原配置" };
     await expect(agent.apply(waiting, action)).rejects.toMatchObject({ status: 403 });

@@ -544,3 +544,20 @@ it("explains a terminal group notice skipped for no intervention", async () => {
   expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_notification", "skipped", expect.objectContaining({
     taskId: task.taskId, channel: "group_webhook", notificationKind: "result", reason: "no_intervention" }));
 });
+
+it.each(["message", "plan", "execution", "result"] as const)("labels Repair V2 %s group messages and omits session checks without a conversation", async kind => {
+  const { task, notifier, sender } = setup();
+  task.request.ticket = { ticketId: "t", description: "修复导出配置" };
+  task.request.session_key = kind === "message" ? "original" : "";
+  task.interventionStatus = "performed";
+  if (kind === "result") task.status = "completed";
+  notifier.after({ ...message, kind });
+  await vi.waitFor(() => expect(sender.send).toHaveBeenCalledOnce());
+  const { title, text } = sender.send.mock.calls[0][0];
+  expect(title).toMatch(/^Repair V2｜/);
+  expect(text).toContain("## " + title);
+  if (kind === "result") {
+    expect(text).not.toMatch(/消息触达|Bot 响应/);
+    expect(text).toContain("恢复结论");
+  }
+});
