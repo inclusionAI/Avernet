@@ -46,6 +46,9 @@ beforeEach(async () => {
   app.use('/internal', createInternalEvolveRouter({ db, evolveRepo: repo }));
   app.use('/restricted', createEvolveKnowledgeRouter(db, repo, {
     getViewByIdsForOwner: async (owner: string) => ({ viewableIds: new Set(owner === 'owner' ? ['wf'] : []) }),
+    // Run-scope resolution used by the issue-groups data scoping; the direct
+    // owner here views the whole workflow, anyone else has no run scope.
+    resolveViewScope: async (_workflowId: string, user: string) => (user === 'owner' ? 'all' as const : 'deny' as const),
   } as never));
   const createSignedUrl = vi.fn();
   createSignedUrl.mockResolvedValue("https://oss.example.test/signed");

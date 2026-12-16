@@ -549,7 +549,9 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     }
     const viewableIds = new Set(viewRows.map((r) => r.workflow_id));
     if (!botId) {
-      for (const row of await this.inheritedGrants(ownerId)) {
+      // Authorization decisions require exact directory identities; collation
+      // aliases must not adopt grants belonging to another Bot identity.
+      for (const row of await this.inheritedGrants(ownerId, undefined, "exact")) {
         if (row.can_view === 1 || row.can_edit === 1) viewableIds.add(row.workflow_id);
       }
     }
@@ -586,7 +588,7 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
       [ownerId, ownerId],
     );
     for (const row of executeRows) executableIds.add(row.workflow_id);
-    for (const row of await this.inheritedGrants(ownerId)) {
+    for (const row of await this.inheritedGrants(ownerId, undefined, "exact")) {
       if (row.can_execute === 1) executableIds.add(row.workflow_id);
     }
 
@@ -637,7 +639,8 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
         [workflowId, userId],
       );
       if (userRows.length > 0) return true;
-      return (await this.inheritedGrants(userId, workflowId)).some(row => row[field] === 1);
+      // Inherited grants authorize only exact directory Bot and owner identities.
+      return (await this.inheritedGrants(userId, workflowId, "exact")).some(row => row[field] === 1);
     }
 
     // Step 4: A concrete bot can inherit owner-level permission.
