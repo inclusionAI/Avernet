@@ -28,6 +28,7 @@ import SkillEvolutionFields, {
   type StageExtensionDraft,
   type StageSelectionDraft,
 } from '../components/SkillEvolutionFields'
+import HardeningTimeline from '../components/HardeningTimeline'
 import SkillTaskRuntimePanel, { StepInteractions } from '../components/SkillTaskRuntimePanel'
 import { EvolveAdminScopeProvider, useEvolveAdminScope } from '../features/evolve/admin-scope'
 import { taskPresentationExtension, type EvolveTaskPresentationExtension } from '../features/evolve/host-extensions'
@@ -381,7 +382,8 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
   const configuredInitialModel = localModel?.trim() || modelConfig.defaultModel
   const [diagnoseModel, setDiagnoseModel] = useState(configuredInitialModel)
   const [workflowModel, setWorkflowModel] = useState(configuredInitialModel)
-  const [hardeningModel, setHardeningModel] = useState(configuredInitialModel)
+  const [hardeningModel, setHardeningModel] = useState(() =>
+    (fixedSkillAssetId && initialType === 'hardening' && searchParams.get('hardeningModel')?.trim()) || configuredInitialModel)
   const [lookbackDays, setLookbackDays] = useState('3')
   const [maxDiagnoseSessions, setMaxDiagnoseSessions] = useState('10')
   const [sessionFilterEnabled, setSessionFilterEnabled] = useState(false)
@@ -2072,6 +2074,7 @@ function TaskDetail({ version = 'internalversion', taskPresentationExtensions = 
   if (!task) return <div className="mx-auto max-w-5xl px-4 py-20 text-center"><p className="text-sm text-red-600">{loadError || '任务不存在'}</p><button onClick={() => navigate(returnTo)} className={`${secondaryButton} mt-4`}>{returnLabel}</button></div>
   const steps = task.steps ?? []
   const view = statusView(task.status)
+  const hardening = task.task_type === 'hardening' && Boolean(task.config.targetSkill)
   const isStageTest = task.task_type === 'stage_test'
   const hostPresentation = taskPresentationExtension(task, taskPresentationExtensions)
   const testEnvironmentSteps = isStageTest ? steps.filter((step) => ['skill_init', 'skill_prepare', 'skill_finalize'].includes(step.stepType) || step.command.startsWith('stage-test supplied ')) : []
@@ -2214,6 +2217,20 @@ function TaskDetail({ version = 'internalversion', taskPresentationExtensions = 
       <div className="flex items-center gap-2">{shared && <span className="rounded-full bg-green-50 px-3 py-1.5 text-xs font-medium text-green-700">已公开分享</span>}{canShare && <button type="button" className={secondaryButton} disabled={sharingBusy} onClick={() => void toggleSharing()}>{sharingBusy ? '更新中…' : shared ? '关闭分享' : '分享'}</button>}{latestSuccessfulLogArchive && <button type="button" className={secondaryButton} onClick={() => void downloadLogArchive(latestSuccessfulLogArchive.archiveId)}>下载最新日志</button>}{canOperate && <button type="button" className={secondaryButton} disabled={logArchiveBusy || logArchives.some((item) => ['dispatching', 'running'].includes(item.status))} onClick={() => void createLogArchive()}>{logArchiveBusy ? '正在发起…' : logArchives.some((item) => ['dispatching', 'running'].includes(item.status)) ? '日志获取中…' : latestSuccessfulLogArchive ? '重新获取日志' : '获取日志'}</button>}{baselinePack && <button type="button" className={secondaryButton} onClick={() => void downloadBaselinePack()}>下载初始 Pack</button>}{baselinePack && canOperate && <button type="button" className={secondaryButton} onClick={() => navigate(`/evolve/new?type=pack_restore&packId=${encodeURIComponent(baselinePack.packId)}&sourceTaskId=${encodeURIComponent(task.task_id)}&sourceKind=baseline&botEnv=${encodeURIComponent(String(task.config.botEnv ?? ''))}`)}>恢复到任务初始版本</button>}</div>
       </div>
 
+      {hardening ? <HardeningTimeline task={task} canOperate={canOperate} onUpdated={loadTask}
+        versionStatus={<TaskVersionStatus task={task} adminReadMode={adminReadMode} canLoadVersions={adminReadMode || user?.userId === task.user_id} />}
+        renderResult={step => hostPresentation?.renderStepResult?.({ task, step })
+          ?? (!hostPresentation?.suppressDefaultStepDeliverables?.({ task, step }) && step.output && !step.output.hitl
+            ? <StepResult step={step} /> : null)}
+        controls={<>
+          {retryError && <p role="alert" className="text-red-700">{retryError}</p>}
+          {canOperate && steps.map((step, index) => canRetryRecordedStep(step, index)
+            ? <button key={step.stepId} className={secondaryButton} disabled={Boolean(retryingStepId)}
+                onClick={() => void retryStep(step)}>{retryingStepId ? '正在继续…' : '继续执行'}</button>
+            : canCancelRecordedStep(step, index)
+              ? <button key={step.stepId} className={secondaryButton} disabled={Boolean(cancelingStepId)}
+                  onClick={() => void cancelStep(step)}>{cancelingStepId ? '正在停止…' : '停止'}</button> : null)}
+        </>} /> : <>
       <GovernanceSourceCard task={task} />
       {['hardening', 'full', 'optimize', 'bench_optimize'].includes(task.task_type) && <TaskVersionStatus task={task} adminReadMode={adminReadMode} canLoadVersions={adminReadMode || user?.userId === task.user_id} />}
 
@@ -2291,6 +2308,7 @@ function TaskDetail({ version = 'internalversion', taskPresentationExtensions = 
           <TaskConfigPanel config={task.config} />
         </aside>
       </div>
+      </>}
     </div>
   )
 }

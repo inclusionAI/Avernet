@@ -513,3 +513,10 @@ describe.each(['mysql', 'zdas'] as const)('retired notification schema on %s', d
     expect(exec.mock.calls.map(([sql]) => sql).join('\n')).not.toMatch(/\b(?:UPDATE|DELETE FROM|DROP TABLE) schema_version\b/i);
   });
 });
+
+it.each(['mysql', 'zdas'] as const)('does not apply or record the managed binding DDL at startup (%s)', async dbType => {
+  const { db, exec } = createDb(dbType, { canDdl: true, current: 169 });
+  await runMigrations(db, dbType);
+  expect(exec.mock.calls.map(([sql]) => sql).join('\n')).not.toMatch(/ALTER TABLE\s+bot_workflow_permissions/i);
+  expect(exec).not.toHaveBeenCalledWith(ledgerInsert, [171, expect.any(String)]);
+});

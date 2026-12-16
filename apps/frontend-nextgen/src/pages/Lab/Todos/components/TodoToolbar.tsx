@@ -1,9 +1,11 @@
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from '@/components/ui/Select';
+import { filterTodoOwners } from '@/domain/todos/ownerFilter';
 import type { TodoExecutorOption, TodoOwner, TodoStatus } from '@/domain/todos/models';
 import { TODO_STATUS_LABEL } from '@/domain/todos/status';
 import { Bot, Download, Plus, Search, Workflow } from 'lucide-react';
+import { useMemo, useState } from 'react';
 
 interface TodoToolbarProps {
   executors: TodoExecutorOption[];
@@ -32,6 +34,9 @@ const STATUS_VALUES: TodoStatus[] = [
   'cancelled',
 ];
 
+/** 不匹配任何负责人项的内部值：让下拉打开时定位到第一位负责人而不是「全部负责人」。 */
+const ALL_OWNERS_VALUE = '__all_owners__';
+
 export function todoExecutorFilterValue(executor: Pick<TodoExecutorOption, 'type' | 'id'>): string {
   return `${executor.type}:${executor.id}`;
 }
@@ -55,6 +60,9 @@ export function TodoToolbar({
 }: TodoToolbarProps) {
   const bots = executors.filter((item) => item.type === 'bot');
   const botTeams = executors.filter((item) => item.type === 'bot_team');
+  const [ownerKeyword, setOwnerKeyword] = useState('');
+  const filteredOwners = useMemo(() => filterTodoOwners(owners, ownerKeyword), [owners, ownerKeyword]);
+  const selectedOwnerName = ownerId ? owners.find((owner) => owner.userId === ownerId)?.userName ?? ownerId : '全部负责人';
 
   return (
     <section role="region" aria-label="待办筛选">
@@ -109,19 +117,48 @@ export function TodoToolbar({
         </Select>
 
         <Select
-          value={ownerId ?? 'all'}
+          value={ownerId ?? ALL_OWNERS_VALUE}
           onValueChange={(value) => onOwnerChange(value === 'all' ? undefined : value)}
+          onOpenChange={(open) => {
+            if (!open) setOwnerKeyword('');
+          }}
         >
           <SelectTrigger aria-label="负责人" className="h-8 w-40 rounded-lg text-xs">
-            <SelectValue placeholder="全部负责人" />
+            <SelectValue placeholder="全部负责人">{selectedOwnerName}</SelectValue>
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部负责人</SelectItem>
-            {owners.map((owner) => (
+            <div className="sticky top-0 z-10 -mx-1 -mt-1 mb-1 bg-popover p-1">
+              <Input
+                autoFocus
+                value={ownerKeyword}
+                onChange={(event) => setOwnerKeyword(event.target.value)}
+                onKeyDown={(event) => {
+                  // 只拦截可打印字符，避免 Radix 的 typeahead 与输入框重复处理；
+                  // 方向键/Tab/Enter/Escape 继续交给 Radix 完成键盘导航与关闭。
+                  const isPrintable =
+                    event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey;
+                  if (isPrintable) event.stopPropagation();
+                }}
+                onPointerDown={(event) => event.stopPropagation()}
+                placeholder="搜索负责人"
+                aria-label="搜索负责人"
+                className="h-8 rounded-md text-xs"
+              />
+            </div>
+            {filteredOwners.map((owner) => (
               <SelectItem key={owner.userId} value={owner.userId}>
                 {owner.userName || owner.userId}
               </SelectItem>
             ))}
+            {ownerKeyword.trim() && filteredOwners.length === 0 ? (
+              <div className="px-2 py-1.5 text-xs text-muted-foreground">无匹配负责人</div>
+            ) : null}
+            {ownerKeyword.trim() ? null : (
+              <>
+                <SelectSeparator />
+                <SelectItem value="all">全部负责人</SelectItem>
+              </>
+            )}
           </SelectContent>
         </Select>
 

@@ -252,8 +252,40 @@ async def delete_session(session_id: str, force: bool = False, engine: Optional[
         api = _get_session_api(engine)
         ok = await api.delete(SessionDeleteRequest(session_id=session_id, force=force))
         if not ok:
-            log.warning(f"[delete_session] 删除失败或会话不存在: session_id={session_id}")
-            raise HTTPException(status_code=404, detail="Session not found or delete failed")
+            # The plugin ``delete`` contract returns ``False`` both for a
+            # missing session and for an operational failure (connection
+            # error, gateway error). One ambiguous 404 makes the caller's
+            # idempotent re-delete of an already-removed session fail and
+            # floods online ERROR alerts with retryable noise, while a
+            # genuine delete failure stays indistinguishable. Re-list to
+            # resolve the two cases, mirroring get_session: a session that is
+            # already gone is an unambiguous 404 the backend treats as
+            # idempotent success; a session that still exists means the
+            # engine failed to delete it and that failure must surface as 5xx.
+            # If the existence probe itself raises, absence is NOT confirmed —
+            # keep the legacy ambiguous 404 so the backend preserves the
+            # retryable ownership record instead of trusting an unverified
+            # empty answer.
+            try:
+                sessions = await api.list(
+                    SessionListRequest(session_key=session_id, limit=100, offset=0)
+                )
+            except Exception as probe_error:
+                log.error(
+                    f"[delete_session] 删除失败且存在性复核异常, 保留歧义语义: "
+                    f"session_id={session_id}, error={probe_error}"
+                )
+                raise HTTPException(
+                    status_code=404, detail="Session not found or delete failed"
+                )
+            still_exists = any(
+                managed_session_keys_equal(s.id, session_id) for s in sessions
+            )
+            if still_exists:
+                log.error(f"[delete_session] 删除失败, 会话仍存在: session_id={session_id}")
+                raise HTTPException(status_code=500, detail="Session delete failed")
+            log.warning(f"[delete_session] 会话不存在, 视为已删除: session_id={session_id}")
+            raise HTTPException(status_code=404, detail="Session not found")
         try:
             await asyncio.to_thread(get_session_favorite_repository().remove_session, session_id)
         except Exception as cleanup_error:

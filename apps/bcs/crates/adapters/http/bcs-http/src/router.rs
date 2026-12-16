@@ -60,6 +60,18 @@ fn channel_http_method_router(method: ChannelHttpMethod) -> MethodRouter<HttpApp
 
 fn build_api_routes() -> Router<HttpAppState> {
     Router::new()
+        .route("/admin/chat-a2a-gray/policy", get(routes::chat_a2a_gray::get_policy))
+        .route(
+            "/admin/chat-a2a-gray/bots",
+            put(routes::chat_a2a_gray::put_bots)
+                .delete(routes::chat_a2a_gray::delete_bots),
+        )
+        .route("/admin/chat-a2a-gray/{scene}/policy", get(routes::chat_a2a_gray::get_policy))
+        .route(
+            "/admin/chat-a2a-gray/{scene}/bots",
+            put(routes::chat_a2a_gray::put_bots)
+                .delete(routes::chat_a2a_gray::delete_bots),
+        )
         .merge(routes::collaboration_drafts::router())
         .route("/tasks/dispatch", post(routes::task_handle::dispatch).layer(DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/tasks/status", post(routes::task_handle::status))
@@ -417,6 +429,7 @@ fn build_api_routes() -> Router<HttpAppState> {
         )
         .route("/sessions/{sid}/chat", post(routes::sessions::session_chat))
         .route("/admin/message-delivery/policy", get(routes::delivery_policy::get).put(routes::delivery_policy::put))
+        .route("/admin/a2a/card-bcs-interfaces:reconcile", post(routes::a2a_card_bcs_interfaces::reconcile))
         .route(
             "/sessions/{sid}/messages",
             get(routes::sessions::get_session_messages),

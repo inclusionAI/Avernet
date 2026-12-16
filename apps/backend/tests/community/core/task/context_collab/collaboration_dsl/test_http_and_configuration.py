@@ -1,4 +1,3 @@
-from dataclasses import asdict
 from types import SimpleNamespace
 import json
 
@@ -30,7 +29,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.task_han
     SkillBinding,
     HandoffSkillBindings,
 )
-from .fixtures import inline
 
 
 @pytest.fixture
@@ -51,14 +49,20 @@ def client(runtime):
 BASE = "/api/v1/collaboration/task/products"
 
 
-def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, runtime):
+def wire_dsl(source):
+    return {"dsl": source, "product_key": "todo"}
+
+
+def test_original_urls_support_dsl_defaults_overrides_and_first_head_pointer(
+    client, runtime
+):
     response = client.post(
         BASE + "/profiles",
         json={
             "name": "http-dsl",
             "stages": "",
-            "collaboration": asdict(
-                inline('multi_rollout(single(candidates=["bot-a"]),max_rollout_num=2)')
+            "collaboration": wire_dsl(
+                'multi_rollout(single(candidates=["bot-a"]),max_rollout_num=2)'
             ),
         },
     )
@@ -75,9 +79,10 @@ def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, run
     )
     assert response.status_code == 200, response.text
     body = response.json()["data"]
-    assert body["current_rollout_id"] is None and len(body["rollouts"]) == 2
+    assert len(body["rollouts"]) == 2
+    assert body["current_rollout_id"] == body["rollouts"][0]["rollout_id"]
     assert "multi_rollout_control" not in body
-    root = body["rollouts"][0]["id"]
+    root = body["rollouts"][0]["rollout_id"]
     response = client.post(
         f"{BASE}/rollouts/{root}/interactive",
         json={
@@ -94,7 +99,7 @@ def test_original_urls_support_dsl_defaults_overrides_and_null_heads(client, run
 
 @pytest.mark.parametrize(
     "collaboration",
-    [{}, {"engine": "legacy"}, {"selection": {"kind": "dsl", "source": "single()"}}],
+    [{}, {"engine": "legacy"}, {"mode": None, "dsl": None}],
 )
 def test_invalid_collaboration_is_rejected_at_existing_http_boundary(
     client, collaboration
@@ -106,20 +111,36 @@ def test_invalid_collaboration_is_rejected_at_existing_http_boundary(
     assert response.status_code == 422, response.text
 
 
-def test_response_schema_rejects_null_legacy_current_and_mixed_engines():
-    common = {"revision": 1, "stopped": False, "current_rollout_id": None}
-    with pytest.raises(ValidationError):
-        RolloutQueryResponse(rollouts=[{"id": 1}], **common)
+def test_response_schema_requires_current_and_rejects_mixed_engines():
     with pytest.raises(ValidationError):
         RolloutQueryResponse(
-            rollouts=[{"execution_engine": "collaboration_dsl_v1"}, {"id": 1}], **common
+            rollouts=[{"id": 1}],
+            revision=1,
+            stopped=False,
+            current_rollout_id=None,
         )
-    assert (
+    with pytest.raises(ValidationError):
         RolloutQueryResponse(
-            rollouts=[{"execution_engine": "collaboration_dsl_v1"}], **common
-        ).current_rollout_id
-        is None
+            rollouts=[{"execution_engine": "collaboration_dsl_v1"}, {"id": 1}],
+            revision=1,
+            stopped=False,
+            current_rollout_id=1,
+        )
+    response = RolloutQueryResponse(
+        rollouts=[{"execution_engine": "collaboration_dsl_v1"}],
+        revision=1,
+        stopped=False,
+        current_rollout_id=1,
     )
+    assert response.current_rollout_id == 1
+    # Pending platform_auto Collets have no rollout yet and retain a null pointer.
+    response = RolloutQueryResponse(
+        rollouts=[],
+        revision=1,
+        stopped=False,
+        current_rollout_id=None,
+    )
+    assert response.current_rollout_id is None
 
 
 def test_platform_config_strict_lazy_document_and_required_skill_resolution(runtime):
@@ -171,7 +192,7 @@ def test_historical_skill_names_keep_exact_identity_conflict_validation(runtime)
 
 
 def test_dsl_profile_metadata_lifecycle_uses_existing_patch_route(client):
-    selection = asdict(inline('single(candidates=["bot-a"])'))
+    selection = wire_dsl('single(candidates=["bot-a"])')
     response = client.post(
         BASE + "/profiles",
         json={"name": "editable-metadata", "stages": "", "collaboration": selection},
@@ -255,5 +276,51 @@ def test_http_caller_cannot_override_server_side_candidate_hook(client):
             "content": "goal",
             "candidate_scope_binding": {"hook": "public", "reference": ""},
         },
+    )
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize("mode", ["CollabModeReact", "CollabModeHandOff"])
+@pytest.mark.parametrize("profile_field", [{}, {"profile_id": None}])
+def test_http_explicit_mode_creates_collet_without_any_profile(
+    client, runtime, mode, profile_field
+):
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+        ProductProfileRow,
+        ColletRow,
+    )
+
+    payload = {
+        **profile_field,
+        "content": "explicit task",
+        "collaboration": {"mode": mode, "request_id": "direct-mode-http"},
+    }
+    response = client.post(BASE + "/collets", json=payload)
+    assert response.status_code == 200, response.text
+    data = response.json()["data"]
+    assert data["product_profile_id"] is None
+    assert data["execution_engine"] == "collaboration_dsl_v1"
+    assert data["status"] == "RUNNING"
+    with runtime.storage.transaction() as session:
+        assert runtime.storage.query(session, ProductProfileRow).count() == 0
+        assert runtime.storage.query(session, ColletRow).count() == 1
+    replay = client.post(BASE + "/collets", json=payload)
+    assert replay.json()["data"]["id"] == data["id"]
+    heads = client.get(
+        f"{BASE}/collets/{data['id']}/rollouts", params={"all_rollout": False}
+    )
+    assert heads.status_code == 200, heads.text
+    assert len(heads.json()["data"]["rollouts"]) == 1
+    with runtime.storage.transaction() as session:
+        assert runtime.storage.query(session, ProductProfileRow).count() == 0
+        assert runtime.storage.query(session, ColletRow).count() == 1
+
+
+@pytest.mark.parametrize(
+    "collaboration", [None, {}, {"dsl": 'single(candidates=["bot-a"])'}]
+)
+def test_http_profile_omission_requires_standard_mode(client, collaboration):
+    response = client.post(
+        BASE + "/collets", json={"content": "goal", "collaboration": collaboration}
     )
     assert response.status_code == 422, response.text

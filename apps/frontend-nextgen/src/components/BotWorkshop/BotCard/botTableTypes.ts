@@ -9,12 +9,10 @@ export type BotInventoryActions = Partial<Record<'view' | 'chat' | 'edit', BotAc
 export interface BotTableProps {
   bots: BotDomain[];
   ariaLabel?: string;
-  onRowClick?: (bot: BotDomain) => void;
   onView: (bot: BotDomain) => void;
   onEdit?: (bot: BotDomain) => void;
   onConversation?: (bot: BotDomain) => void;
   canOpenConversation?: (bot: BotDomain) => boolean;
-  canEnterDetail?: (bot: BotDomain) => boolean;
   onOpenLogs?: (bot: BotDomain) => void;
   onOpenTaskInstances?: (bot: BotDomain) => void;
   canOpenTaskInstances?: (bot: BotDomain) => boolean;

@@ -162,6 +162,7 @@ impl Call {
             if self.start_expired() {
                 return self.resolve_expired_start(operation, request_id).await;
             }
+            crate::observer::calling();
             match self.ports.agent.start(&target, send).await {
                 SendOutcome::Accepted { remote, events } => {
                     return self.accepted(operation, remote, events).await;
@@ -259,6 +260,7 @@ impl Call {
         let mut backoff = self.backoff();
         let mut tries = 0u32;
         loop {
+            crate::observer::calling();
             match self.ports.agent.query(&target, RemoteQuery::ByRequest(request_id.clone())).await {
                 // The answer may already carry the task's state, even its
                 // result: record the acceptance, then report that state
@@ -373,6 +375,7 @@ impl Call {
                         return Ok(());
                     }
                 }
+                crate::observer::calling();
                 match self.ports.agent.subscribe(&target, &remote, None).await {
                     Ok(stream) => self.events = Some(stream),
                     Err(error) => {
@@ -434,6 +437,7 @@ impl Call {
         let Some(remote) = self.held.view().execution.remote.clone() else {
             return Ok(RemoteRead::Gone);
         };
+        crate::observer::calling();
         match self.ports.agent.query(&target, RemoteQuery::ByTask(remote)).await {
             QueryOutcome::Found { status, snapshot, .. } => {
                 self.report_task_state(status, snapshot).await?;

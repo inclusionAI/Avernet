@@ -18,3 +18,9 @@ export interface BotDirectory {
   listBots(userId: string, status: "active" | "all"): Promise<DirectoryBot[]>;
   canAccessBot(userId: string, botId: string | undefined): Promise<boolean>;
 }
+
+/** Authorization-grade host membership. Both the actor relationship and the Bot/owner
+ * pair must be verified exactly in the current tenant and environment; no display IDs. */
+export interface ExactBotMembershipDirectory {
+  listExactMemberships(userId: string): Promise<ReadonlyArray<{ botId: string; ownerId: string }>>;
+}

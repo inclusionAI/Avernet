@@ -27,6 +27,7 @@ use bcs_service_api::{
 };
 use bcs_services_container::Services;
 use serde_json::Value;
+use bcs_edge_log_context::{EdgeLogContext, EdgeLogSubject, current_edge_log_context};
 use support::bot_use_cases::RecordingBotQueryService;
 use tokio::sync::Mutex;
 use tower::ServiceExt;
@@ -36,6 +37,7 @@ const STAFF: &str = "327325";
 
 struct RecordingFriends {
     receiver: String,
+    log_contexts: Mutex<Vec<EdgeLogContext>>,
     /// When set, `create_friend_request` reports the target as hidden.
     hidden_target: Mutex<Option<String>>,
     calls: Mutex<Vec<(&'static str, String)>>,
@@ -46,6 +48,9 @@ struct RecordingFriends {
 
 impl RecordingFriends {
     async fn record(&self, operation: &'static str, caller: String) {
+        if matches!(operation, "create" | "accept" | "reject") {
+            self.log_contexts.lock().await.push(current_edge_log_context());
+        }
         self.calls.lock().await.push((operation, caller));
     }
 }
@@ -89,10 +94,11 @@ impl FriendService for RecordingFriends {
         &self,
         command: FriendRequestDecisionCommand,
     ) -> Result<(), FriendUseCaseError> {
-        assert_eq!(
-            command.request_to_bot.as_deref(),
-            Some(self.receiver.as_str())
-        );
+        if current_edge_log_context().caller_type() == "bot" {
+            assert!(command.request_to_bot.is_none());
+        } else {
+            assert_eq!(command.request_to_bot.as_deref(), Some(self.receiver.as_str()));
+        }
         self.request_auths
             .lock()
             .await
@@ -105,10 +111,11 @@ impl FriendService for RecordingFriends {
         &self,
         command: FriendRequestDecisionCommand,
     ) -> Result<(), FriendUseCaseError> {
-        assert_eq!(
-            command.request_to_bot.as_deref(),
-            Some(self.receiver.as_str())
-        );
+        if current_edge_log_context().caller_type() == "bot" {
+            assert!(command.request_to_bot.is_none());
+        } else {
+            assert_eq!(command.request_to_bot.as_deref(), Some(self.receiver.as_str()));
+        }
         self.request_auths
             .lock()
             .await
@@ -171,6 +178,7 @@ fn fixture_with_query(
 ) -> Fixture {
     let friends = Arc::new(RecordingFriends {
         receiver: actor_id.to_string(),
+        log_contexts: Mutex::new(Vec::new()),
         hidden_target: Mutex::new(None),
         calls: Mutex::new(Vec::new()),
         list_commands: Mutex::new(Vec::new()),
@@ -536,5 +544,55 @@ async fn legacy_friend_routes_forward_the_inbound_principal() {
             forwarded.contains(&("x-avernet-principal".to_string(), "principal-token".to_string())),
             "{uri} must forward the inbound principal: {forwarded:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn legacy_friend_logs_attribute_managed_bot_actions_to_authenticated_user() {
+    let authority = bcs_test_support::lazy_authority_chain().hook;
+    authority.seed_owner("managed-bot", "user-alice");
+    let fixture = fixture("managed-bot", ActorKind::Bot, Some("user-alice"), authority);
+    for (method, uri, expected, _) in routes("managed-bot") {
+        if method != Method::POST { continue; }
+        let response = send(&fixture.app, method, &uri, "managed-bot").await;
+        assert_eq!(response.status(), expected);
+        let contexts = fixture.friends.log_contexts.lock().await;
+        let c = contexts.last().unwrap();
+        assert!(!c.request_id().is_empty());
+        assert_ne!(c.request_id(), "missing");
+        assert_eq!(c.subject, Some(EdgeLogSubject::User("user-alice".into())));
+        assert_eq!(c.actor_id(), "human_user-alice");
+        assert_eq!(c.provider_id(), "missing");
+        assert_eq!(c.trace_id, None);
+        assert_eq!(current_edge_log_context(), EdgeLogContext::default());
+    }
+    assert_eq!(fixture.friends.log_contexts.lock().await.len(), 3);
+}
+
+#[tokio::test]
+async fn legacy_bot_auth_logs_bot_not_owner_or_requested_actor() {
+    let fixture = fixture("bot-authenticated", ActorKind::Bot, None, bcs_test_support::failing_authority_hook());
+    let mut services = Services::noop();
+    services.friend_use_cases = fixture.friends.clone();
+    let chain = Arc::new(AuthPluginChain::new(vec![Box::new(StaticAuthPlugin::with_principal(AuthPrincipal {
+        bot_uuid: Some("bot-authenticated".into()), user_id: Some("owner-must-not-be-caller".into()), ..Default::default()
+    }))]));
+    let app = build_router(HttpAppState::new(services).with_auth_chain(chain, Default::default()));
+    for uri in ["/friends/request", "/friends/requests/business-request/accept", "/friends/requests/business-request/reject"] {
+        let response = app.clone().oneshot(Request::post(uri)
+            .header("content-type", "application/json")
+            .header("x-request-id", "http-bot-request")
+            .header("providerid", "forged-provider")
+            .header("x-trace-id", "untrusted-header")
+            .extension(bcs_network_tracing::HttpServerTraceId("ingress-bot-trace".into()))
+            .body(Body::from(r#"{"from_bot":"forged-bot","to_bot":"target"}"#)).unwrap()).await.unwrap();
+        assert!(response.status().is_success(), "{uri}: {}", response.status());
+        let contexts = fixture.friends.log_contexts.lock().await;
+        let c = contexts.last().unwrap();
+        assert_eq!(c.request_id(), "http-bot-request");
+        assert_eq!(c.trace_id.as_deref(), Some("ingress-bot-trace"));
+        assert_eq!(c.subject, Some(EdgeLogSubject::Bot("bot-authenticated".into())));
+        assert_eq!(c.provider_id(), "missing");
+        assert_eq!(current_edge_log_context(), EdgeLogContext::default());
     }
 }

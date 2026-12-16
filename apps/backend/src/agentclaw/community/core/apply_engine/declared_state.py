@@ -1,20 +1,15 @@
-"""Whether the platform holds a declared state for a bot: the one question ownership turns on.
+"""Producer-owned declaration reads and typed artifact-file participation.
 
-A bot whose state the platform declared (today: a bot that carries a stored
-configuration document; the creation job applied it before the container was
-provisioned) gets its first artifact from the platform; a bot created without
-one keeps the engine's own files. The service that owns that declaration
-answers with its ``get``; the engine names no such service, only this port.
-
-Its own module, with no imports of its own, so the service that implements it
-(``BotConfigManifestServiceProtocol``) can inherit it explicitly without
-pulling the compose reader's graph.
+Provision reads category participation through the producer; the closing apply
+uses its compiled DesiredState, so delivery never interprets document grammar.
 """
 
 from __future__ import annotations
 
 from abc import abstractmethod
 from typing import Protocol, runtime_checkable
+
+from agentclaw.community.core.apply_engine.desired_state import DesiredState
 
 
 @runtime_checkable
@@ -24,5 +19,24 @@ class DeclaredStateSource(Protocol):
     @abstractmethod
     def get(self, *, entity_id: str, bot_id: str) -> object | None: ...
 
+    @abstractmethod
+    def declared_categories(self, *, entity_id: str, bot_id: str) -> frozenset[str]:
+        """Artifact file categories declared, including explicit empty targets."""
+        ...
 
-__all__ = ["DeclaredStateSource"]
+
+__all__ = ["DeclaredStateSource", "artifact_categories_for"]
+
+
+def artifact_categories_for(state: DesiredState) -> frozenset[str]:
+    """Translate typed file participation to the artifact vocabulary."""
+    categories = set()
+    if state.identity is not None:
+        categories.add("identity_files")
+    if state.resources is not None:
+        categories.add("resources")
+    if state.capabilities is not None:
+        target = state.capabilities.entries[0]
+        if target.skills is not None or target.skill_sets is not None:
+            categories.add("skills")
+    return frozenset(categories)

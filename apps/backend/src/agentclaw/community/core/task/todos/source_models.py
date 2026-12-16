@@ -82,7 +82,9 @@ def _validate_participants_json(value: str) -> None:
         if not isinstance(participant, dict) or not all(
             isinstance(item, str) for item in participant.values()
         ):
-            raise ValueError("source participants_json entries must be objects with string values")
+            raise ValueError(
+                "source participants_json entries must be objects with string values"
+            )
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,16 @@ class TodoSourceInput:
     updated_at: str | None = None
     metadata: dict[str, str] = field(default_factory=dict)
     import_mode: TodoSourceImportMode = "manual"
+
+
+@dataclass(frozen=True)
+class TodoSourceSnapshot:
+    """Execution-authorized projection of a Todo's external source."""
+
+    source_type: Literal["manual", "dima"]
+    source_import_mode: TodoSourceImportMode | None = None
+    source_metadata: dict[str, str] = field(default_factory=dict)
+    source_url: str | None = None
 
 
 @dataclass(frozen=True)

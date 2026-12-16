@@ -755,7 +755,10 @@ bcs_setup() {
         return 1
     fi
 
-    build_bcs_panel_asset || return 1
+    # The prebuild owns panel assets; do not race npm/dist writes during setup.
+    if [ -z "${BCS_COVERAGE_PREBUILD_STATUS:-}" ]; then
+        build_bcs_panel_asset || return 1
+    fi
 
     # The coverage stack (--with-bcs-coverage) builds and runs its own
     # LLVM-instrumented bcs/bcs-cli under target/cov-e2e and exports
@@ -776,6 +779,9 @@ bcs_setup() {
 }
 
 bcs_start() {
+    if type -t wait_bcs_coverage_prebuild >/dev/null; then
+        wait_bcs_coverage_prebuild || return 1
+    fi
     resolve_bcs_server_env
 
     # Auth mock defaults (only for local mode without remote auth cookies)

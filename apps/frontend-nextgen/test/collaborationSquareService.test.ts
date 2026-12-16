@@ -56,9 +56,9 @@ describe('collaboration square service', () => {
     const cancelBotFriendRequest = jest.fn(async () => undefined);
     const service = new CollaborationSquareService(createGateway({ cancelBotFriendRequest }));
 
-    await service.cancelBotFriendRequest('request-1');
+    await service.cancelBotFriendRequest('request-1', '900003');
 
-    expect(cancelBotFriendRequest).toHaveBeenCalledWith('request-1');
+    expect(cancelBotFriendRequest).toHaveBeenCalledWith('request-1', '900003');
   });
 
   test('好友申请按服务端结果更新关系且范围拒绝不伪造 applying', async () => {

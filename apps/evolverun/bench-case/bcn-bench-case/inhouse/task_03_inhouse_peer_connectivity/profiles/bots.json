@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "entry_member": "driver",
+  "bots": [
+    {
+      "profile": "driver"
+    },
+    {
+      "profile": "peer"
+    }
+  ]
+}

@@ -196,6 +196,16 @@ export function mapWorkOrderDto(dto: BackendUnknownRecord): { item: WorkOrder; w
   const contentRaw = contentObj && !asString(contentObj.text) ? JSON.stringify(contentObj, null, 2) : undefined;
   // 列表/详情均有顶层 summary（与 content 同级，后端合成好的展示文案）：有则优先，替代 content.legacy_value。
   const summary = asString(dto.summary);
+  // 好友申请被拒通知（HUMAN2BOT/BOT2BOT_FRIEND_REVIEWED）：后端 content 形如
+  // { text: "你的 Bot 好友申请未通过。", review_remark: "<理由>" }，与空间加入/共同编辑类
+  // 驳回模板不同，理由未嵌进 text。此处对齐既有模板形态（拒绝原因内嵌正文一句话），
+  // 在展示层合成，存量已驳回通知（content 已持久化 review_remark）同样生效。
+  // 仅通知类条目：「我发起的」详情（APPROVAL）dl 区已有「审批意见」，避免正文重复展示。
+  // 仅 REJECTED：APPROVED 时 owner 意见并非「拒绝原因」，拼上会语义错误。
+  const rejectRemark =
+    itemType === 'NOTIFICATION' && status === 'REJECTED' && contentObj
+      ? asString(contentObj.review_remark)
+      : undefined;
   // apply_reason / applicant_* 在详情里藏在 content 内，在列表里位于顶层；顶层优先、对象兜底。
   const applyReason = asString(dto.apply_reason) ?? (contentObj ? asString(contentObj.reason) : undefined);
   const applicantUserId =
@@ -231,7 +241,11 @@ export function mapWorkOrderDto(dto: BackendUnknownRecord): { item: WorkOrder; w
     recipientUserId: asString(dto.recipient_user_id),
     eventType: eventType ?? '',
     title: asString(dto.title) ?? '',
-    content: summary ?? contentDisplay,
+    // content 取「summary ?? contentDisplay」后仍不含被拒理由（summary 由后端合成、只取
+    // content.text），rejectRemark 场景须在最终展示文案上拼接才能透出。
+    content: rejectRemark
+      ? `${summary ?? contentDisplay}拒绝原因：${rejectRemark}`
+      : summary ?? contentDisplay,
     contentRaw,
     sessionUrl,
     bbsTarget,

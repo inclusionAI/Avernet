@@ -2069,10 +2069,8 @@ class DefaultDeviceService(DeviceService):
                         f"{updated_record.err_msg or 'Unknown error'}"
                         f" | Destroy-phase warnings: {destroy_warnings}"
                     )
-                # Explicit outcome: the publish retry orchestrator classifies
-                # NOT_ATTEMPTED as non-retryable and abandons the attempt.
                 return device_record_to_response(
-                    updated_record, DeviceOperationOutcome.COMPLETED
+                    updated_record, DeviceOperationOutcome.PROVISION_FAILED
                 )
 
             # Step 11: Check for after_create_cmd_hook
@@ -2120,12 +2118,12 @@ class DefaultDeviceService(DeviceService):
                     updated_record.err_msg = f"Update succeeded with destroy-phase warnings: {destroy_warnings}"
                 else:
                     updated_record.err_msg = None  # Clear stale err_msg on success
-                final_status = updated_record.status
                 logger.info(
-                    f"[update_device] done: device_uuid={device_uuid} status={final_status}"
+                    f"[update_device] awaiting hook callback: device_uuid={device_uuid} "
+                    f"publish_id={publish_id} status={updated_record.status}"
                 )
                 return device_record_to_response(
-                    updated_record, DeviceOperationOutcome.COMPLETED
+                    updated_record, DeviceOperationOutcome.HOOK_PENDING
                 )
 
             # No-hook fast path: set ACTIVE immediately
@@ -2167,28 +2165,11 @@ class DefaultDeviceService(DeviceService):
         for_restart: bool = False,
         allow_residue_success: bool = False,
     ) -> DestroyDeviceResponse:
-        """
-        Destroy device by UUID: terminates PaaS container, soft-deletes DB record.
+        """Run the optional destroy hook and terminate the provider sandbox.
 
-        Two-phase status flow per D-02: ACTIVE/FAILED -> RELEASED -> soft-delete
-        NOT_FOUND error handled as success per D-05 (idempotent destroy)
-
-        Flow:
-        1. Get ACTIVE device record by device_uuid
-        2. Execute before_destroy_cmd_hook if configured (capture result)
-        3. Call PaasServiceFacade.destroy_device (NOT_FOUND as success)
-        4. Update status to RELEASED
-        5. Soft-delete device record
-        6. Return DestroyDeviceResponse with success, errors, hook_result
-
-        Args:
-            tenant: Tenant name for isolation
-            device_uuid: Device UUID (physical unique key)
-            modifier: Modifier ID for audit trail
-            for_restart: If True, skip soft-delete (used by restart_device)
-
-        Returns:
-            DestroyDeviceResponse with success status, aggregated errors, and hook result
+        Normal destruction releases and soft-deletes the device (D-02).
+        A retry preserves the row and requires a verifiable sandbox binding.
+        Provider NOT_FOUND counts as successful destruction (D-05).
         """
         env = get_current_env()
         logger.info(
@@ -2205,13 +2186,26 @@ class DefaultDeviceService(DeviceService):
         record = repo.get_active_or_updating_by_device_uuid(
             device_uuid, tenant=tenant, env=env
         )
+        if not record and for_restart:
+            # A failed hook can leave a live sandbox holding the device's storage.
+            record = repo.get_by_device_uuid(
+                device_uuid=device_uuid, tenant=tenant, env=env, status=None
+            )
+            if (
+                not record
+                or record.status
+                not in (DeviceStatus.FAILED.value, DeviceStatus.STOPPED.value)
+                or not record.provider_device_id
+            ):
+                logger.error(
+                    f"[destroy_device] cannot verify retry sandbox: device_uuid={device_uuid} "
+                    f"tenant={tenant} env={env}"
+                )
+                return DestroyDeviceResponse(
+                    success=False, error_message="Cannot verify retry sandbox"
+                )
         if not record:
-            # A STOPPED device was already torn down in the provider at stop
-            # time but keeps its record for restart (ADR-0004). DESTROY must
-            # still release that record, otherwise the bot keeps a dangling
-            # binding forever. Mirror stop_device_by_uuid's fallback and let
-            # the provider report the absence, which the error classifier
-            # below treats as success.
+            # Normal destruction also releases the row kept for STOPPED devices (ADR-0004).
             record = repo.get_by_device_uuid_only(device_uuid=device_uuid)
             if not record or record.status != DeviceStatus.STOPPED.value:
                 logger.warning(f"Device not found: {device_uuid}")

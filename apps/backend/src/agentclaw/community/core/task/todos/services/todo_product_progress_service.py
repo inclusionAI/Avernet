@@ -17,6 +17,9 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
@@ -110,6 +113,26 @@ def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
     )
 
 
+def gate_failure_message(runtime_stage: Any) -> str:
+    """Build a concise gate-failure message from failed acceptances."""
+    details: list[str] = []
+    for value in runtime_stage.acceptances:
+        if not isinstance(value, AcceptanceResult) or value.passed:
+            continue
+        condition = _safe_text(value.condition)
+        reason = _safe_text(value.reason)
+        detail = (
+            f"{condition}：{reason}"
+            if condition and condition not in reason
+            else reason or condition
+        )
+        if detail and detail not in details:
+            details.append(detail)
+    if not details:
+        return _safe_text(runtime_stage.error_msg)
+    return "门禁未通过：\n" + "\n".join(f"- {detail}" for detail in details)
+
+
 def map_product_stage_status(status: Any) -> TodoProgressStageStatus:
     """Exhaustively map the closed runtime enum; unknown values fail closed."""
     if status is StatusEnum.CREATE:
@@ -120,6 +143,8 @@ def map_product_stage_status(status: Any) -> TodoProgressStageStatus:
         return TodoProgressStageStatus.PENDING_ACTION
     if status is StatusEnum.REVIEWING:
         return TodoProgressStageStatus.REVIEWING
+    if status is StatusEnum.RUN_BLOCKED:
+        return TodoProgressStageStatus.PENDING_ACTION
     if status is StatusEnum.RUN_FAILED:
         return TodoProgressStageStatus.INTERRUPTED
     if status is StatusEnum.ACCEPTANCE_SUCCEED:
@@ -508,6 +533,18 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                 and stage.stage_key in review_stage_instances
                 and runtime_stage.status is StatusEnum.RUN_FINISHED
             )
+            gate_failed = (
+                runtime_stage is not None
+                and runtime_stage.status is StatusEnum.ACCEPTANCE_FAILED
+            )
+            session_id = None
+            session_assignee_id = None
+            if runtime_stage is not None:
+                session_id = _safe_text(runtime_stage.session_id) or None
+                if session_id is not None:
+                    session_assignee_id = (
+                        _safe_text(runtime_stage.assignee_uuid) or None
+                    )
             projected.append(
                 TodoStageProgress(
                     stage_instance_id=stage.stage_instance_id,
@@ -529,13 +566,26 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     ),
                     blocker=(
                         TodoProgressBlocker(
-                            reason=_safe_text(runtime_stage.error_msg) or None,
+                            reason=(
+                                gate_failure_message(runtime_stage)
+                                if gate_failed
+                                else _safe_text(runtime_stage.error_msg)
+                            )
+                            or None,
                             requested_action=(
-                                "请查看运行失败原因并决定重试或调整"
-                                if status is TodoProgressStageStatus.INTERRUPTED
-                                else None
+                                "请根据门禁反馈调整执行方案"
+                                if gate_failed
+                                else (
+                                    "请查看运行失败原因并决定重试或调整"
+                                    if status is TodoProgressStageStatus.INTERRUPTED
+                                    else None
+                                )
                             ),
-                            error_code=_safe_text(runtime_stage.error_msg) or None,
+                            error_code=(
+                                "ACCEPTANCE_FAILED"
+                                if gate_failed
+                                else _safe_text(runtime_stage.error_msg) or None
+                            ),
                         )
                         if runtime_stage is not None
                         and status
@@ -557,11 +607,8 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         if runtime_stage is not None
                         else None
                     ),
-                    session_id=(
-                        _safe_text(runtime_stage.session_id) or None
-                        if runtime_stage is not None
-                        else None
-                    ),
+                    session_id=session_id,
+                    session_assignee_id=session_assignee_id,
                     review_required=stage.stage_key in review_stage_instances,
                     review_stage_instance_id=(
                         review_stage_instances[stage.stage_key]

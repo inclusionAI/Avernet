@@ -1,11 +1,27 @@
 # Custom A2A Binding Plugin API v1
 
+## HTTP peer crate 0.2.0
+
+`HttpCallTarget` literals now require `chat_gateway`. Existing peer fixtures
+and Provider routes set it to `false`. A `true` value selects the dedicated
+JSONRPC gateway credential for the frozen Run and excludes application
+identity headers. Hosts rebuild their peer and delivery
+application together. The custom binding registry and wire version stay at v1.
+
 This is a trusted in-process outbound Plugin API, not an A2A wire extension.
 Deployment composition installs one immutable Registry before starting BCS.
 Public builds install nothing and cannot select custom declarations. Duplicate,
 reserved or invalid binding names and a second installation are rejected.
 
 ## Provides and consumes
+
+[DistAgentResolver](src/dist.rs) resolves an Agent ID into an interface,
+optional credential and negotiated extension URIs. Implementations return
+machine codes on failure. `ResolvedAgent` redacts the credential in debug
+output. The [delivery contracts](src/delivery.rs) let hosts supply an HTTP
+peer and optional gRPC routes to the monolithic driver and distributed Connector.
+The peer returns initial refusals as call errors and errors after stream
+establishment as event errors.
 
 Binding validates an interface declaration, resolves a stable non-secret key,
 provides a configuration fingerprint and constructs a normalized Client. Client
@@ -41,9 +57,13 @@ This version is process-scoped because the runtime builds a single BCS server;
 multi-server embedding must introduce per-server injection before supporting
 independent plugin configurations in one process.
 
+## Standard delivery bindings
+
+[HttpDeliveryPeer](src/delivery.rs) accepts an immutable provider-scoped target for each of the five A2A operations. Hosts validate static credentials before reservation, then obtain application identity for the actual destination on each request. [Structured Input](src/structured_exec.rs) and [tool extensions](src/tools.rs) define the shared protocol models used by the application and Card adapters.
+
 ## Verification
 
-`bcs-a2a-http/tests/support/custom_binding.rs` exercises admission, a real local
+[The custom binding tests](../../application/bcs-app-a2a-delivery/tests/support/custom_binding.rs) exercise admission, a real local
 server, standard BCS event ingestion, durable correlation, cancellation and route
 fencing through this contract. `bcs-chat-run-store` tests custom binding round trips.
 Provider implementations additionally test their own declarations and wire mapping.

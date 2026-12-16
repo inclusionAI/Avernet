@@ -4,6 +4,8 @@
 
 #[path = "../../../../services/bcs-dist-gateway-store/tests/common/mod.rs"]
 mod common;
+#[path = "a2a/observation.rs"]
+mod observation;
 
 use a2a::{Message, Part, Role};
 use async_trait::async_trait;
@@ -185,6 +187,7 @@ async fn read_frames(response: axum::response::Response, count: usize) -> Vec<Fr
 
 fn artifact_event(tid: &str, id: EventId, text: &str) -> OutputEvent {
     OutputEvent {
+        hop: Default::default(),
         id,
         tid: Tid(tid.into()),
         body: OutputBody::Artifact {
@@ -859,6 +862,37 @@ async fn a_question_that_arrives_in_a_resent_snapshot_ends_the_stream() {
     let frames = parse_frames(&text);
     assert_eq!(frames.len(), 2, "{frames:?}");
     assert_eq!(frames[1].data["result"]["task"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
+}
+
+#[tokio::test]
+async fn direct_agent_admission_preserves_message_tags_in_the_worker_inbox_and_digest() {
+    let stores = ports();
+    let router = app(&stores);
+    let tagged = |tags: Value, session: Option<&str>| {
+        let mut message = user_message("tagged", "hello", session, None);
+        message["metadata"] = json!({"tags": tags});
+        let mut request = rpc("SendMessage", json!({
+            "message": message, "configuration": {"returnImmediately": true},
+        }));
+        *request.uri_mut() = "/a2a/agents/grp-research-01".parse().unwrap();
+        request
+    };
+    let tags = json!(["test", "debug", "test"]);
+    let first = json_of(&router, tagged(tags.clone(), None)).await;
+    let session = first["result"]["task"]["contextId"].as_str().unwrap();
+    let retry = json_of(&router, tagged(tags.clone(), Some(session))).await;
+    assert_eq!(retry["result"]["task"]["id"], first["result"]["task"]["id"]);
+    let changed = json_of(&router, tagged(json!(["other"]), Some(session))).await;
+    assert_eq!(error_code(&changed), -32602);
+    let shard = session.split_once('.').unwrap().0;
+    let key = format!("bcn:v1:c01:main:{shard}:inbox:{session}");
+    let entries = StreamStorePlugin::range(stores.model.as_ref(), &key, Bound::Unbounded,
+        Bound::Unbounded, NonZeroU32::new(2).unwrap(), false).await.unwrap().entries;
+    assert_eq!(entries.len(), 1);
+    let input = bcs_dist_store::codec::decode_inbox_entry(&Sid(session.into()), &entries[0].fields).unwrap();
+    let InputBody::User { payload: Payload::Inline(message) } = input.body else { panic!("expected user message") };
+    assert_eq!(message["metadata"]["tags"], tags);
+    assert_eq!(message["parts"], json!([{"text":"hello"}]));
 }
 
 #[tokio::test]

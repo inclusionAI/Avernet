@@ -585,6 +585,13 @@ async fn named_chat_does_not_resolve_targets_before_caller_authentication() {
 struct Runs;
 #[async_trait]
 impl bcs_service_api::A2aChatRunService for Runs {
+    async fn start_bot_chat(
+        &self,
+        _command: bcs_service_api::AsyncA2aChatCommand,
+    ) -> ServiceResult<bcs_service_api::AsyncA2aChatAccepted> {
+        panic!("named A2A requests must bypass ordinary chat routing")
+    }
+
     async fn start_async_chat(
         &self,
         command: bcs_service_api::AsyncA2aChatCommand,
@@ -596,15 +603,7 @@ impl bcs_service_api::A2aChatRunService for Runs {
         if command.message == "reject" {
             return Err(ServiceError::Forbidden(PRIVATE.into()));
         }
-        if command.message == "test user" {
-            let selection = command.a2a_test_user.as_ref().unwrap();
-            assert_eq!(selection.user_id(), "12345678");
-            assert_eq!(selection.caller_bot_id, "caller-bot");
-            assert_eq!(command.session_key, format!("a2a-test:{}", command.run_id));
-        } else {
-            assert_eq!(command.message, "hello");
-            assert!(command.a2a_test_user.is_none());
-        }
+        assert_eq!(command.message, "hello");
         Ok(bcs_service_api::AsyncA2aChatAccepted {
             run_id: command.run_id,
             bot_uuid: command.target_bot_id,
@@ -675,28 +674,7 @@ async fn assert_named_chat_and_run_routes(prefix: &str) {
             .build_for_test(),
     );
     let path = format!("{prefix}/a2a/providers/orders/bots/remote/chat-async");
-    let disabled = build_router(state.clone()).oneshot(request("POST", &path,
-        r#"{"message":"test user","user_id":"12345678"}"#)).await.unwrap();
-    assert_eq!(disabled.status(), StatusCode::FORBIDDEN);
-    use bcs_service_api::a2a_test_user::A2aTestUserConfig;
-    let app = build_router(state.with_a2a_test_user_admission(Some(A2aTestUserConfig {
-        caller_bot_id: "caller-bot".into(),
-        target_bot_id: "target-bot".into(),
-        provider_id: "orders".into(),
-        interface_url: "https://provider.example/rpc".into(),
-        header_name: "x-example-agent-user".into(),
-    })));
-    for (payload, status) in [
-        (r#"{"message":"test user","test_user_ref":"weather-smoke"}"#, StatusCode::BAD_REQUEST),
-        (r#"{"message":"test user","user_id":"unknown"}"#, StatusCode::BAD_REQUEST),
-        (r#"{"message":"test user","user_id":"12345678","sessionId":"reuse"}"#, StatusCode::BAD_REQUEST),
-        (r#"{"message":"test user","user_id":"12345678"}"#, StatusCode::ACCEPTED),
-    ] {
-        let response = app.clone().oneshot(request("POST", &path, payload)).await.unwrap();
-        assert_eq!(response.status(), status);
-        let json = read(response).await;
-        assert!(json.get("user_id").is_none());
-    }
+    let app = build_router(state);
     let response = app
         .clone()
         .oneshot(request("POST", &path, r#"{"message":"hello"}"#))
@@ -755,7 +733,7 @@ async fn assert_named_chat_and_run_routes(prefix: &str) {
         read(response).await,
         json!({"error":"Chat admission failed","status":403})
     );
-    assert_eq!(management.calls.load(Ordering::SeqCst), 3);
+    assert_eq!(management.calls.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use crate::common::*;
 use bcs_dist_model::*;
 use bcs_dist_projection::OutputProjectionService;
 use bcs_dist_store::{
-    archive::DbArchiveStore, coordination::CoordinationStore, identity::digest_json, inbox::*,
+    archive::DbArchiveStore, coordination::CoordinationStore, identity::effect_digest, inbox::*,
     layout::KeyLayout, task_feed::*,
 };
 use bcs_service_api::port::repo::distributed::session::Effect;
@@ -219,6 +219,7 @@ impl Fixture {
             finalized_at: TimestampMillis(100),
         };
         checkpoint.tasks.push_back(TaskProgress {
+            trace_id: None,
             steps: 0,
             tid: tid.clone(),
             phase: TaskPhase::AwaitingResult {
@@ -267,6 +268,7 @@ impl Fixture {
         progress.result_ref = Some(reference.clone());
         progress.finalization.as_mut().unwrap().terminal_event_id = Some(event_id);
         let event = OutputEvent {
+            hop: Default::default(),
             id: event_id,
             tid: tid.clone(),
             body: OutputBody::Terminal {
@@ -347,7 +349,7 @@ impl Fixture {
                         commit: checkpoint.commit_seq,
                         index: NonZeroU32::new(i as u32 + 1).unwrap(),
                     },
-                    content_digest: digest_json(&serde_json::to_value(&kind).unwrap()),
+                    content_digest: effect_digest(serde_json::to_value(&kind).unwrap()),
                     kind,
                 })
                 .collect(),

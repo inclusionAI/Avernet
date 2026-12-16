@@ -86,11 +86,38 @@ fn decode(row: &DbRow) -> ServiceResult<BotProviderRecord> {
 
 impl DbProviderStore {
     fn lock_gateway_binding(&self, record: &BotProviderRecord, env: &str) -> DbTransactionStep {
-        let lock = if self.flavor == DbSqlFlavor::Mysql { " FOR UPDATE" } else { "" };
+        // Lock-order contract: the binding row must be entered through
+        // uk_bot_uuid_env (secondary index record before its PRIMARY row),
+        // exactly like the retirement and directed/friend edge writers.
+        // Without the index hint MySQL prefers uk_provider_ref_env here; the
+        // later UPDATE ... WHERE bot_uuid/env step then takes PRIMARY first,
+        // and the two statement plans deadlock on the very same row against
+        // a concurrent directed-edge binding lock. provider/ref/disabled stay
+        // as in-transaction exactness predicates, so guard semantics are
+        // unchanged when MySQL is forced to enter by bot_uuid+env.
+        let (index, lock) = match self.flavor {
+            DbSqlFlavor::Mysql => (" FORCE INDEX (uk_bot_uuid_env)", " FOR UPDATE"),
+            DbSqlFlavor::Sqlite => ("", ""),
+        };
         DbTransactionStep::Query(DbStatement::with_params(format!(
-            "SELECT bot_uuid FROM bcs_provider_bot_bindings WHERE bot_uuid = ? AND env = ? \
+            "SELECT bot_uuid FROM bcs_provider_bot_bindings{index} WHERE bot_uuid = ? AND env = ? \
              AND provider_id = ? AND provider_bot_ref = ? AND disabled = 0{lock}"),
             vec![record.bot_uuid.as_str().into(), env.into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into()]))
+    }
+
+    /// Bot-row lock with the same entry order (uk_bot_env secondary record,
+    /// then PRIMARY row) the directed-edge/friend/retirement writers use.
+    /// MySQL UPDATE statements may take the PRIMARY row lock before the
+    /// secondary-index record they searched with; entering through this lock
+    /// first removes that single-row inversion for the writers below.
+    fn lock_bot_row(&self, record: &BotProviderRecord, env: &str) -> DbTransactionStep {
+        let lock = match self.flavor {
+            DbSqlFlavor::Mysql => " FOR UPDATE",
+            DbSqlFlavor::Sqlite => "",
+        };
+        DbTransactionStep::Query(DbStatement::with_params(format!(
+            "SELECT bot_uuid FROM bcs_bots WHERE bot_uuid = ? AND env = ?{lock}"),
+            vec![record.bot_uuid.as_str().into(), env.into()]))
     }
 
     /// Trusted Provider registration (bot-authority plan Task 4,
@@ -659,6 +686,7 @@ impl BotProviderRepoPort for DbProviderStore {
         let env = resolve_env();
         let steps = vec![
             self.lock_gateway_binding(&record, &env),
+            self.lock_bot_row(&record, &env),
             DbTransactionStep::Execute(DbStatement::with_params(
                 "UPDATE bcs_bots SET webhook_url = ?, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ? \
                  AND provider_id = ? AND provider_bot_ref = ? AND connection_mode = 'gateway' AND is_deleted = 0",
@@ -671,7 +699,7 @@ impl BotProviderRepoPort for DbProviderStore {
                 vec![bot_uuid.into(), env.as_str().into(), provider_id.into(), record.provider_bot_ref.as_str().into()])),
             DbTransactionStep::Execute(DbStatement::with_transaction_params(
                 format!("UPDATE bcs_provider_bot_bindings SET webhook_url = ?, {} WHERE bot_uuid = ? AND env = ? AND bot_uuid = ?", self.now_modified_clause()),
-                vec![DbTransactionParam::value(webhook_url.clone()), DbTransactionParam::query_result(0, 0, "bot_uuid"), DbTransactionParam::value(env.as_str()), DbTransactionParam::query_result(2, 0, "bot_uuid")])),
+                vec![DbTransactionParam::value(webhook_url.clone()), DbTransactionParam::query_result(0, 0, "bot_uuid"), DbTransactionParam::value(env.as_str()), DbTransactionParam::query_result(3, 0, "bot_uuid")])),
         ];
         self.db.transaction(steps).await.map_err(storage_error)?;
         self.bindings.invalidate(&format!("{env}:{bot_uuid}"));
@@ -687,6 +715,7 @@ impl BotProviderRepoPort for DbProviderStore {
         if record.connection_mode == BotConnectionMode::Gateway {
             steps.push(self.lock_gateway_binding(&record, &env));
         }
+        steps.push(self.lock_bot_row(&record, &env));
         steps.push(DbTransactionStep::ExecuteChecked { statement: DbStatement::with_params(
             "UPDATE bcs_bots SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ? AND provider_id = ? AND provider_bot_ref = ? AND connection_mode = ? AND is_deleted = 0",
             vec![bot_uuid.into(), env.as_str().into(), provider_id.into(), record.provider_bot_ref.as_str().into(), record.connection_mode.as_str().into()]), expected_affected_rows: 1 });

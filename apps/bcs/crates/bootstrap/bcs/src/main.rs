@@ -35,6 +35,9 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    #[cfg(feature = "a2a-http-e2e")]
+    a2a_http_identity_fixture::run(args.config_dir.as_ref()).await?;
+    #[cfg(not(feature = "a2a-http-e2e"))]
     bcs::run_from_env_with_config_dir(args.config_dir.as_ref()).await?;
     Ok(())
 }

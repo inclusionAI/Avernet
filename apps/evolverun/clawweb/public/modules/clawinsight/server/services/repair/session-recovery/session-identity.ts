@@ -23,3 +23,9 @@ export function cronConversationKey(sessionKey: string, sessionId: string | unde
   const match = /^(agent:[A-Za-z0-9_-]+:cron:[A-Za-z0-9_-]+):run:([A-Za-z0-9_-]+)$/.exec(sessionKey);
   return match && match[2] === sessionId ? match[1] : sessionKey;
 }
+
+/** Identify session history accessed through file and engine inspection tools. */
+export function targetsSessionHistory(body: Record<string, unknown>): boolean {
+  const candidate = JSON.stringify(body.operation === "engine_read" ? body.request : body.path ?? "");
+  return /(?:\.openclaw\/agents\/[^/]+\/sessions|\.claude\/projects|\/(?:sessions|trajectories)(?:[\/?."\s]|$))/i.test(candidate);
+}

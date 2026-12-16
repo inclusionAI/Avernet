@@ -100,13 +100,13 @@ describe('PoolabRegistrationPanel token 拉取', () => {
   it('LOCAL/DEV 环境不发起 token 请求', () => {
     mockEnvironment = 'LOCAL';
     render(<PoolabRegistrationPanel open />);
-    expect(useBotRegistrationToken as jest.Mock).toHaveBeenCalledWith(false, 'poolab');
+    expect(useBotRegistrationToken as jest.Mock).toHaveBeenCalledWith(false, 'poolab-ma');
   });
 
-  it('PRE/PROD 环境发起 poolab slug 的 token 请求', () => {
+  it('PRE/PROD 环境发起 poolab-ma slug 的 token 请求', () => {
     mockEnvironment = 'PRE';
     render(<PoolabRegistrationPanel open />);
-    expect(useBotRegistrationToken as jest.Mock).toHaveBeenCalledWith(true, 'poolab');
+    expect(useBotRegistrationToken as jest.Mock).toHaveBeenCalledWith(true, 'poolab-ma');
   });
 
   it('token 拉取失败时展示 inline 重试按钮', () => {
@@ -207,12 +207,12 @@ describe('PoolabRegistrationPanel 模式切换', () => {
     render(<PoolabRegistrationPanel open />);
     fireEvent.click(screen.getByText('手动接入'));
     fireEvent.click(screen.getByText('一键接入（推荐）'));
-    // hook 会被重新调用（随渲染），但所有调用的入参都保持 (true, 'poolab')，不会引发重复请求
+    // hook 会被重新调用（随渲染），但所有调用的入参都保持 (true, 'poolab-ma')，不会引发重复请求
     const calls = (useBotRegistrationToken as jest.Mock).mock.calls;
     expect(calls.length).toBeGreaterThan(0);
     calls.forEach(([calledOpen, calledSlug]) => {
       expect(calledOpen).toBe(true);
-      expect(calledSlug).toBe('poolab');
+      expect(calledSlug).toBe('poolab-ma');
     });
   });
 
@@ -229,8 +229,7 @@ describe('PoolabRegistrationPanel 模式切换', () => {
 describe('PoolabRegistrationPanel 命令内容', () => {
   it('一键命令中包含 OSS 脚本 URL 与 poolab-onboard.sh', () => {
     render(<PoolabRegistrationPanel open />);
-    expect(screen.getByText(new RegExp(mockInstallation!.oneClickScriptUrl.replace(/[.:/]/g, '\\$&')))).toBeInTheDocument();
-    expect(screen.getByText(/poolab-onboard\.sh/)).toBeInTheDocument();
+    expect(screen.getByText(/poolab-onboard\.sh/)).toHaveTextContent(mockInstallation!.oneClickScriptUrl);
   });
 
   it('一键命令中包含 --token 和 --name 参数', () => {

@@ -88,7 +88,9 @@ def test_finalized_apply_keeps_its_write_result_when_runtime_is_pending():
         apply_payload,
     )
     from agentclaw.community.core.apply_engine.outcomes import ApplyReport
-    from agentclaw.community.core.apply_engine.run.report_codec import report_from_payload
+    from agentclaw.community.core.apply_engine.run.report_codec import (
+        report_from_payload,
+    )
     from agentclaw.community.core.skill_center.runtime_projection_contract import (
         RuntimeProjectionResult,
     )
@@ -125,9 +127,16 @@ def test_finalized_apply_keeps_its_write_result_when_runtime_is_pending():
 
 
 def test_partial_package_receipts_survive_apply_report_storage():
-    from agentclaw.community.adapters.http.openapi_v1.bots.config_manifest_support import apply_payload
-    from agentclaw.community.core.apply_engine.outcomes import ApplyReport, CategoryResult
-    from agentclaw.community.core.apply_engine.run.report_codec import report_from_payload
+    from agentclaw.community.adapters.http.openapi_v1.bots.config_manifest_support import (
+        apply_payload,
+    )
+    from agentclaw.community.core.apply_engine.outcomes import (
+        ApplyReport,
+        CategoryResult,
+    )
+    from agentclaw.community.core.apply_engine.run.report_codec import (
+        report_from_payload,
+    )
     from agentclaw.community.core.ports.skill_package_upload_port import (
         LocalSkillPackageReceipt,
         PackageMetadata,
@@ -145,25 +154,33 @@ def test_partial_package_receipts_survive_apply_report_storage():
     report = ApplyReport(
         **vars(record),
         status=ApplyStatus.PARTIAL,
-        categories=(CategoryResult(
-            Category.CAPABILITIES,
-            aborted=True,
-            partially_written=True,
-            local_skill_packages=(
-                LocalSkillPackageReceipt(
-                    "published", "sha256:" + "4" * 64,
-                    PackagePublication.PUBLISHED, PackageMetadata.FAILED,
-                ),
-                LocalSkillPackageReceipt(
-                    "unattempted", None, PackagePublication.NOT_DISPATCHED,
-                    PackageMetadata.NOT_ATTEMPTED,
+        categories=(
+            CategoryResult(
+                Category.CAPABILITIES,
+                aborted=True,
+                partially_written=True,
+                local_skill_packages=(
+                    LocalSkillPackageReceipt(
+                        "published",
+                        "sha256:" + "4" * 64,
+                        PackagePublication.PUBLISHED,
+                        PackageMetadata.FAILED,
+                    ),
+                    LocalSkillPackageReceipt(
+                        "unattempted",
+                        None,
+                        PackagePublication.NOT_DISPATCHED,
+                        PackageMetadata.NOT_ATTEMPTED,
+                    ),
                 ),
             ),
-        ),),
+        ),
     )
 
     decoded = report_from_payload(
-        report.as_payload(), record=record, status=ApplyStatus.PARTIAL,
+        report.as_payload(),
+        record=record,
+        status=ApplyStatus.PARTIAL,
     )
     body = apply_payload(decoded).model_dump()
     assert body["result"] == "PARTIAL"
@@ -636,9 +653,7 @@ script:
     assert [c.construct for c in report.categories] == [
         Section.SCRIPT,
         Category.IDENTITY,
-        Category.RESOURCES,
         Category.CAPABILITIES,
-        Category.CLI_TOOLS,
     ]
     assert outcomes["quality-check"] is EntryOutcome.CREATED
     assert uploads.uploads[0]["name"] == "quality-check"

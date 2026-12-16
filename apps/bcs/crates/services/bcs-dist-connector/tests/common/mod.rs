@@ -19,6 +19,7 @@ pub fn caps() -> DownstreamCapabilities {
 
 pub fn spec() -> DispatchSpec {
     DispatchSpec {
+        hop: HopMetadata::new(2000, Some("trace-a".into())),
         schema_version: 1,
         sid: Sid("s0042.7f3a9c".into()),
         tid: Tid("s0042.7f3a9c.b21e".into()),

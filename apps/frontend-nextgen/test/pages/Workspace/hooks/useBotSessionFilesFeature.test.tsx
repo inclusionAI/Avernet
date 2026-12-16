@@ -110,14 +110,14 @@ it.each([false, true])('桌面 Bot（团队协作=%s）可懒加载技能，但�
   await act(async () => { result.current.command.onSelect?.(skillEntry()); });
   expect(loadSkills).toHaveBeenCalledTimes(1);
   expect(skillEntry().subConfig!.categories[0].items?.map((item) => item.name)).toEqual(['task-loop']);
-  expect(skillEntry().subConfig!.format?.({ id: 's1', name: 'task-loop' })).toBe('/task-loop');
+  expect(skillEntry().subConfig!.categories[0].items?.[0].preventInsert).toBe(true);
   expect(result.current.command.categories[0].items?.some((item) => item.name === 'file')).toBe(false);
   expect(jest.mocked(useBotSessionFiles).mock.results.at(-1)!.value.refresh).not.toHaveBeenCalled();
   expect(mockedUseBotSessionFiles.mock.calls.at(-1)?.[0]).toBeNull();
   expect(mockedUseBotSessionFileUpload.mock.calls.at(-1)?.[0]).toBeNull();
 });
 
-it.each(['personal', 'service'])('Teclaw %s 禁用所有会话文件入口，但保留 Skill 与能力集', async (botType) => {
+it.each(['personal', 'service'])('Teclaw %s 禁用所有会话文件入口，但保留技能、MCP 和 CLI', async (botType) => {
   const loadSkills = jest.fn(async () => []);
   mockedUseBotSkills.mockReturnValue({ skills: [], isLoading: false, loadSkills });
   const { result } = renderHook(() => useBotSessionFilesFeature(
@@ -125,8 +125,7 @@ it.each(['personal', 'service'])('Teclaw %s 禁用所有会话文件入口，但
   ));
   expect(result.current.filesSupported).toBe(false);
   expect(result.current.featureNode).toBeNull();
-  expect(result.current.capabilitySets).not.toBeNull();
-  expect(result.current.command.categories[0].items?.map((item) => item.name)).toEqual(['skill', 'clear']);
+  expect(result.current.command.categories[0].items?.map((item) => item.name)).toEqual(['skill', 'mcp', 'cli', 'clear']);
   await act(async () => {
     result.current.openFileDrawer();
     result.current.openUpload();

@@ -18,6 +18,16 @@ shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
 also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
 
+### Direct A2A terminal output
+
+A downstream final task can carry the full artifact that was already streamed as deltas.
+For a successful Direct A2A decision, the Worker validates and charges every action and
+archives the authoritative result. In the trailing output replacements, it publishes a
+new event only when the unit is new or its content or format changes. Comparisons include
+any deltas in the same decision. This preserves cursor replay without repeating the entire
+answer immediately before completion. Appends, tools, nonterminal decisions and other
+modes keep their original events.
+
 ## Output read boundary
 
 `WorkerOutputReader` implements
@@ -71,6 +81,39 @@ window, clears local session and feed state, and retires the registration
 without offering shards to peers. Durable checkpoints and pending effects remain
 available for the next owner. The host owns shutdown of its processor and
 auxiliary tasks.
+
+## Optional observations
+
+Before running a generation, a host can call `WorkerRuntime::install_observer`
+once with a synchronous callback for [WorkerEvent](src/observer.rs). The first
+installation wins. Hosts should keep callbacks nonblocking. The runtime
+isolates callback unwinds and needs no observer for normal operation.
+`capacity()` reads owned shards and resident sessions from local state without
+probing membership. Renewal signals distinguish an uncertain response from a
+confirmed loss. Ownership signals describe claim attempts, takeovers of
+existing epochs and incoming handoff decisions. Scan permit signals expose
+deferrals and subsequent progress in discovery and session acquisition.
+
+The [processor timing hooks](src/processor/timing.rs) retain the first
+effective Inbox read through commit resolution. A step requires a confirmed
+checkpoint that advanced the consumed position for that input. Resolving a
+lost reply without repeating the write adds no CAS retry. Timer work,
+acknowledgements and replay alone produce no input step.
+With an observer installed, the processor scopes checkpoint writes and
+resolution to the consumed envelope's trace. Replay uses the current effect
+or its matching committed task, so an unrelated queued input cannot supply
+the trace for an archive write.
+
+A fresh terminal snapshot publication produces a task observation. A replay
+receipt for an already published snapshot cannot duplicate that observation.
+The queue wait ends at the first observed Working publication. Queue wait and
+archive write durations can be absent after local eviction or takeover.
+Dispatch counts use the task's committed dispatch sequences. Redeliveries count
+additional holder generations visible in those sequences. A process exit or
+lost publication response can leave a gap in these best-effort diagnostics.
+
+See the [commit tests](tests/processor_execution.rs), [lifecycle tests](tests/processor_lifecycle.rs),
+[handoff tests](tests/handoff_confirmation.rs) and [Connector observations](../bcs-dist-connector/README.md).
 
 ## Processor integration
 

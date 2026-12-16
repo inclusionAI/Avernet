@@ -341,6 +341,7 @@ async def update_mcp_unified_config(
                     bot_id=r.get("bot_id"),
                     synced=r.get("synced", False),
                     reason=r.get("reason"),
+                    conflict_context=r.get("conflict_context"),
                     error=r.get("error"),
                 )
                 for r in result.sync_results

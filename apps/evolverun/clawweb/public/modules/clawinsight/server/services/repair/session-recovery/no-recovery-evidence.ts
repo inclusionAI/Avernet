@@ -14,6 +14,7 @@ export type NoRecoveryReadFact = {
   eventStartAtMs?: number;
   eventEndAtMs?: number;
   hasOutput: boolean;
+  contentRange?: { key: string; start: number; end: number };
   failureTimesMs?: number[];
   failedOutput?: true;
   events?: ReadEvent[];
@@ -129,6 +130,10 @@ export function noRecoveryReadFacts(calls: readonly ReadCall[]): NoRecoveryReadF
       return [{ callId: call.callId, source: "trajectory_read" as const, readAtMs, traceId,
         sessionId: text(trace.sessionId), eventStartAtMs: event?.start, eventEndAtMs: event?.end,
         hasOutput: request.field === "output",
+        ...(result.read_scope === "content" && typeof result.content_offset === "number" && Number.isSafeInteger(result.content_offset)
+          && result.content_offset >= 0 && (request.field === "input" || request.field === "output")
+          ? { contentRange: { key: JSON.stringify([observation, request.field]), start: result.content_offset,
+              end: result.content_offset + result.content.length } } : {}),
         ...(observation && traceId ? { events: [{ identity: `${traceId}:${observation}`, atMs: event?.end,
           ...(request.field === "output" && event?.tool && structuredFailure(result.content) ? { failed: true as const } : {}) }] } : {}),
         ...(request.field === "output" && event?.tool && structuredFailure(result.content) ? { failedOutput: true, ...(positive(event.end) ? { failureTimesMs: [event.end] } : {}) } : {}) }];
@@ -184,7 +189,7 @@ export function validateNoRecoveryEvidence(task: RecoveryStoredTask, reason: Rec
   const knownFailureOnly = (fact: NoRecoveryReadFact) => !!fact.events?.length && fact.events.every(event => failures.has(eventKey(fact, event)));
   const proofs = cited.filter(fact => fact.hasOutput && !fact.failedOutput && !knownFailureOnly(fact)
     && (cron ? original(fact) : !conflicting(fact)));
-  if (!proofs.length) invalid(cron
+  if (!proofs.length) throw new SessionRecoveryError(422, "recovery_evidence_required", cron
     ? "自行恢复必须引用原Cron故障轮次的实际输出；运行列表、后续轮次正常和仅有轨迹索引不能证明原轮次恢复"
     : "自行恢复必须引用原任务的实际执行输出；读取索引、输入或失败回执不能证明已经恢复");
   if (timing === "unknown" || timing === undefined) return;

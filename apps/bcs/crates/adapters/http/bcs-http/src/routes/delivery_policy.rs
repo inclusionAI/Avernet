@@ -12,7 +12,7 @@ pub struct ReplacePolicy {
     policy: DeliveryPolicy,
 }
 
-async fn caller(state: &HttpAppState, headers: &HeaderMap, uri: &Uri) -> Result<CallerContext, StatusCode> {
+pub(crate) async fn caller(state: &HttpAppState, headers: &HeaderMap, uri: &Uri) -> Result<CallerContext, StatusCode> {
     // Explicit machine credentials take precedence over local mock identity.
     // Resolving them is only to distinguish authenticated non-Human (403)
     // from invalid credentials (401), never to authorize policy management.

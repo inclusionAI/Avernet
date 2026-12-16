@@ -90,7 +90,7 @@ pub(super) async fn visit(
                     .get_spec(&facts.sid)
                     .await?
                     .ok_or_else(|| invalid("supervisor_session_missing"))?;
-                let request = facts.request(job.shard, spec)?;
+                let request = facts.request(job.shard, spec, now)?;
                 Ok(Phase::Admit {
                     facts,
                     request: Box::new(request),

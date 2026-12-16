@@ -773,7 +773,8 @@ async def test_execute_release_phase_unhandled_decision_fails_loudly():
     result = await svc.execute_release_phase(publish_record, operator='op')
 
     assert result.status == PublishStatus.FAILED
-    assert "Unhandled online deploy decision" in result.message
+    assert result.failure.code == "DEPLOYMENT_FAILED"
+    assert "BOGUS_DECISION" not in result.message
     svc._execute_first_release.assert_not_awaited()
     svc._execute_upgrade_release.assert_not_awaited()
 
@@ -1394,7 +1395,8 @@ async def test_build_phase_failed_artifact_returns_failed_result():
     # surfacing the producer's message.
     result = await svc.execute_build_phase(record, "op")
     assert result.status == PublishStatus.FAILED
-    assert "boom" in result.message
+    assert "boom" not in result.message
+    assert result.failure is not None
 
 
 def test_create_release_binding_uses_resolved_provider_for_external():
@@ -4217,7 +4219,8 @@ async def test_process_failed_reports_error_message():
     svc, _ = _svc_with_record(record)
     result = await svc.process(publish_id=1, operator="op")
     assert result.status == PublishStatus.FAILED
-    assert "boom" in result.message
+    assert "boom" not in result.message
+    assert result.failure is not None
 
 
 @pytest.mark.asyncio
@@ -4273,7 +4276,8 @@ def test_describe_publish_failed_reports_error_message():
     svc, _ = _svc_with_record(record)
     result = svc.describe_publish(publish_id=1)
     assert result.status == PublishStatus.FAILED
-    assert "boom" in result.message
+    assert "boom" not in result.message
+    assert result.failure is not None
 
 
 def test_advance_publish_progress_not_found_raises():

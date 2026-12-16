@@ -17,7 +17,7 @@
 //! ```text
 //! partition key: bcn:v1:cmd:<cluster>:<ns>:<pool>:p<n>
 //!                bcn:v1:cmd:c01:main:a2a:p3
-//! entry:         id 1794370950123-0, fields {"did": "s0042.7f3a9c.b21e.n2.a1"}
+//! entry:         id 1794370950123-0, fields did, hop, origin
 //! group:         connectors      consumer: conn-03:1794370950
 //! ```
 //!
@@ -172,7 +172,7 @@ impl StoreCommandFeed {
     /// `p3:1794370950123-0`. `consumer_generation` is the consumer name
     /// (`node:incarnation`), diagnostic and checked by `ack`; it is not the
     /// holder epoch.
-    async fn accept(&mut self, partition: usize, entries: Vec<StreamEntry>) {
+    async fn accept(&mut self, partition: usize, entries: Vec<StreamEntry>, reclaimed: bool) {
         let mut malformed = Vec::new();
         for entry in entries {
             let did = entry
@@ -180,18 +180,22 @@ impl StoreCommandFeed {
                 .get(DID_FIELD)
                 .and_then(|bytes| std::str::from_utf8(bytes).ok())
                 .filter(|did| !did.is_empty());
-            match did {
-                Some(did) => self.buffer.push_back(CommandDelivery {
+            let origin = entry.fields.get("origin").map(Vec::as_slice);
+            match (did, bcs_dist_store::codec::decode_hop(&entry.fields), origin) {
+                (Some(did), Ok(hop), Some(origin @ (b"create" | b"retry" | b"compensation"))) => self.buffer.push_back(CommandDelivery {
+                    hop,
+                    compensation: origin == b"compensation",
+                    redelivered: reclaimed || origin == b"retry",
                     did: Did(did.to_owned()),
                     backend: self.shared.config.backend.clone(),
                     consumer_generation: self.consumer.clone(),
                     opaque: format!("p{partition}:{}-{}", entry.id.major, entry.id.minor),
                 }),
-                None => malformed.push(entry.id),
+                _ => malformed.push(entry.id),
             }
         }
         if !malformed.is_empty() {
-            tracing::warn!(partition, count = malformed.len(), "command entries without a dispatch id; dropped");
+            tracing::warn!(partition, count = malformed.len(), "malformed command entries dropped");
             let acked = self.shared.stream.ack(&self.keys[partition], GROUP, &malformed).await;
             if let Err(error) = acked {
                 tracing::debug!(?error, "ack of malformed command entries failed");
@@ -237,7 +241,7 @@ impl StoreCommandFeed {
                     if !page.deleted.is_empty() {
                         tracing::debug!(partition, count = page.deleted.len(), "pending hints already trimmed");
                     }
-                    self.accept(partition, page.entries).await;
+                    self.accept(partition, page.entries, true).await;
                 }
                 Err(error) => tracing::debug!(error = ?from_read(&error), partition, "idle takeover failed"),
             }
@@ -328,7 +332,7 @@ impl CommandFeedPort for StoreCommandFeed {
             };
             self.reading[partition] = false;
             match result {
-                Ok(entries) => self.accept(partition, entries).await,
+                Ok(entries) => self.accept(partition, entries, false).await,
                 Err(PluginError::GroupMissing) => {
                     // The stream was recreated: join again from the beginning.
                     let (shared, key) = (self.shared.clone(), self.keys[partition].clone());

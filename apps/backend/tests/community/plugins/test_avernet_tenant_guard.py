@@ -22,8 +22,19 @@ from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import Column, ForeignKey, Integer, String, create_engine, event
-from sqlalchemy.orm import declarative_base, relationship, sessionmaker
+from sqlalchemy import (
+    Column,
+    ForeignKey,
+    Integer,
+    String,
+    create_engine,
+    event,
+    exists,
+    func,
+    select,
+)
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.orm import declarative_base, joinedload, relationship, sessionmaker
 
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 from agentclaw.community.utils.avernet_tenant_guard import (
@@ -268,6 +279,97 @@ def test_lazy_loaded_relationship_is_tenant_filtered(db):
         with session() as s:
             parent = s.query(_Parent).filter_by(name="parent-a").one()
             assert [child.name for child in parent.children] == ["child-a"]
+
+
+# ── criteria are narrowed to the models a statement can load ─────────
+
+
+def _scope(statement):
+    """The guarded models ``_read_guard`` appends criteria for on ``statement``."""
+    from agentclaw.community.utils.avernet_tenant_guard import _models_in_scope
+
+    entities = statement.column_descriptions
+    mappers = [
+        sa_inspect(d["entity"]) for d in entities if d.get("entity") is not None
+    ]
+    return set(_models_in_scope(SimpleNamespace(statement=statement, all_mappers=mappers)))
+
+
+def test_criteria_are_limited_to_the_models_a_statement_names():
+    """A statement on one table carries that table's criteria, not every model's."""
+    assert _scope(select(_Alpha)) == {_Alpha}
+    assert _scope(select(_Beta.name)) == {_Beta}
+    assert _scope(select(_Alpha).join(_Beta, _Beta.id == _Alpha.id)) == {_Alpha, _Beta}
+    assert _scope(
+        select(_Alpha).where(exists().where(_Beta.id == _Alpha.id))
+    ) == {_Alpha, _Beta}
+
+
+def test_criteria_follow_relationships_of_loaded_models():
+    """Eager, lazy and selectin loads inherit the parent statement's criteria,
+    so a parent statement must carry criteria for every related model."""
+    assert _scope(select(_Child)) == {_Child, _Parent}
+    assert _scope(select(_Parent)) == {_Child, _Parent}
+
+
+def test_a_statement_naming_no_table_keeps_every_model():
+    """Fail closed: nothing inspectable means the full, pre-narrowing guard."""
+    assert _scope(select(func.count())) == set(guarded_models())
+
+
+def test_joined_table_outside_the_result_is_tenant_filtered(db):
+    """Beta appears only in a JOIN, never in the result, and is still filtered."""
+    session, _ = db
+    _seed(session)
+
+    with avernet_tenant_scope("tenant-a"):
+        with session() as s:
+            rows = s.query(_Alpha.name).join(_Beta, _Beta.id > 0).all()
+            assert [r.name for r in rows] == ["a-own"]
+
+
+def test_subquery_table_is_tenant_filtered(db):
+    """Beta appears only inside a subquery, and another tenant's row stays hidden.
+
+    Only ORM-entity subqueries are covered: ``with_loader_criteria`` does not
+    reach a Core ``exists().where(...)`` that names no ORM entity, with or
+    without the narrowing.
+    """
+    session, _ = db
+    _seed(session)
+
+    def beta_ids(name):
+        return select(_Beta.id).where(_Beta.name == name)
+
+    with avernet_tenant_scope("tenant-a"):
+        with session() as s:
+            assert s.query(_Alpha.name).filter(beta_ids("b-other").exists()).all() == []
+            assert s.query(_Alpha.name).filter(_Alpha.id.in_(beta_ids("b-other"))).all() == []
+            rows = s.query(_Alpha.name).filter(beta_ids("b-own").exists()).all()
+            assert [r.name for r in rows] == ["a-own"]
+
+
+def test_joined_eager_relationship_is_tenant_filtered(db):
+    """A joinedload target the statement never names is still filtered."""
+    session, _ = db
+
+    with avernet_tenant_scope("tenant-a"):
+        with session() as s:
+            parent = _Parent(name="parent-a")
+            s.add(parent)
+            s.flush()
+            parent_id = parent.id
+
+    # Malformed cross-tenant association, as in the lazy-load test above.
+    with avernet_tenant_scope("tenant-b"):
+        with session() as s:
+            s.add(_Child(parent_id=parent_id, name="child-b"))
+
+    with avernet_tenant_scope("tenant-b"):
+        with session() as s:
+            child = s.query(_Child).options(joinedload(_Child.parent)).one()
+            assert child.name == "child-b"
+            assert child.parent is None
 
 
 def test_unregistered_model_is_untouched(db):

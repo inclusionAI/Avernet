@@ -200,7 +200,7 @@ pub(super) fn create_provider_stream_gray_list(config: &BcsConfig) -> Arc<Provid
     }
 }
 
-pub(super) fn outbound_url_guard_from_config(config: &BcsConfig) -> OutboundUrlGuard {
+pub fn outbound_url_guard_from_config(config: &BcsConfig) -> OutboundUrlGuard {
     let policy = &config.security.outbound_url;
     OutboundUrlGuard::new(policy.block_private_networks, policy.allow_loopback)
 }
@@ -494,6 +494,9 @@ pub(super) fn build_openapi_v1_state(
     let principal_verifier = Arc::new(crate::principal_state::StatefulPrincipalVerifier {
         inner: principal_verifier, registry: registry.clone(),
     });
+    // Validated at config load; the same section as the A2A Card wiring.
+    let bcs_interfaces = config.a2a_card_bcs_interfaces.policy()
+        .unwrap_or_else(|error| panic!("Invalid A2A Card BCS interfaces: {error}"));
     let provider_registration = Arc::new(bcs_bot::core::provider_registration::ProviderRegistrationCore::new(
         provider_repos.provider_repo.clone(),
         provider_repos.provider_credentials.clone(),
@@ -503,7 +506,8 @@ pub(super) fn build_openapi_v1_state(
         config.openapi_v1.registration_self_service_provider_ids.clone(),
         outbound_url_guard_from_config(config),
     ).with_a2a_anonymous(config.a2a_allow_anonymous)
-        .with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)));
+        .with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>))
+        .with_bcs_interfaces(bcs_interfaces.clone()));
     let control_plane = Arc::new(BotControlPlaneCore::new(
         control_plane_repo,
         provider_repos.provider_repo.clone(),
@@ -633,11 +637,11 @@ pub(super) fn build_openapi_v1_state(
         .with_catalog_label_policy(config.catalog_label_policy.clone())
         .with_registry(registry.clone())
         .with_provider_registration(provider_registration)
-        .with_a2a_cards(Arc::new(bcs_a2a_http::card_fetch::HttpA2aCardFetcher::new(
-            outbound_url_guard_from_config(config), vec![bcs_a2a_http::tools::EXTENSION.into(),
-                bcs_a2a_http::tools::EXTENSION_V2.into(),
-                bcs_a2a_http::delivery::DEDUP_EXTENSION.into()],
-        ))));
+        .with_a2a_cards(Arc::new(bcs_a2a_card::card_fetch::HttpA2aCardFetcher::new(
+            outbound_url_guard_from_config(config), vec![bcs_a2a_binding_api::tools::EXTENSION.into(),
+                bcs_a2a_binding_api::tools::EXTENSION_V2.into(),
+                bcs_a2a_binding_api::delivery::DEDUP_EXTENSION.into()],
+        ).with_bcs_interfaces(bcs_interfaces))));
     let collaboration_template_service: Arc<
         dyn bcs_service_api::application::v1::CollaborationTemplateService,
     > = Arc::new(V1CollaborationTemplateServiceImpl::new(

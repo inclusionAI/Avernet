@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from agentclaw.community.core.task.todos.notification_models import (
@@ -17,17 +19,31 @@ class RecordingWorkOrders:
     def __init__(self, failure: Exception | None = None) -> None:
         self.calls: list[dict[str, object]] = []
         self.failure = failure
-        self.notices: dict[tuple[str, str], dict[str, object]] = {}
+        self.pointer: dict[tuple[str, str], int] = {}
+        self.notices: dict[int, dict[str, object]] = {}
+        self.read_ids: set[int] = set()
+        self.next_notice_id = 0
 
     def merge_notice(self, **kwargs):
         self.calls.append(kwargs)
         if self.failure is not None:
             raise self.failure
         key = (kwargs["recipient_user_id"], kwargs["group_id"])
-        current = self.notices.get(key)
+        current_id = self.pointer.get(key)
+        current = self.notices.get(current_id) if current_id is not None else None
         next_content = kwargs["content_factory"](current)
-        self.notices[key] = next_content
-        return 1
+        if current_id is not None and next_content == current:
+            return current_id
+        self.next_notice_id += 1
+        notice_id = self.next_notice_id
+        self.notices[notice_id] = next_content
+        self.pointer[key] = notice_id
+        return notice_id
+
+    def mark_group_read(self, *, recipient_id: str, group_id: str) -> None:
+        notice_id = self.pointer.get((recipient_id, group_id))
+        if notice_id is not None:
+            self.read_ids.add(notice_id)
 
 
 class RecordingSender:
@@ -72,6 +88,10 @@ def _event(
         action_version=action_version,
         occurred_at=datetime.now(timezone.utc),
     )
+
+
+def _inbox_group_id(delivery_key: str) -> str:
+    return hashlib.sha256(delivery_key.encode("utf-8")).hexdigest()
 
 
 def _publisher(
@@ -122,9 +142,9 @@ def test_publisher_uses_delivered_key_as_inbox_group() -> None:
     assert channel == "tc_card"
     assert message.recipient == "owner_1"
     assert message.title == "待办需要人工介入"
-    assert (
-        message.deep_link
-        == "https://frontend.example/lab/todos/todo_1?focus=interaction"
+    assert message.deep_link == (
+        "https://frontend.example/lab/todos/todo_1?focus=interaction"
+        "&from=todo_notification&notification_id=1&source=dingtalk_card"
     )
     assert message.extra["card_biz_id"].startswith("todo_")
     card_data = message.extra["card_data"]
@@ -156,6 +176,46 @@ def test_changed_event_fact_attempts_another_external_card() -> None:
 
     assert len(work_orders.calls) == 2
     assert len(sender.calls) == 2
+
+
+def test_read_inbox_retry_does_not_resend_external_card() -> None:
+    work_orders = RecordingWorkOrders()
+    publisher, sender = _publisher(work_orders)
+    event = _event()
+
+    first = publisher.publish(event)
+    work_orders.mark_group_read(
+        recipient_id="owner_1",
+        group_id=_inbox_group_id(event.delivery_key),
+    )
+    second = publisher.publish(event)
+
+    assert first.status is TodoNotificationPublishStatus.PUBLISHED
+    assert second.status is TodoNotificationPublishStatus.ALREADY_PUBLISHED
+    assert len(work_orders.calls) == 2
+    assert len(work_orders.notices) == 1
+    assert len(sender.calls) == 1
+
+
+def test_same_delivery_key_never_resends_external_card_even_after_content_change() -> None:
+    work_orders = RecordingWorkOrders()
+    publisher, sender = _publisher(work_orders)
+    event = _event()
+
+    first = publisher.publish(event)
+    work_orders.mark_group_read(
+        recipient_id="owner_1",
+        group_id=_inbox_group_id(event.delivery_key),
+    )
+    second = publisher.publish(
+        replace(event, summary="状态说明已更新，但仍属于同一通知事实")
+    )
+
+    assert first.status is TodoNotificationPublishStatus.PUBLISHED
+    assert second.status is TodoNotificationPublishStatus.ALREADY_PUBLISHED
+    assert len(work_orders.calls) == 2
+    assert len(work_orders.notices) == 2
+    assert len(sender.calls) == 1
 
 
 def test_missing_recipient_is_skipped_and_does_not_touch_inbox() -> None:

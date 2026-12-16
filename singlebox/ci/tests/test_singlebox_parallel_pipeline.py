@@ -164,6 +164,8 @@ def test_overlap_join_before_aggregation_and_failure_status(pipeline, companion_
     }
     assert 'python_backend_report' in phase_rows
     assert 'python_baas_report' in phase_rows
+    for component in ('backend', 'baas'):
+        assert f'[phase] python_{component}_report: exit=0 elapsed=' in result.stdout
     summary = json.loads((reports / 'summary.json').read_text())
     assert summary['systems']['bcs']['e2e_status'] == ('passed' if expected == 0 else 'failed')
 

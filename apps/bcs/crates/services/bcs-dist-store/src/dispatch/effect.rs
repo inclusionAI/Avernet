@@ -19,7 +19,7 @@ impl StoreDispatch {
         source: &EffectSource,
         kind: EffectKind,
     ) -> Result<(Intent, Option<ReceiptResult>), StoreError> {
-        let intent = Intent {
+        let mut intent = Intent {
             identity: completion_identity(source)?,
             effect: source.effect_id.clone(),
             kind,
@@ -34,11 +34,8 @@ impl StoreDispatch {
         if bytes(&intent)? > 80 * 1024 {
             return Err(invalid("dispatch_effect_size"));
         }
-        let verify = || self.io(
-            self.verifier.verify(source, &intent.kind), false, "dispatch_effect_verify",
-        );
         if source.control_revision.is_some() {
-            verify().await?;
+            self.io(self.verifier.verified_checkpoint(source, &mut intent.kind), false, "dispatch_effect_verify").await?;
             return Ok((intent, None));
         }
         if !matches!(intent.kind, EffectKind::CreateDispatch { .. })
@@ -54,7 +51,9 @@ impl StoreDispatch {
         }
         // For create, check the outbox first. A completed replay can instead
         // prove itself by the immutable receipt even after the outbox advanced.
-        if let Err(error) = verify().await
+        if let Err(error) = self.io(
+            self.verifier.verified_checkpoint(source, &mut intent.kind), false, "dispatch_effect_verify",
+        ).await
         {
             if let Some(receipt) = self.confirmed_receipt(&intent).await?
             {

@@ -14,43 +14,78 @@ from fastapi import FastAPI
 from fastapi_injector import attach_injector
 from injector import Injector
 
-from agentclaw.community.adapters.http.openapi_v1.caller_identity.router import router as caller_router
-from agentclaw.community.api.caller_identity_service import CallerIdentityServiceProtocol
-from agentclaw.community.api.collaborator_lock_service import CollaboratorLockServiceProtocol
+from agentclaw.community.adapters.http.openapi_v1.caller_identity.router import (
+    router as caller_router,
+)
+from agentclaw.community.api.caller_identity_service import (
+    CallerIdentityServiceProtocol,
+)
+from agentclaw.community.api.collaborator_lock_service import (
+    CollaboratorLockServiceProtocol,
+)
 from agentclaw.community.core.caller_identity.contracts import (
     CallerCliNotFoundError,
     CallerCliSyncError,
     McpCallType,
 )
 from agentclaw.community.core.caller_identity.service import CallerIdentityService
-from agentclaw.community.core.skill_center.services.skill_set_clis import BotCliCollector
-from agentclaw.community.adapters.http.openapi_v1.bots.acli_clis import operations_router, router
+from agentclaw.community.core.skill_center.services.skill_set_clis import (
+    BotCliCollector,
+)
+from agentclaw.community.adapters.http.openapi_v1.bots.acli_clis import (
+    operations_router,
+    router,
+)
 from agentclaw.community.adapters.http.openapi_v1.dependencies import require_principal
-from agentclaw.community.adapters.http.openapi_v1.skill_sets.router import router as sets_router
+from agentclaw.community.adapters.http.openapi_v1.skill_sets.router import (
+    router as sets_router,
+)
 from agentclaw.community.api.acli_cli_service import AcliCliServiceProtocol
-from agentclaw.community.api.skill_set_management_service import SkillSetManagementServiceProtocol
+from agentclaw.community.api.skill_set_management_service import (
+    SkillSetManagementServiceProtocol,
+)
 from agentclaw.community.core.acli_clis import managed_delivery, service, tasks
 from agentclaw.community.core.acli_clis.port import AcliPortError
 from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
 from agentclaw.community.core.acli_clis.repository.store import SqlAcliOperationStore
-from agentclaw.community.core.devices.services.cli_bootstrap import reconcile_cli_bootstrap_scope
+from agentclaw.community.core.devices.services.cli_bootstrap import (
+    reconcile_cli_bootstrap_scope,
+)
 from agentclaw.community.log import get_logger
-from agentclaw.community.core.mcp.services.cli_capabilities import CliCapabilityManifestResolver
-from agentclaw.community.core.mcp.services.cli_passport_scope import CliPassportScopeReconciler
+from agentclaw.community.core.mcp.services.cli_capabilities import (
+    CliCapabilityManifestResolver,
+)
+from agentclaw.community.core.mcp.services.cli_passport_scope import (
+    CliPassportScopeReconciler,
+)
 from agentclaw.community.core.models.skill import SkillSet
 from agentclaw.community.core.repository.implementations.bot.bot import BotRepository
-from agentclaw.community.core.repository.implementations.identity.caller_identity import CallerIdentityRepository
-from agentclaw.community.core.repository.implementations.platform.task_queue import TaskQueueRepository
+from agentclaw.community.core.repository.implementations.identity.caller_identity import (
+    CallerIdentityRepository,
+)
+from agentclaw.community.core.repository.implementations.platform.task_queue import (
+    TaskQueueRepository,
+)
 from agentclaw.community.core.repository.implementations.skill_center.capability_desired_state import (
     CapabilityDesiredStateRepository,
 )
-from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import BotCliDelivery
-from agentclaw.community.core.skill_center.authorization_hook import CollaboratorBotCapabilityAuthorizationHook
+from agentclaw.community.core.repository.implementations.skill_center.cli_delivery_model import (
+    BotCliDelivery,
+)
+from agentclaw.community.core.skill_center.authorization_hook import (
+    CollaboratorBotCapabilityAuthorizationHook,
+)
 from agentclaw.community.core.skill_center.cli_models import SkillSetCli
-from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult
-from agentclaw.community.core.skill_center.services.skill_set_management_service import SkillSetManagementService
+from agentclaw.community.core.skill_center.runtime_projection_contract import (
+    RuntimeProjectionResult,
+)
+from agentclaw.community.core.skill_center.services.skill_set_management_service import (
+    SkillSetManagementService,
+)
 from agentclaw.community.core.task_queue.services.registry import HandlerRegistry
-from agentclaw.community.core.task_queue.services.task_queue_service import TaskQueueService
+from agentclaw.community.core.task_queue.services.task_queue_service import (
+    TaskQueueService,
+)
 from agentclaw.community.core.task_queue.services.wakeup import WorkerWakeup
 from agentclaw.community.core.task_queue.services.worker import TaskWorker
 from agentclaw.community.di.config import TaskQueueConfig, TaskQueueWorkerConfig
@@ -63,7 +98,9 @@ from tests.community.adapters.http.openapi_v1.conftest import (
     user_scoped_client,
 )
 from tests.community.core.acli_clis.fakes import Collaborators, Engine, Locks, Market
-from tests.community.repository.skill_center.capability_desired_state_support import _Database
+from tests.community.repository.skill_center.capability_desired_state_support import (
+    _Database,
+)
 
 BOT = "/openapi/v1/bots/bot"
 CLIS = f"{BOT}/clis"
@@ -79,7 +116,10 @@ class _Passport:
     def query_agent_passport(self, bot_id, user_id, *, entity_id=None):
         if bot_id == "source":
             assert (user_id, entity_id) == ("source-owner", "owner")
-        return {"clis": self.items, "mcps": [{"mcp_code": "other-mcp", "identity_mode": "caller"}]}
+        return {
+            "clis": self.items,
+            "mcps": [{"mcp_code": "other-mcp", "identity_mode": "caller"}],
+        }
 
     def update_cli_identity_to_agent_principal(self, *, bot_id, user_id, cli_items):
         self.writes.append([item["cli_code"] for item in cli_items])
@@ -117,25 +157,48 @@ class _GrantCheckingEngine(Engine):
 
 
 class _World:
-    def __init__(self, path, *, engine="openclaw", template=None, bot_type="personal", identity_bot_id=None):
+    def __init__(
+        self,
+        path,
+        *,
+        engine="openclaw",
+        template=None,
+        bot_type="personal",
+        identity_bot_id=None,
+    ):
         db = _Database(f"sqlite:///{path}")
         self.passport = _Passport()
         self.engine = _GrantCheckingEngine(self.passport)
         self.projection = _RuntimeProjection()
         with db.transactional_orm_session() as session:
-            bot = session.query(BotModel).filter_by(bot_id="bot", entity_id="owner").one()
+            bot = (
+                session.query(BotModel).filter_by(bot_id="bot", entity_id="owner").one()
+            )
             bot.active_engine = engine
             bot.template_type = template
             bot.bot_type = bot_type
             bot.identity_bot_id = identity_bot_id
             if identity_bot_id is not None:
-                session.add(BotModel(
-                    bot_id=identity_bot_id, entity_id=bot.entity_id, entity_type=bot.entity_type,
-                    owner_id="source-owner", creator_id="source-owner", env="dev",
-                ))
+                session.add(
+                    BotModel(
+                        bot_id=identity_bot_id,
+                        entity_id=bot.entity_id,
+                        entity_type=bot.entity_type,
+                        owner_id="source-owner",
+                        creator_id="source-owner",
+                        env="dev",
+                    )
+                )
             bot.status = "ACTIVE"
             bot.ext = '{"start_status": "SUCCEEDED"}'
-            default = SkillSet(name="Default", env="dev", engine_type=engine, is_default=True, bolt_id="", user_id="")
+            default = SkillSet(
+                name="Default",
+                env="dev",
+                engine_type=engine,
+                is_default=True,
+                bolt_id="",
+                user_id="",
+            )
             session.add(default)
             session.flush()
             self.default_id = str(default.id)
@@ -147,8 +210,10 @@ class _World:
         identities = CallerIdentityRepository(db)
         manifest = CliCapabilityManifestResolver()
         reconciler = CliPassportScopeReconciler(
-            passport_plugin=self.passport, bot_repository=bots,
-            identity_repository=identities, manifest_resolver=manifest,
+            passport_plugin=self.passport,
+            bot_repository=bots,
+            identity_repository=identities,
+            manifest_resolver=manifest,
         )
         self.db = db
         self.bots = bots
@@ -157,13 +222,20 @@ class _World:
         self.mcp_provider = Mock()
         self.mcp_provider.collect_bot_active_mcps.return_value = []
         self.mcp_sync = AsyncMock()
-        self.mcp_sync.sync_mcp_identity_to_agent_principal.return_value = {"success": True}
+        self.mcp_sync.sync_mcp_identity_to_agent_principal.return_value = {
+            "success": True
+        }
         caller = CallerIdentityService(
-            bot_repository=bots, collaborator_repository=collabs, lock_repository=Locks(),
-            mcp_provider=self.mcp_provider, repository=identities,
+            bot_repository=bots,
+            collaborator_repository=collabs,
+            lock_repository=Locks(),
+            mcp_provider=self.mcp_provider,
+            repository=identities,
             mcp_sync_service=self.mcp_sync,
-            cli_scope_reconciler=reconciler, cli_collector=BotCliCollector(capability),
-            session_validator=Mock(), bcs_caller_sync=self.bcs,
+            cli_scope_reconciler=reconciler,
+            cli_collector=BotCliCollector(capability),
+            session_validator=Mock(),
+            bcs_caller_sync=self.bcs,
         )
         self.reconciler = reconciler
         queue_repo = TaskQueueRepository(db)
@@ -175,35 +247,69 @@ class _World:
         store = SqlAcliOperationStore(db)
         delivery_repo = CliDeliveryRepository(db)
         delivery = managed_delivery.ManagedCliDelivery(
-            repository=delivery_repo, tasks=queue, reconciler=reconciler, bots=bots,
+            repository=delivery_repo,
+            tasks=queue,
+            reconciler=reconciler,
+            bots=bots,
             recompute_caller=caller.recompute_after_cli_change,
             port=self.engine,
         )
         for handler in (
             delivery,
             tasks.AcliOperationTaskHandler(
-                store=store, port=self.engine, bots=bots, reconciler=reconciler, delivery=delivery_repo,
+                store=store,
+                port=self.engine,
+                bots=bots,
+                reconciler=reconciler,
+                delivery=delivery_repo,
             ),
             tasks.AcliCancelTaskHandler(
-                store=store, port=self.engine, tasks=queue_repo, delivery=delivery_repo, bots=bots,
+                store=store,
+                port=self.engine,
+                tasks=queue_repo,
+                delivery=delivery_repo,
+                bots=bots,
             ),
         ):
             registry.register(handler, wake_on_enqueue=True)
         self.runner = asyncio.Runner()
         self.worker = TaskWorker(
-            queue_repo, registry, TaskQueueWorkerConfig(batch_size=10, max_concurrency=10), wake, config, tracer,
+            queue_repo,
+            registry,
+            TaskQueueWorkerConfig(batch_size=10, max_concurrency=10),
+            wake,
+            config,
+            tracer,
         )
         direct = service.AcliCliService(
-            bot_repository=bots, lock_repository=Locks(), identity_repository=identities,
-            scope_reconciler=reconciler, manifest_resolver=manifest, port=self.engine, market=Market(),
-            collaborators=collabs, task_queue=queue, task_repository=queue_repo, store=store,
-            managed_delivery=delivery, capabilities=capability,
+            bot_repository=bots,
+            lock_repository=Locks(),
+            identity_repository=identities,
+            scope_reconciler=reconciler,
+            manifest_resolver=manifest,
+            port=self.engine,
+            market=Market(),
+            collaborators=collabs,
+            task_queue=queue,
+            task_repository=queue_repo,
+            store=store,
+            managed_delivery=delivery,
+            capabilities=capability,
         )
         skill_sets = SkillSetManagementService(
-            capability, bots, self.projection, None, self.passport,
-            CollaboratorBotCapabilityAuthorizationHook(collabs), SeamAudit(),
-            None, None, None, ext_info_provider=lambda _: None,
-            recovery=SimpleNamespace(ensure=lambda **kwargs: None), cli_delivery=delivery,
+            capability,
+            bots,
+            self.projection,
+            None,
+            self.passport,
+            CollaboratorBotCapabilityAuthorizationHook(collabs),
+            SeamAudit(),
+            None,
+            None,
+            None,
+            ext_info_provider=lambda _: None,
+            recovery=SimpleNamespace(ensure=lambda **kwargs: None),
+            cli_delivery=delivery,
         )
 
         self.skill_sets = skill_sets
@@ -211,7 +317,16 @@ class _World:
         def bindings(binder):
             bind_bot_access_seam(binder, bots=bots, collaborators=collabs)
             binder.bind(CallerIdentityServiceProtocol, to=caller)
-            binder.bind(CollaboratorLockServiceProtocol, to=Mock(**{"get_lock_info.return_value": SimpleNamespace(lock=None, has_collaborators=False)}))
+            binder.bind(
+                CollaboratorLockServiceProtocol,
+                to=Mock(
+                    **{
+                        "get_lock_info.return_value": SimpleNamespace(
+                            lock=None, has_collaborators=False
+                        )
+                    }
+                ),
+            )
             binder.bind(AcliCliServiceProtocol, to=direct)
             binder.bind(SkillSetManagementServiceProtocol, to=skill_sets)
 
@@ -244,17 +359,25 @@ class _World:
         return self.bots.get_by_id_and_entity("bot", "owner")["call_type"]
 
     def patch_cli(self, code, call_type):
-        return self.client.patch(f"{CLIS}/{code}/call-type", json={"call_type": call_type})
+        return self.client.patch(
+            f"{CLIS}/{code}/call-type", json={"call_type": call_type}
+        )
 
     def patch_mcp(self, call_type):
-        return self.client.patch(f"{BOT}/mcps/example-mcp/call-type", json={"call_type": call_type})
+        return self.client.patch(
+            f"{BOT}/mcps/example-mcp/call-type", json={"call_type": call_type}
+        )
 
     def submitted(self):
         return [call[2:] for call in self.engine.calls if call[0] == "submit"]
 
     def bootstrap_codes(self):
         result = reconcile_cli_bootstrap_scope(
-            self.reconciler, bot=self.bot, device_id="device", bot_id="bot", logger=get_logger(),
+            self.reconciler,
+            bot=self.bot,
+            device_id="device",
+            bot_id="bot",
+            logger=get_logger(),
         )
         return result["cli_codes"]
 
@@ -292,20 +415,38 @@ def test_inactive_set_keeps_the_claim_until_membership_or_set_is_removed(world):
     conflict = app.client.put(f"{SETS}/{second}/clis/example-cli")
     assert conflict.status_code == 409
     assert conflict.json()["code"] == 409203
-    owner = {"owning_skill_set_id": first, "skill_set_name": "First", "skill_set_is_active": False}
-    assert conflict.json()["data"] == owner
-    assert app.client.post(CLIS, json={"cli_code": "example-cli"}).json()["code"] == 409202
+    owner = {
+        "owning_skill_set_id": first,
+        "skill_set_name": "First",
+        "skill_set_is_active": False,
+    }
+    context = conflict.json()["data"]["conflict_context"]
+    assert context["resource_type"] == "cli"
+    assert context["resource_code"] == "example-cli"
+    assert context["conflicting_skill_sets"] == [{"id": int(first), "name": "First"}]
+    assert conflict.json()["data"] == {**owner, "conflict_context": context}
+    assert (
+        app.client.post(CLIS, json={"cli_code": "example-cli"}).json()["code"] == 409202
+    )
     _data(app.client.post(f"{SETS}/{first}/activate"))
     app.drain()
     assert app.listed()["example-cli"]["delivery_status"] == "succeeded"
     conflict = app.client.put(f"{SETS}/{second}/clis/example-cli")
     assert conflict.status_code == 409
-    assert conflict.json()["data"] == {**owner, "skill_set_is_active": True}
+    assert conflict.json()["data"] == {
+        **owner,
+        "skill_set_is_active": True,
+        "conflict_context": context,
+    }
     _data(app.client.post(f"{SETS}/{first}/deactivate"))
     app.drain()
     conflict = app.client.put(f"{SETS}/{second}/clis/example-cli")
     assert conflict.status_code == 409
-    assert conflict.json()["data"] == owner
+    context = conflict.json()["data"]["conflict_context"]
+    assert context["resource_type"] == "cli"
+    assert context["resource_code"] == "example-cli"
+    assert context["conflicting_skill_sets"] == [{"id": int(first), "name": "First"}]
+    assert conflict.json()["data"] == {**owner, "conflict_context": context}
     assert app.client.delete(f"{SETS}/{first}").status_code == 200
     assert _data(app.client.put(f"{SETS}/{second}/clis/example-cli"))["changed"] is True
     assert app.listed()["legacy-cli"]["legacy_runtime"] is True
@@ -341,16 +482,27 @@ def test_default_exclusion_only_removes_the_default_source(world, default_code):
     assert default_code in before
     assert app.client.put(f"{SETS}/{ordinary}/clis/{default_code}").status_code == 409
     assert _data(app.client.delete(default_member))["changed"] is True
-    assert default_code not in {item["cli_code"] for item in _data(app.client.get(default_set))}
+    assert default_code not in {
+        item["cli_code"] for item in _data(app.client.get(default_set))
+    }
     assert default_code not in app.bootstrap_codes()
     assert not app.passport.has(default_code)
-    assert app.client.post(CLIS, json={"cli_code": default_code}).json()["code"] == 409210
+    assert (
+        app.client.post(CLIS, json={"cli_code": default_code}).json()["code"] == 409210
+    )
     _data(app.client.put(f"{SETS}/{ordinary}/clis/{default_code}"))
     _data(app.client.post(f"{SETS}/{ordinary}/activate"))
     app.drain()
     assert app.listed()[default_code]["desired"] is True
     assert app.listed()[default_code]["default"] is False
-    assert app.client.put(default_member).json()["code"] == 409203
+    conflict = app.client.put(default_member).json()
+    assert conflict["code"] == 409203
+    context = conflict["data"]["conflict_context"]
+    assert context["resource_type"] == "cli"
+    assert context["resource_code"] == default_code
+    assert context["conflicting_skill_sets"] == [
+        {"id": int(ordinary), "name": "Project"}
+    ]
     assert _data(app.client.delete(default_member))["changed"] is False
     app.drain()
     assert app.listed()[default_code]["installed"] is True
@@ -372,7 +524,9 @@ def test_cli_delivery_survives_unrelated_skill_projection_failure(world):
 
 @pytest.mark.parametrize("initial_status", ["pending", "running", "failed"])
 @pytest.mark.parametrize("reactivate_before_drain", [False, True])
-def test_pending_deactivation_supersedes_old_cli_install(world, initial_status, reactivate_before_drain):
+def test_pending_deactivation_supersedes_old_cli_install(
+    world, initial_status, reactivate_before_drain
+):
     app = world()
     set_path = f"{SETS}/{app.create_set('Project')}"
     _data(app.client.put(f"{set_path}/clis/example-cli"))
@@ -397,13 +551,21 @@ def test_pending_deactivation_supersedes_old_cli_install(world, initial_status, 
     assert retry.status_code == 409
     assert retry.json()["code"] == 409212
     app.drain()
-    assert app.listed().get("example-cli", {}).get("installed", False) is reactivate_before_drain
+    assert (
+        app.listed().get("example-cli", {}).get("installed", False)
+        is reactivate_before_drain
+    )
     earlier = [("install", "example-cli")] if initial_status == "failed" else []
     if reactivate_before_drain:
         earlier.append(("install", "example-cli"))
     assert app.submitted() == earlier
     if initial_status != "failed":
-        assert _data(app.client.get(f"{BOT}/cli-operations/{old['last_operation_id']}"))["status"] == "cancelled"
+        assert (
+            _data(app.client.get(f"{BOT}/cli-operations/{old['last_operation_id']}"))[
+                "status"
+            ]
+            == "cancelled"
+        )
 
     app.projection.failing = False
     _data(app.client.post(f"{set_path}/activate"))
@@ -447,7 +609,9 @@ def test_offline_cli_mutations_leave_membership_and_delivery_unchanged(world):
         response = getattr(app.client, method)(path, **kwargs)
         assert response.status_code == 409, response.text
 
-    assert [item["cli_code"] for item in _data(app.client.get(f"{set_path}/clis"))] == ["example-cli"]
+    assert [item["cli_code"] for item in _data(app.client.get(f"{set_path}/clis"))] == [
+        "example-cli"
+    ]
     assert app.listed()["example-cli"] == before
     assert "direct-cli" not in app.listed()
     assert not app.passport.has("direct-cli")
@@ -482,12 +646,17 @@ def test_new_delivery_keeps_the_drain_alive_during_completion(world, monkeypatch
     def signal_before_completion(repository, **kwargs):
         if not completion_results:
             # The worker has observed an empty drain, but still holds its claim.
-            _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}), 202)
+            _data(
+                app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}),
+                202,
+            )
         completed = complete(repository, **kwargs)
         completion_results.append(completed)
         return completed
 
-    monkeypatch.setattr(TaskQueueRepository, "complete_if_current", signal_before_completion)
+    monkeypatch.setattr(
+        TaskQueueRepository, "complete_if_current", signal_before_completion
+    )
     app.drain()
 
     assert completion_results == [False, True]
@@ -498,10 +667,17 @@ def test_new_delivery_keeps_the_drain_alive_during_completion(world, monkeypatch
 def test_direct_queued_operation_can_be_polled_and_cancel_keeps_desired_state(world):
     app = world(bot_type="service")
     app.engine.autorun = None
-    first = _data(app.client.post(f"{CLIS}?stage=draft", json={"cli_code": "first-cli"}), 202)
+    first = _data(
+        app.client.post(f"{CLIS}?stage=draft", json={"cli_code": "first-cli"}), 202
+    )
     app.drain(rounds=2)
     second = _data(app.client.post(CLIS, json={"cli_code": "second-cli"}), 202)
-    assert _data(app.client.get(f"{BOT}/cli-operations/{second['operation_id']}"))["status"] == "running"
+    assert (
+        _data(app.client.get(f"{BOT}/cli-operations/{second['operation_id']}"))[
+            "status"
+        ]
+        == "running"
+    )
     set_id = app.create_set("Project")
     assert app.client.put(f"{SETS}/{set_id}/clis/second-cli").json()["code"] == 409201
 
@@ -512,8 +688,16 @@ def test_direct_queued_operation_can_be_polled_and_cancel_keeps_desired_state(wo
     app.engine.finish(op_id, "cancelled")
     app.engine.autorun = "succeeded"
     app.drain()
-    assert _data(app.client.get(f"{BOT}/cli-operations/{cancel['operation_id']}"))["status"] == "succeeded"
-    assert _data(app.client.get(f"{BOT}/cli-operations/{first['operation_id']}"))["status"] == "cancelled"
+    assert (
+        _data(app.client.get(f"{BOT}/cli-operations/{cancel['operation_id']}"))[
+            "status"
+        ]
+        == "succeeded"
+    )
+    assert (
+        _data(app.client.get(f"{BOT}/cli-operations/{first['operation_id']}"))["status"]
+        == "cancelled"
+    )
     listed = app.listed()
     assert listed["first-cli"]["desired"] is True
     assert listed["first-cli"]["delivery_status"] == "cancelled"
@@ -567,8 +751,14 @@ def test_cancel_uninstall_preserves_inactive_membership_and_absent_desired_state
     app.drain()
 
     item = app.listed()["keep-member-cli"]
-    assert (item["desired"], item["installed"], item["delivery_status"]) == (False, True, "cancelled")
-    assert [member["cli_code"] for member in _data(app.client.get(f"{path}/clis"))] == ["keep-member-cli"]
+    assert (item["desired"], item["installed"], item["delivery_status"]) == (
+        False,
+        True,
+        "cancelled",
+    )
+    assert [member["cli_code"] for member in _data(app.client.get(f"{path}/clis"))] == [
+        "keep-member-cli"
+    ]
     app.engine.autorun = "succeeded"
     _data(app.client.post(f"{CLIS}/keep-member-cli/retry"), 202)
     app.drain()
@@ -579,11 +769,17 @@ def test_cancel_uninstall_preserves_inactive_membership_and_absent_desired_state
 def test_verify_and_online_keep_the_low_level_stage_operation(world):
     app = world(bot_type="service")
     for stage in ("verify", "online"):
-        response = app.client.post(f"{CLIS}?stage={stage}&async=true", json={"cli_code": "stage-cli"})
+        response = app.client.post(
+            f"{CLIS}?stage={stage}&async=true", json={"cli_code": "stage-cli"}
+        )
         _data(response, 202)
-        assert app.client.post(
-            f"{CLIS}?stage={stage}&async=true", json={"cli_code": "other-cli"},
-        ).status_code == 409
+        assert (
+            app.client.post(
+                f"{CLIS}?stage={stage}&async=true",
+                json={"cli_code": "other-cli"},
+            ).status_code
+            == 409
+        )
         app.drain()
         assert "stage-cli" in app.engine.installed[stage]
     assert "stage-cli" not in app.listed()
@@ -612,58 +808,120 @@ def test_retry_uninstall_completes_without_resubmitting_after_local_removal(worl
     retry = _data(app.client.post(f"{CLIS}/legacy-cli/retry"), 202)
     app.drain()
     assert app.engine.calls.count(("submit", "draft", "uninstall", "legacy-cli")) == 1
-    assert _data(app.client.get(f"{BOT}/cli-operations/{retry['operation_id']}"))["status"] == "succeeded"
+    assert (
+        _data(app.client.get(f"{BOT}/cli-operations/{retry['operation_id']}"))["status"]
+        == "succeeded"
+    )
 
 
-def test_manifest_default_and_market_cli_deltas_go_through_the_managed_worker(world, monkeypatch):
+def test_manifest_default_and_market_cli_deltas_go_through_the_managed_worker(
+    world, monkeypatch
+):
     from datetime import datetime
 
     import yaml
 
-    from agentclaw.community.core.apply_engine.capabilities import Category, resolve_capabilities
+    from agentclaw.community.core.apply_engine.capabilities import (
+        Category,
+        resolve_capabilities,
+    )
     from agentclaw.community.core.apply_engine.context import ApplyContext
     from agentclaw.community.core.apply_engine.delivery import ArcaDelivery
-    from agentclaw.community.core.apply_engine.materialisers.capabilities import CapabilitiesMaterialiser
+    from agentclaw.community.core.apply_engine.materialisers.capabilities import (
+        CapabilitiesMaterialiser,
+    )
     from agentclaw.community.core.apply_engine.orchestrator import ApplyOrchestrator
     from agentclaw.community.core.apply_engine.outcomes import ApplyStatus
-    from agentclaw.community.core.apply_engine.skill_set_apply_delegates import PlatformSkillSetApply
-    from agentclaw.community.core.bot_config_manifest.schema.validator import validate_document
-    from agentclaw.community.core.bot_config_manifest.sources.source_resolver import DeclaredSourceResolver
+    from agentclaw.community.core.apply_engine.skill_set_apply_delegates import (
+        PlatformSkillSetApply,
+    )
+    from agentclaw.community.core.bot_config_manifest.schema.validator import (
+        validate_document,
+    )
+    from agentclaw.community.core.bot_config_manifest.sources.source_resolver import (
+        DeclaredSourceResolver,
+    )
     from tests.community.core.apply_engine._fakes import (
-        EngineRig, FakeManifestContent, FakeObjectCredentials, manifest_compiler,
-        real_validator, seeded_object_store,
+        EngineRig,
+        FakeManifestContent,
+        FakeObjectCredentials,
+        manifest_compiler,
+        real_validator,
+        seeded_object_store,
     )
 
     app = world(engine="claude_code", template="applicationCoding")
     # Isolate the independent default MCP catalogue from this CLI scenario.
-    monkeypatch.setattr(app.skill_sets, "_platform_default_mcp_codes", lambda *_: frozenset())
-    caps = resolve_capabilities(active_engine="claude_code", bot_type="personal", is_teclaw=lambda _: False)
-    ctx = ApplyContext("bot", "owner", "owner", "owner", "dev", "teamclaw", "claude_code", "personal",
-                       app.bot, caps, "apply-cli")
+    monkeypatch.setattr(
+        app.skill_sets, "_platform_default_mcp_codes", lambda *_: frozenset()
+    )
+    caps = resolve_capabilities(
+        active_engine="claude_code", bot_type="personal", is_teclaw=lambda _: False
+    )
+    ctx = ApplyContext(
+        "bot",
+        "owner",
+        "owner",
+        "owner",
+        "dev",
+        "teamclaw",
+        "claude_code",
+        "personal",
+        app.bot,
+        caps,
+        "apply-cli",
+    )
     content = FakeManifestContent()
     compiler = manifest_compiler(
         content=content,
-        resolver=DeclaredSourceResolver(content, FakeObjectCredentials(), seeded_object_store()),
+        resolver=DeclaredSourceResolver(
+            content, FakeObjectCredentials(), seeded_object_store()
+        ),
     )
     materialiser = CapabilitiesMaterialiser(
-        None, None, real_validator(), content, None, None, PlatformSkillSetApply(app.skill_sets), None, None,
+        None,
+        None,
+        real_validator(),
+        content,
+        None,
+        None,
+        PlatformSkillSetApply(app.skill_sets),
+        None,
+        None,
     )
     rig = EngineRig(
-        ApplyOrchestrator({Category.CAPABILITIES: materialiser}, steps=ArcaDelivery(lambda: None).steps_for),
-        compiler, only={Category.CAPABILITIES},
+        ApplyOrchestrator(
+            {Category.CAPABILITIES: materialiser},
+            steps=ArcaDelivery(lambda: None).steps_for,
+        ),
+        compiler,
+        only={Category.CAPABILITIES},
     )
 
     def apply(target, *, preview=False):
-        document = yaml.safe_dump({"schema_version": 1, "manifest": {"capabilities": target}})
-        report = app.runner.run(rig.apply(
-            ctx, validate_document(document, caps).parsed, apply_id=ctx.apply_id,
-            trigger="explicit", started_at=datetime.now(), dry_run=preview,
-        ))
-        assert report.status is ApplyStatus.SUCCEEDED, [e.reason for c in report.categories for e in c.entries]
+        document = yaml.safe_dump(
+            {"schema_version": 1, "manifest": {"capabilities": target}}
+        )
+        report = app.runner.run(
+            rig.apply(
+                ctx,
+                validate_document(document, caps).parsed,
+                apply_id=ctx.apply_id,
+                trigger="explicit",
+                started_at=datetime.now(),
+                dry_run=preview,
+            )
+        )
+        assert report.status is ApplyStatus.SUCCEEDED, [
+            e.reason for c in report.categories for e in c.entries
+        ]
         return report
 
     def default_codes():
-        return {item["cli_code"] for item in _data(app.client.get(f"{SETS}/{app.default_id}/clis"))}
+        return {
+            item["cli_code"]
+            for item in _data(app.client.get(f"{SETS}/{app.default_id}/clis"))
+        }
 
     baseline = default_codes()
     assert {"dataphin", "adev-cli"} <= baseline  # YAML and engine/template defaults
@@ -673,7 +931,7 @@ def test_manifest_default_and_market_cli_deltas_go_through_the_managed_worker(wo
     assert app.submitted() == []
 
     apply(target)
-    assert default_codes() == set()
+    assert default_codes() == baseline  # omitted skill_sets preserves Default
     app.drain()
     assert app.listed()["example-cli"]["installed"]
     assert app.listed()["legacy-cli"]["legacy_runtime"]
@@ -681,6 +939,9 @@ def test_manifest_default_and_market_cli_deltas_go_through_the_managed_worker(wo
     apply(target)
     app.drain()
     assert app.submitted() == previous
+
+    apply({"clis": [{"cli_code": "example-cli"}], "skill_sets": []})
+    assert default_codes() == set()  # explicit empty releases Default
 
     apply({"clis": [], "skill_sets": [{"name": "default"}]})
     assert default_codes() == baseline
@@ -690,7 +951,9 @@ def test_manifest_default_and_market_cli_deltas_go_through_the_managed_worker(wo
 
     apply({"clis": [{"cli_code": "dataphin"}], "skill_sets": [{"name": "default"}]})
     assert default_codes() == baseline - {"dataphin"}
-    assert app.skill_sets.read_apply_snapshot(bot_id="bot", owner_id="owner", actor_id="owner").direct_cli_codes == {
+    assert app.skill_sets.read_apply_snapshot(
+        bot_id="bot", owner_id="owner", actor_id="owner"
+    ).direct_cli_codes == {
         "dataphin",
     }
 
@@ -706,9 +969,14 @@ def test_caller_patch_grants_new_desired_cli_before_install_and_is_idempotent(wo
     path = f"{CLIS}/custom-cli/call-type"
     result = _data(app.client.patch(path, json={"call_type": "caller"}))
     assert result["bot_call_type"] == "caller"
-    assert app.passport.items == [{
-        "cli_code": "custom-cli", "cli_name": "custom-cli", "cli_desc": "", "identity_mode": "caller",
-    }]
+    assert app.passport.items == [
+        {
+            "cli_code": "custom-cli",
+            "cli_name": "custom-cli",
+            "cli_desc": "",
+            "identity_mode": "caller",
+        }
+    ]
     count = len(app.passport.writes)
     assert _data(app.client.patch(path, json={"call_type": "caller"})) == result
     assert len(app.passport.writes) == count
@@ -716,16 +984,34 @@ def test_caller_patch_grants_new_desired_cli_before_install_and_is_idempotent(wo
 
 
 @pytest.mark.parametrize(
-    "source", ["deactivate", "deactivate_pending", "remove_member", "direct", "yaml_default", "static_default"],
+    "source",
+    [
+        "deactivate",
+        "deactivate_pending",
+        "remove_member",
+        "direct",
+        "yaml_default",
+        "static_default",
+    ],
 )
-def test_owner_can_remove_last_caller_cli_and_reactivate_its_override(world, monkeypatch, source):
-    monkeypatch.setattr("agentclaw.community.core.access.admin_scopes.super_admin", lambda: ())
+def test_owner_can_remove_last_caller_cli_and_reactivate_its_override(
+    world, monkeypatch, source
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.access.admin_scopes.super_admin", lambda: ()
+    )
     app = world(
         bot_type="service",
-        engine="claude_code" if source in {"yaml_default", "static_default"} else "openclaw",
-        template="applicationCoding" if source in {"yaml_default", "static_default"} else None,
+        engine="claude_code"
+        if source in {"yaml_default", "static_default"}
+        else "openclaw",
+        template="applicationCoding"
+        if source in {"yaml_default", "static_default"}
+        else None,
     )
-    code = {"yaml_default": "dataphin", "static_default": "adev-cli"}.get(source, "custom-cli")
+    code = {"yaml_default": "dataphin", "static_default": "adev-cli"}.get(
+        source, "custom-cli"
+    )
     if source in {"deactivate", "deactivate_pending", "remove_member"}:
         set_id = app.create_set("Project")
         set_path = f"{SETS}/{set_id}"
@@ -755,7 +1041,9 @@ def test_owner_can_remove_last_caller_cli_and_reactivate_its_override(world, mon
     _data(remove(), 202 if source == "direct" else 200)
     app.projection.failing = False
     assert app.aggregate() == "owner"
-    assert app.identities.list_draft_cli_call_types(app.bot["id"], app.bot["active_engine"]) == {
+    assert app.identities.list_draft_cli_call_types(
+        app.bot["id"], app.bot["active_engine"]
+    ) == {
         code: McpCallType.CALLER,
     }
     assert app.passport.has(code)
@@ -774,7 +1062,9 @@ def test_engine_switch_rejects_cli_even_with_old_install_and_grant(world):
     _data(app.client.post(CLIS, json={"cli_code": "custom-cli"}), 202)
     assert app.passport.has("custom-cli")
     with app.db.transactional_orm_session() as session:
-        session.query(BotModel).filter_by(id=app.bot["id"]).one().active_engine = "aicoding"
+        session.query(BotModel).filter_by(
+            id=app.bot["id"]
+        ).one().active_engine = "aicoding"
 
     with pytest.raises(CallerCliNotFoundError):
         app.patch_cli("custom-cli", "caller")
@@ -795,12 +1085,16 @@ def test_caller_patch_compensates_if_passport_drops_write(world):
 
 
 def test_mcp_guard_and_compensation_ignore_inactive_cli_override(world, monkeypatch):
-    monkeypatch.setattr("agentclaw.community.core.access.admin_scopes.super_admin", lambda: ())
+    monkeypatch.setattr(
+        "agentclaw.community.core.access.admin_scopes.super_admin", lambda: ()
+    )
     app = world(bot_type="service")
     _data(app.client.post(CLIS, json={"cli_code": "custom-cli"}), 202)
     _data(app.patch_cli("custom-cli", "caller"))
     _data(app.client.delete(f"{CLIS}/custom-cli?async=true"), 202)
-    app.mcp_provider.collect_bot_active_mcps.return_value = [{"server_code": "example-mcp"}]
+    app.mcp_provider.collect_bot_active_mcps.return_value = [
+        {"server_code": "example-mcp"}
+    ]
 
     app.mcp_sync.sync_mcp_identity_to_agent_principal.return_value = {"success": False}
     assert app.patch_mcp("caller").status_code == 502
@@ -809,7 +1103,9 @@ def test_mcp_guard_and_compensation_ignore_inactive_cli_override(world, monkeypa
     app.mcp_sync.sync_mcp_identity_to_agent_principal.return_value = {"success": True}
     _data(app.patch_mcp("caller"))
     assert app.patch_mcp("owner").status_code == 409
-    monkeypatch.setattr("agentclaw.community.core.access.admin_scopes.super_admin", lambda: ("owner",))
+    monkeypatch.setattr(
+        "agentclaw.community.core.access.admin_scopes.super_admin", lambda: ("owner",)
+    )
     assert _data(app.patch_mcp("owner"))["bot_call_type"] == "owner"
     assert app.identities.list_draft_cli_call_types(app.bot["id"], "openclaw") == {
         "custom-cli": McpCallType.CALLER,
@@ -844,7 +1140,9 @@ def test_caller_patch_rechecks_cli_membership_under_the_bot_lock(world, monkeypa
     assert app.identities.list_draft_cli_call_types(app.bot["id"], "openclaw") == {}
 
 
-def test_direct_delete_allows_removing_manifest_direct_default_cli_preserving_exclusion(world):
+def test_direct_delete_allows_removing_manifest_direct_default_cli_preserving_exclusion(
+    world,
+):
     from agentclaw.community.core.skill_center.cli_models import (
         DefaultSkillSetCliExclusion,
     )
@@ -854,43 +1152,65 @@ def test_direct_delete_allows_removing_manifest_direct_default_cli_preserving_ex
     with app.db.transactional_orm_session() as session:
         session.add(
             DefaultSkillSetCliExclusion(
-                avernet_tenant="teamclaw", user_id="owner", bot_id="bot",
-                skill_set_id=int(app.default_id), cli_code="dataphin",
+                avernet_tenant="teamclaw",
+                user_id="owner",
+                bot_id="bot",
+                skill_set_id=int(app.default_id),
+                cli_code="dataphin",
             )
         )
         session.add(
             BotCliDelivery(
-                env="dev", bot_pk=app.bot["id"], stage="draft", cli_code="dataphin",
-                desired_action="install", status="succeeded", last_operation_id="f" * 32,
+                env="dev",
+                bot_pk=app.bot["id"],
+                stage="draft",
+                cli_code="dataphin",
+                desired_action="install",
+                status="succeeded",
+                last_operation_id="f" * 32,
             )
         )
     _data(app.client.delete(f"{CLIS}/dataphin?async=true"), 202)
     app.drain()
     # Exclusion stays intact; installation is removed, and fresh Direct POST still refuses platform default.
     assert "dataphin" not in {
-        item["cli_code"] for item in _data(app.client.get(f"{SETS}/{app.default_id}/clis"))
+        item["cli_code"]
+        for item in _data(app.client.get(f"{SETS}/{app.default_id}/clis"))
     }
     assert app.client.post(CLIS, json={"cli_code": "dataphin"}).status_code == 409
 
 
-def test_direct_post_requeues_failed_delivery_and_pending_delivery_can_be_cancelled(world):
+def test_direct_post_requeues_failed_delivery_and_pending_delivery_can_be_cancelled(
+    world,
+):
     app = world()
     app.engine.autorun = None
-    first = _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "first-cli"}), 202)
-    second = _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}), 202)
+    first = _data(
+        app.client.post(f"{CLIS}?async=true", json={"cli_code": "first-cli"}), 202
+    )
+    second = _data(
+        app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}), 202
+    )
     app.drain(rounds=2)
     # second-cli is still pending behind running first-cli; cancelling it succeeds without touching desired state.
     cancel_res = _data(app.client.post(f"{CLIS}/second-cli/install/cancel"), 200)
     assert cancel_res["status"] == "succeeded"
     assert app.listed()["second-cli"]["desired"] is True
     assert app.listed()["second-cli"]["delivery_status"] == "cancelled"
-    assert _data(app.client.get(f"{BOT}/cli-operations/{second['operation_id']}"))["status"] == "cancelled"
+    assert (
+        _data(app.client.get(f"{BOT}/cli-operations/{second['operation_id']}"))[
+            "status"
+        ]
+        == "cancelled"
+    )
 
     # Re-posting Direct install on a cancelled/failed CLI re-queues a fresh delivery operation.
     app.engine.autorun = "succeeded"
     app.engine.finish(app.engine.active["draft"], "succeeded")
     app.drain()
-    requeued = _data(app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}), 202)
+    requeued = _data(
+        app.client.post(f"{CLIS}?async=true", json={"cli_code": "second-cli"}), 202
+    )
     assert requeued["operation_id"] != second["operation_id"]
     app.drain()
     assert app.listed()["second-cli"]["installed"] is True
@@ -944,6 +1264,11 @@ def test_inherited_caller_mode_is_read_only(world):
         assert "source" in response.json()["message"]
 
     assert app.aggregate() == before
-    assert app.identities.list_draft_cli_call_types(app.bot["id"], app.bot["active_engine"]) == {}
+    assert (
+        app.identities.list_draft_cli_call_types(
+            app.bot["id"], app.bot["active_engine"]
+        )
+        == {}
+    )
     assert not app.passport.writes
     app.mcp_sync.sync_mcp_identity_to_agent_principal.assert_not_awaited()

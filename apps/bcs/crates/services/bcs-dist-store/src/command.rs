@@ -7,7 +7,7 @@
 //! deliberately no default. Changing it needs a coordinated restart: hints
 //! are only hints, the dispatch document is the truth.
 //!
-//! A hint is a stream entry with one field, `did`: "go look at `disp:<did>`".
+//! A hint carries the dispatch ID, frozen hop and notification origin.
 //! It is never an instruction; whoever reads it re-reads the dispatch
 //! document and decides from that. The Worker posts one right after it
 //! creates a dispatch, and its dispatch supervisor posts again on later
@@ -15,7 +15,7 @@
 //!
 //! ```text
 //! key:   bcn:v1:cmd:<cluster>:<ns>:<pool>:p<n>    e.g. bcn:v1:cmd:c01:main:a2a:p3
-//! entry: id 1794370950123-0, fields {"did": "s0042.7f3a9c.b21e.n2.a1"}
+//! entry: id 1794370950123-0, fields did, hop, origin
 //! ```
 //!
 //! Consumer group delivery: every Connector joins the group [`GROUP`] on
@@ -26,7 +26,8 @@
 //! another instance and acknowledges the hint; A learns of replies and
 //! cancels from its own periodic re-read of the call instead (spec rule B14).
 
-use bcs_dist_model::Did;
+use bcs_dist_model::{Did, HopMetadata};
+use bcs_service_api::port::repo::distributed::common::StoreError;
 use sha2::{Digest as _, Sha256};
 use std::num::NonZeroU32;
 
@@ -34,9 +35,18 @@ use std::num::NonZeroU32;
 /// so each hint is delivered to one Connector, not to all of them.
 pub const GROUP: &str = "connectors";
 
-/// Field of a command-stream entry that holds the dispatch id; the only field
-/// of a hint.
+/// Field of a command-stream entry that holds the dispatch id.
 pub const DID_FIELD: &str = "did";
+
+pub fn encode_notification(
+    did: &Did, hop: &HopMetadata, origin: &str,
+) -> Result<std::collections::BTreeMap<String, Vec<u8>>, StoreError> {
+    Ok(std::collections::BTreeMap::from([
+        (DID_FIELD.into(), did.0.as_bytes().to_vec()),
+        ("hop".into(), crate::codec::encode_hop(hop)?),
+        ("origin".into(), origin.as_bytes().to_vec()),
+    ]))
+}
 
 /// The configured partitioning of one pool's command stream.
 ///

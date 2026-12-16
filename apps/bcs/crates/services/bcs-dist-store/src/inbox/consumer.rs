@@ -148,6 +148,7 @@ impl StoreInboxProducer {
         ]);
         let body = InputBody::Agent { event: r.event };
         let input = InputEnvelope {
+            hop: r.hop,
             schema_version: 1,
             sid: r.sid.clone(),
             tid: r.tid,

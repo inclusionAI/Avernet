@@ -108,6 +108,7 @@ export interface TodoDto extends BackendUnknownRecord {
   bot_name?: string;
   owner_id?: string;
   owner_name?: string;
+  can_cancel?: boolean;
   template_id?: string;
   template_version_id?: string;
   template_name_snapshot?: string;
@@ -116,6 +117,7 @@ export interface TodoDto extends BackendUnknownRecord {
   source_type?: 'manual' | 'dima';
   source_import_mode?: 'manual' | 'automatic' | null;
   source_metadata?: Record<string, string> | null;
+  source_url?: string | null;
   completed_at?: string | null;
   created_at?: string;
   updated_at?: string;

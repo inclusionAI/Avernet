@@ -4,6 +4,40 @@ use bcs_service_api::{
     port::{dist_output::*, repo::distributed::{dispatch::DispatchControlPort, inbox::InboxProducerPort, result::BlobStorePort, task_feed::*}},
 };
 
+pub(super) async fn assert_chain_hops(fixture: &Fixture, sid: &Sid, tid: &Tid) {
+    use bcs_dist_store::{codec::decode_inbox_entry, dispatch::DispatchConfig};
+    use bcs_store_api::stream::{StreamEntry, StreamStorePlugin};
+    use std::{num::NonZeroU32, ops::Bound};
+
+    async fn rows(fixture: &Fixture, key: String) -> Vec<StreamEntry> {
+        fixture.model.range(&key, Bound::Unbounded, Bound::Unbounded, NonZeroU32::new(32).unwrap(), false)
+            .await.unwrap().entries
+    }
+
+    let trace = Some("trace-first".to_owned());
+    let forwarded = HopMetadata::new(1010, trace.clone());
+    let inputs = rows(fixture, fixture.layout.inbox(sid).unwrap()).await;
+    let start = decode_inbox_entry(sid, &inputs[0].fields).unwrap();
+    assert_eq!(start.hop, HopMetadata::new(1000, trace));
+    let did = Did(format!("{}.agent.1", tid.0));
+    let spec = fixture.dispatch.get(&did).await.unwrap().unwrap().view.spec;
+    assert_eq!(spec.hop, forwarded);
+    let partition = DispatchConfig::default().command_streams.partition_of(&did);
+    let commands = rows(fixture, fixture.layout.command(&spec.pool, partition).unwrap()).await;
+    assert_eq!(bcs_dist_store::codec::decode_hop(&commands[0].fields).unwrap(), forwarded);
+    assert!(inputs.len() > 2);
+    for row in &inputs[1..] {
+        let callback = decode_inbox_entry(sid, &row.fields).unwrap();
+        assert!(matches!(callback.body, InputBody::Agent { .. }));
+        assert_eq!(callback.hop, forwarded);
+    }
+    let outputs = rows(fixture, fixture.layout.ev(sid).unwrap()).await;
+    let events: Vec<OutputEvent> = outputs.iter()
+        .map(|row| serde_json::from_slice(&row.fields["event"]).unwrap()).collect();
+    assert!(matches!(events.last().unwrap().body, OutputBody::Terminal { .. }));
+    assert!(events.iter().all(|event| event.hop == forwarded));
+}
+
 async fn setup() -> (Fixture, Router, Tid) {
     let f = Fixture::with_shards(Arc::new(RunnerRegistry::new(DirectA2aRunner)), 64, 128, 256, vec![ShardId(0)]).await;
     let app = gateway(&f, Arc::new(Directory(AtomicBool::new(true))));
@@ -17,7 +51,7 @@ async fn setup() -> (Fixture, Router, Tid) {
 async fn report(f: &Fixture, tid: &Tid, seq: u64, kind: AgentEventKind, value: Value) {
     let dispatch = f.dispatch.get(&Did(format!("{}.agent.1", tid.0))).await.unwrap().unwrap();
     let mut report = DistConnectorRules.report(&dispatch.view,
-        &mut ReportCursor { holder_epoch: HolderEpoch(1), last_seq: InputSeq(seq - 1) },
+        &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(seq - 1) },
         kind, None, Payload::Inline(value));
     let payload = match &mut report {
         Report::Stream(input) => &mut input.event.payload,

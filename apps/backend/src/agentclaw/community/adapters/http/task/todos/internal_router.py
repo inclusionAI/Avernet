@@ -1,20 +1,25 @@
-"""Internal authenticated mirrors of the public Todo product routes.
+"""Internal mirrors of the public Todo product routes.
 
 The endpoint functions stay owned by the public Todo adapter so request/response
-contracts and service delegation cannot drift. This module only changes the
-transport boundary: ``/openapi/v1`` becomes ``/api/v1`` and the public principal
-cache is populated from the logged-in internal user before reused handlers run.
+contracts and service delegation cannot drift. This module changes only the
+transport boundary: ``/openapi/v1`` becomes ``/api/v1``. Most requests keep the
+browser login and cache an equivalent verified user; the Todo list and detail
+reads may instead present a gateway-signed user, and the artifact/source reads
+remain owned by the execution-credential routes.
 """
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.routing import APIRoute
 
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.adapters.http.openapi_v1.bots.router_listings import (
     router as public_bot_inventory_router,
+)
+from agentclaw.community.adapters.http.openapi_v1.dependencies import (
+    resolve_caller,
 )
 from agentclaw.community.adapters.http.openapi_v1.spaces.router import (
     router as public_space_router,
@@ -42,9 +47,20 @@ from agentclaw.community.core.gateway_principal import (
     UserPrincipal,
     VerifiedCaller,
 )
-
 _PUBLIC_PREFIX = "/openapi/v1/collaboration/tasks"
 _PUBLIC_CALLER_STATE_ATTR = "avernet_public_caller"
+_AGENT_PRINCIPAL_READ_PATHS = frozenset(
+    {
+        "/openapi/v1/collaboration/tasks/todos",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}",
+    }
+)
+_EXECUTION_CREDENTIAL_READ_PATHS = frozenset(
+    {
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/artifacts",
+        "/openapi/v1/collaboration/tasks/todos/{todo_id}/artifacts/{artifact_id}/content",
+    }
+)
 
 
 async def _bridge_internal_login_to_principal(
@@ -54,9 +70,10 @@ async def _bridge_internal_login_to_principal(
     """Make reused public handlers see the authenticated browser user.
 
     Public Todo handlers scope ``user_id`` through the verified-principal seam.
-    Internal requests already have an authenticated user, so cache an equivalent
-    user-only caller before the handler dependencies execute. The internal login
-    always wins over any caller-supplied public-principal header.
+    Internal requests already have an authenticated user, so cache an
+    equivalent user-only caller before the reused handler dependencies execute.
+    The internal login always wins over any caller-supplied public-principal
+    header.
     """
     gateway_user = GatewayUser(
         id=user.staffId,
@@ -72,6 +89,36 @@ async def _bridge_internal_login_to_principal(
     )
 
 
+async def _bridge_internal_agent_principal_to_principal(
+    request: Request,
+) -> None:
+    """Make the two Agent Todo reads see their gateway-signed user.
+
+    These transport mirrors are callable without a browser Cookie, but they are
+    **not anonymous**: the gateway must sign a principal naming a user. The
+    reused public handlers keep their normal ``user_id`` match and
+    Space-membership checks.
+    """
+    caller = resolve_caller(request)
+    if caller is None or not caller.has_user:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    setattr(request.state, _PUBLIC_CALLER_STATE_ATTR, caller)
+
+
+def _bridge_dependency(source: APIRoute) -> object:
+    """Select the transport bridge for one copied route.
+
+    Only the Todo list and detail reads use the gateway-signed principal. Every
+    other copied route keeps the browser-login bridge and therefore has the same
+    auth boundary as before.
+    """
+    if source.path in _AGENT_PRINCIPAL_READ_PATHS and "GET" in (
+        source.methods or set()
+    ):
+        return Depends(_bridge_internal_agent_principal_to_principal)
+    return Depends(_bridge_internal_login_to_principal)
+
+
 def _copy_route(target: APIRouter, source: APIRoute, *, path: str) -> None:
     target.add_api_route(
         path,
@@ -79,7 +126,7 @@ def _copy_route(target: APIRouter, source: APIRoute, *, path: str) -> None:
         response_model=source.response_model,
         status_code=source.status_code,
         tags=source.tags,
-        dependencies=source.dependencies,
+        dependencies=[_bridge_dependency(source), *source.dependencies],
         summary=source.summary,
         description=source.description,
         response_description=source.response_description,
@@ -108,7 +155,18 @@ def _add_router(target: APIRouter, source: APIRouter) -> None:
         if not isinstance(route, APIRoute):
             raise TypeError(f"Unsupported Todo route type: {type(route).__name__}")
         if not route.path.startswith(_PUBLIC_PREFIX):
-            raise ValueError(f"Todo route is outside the public task prefix: {route.path}")
+            raise ValueError(
+                f"Todo route is outside the public task prefix: {route.path}"
+            )
+        if route.path in _EXECUTION_CREDENTIAL_READ_PATHS and "GET" in (
+            route.methods or set()
+        ):
+            # These two /api reads are owned by artifact_routes.py. Agents use
+            # the active Todo execution credential without a browser login;
+            # that adapter also preserves the logged-in browser compatibility
+            # path. Copying the OpenAPI handlers here would register a login-
+            # only route first and make the Agent route unreachable.
+            continue
         _copy_route(
             target,
             route,
@@ -129,7 +187,6 @@ def _find_route(source: APIRouter, *, path: str, method: str) -> APIRoute:
 
 router = APIRouter(
     tags=["todos-internal"],
-    dependencies=[Depends(_bridge_internal_login_to_principal)],
 )
 
 for _public_router in (

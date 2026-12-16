@@ -6,9 +6,12 @@
  *    出口「取消 / 确认提交试运行」，用户点击确认才提交（不再静默直发）；
  *  - not-deployed：环境未升级（双支线）静默自动 onProceed + console.warn，
  *    不向用户展示失败视图；
- *  - remind：超阈值逐实例分行（partial 行「已统计 N 个」，不暴露部分结果语义），出口仅
- *    「忽略，提交试运行」与「取消」——nextgen 本期没有排除配置通道；
- *  - failed：阻断提交，取消/重试；同弹窗会话连续第 2 次失败起提供「重启」出口
+ *  - remind：超阈值逐实例分行（partial 行「已统计 N 个」，不暴露部分结果语义），出口
+ *    「取消 / 忽略，提交试运行（secondary）/ 排除发布文件（primary，2026-12-14 接老版
+ *    open-claw 对齐）」——排除弹窗保存成功后回到本弹窗自动重查 effective 数量，数量
+ *    回落可翻为 direct-publish 确认态；规则下次构建生效，不动草稿与已发布实例；
+ *  - failed：取消/重试，并提供「忽略，继续提交试运行」出口（预检接口报错不阻断
+ *    发布，需求 2026121100121480672）；同弹窗会话连续第 2 次失败起提供「重启」出口
  *    （可见性沿 bot.actions/canRestartFailedServiceBot 门控）；重启受理后立即用
  *    响应修正列表内该 Bot 的状态展示（applyRestartOutcome——与操作菜单重启
  *    同一收敛机制，coding 引擎建 pendingRestart 钉、同步引擎采信响应状态）。
@@ -17,6 +20,7 @@
  * 自动继承）；提交由 submitting 属性防重入。
  */
 import { canRestartFailedServiceBot } from './botManagementPolicy';
+import { PublishExcludeModal } from './PublishExcludeModal';
 import { useTrialPublishFileCheck } from '@/hooks/useTrialPublishFileCheck';
 import type { BotDomain } from '@/services/botWorkshop';
 import { applyRestartOutcome } from '@/services/botWorkshop/botRestartTracking';
@@ -85,6 +89,8 @@ export function TrialPublishFileCheckModal({
   /** 同一弹窗会话内 failed 结局次数（state 驱动「重启」出口随第 2 次失败出现） */
   const [failureCount, setFailureCount] = useState(0);
   const [restartPending, setRestartPending] = useState(false);
+  /** remind 态「排除发布文件」叠层弹窗（发布排除配置，保存成功后重查） */
+  const [excludeOpen, setExcludeOpen] = useState(false);
   const outcome = state.status === 'resolved' ? state.outcome : null;
   const remindRows = outcome?.kind === 'remind' || outcome?.kind === 'direct-publish' ? outcome.rows : [];
 
@@ -138,6 +144,18 @@ export function TrialPublishFileCheckModal({
     await onProceed();
   };
 
+  /** 提醒态打开发布文件排除弹窗（老版对齐主出口）：entity_id 为内部读接口契约必填，
+   *  缺失阻断不猜值（口径同 botEditorService.resetToDraft） */
+  const handleOpenExclude = () => {
+    if (submitting) return;
+    Tracert.click(Points.botWorkshop.publishFileCheckExclude, { bot_id: bot.id });
+    if (!bot.entityId) {
+      toast.error('Bot 数据缺少 entity_id，请刷新列表后重试。');
+      return;
+    }
+    setExcludeOpen(true);
+  };
+
   /** 数量合理态文案（文案拍板 2026-12-10）：统一「已统计」口径——均一数量展示
    *  单值、partial 以 + 号承载下界语义（不提超时 / 部分结果），多实例不一致
    *  合行展示（不铺实例明细行） */
@@ -174,17 +192,29 @@ export function TrialPublishFileCheckModal({
 
   if (!open) return null;
   return (
-    <Modal open onOpenChange={(next) => (!next ? onClose() : undefined)}>
+    <>
+      <PublishExcludeModal
+        open={excludeOpen}
+        bot={bot}
+        onClose={() => setExcludeOpen(false)}
+        onRulesSaved={() => {
+          // 排除规则已保存（弹窗自行关闭）：重查 effective 数量，多退回提醒态展示，
+          // 数量回落至阈值内则翻为「数量合理」确认态
+          check(bot);
+        }}
+      />
+      <Modal open onOpenChange={(next) => (!next ? onClose() : undefined)}>
       <ModalContent size="md" className="gap-4">
         <div className="space-y-1.5">
           <h2 className="text-base font-semibold">发布文件数检查</h2>
-          <p className="text-sm text-muted-foreground">
-            {state.status === 'checking'
-              ? `正在统计「${bot.name}」工作区（workspace）目录的文件数量…`
-              : outcome?.kind === 'direct-publish'
-              ? '文件数量检查通过'
-              : `统计目标：${bot.name} 的工作区（workspace）目录`}
-          </p>
+          {/* 统计中不渲染副标题：统计提示只保留加载图标旁那一条（需求 2026121100121480672） */}
+          {state.status !== 'checking' ? (
+            <p className="text-sm text-muted-foreground">
+              {outcome?.kind === 'direct-publish'
+                ? '文件数量检查通过'
+                : `统计目标：${bot.name} 的工作区（workspace）目录`}
+            </p>
+          ) : null}
         </div>
 
         {state.status === 'checking' ? (
@@ -217,6 +247,9 @@ export function TrialPublishFileCheckModal({
                 </li>
               ))}
             </ul>
+            <div className="rounded-md border border-input bg-muted/40 p-2.5 text-xs text-muted-foreground">
+              排除的文件和文件夹不会进入本次及后续的构建发布（草稿中仍会保留），可减少发布耗时。
+            </div>
           </div>
         ) : null}
 
@@ -244,9 +277,14 @@ export function TrialPublishFileCheckModal({
             </Button>
           ) : null}
           {outcome?.kind === 'remind' ? (
-            <Button variant="primary" size="default" onClick={() => void handleIgnore()} disabled={submitting}>
+            <Button variant="secondary" size="default" onClick={() => void handleIgnore()} disabled={submitting}>
               {submitting ? <Loader2 className="mr-1 size-4 animate-spin" /> : null}
               忽略，提交试运行发布
+            </Button>
+          ) : null}
+          {outcome?.kind === 'remind' ? (
+            <Button variant="primary" size="default" onClick={handleOpenExclude} disabled={submitting}>
+              排除发布文件
             </Button>
           ) : null}
           {outcome?.kind === 'failed' && canRestart && failureCount >= 2 ? (
@@ -257,7 +295,7 @@ export function TrialPublishFileCheckModal({
           ) : null}
           {outcome?.kind === 'failed' ? (
             <Button
-              variant="primary"
+              variant="secondary"
               size="default"
               onClick={() => check(bot)}
               disabled={submitting || restartPending}
@@ -265,9 +303,16 @@ export function TrialPublishFileCheckModal({
               重试
             </Button>
           ) : null}
+          {outcome?.kind === 'failed' ? (
+            <Button variant="primary" size="default" onClick={() => void handleIgnore()} disabled={submitting}>
+              {submitting ? <Loader2 className="mr-1 size-4 animate-spin" /> : null}
+              忽略，继续提交试运行
+            </Button>
+          ) : null}
         </div>
       </ModalContent>
-    </Modal>
+      </Modal>
+    </>
   );
 }
 

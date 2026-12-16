@@ -11,8 +11,12 @@ from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabVersionConflict,
 )
 from agentclaw.community.core.task.todos.errors import (
+    TodoCancelForbiddenError,
     TodoProductInvalidRuntimeBindingError,
     TodoProductRuntimeNotReadyError,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
@@ -385,11 +389,34 @@ class _Todos:
     def get_todo(self, **kwargs: Any) -> TodoRecord:
         return self.todo
 
+    def get_todo_for_runtime(self, **kwargs: Any) -> TodoRecord:
+        return self.todo
+
     def list_stages(self, **kwargs: Any) -> tuple[TodoStageRecord, ...]:
         return self.stages
 
 
 class _BotTeams:
+    def __init__(self) -> None:
+        self.pinned_calls: list[dict[str, str]] = []
+
+    def _revision(self) -> BotTeamRevisionRecord:
+        return BotTeamRevisionRecord(
+            bot_team_revision_id="todo_tplv_1",
+            bot_team_id="todo_tpl_1",
+            revision_no=1,
+            name="Coding team",
+            description="",
+            nodes=(),
+            definition_hash="a" * 64,
+            created_by="human_1",
+            published_by="human_1",
+            published_at=NOW,
+            created_at=NOW,
+            updated_at=NOW,
+            product_profile_id=55,
+        )
+
     def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
         team = BotTeamRecord(
             bot_team_id="todo_tpl_1",
@@ -403,22 +430,11 @@ class _BotTeams:
             created_at=NOW,
             updated_at=NOW,
         )
-        revision = BotTeamRevisionRecord(
-            bot_team_revision_id="todo_tplv_1",
-            bot_team_id=team.bot_team_id,
-            revision_no=1,
-            name=team.name,
-            description="",
-            nodes=(),
-            definition_hash="a" * 64,
-            created_by="human_1",
-            published_by="human_1",
-            published_at=NOW,
-            created_at=NOW,
-            updated_at=NOW,
-            product_profile_id=55,
-        )
-        return BotTeamDetail(bot_team=team, revisions=(revision,))
+        return BotTeamDetail(bot_team=team, revisions=(self._revision(),))
+
+    def get_pinned_bot_team_revision(self, **kwargs: Any) -> BotTeamRevisionRecord:
+        self.pinned_calls.append(dict(kwargs))
+        return self._revision()
 
 
 class _ProductProfiles:
@@ -577,8 +593,16 @@ class _Projection:
 
 
 class _Stages:
-    def __init__(self) -> None:
+    def __init__(self, permission_error: Exception | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.permission_calls: list[dict[str, Any]] = []
+        self.permission_error = permission_error
+
+    def require_cancel_permission(self, **kwargs: Any) -> TodoRecord:
+        self.permission_calls.append(kwargs)
+        if self.permission_error is not None:
+            raise self.permission_error
+        return _todo()
 
     def cancel(self, **kwargs: Any) -> TodoRecord:
         self.calls.append(kwargs)
@@ -890,6 +914,52 @@ def test_list_interactions_returns_timeline_without_raw_runtime_session() -> Non
     ]
 
 
+def test_timeline_reports_which_acceptance_gate_failed() -> None:
+    runtime_stage = replace(
+        StageRollout(
+            name="stage_1",
+            stage_rollout_id=1001,
+            status=StatusEnum.ACCEPTANCE_FAILED,
+            assignee_type="bot",
+            assignee_uuid="bot_1",
+            input="input",
+            session_id="session_1",
+            artifacts=[],
+            acceptances=[],
+            error_msg="",
+            created_at="2026-11-28T10:00:00+00:00",
+            updated_at="2026-11-28T11:00:00+00:00",
+        ),
+        acceptances=[
+            AcceptanceResult(
+                condition="单元测试全部通过",
+                passed=False,
+                reason="2 个用例失败：test_demo.py::test_case",
+            )
+        ],
+    )
+    rollout = replace(
+        _rollout(), stages=[runtime_stage], status=StatusEnum.ACCEPTANCE_FAILED
+    )
+    product = _ProductProfiles(rollouts=(rollout,))
+    service, _repository, _products, _stages, _projection = _service(product=product)
+
+    result = asyncio.run(
+        service.list_interactions(
+            todo_id="todo_1", actor_id="human_1", page=1, page_size=20
+        )
+    )
+
+    event = next(
+        event for event in result.timeline.events if event.title == "门禁未通过"
+    )
+    assert event.event_type.value == "progress"
+    assert event.stage_name == "需求分析"
+    assert event.description == (
+        "门禁未通过：\n- 单元测试全部通过：2 个用例失败：test_demo.py::test_case"
+    )
+
+
 def test_list_interactions_reuses_history_for_page_and_blocking_state() -> None:
     rows = {}
     for index, state in enumerate(
@@ -1027,7 +1097,7 @@ def test_timeline_sessions_group_events_by_product_rollout_versions() -> None:
     assert "timeline_artifact_501_1001_1" not in human_session.event_ids
 
 
-def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> None:
+def test_each_human_interaction_starts_an_independent_display_session() -> None:
     first = TodoProductInteraction(
         interaction_id="tpi_10",
         client_request_id="tpi_10",
@@ -1122,18 +1192,23 @@ def test_replies_stay_in_root_session_and_outer_message_starts_new_session() -> 
 
     human_sessions = result.timeline.sessions[1:]
     assert [session.interaction_ids for session in human_sessions] == [
-        ("tpi_10", "tpi_11", "tpi_12"),
+        ("tpi_10",),
+        ("tpi_11",),
+        ("tpi_12",),
         ("tpi_20",),
     ]
     assert set(human_sessions[0].event_ids) == {
         "timeline_stage_502_1002",
         "timeline_progress_step_1002",
         "timeline_artifact_502_1002_1",
+    }
+    assert set(human_sessions[1].event_ids) == {
         "timeline_stage_503_1003",
         "timeline_progress_step_1003",
         "timeline_artifact_503_1003_1",
     }
-    assert set(human_sessions[1].event_ids) == {
+    assert human_sessions[2].event_ids == ()
+    assert set(human_sessions[3].event_ids) == {
         "timeline_stage_504_1004",
         "timeline_progress_step_1004",
         "timeline_artifact_504_1004_1",
@@ -1436,8 +1511,8 @@ def test_cancel_only_projects_cancelled_after_protocol_shutdown() -> None:
 
         stop = await service.cancel_interaction(
             todo_id="todo_1",
-            actor_id="human_1",
-            actor_name="Human One",
+            actor_id="owner_1",
+            actor_name="Owner One",
             interaction_id="int_1",
         )
         assert stop.delivery_state is TodoProductInteractionDeliveryState.SENDING
@@ -1449,7 +1524,51 @@ def test_cancel_only_projects_cancelled_after_protocol_shutdown() -> None:
         assert repository.rows["int_1"].delivery_state is (
             TodoProductInteractionDeliveryState.CANCELLED
         )
+        assert stages.permission_calls == [{"todo_id": "todo_1", "actor_id": "owner_1"}]
         assert stages.calls[0]["todo_id"] == "todo_1"
+
+    asyncio.run(scenario())
+
+
+def test_cancel_rejects_unauthorized_actor_before_creating_or_delivering_stop() -> None:
+    async def scenario() -> None:
+        products = _ProductProfiles(
+            result=InteractiveResult(type="SHUTDOWN", message="已停止")
+        )
+        stages = _Stages(
+            permission_error=TodoCancelForbiddenError(
+                "Todo cancellation requires its owner or a Space admin"
+            )
+        )
+        service, repository, _products, _stages, _projection = _service(
+            product=products, stages=stages
+        )
+        repository.create_interaction_single_flight(
+            todo_id="todo_1",
+            interaction_id="int_1",
+            client_request_id="int_1",
+            kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+            actor_id="human_1",
+            actor_name=None,
+            message="请继续",
+            product_collet_id=22,
+        )
+
+        with pytest.raises(TodoCancelForbiddenError):
+            await service.cancel_interaction(
+                todo_id="todo_1",
+                actor_id="human_1",
+                actor_name="Human One",
+                interaction_id="int_1",
+            )
+
+        assert stages.permission_calls == [{"todo_id": "todo_1", "actor_id": "human_1"}]
+        assert set(repository.rows) == {"int_1"}
+        assert repository.rows["int_1"].delivery_state is (
+            TodoProductInteractionDeliveryState.SENDING
+        )
+        assert products.calls == []
+        assert service._delivery_tasks == set()
 
     asyncio.run(scenario())
 
@@ -1576,6 +1695,50 @@ def test_gate_failure_creates_assistant_interaction_and_new_rollout() -> None:
     assert submitted_again is TodoProductInteractionDeliveryState.SUCCEEDED
     assert summary["succeeded"] == 1
     assert [call["op"] for call in products.calls].count("interactive") == 1
+
+
+def test_gate_failure_submit_skips_human_space_membership() -> None:
+    """Automatic gate submission must not use Human Space-membership views."""
+
+    class _MembershipDeniedTodos(_Todos):
+        def get_todo(self, **kwargs: Any) -> TodoRecord:
+            raise AssertionError("submit_gate_failure must not use get_todo")
+
+    class _MembershipDeniedBotTeams(_BotTeams):
+        def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
+            raise AssertionError(
+                "submit_gate_failure must not use the Human Bot-team view"
+            )
+
+    recorder = _Recorder(_ProductProfiles())
+    service = TodoProductInteractionService(
+        todos=_MembershipDeniedTodos(),
+        bot_teams=_MembershipDeniedBotTeams(),
+        product_profiles=recorder.product,
+        repository=recorder.repository,
+        stages=_Stages(),
+        projection=_Projection(),
+        artifact_queries=_ArtifactQueries(),
+    )
+
+    async def scenario() -> TodoProductInteractionDeliveryState:
+        return await service.submit_gate_failure(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            stage_rollout_id=1001,
+            feedback="stage_1门禁未通过：测试失败",
+        )
+
+    assert asyncio.run(scenario()) is TodoProductInteractionDeliveryState.SENDING
+    assert service._bot_teams.pinned_calls == [
+        {
+            "bot_team_id": "todo_tpl_1",
+            "bot_team_revision_id": "todo_tplv_1",
+        }
+    ]
+    interaction = recorder.repository.rows["gate_failure:todo_1:1001"]
+    assert interaction.actor_id == "owner_1"
+    assert interaction.actor_name == "待办助手"
 
 
 def test_gate_failure_requires_replan_and_new_rollout() -> None:

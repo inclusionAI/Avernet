@@ -37,6 +37,7 @@ import {
   cancelFriendConnectionRequest,
   createFriendConnectionRequest,
 } from '@/services/backendApi/collaboration/collaborationFriendConnectionController';
+import { withdrawFriendRequestWorkOrder } from '@/services/backendApi/admin/workOrderController';
 import { getGroup, listPublicGroups } from '@/services/backendApi/collaboration/collaborationGroupController';
 import { getPublicBotProfile, PublicBotCatalogError } from '@/services/backendApi/collaboration/publicBotController';
 import { createSession as createGroupSessionRequest } from '@/services/backendApi/collaboration/sessionController';
@@ -330,13 +331,18 @@ export class CollaborationSquareApiAdapter implements CollaborationSquareGateway
   }
 
   /** 取消当前身份的 pending 好友申请（发起方可撤回自己的 pending；「重新申请」自救入口第一步）。 */
-  async cancelBotFriendRequest(requestId: string): Promise<void> {
+  async cancelBotFriendRequest(requestId: string, userId: string): Promise<void> {
     try {
       const response = await cancelFriendConnectionRequest(requestId);
       if (isAceLoginResponse(response))
         throw new CollaborationSquareError('unauthenticated', '登录状态已失效，请重新登录后重试');
       if (response.code !== 20000)
         throw new CollaborationSquareError('protocol_error', '取消好友申请接口返回了无法识别的业务码');
+      const workOrderResponse = await withdrawFriendRequestWorkOrder(requestId, userId);
+      if (isAceLoginResponse(workOrderResponse))
+        throw new CollaborationSquareError('unauthenticated', '登录状态已失效，请重新登录后重试');
+      if (workOrderResponse.code !== 200000)
+        throw new CollaborationSquareError('protocol_error', '好友申请工单同步接口返回了无法识别的业务码');
     } catch (error) {
       // mapActionError 一律重抛映射后的 CollaborationSquareError（never 返回）。
       mapActionError(error, '取消好友申请');

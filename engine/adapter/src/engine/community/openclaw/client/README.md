@@ -44,6 +44,14 @@ be mistaken for the end of the response. It does not claim to solve these
 cases. See [rollback regression tests](tests/test_dispatch_rollback.py),
 [ACK/approval tests](tests/test_chat_ack.py) and the child-run tests below.
 
+## Cancellation transcript boundary
+
+The OpenClaw plugin closes a confirmed `chat.abort` with a native Gateway
+`chat.inject` assistant audit entry. This preserves cancelled history while
+preventing Gateway orphan-user recovery from merging the cancelled request
+into the next prompt. An abort that reports no cancellation writes no entry;
+a failed audit write is returned as a failure.
+
 ## Child run completion
 
 Each chat stream registers accepted `sessions_spawn` results by exact child

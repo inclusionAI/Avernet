@@ -385,7 +385,7 @@ struct Follow {
     shared: Arc<Shared>,
     scope: TaskScope,
     cursor: TaskCursor,
-    pending: VecDeque<OutputEvent>,
+    pending: VecDeque<(OutputEvent, Option<i64>)>,
     state: State,
 }
 
@@ -411,9 +411,11 @@ type Step = Option<(Result<FollowItem, StoreError>, Follow)>;
 impl Follow {
     async fn step(mut self) -> Step {
         loop {
-            if let Some(event) = self.pending.pop_front() {
+            if let Some((event, read_at_ms)) = self.pending.pop_front() {
                 let next = self.shared.cursor(&self.cursor.sid, &self.cursor.tid, stream_id(event.id));
                 let item = FollowItem::Events {
+                    read_at_ms,
+                    replay_through: None,
                     items: vec![event],
                     next,
                 };
@@ -454,15 +456,15 @@ impl Follow {
                             floor: upto,
                         },
                     };
-                    self.take(&entries, None);
+                    self.take(&entries, None, None);
                 }
                 State::Live {
                     mut subscription,
                     floor,
                 } => match subscription.rx.recv().await {
-                    Ok(Message::Entries(entries)) => {
+                    Ok(Message::Entries { entries, read_at_ms }) => {
                         let last = entries.last().map_or(floor, |entry| entry.id);
-                        self.take(&entries, Some(floor));
+                        self.take(&entries, Some(floor), Some(read_at_ms));
                         self.state = State::Live {
                             subscription,
                             floor: floor.max(last),
@@ -522,7 +524,7 @@ impl Follow {
     }
 
     /// Queues this task's events from `entries`, skipping ids at or below `floor`.
-    fn take(&mut self, entries: &[StreamEntry], floor: Option<StreamId>) {
+    fn take(&mut self, entries: &[StreamEntry], floor: Option<StreamId>, read_at_ms: Option<i64>) {
         for entry in entries {
             if floor.is_some_and(|floor| entry.id <= floor) {
                 continue;
@@ -531,7 +533,7 @@ impl Follow {
                 continue;
             }
             match decode_ev_entry(entry) {
-                Ok(event) => self.pending.push_back(event),
+                Ok(event) => self.pending.push_back((event, read_at_ms)),
                 // Not readable by this version: move on, don't forward.
                 Err(error) => tracing::warn!(?error, id = ?entry.id, "skipping undecodable ev entry"),
             }

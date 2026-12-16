@@ -26,29 +26,15 @@ from agentclaw.community.core.task.todos.errors import TodoStateConflictError
 
 
 async def ensure_platform_auto_collet(products, repository, todo):
-    # The base definition establishes the Todo namespace, not an execution choice.
-    # Every activation explicitly selects an installed system template afterwards.
+    # Admit the delegated Collet directly; the engine owns the pending decision
+    # and freezes its selected definition without preparing a Profile.
     # The persisted mode is the creator's explicit delegation. All scheduler/manual
     # callers continue that same authorization, so their races share one receipt.
     context = ActorContext(PrincipalRef("human", todo.created_by), "todo_platform_auto")
     try:
         with actor_context_scope(context):
-            profile = await products.create_product_profile(
-                f"todo_platform_auto:{todo.todo_id}",
-                "",
-                collaboration=CollaborationOptions(
-                    {
-                        "kind": "dsl",
-                        "language": "context-collab-dsl",
-                        "language_version": 1,
-                        "source": 'swarm(planner="agent", stage_mode="single")',
-                    },
-                    "todo",
-                    {},
-                ),
-            )
             collet = await products.create_product_collet(
-                profile.id,
+                None,
                 build_product_collet_content(todo=todo),
                 mode="platform_auto",
                 candidate_scope_binding=CandidateScopeBinding(

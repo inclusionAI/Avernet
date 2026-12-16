@@ -71,6 +71,7 @@ def _answer(request):
         "kb_id": "kb",
         "name": "Knowledge",
         "kgbase_status": "ready",
+        "status": "active",
         "can_manage": True,
     }
     if path.endswith("/knowledge-bases/catalog-details"):

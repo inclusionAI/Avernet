@@ -1,0 +1,18 @@
+# bcs-edge-permission context
+
+## Directed relationships
+
+`DirectedEdgeCore` validates distinct Bot-only identifiers and delegates to the
+atomic `DirectedEdgeRepoPort`; it never ensures a default in a separate call.
+Provider authentication, application errors and business-result logging belong to
+[`bcs-app-directed-edge`](../../application/v1/bcs-app-directed-edge/CONTEXT.md).
+The Core command contains endpoint IDs and the verified Provider ID; it has no
+request/trace IDs or dependency on the log-only context. GET effectiveness is not
+an admission decision or a friendship assertion.
+
+## Existing capabilities
+
+The crate also implements Connect, admission, the edge-owned legacy Friend facade
+and Bot authority core. Directed management does not change their runtime gates
+or request lifecycles. Core calls repository ports; application orchestration
+calls Core services, and neither uses DB plugins or HTTP framework types.

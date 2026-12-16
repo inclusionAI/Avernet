@@ -30,6 +30,9 @@ async fn creation_retains_provenance_and_repairs_missing_schedule() {
         vec![spec().did]
     );
     let mut changed = request;
+    changed.spec.hop = HopMetadata::new(9000, Some("retry".into()));
+    assert_eq!(f.reopen().create(changed.clone()).await.unwrap(), IdempotentWrite::AlreadyApplied);
+    assert_eq!(f.reopen().get(&changed.spec.did).await.unwrap().unwrap().view.spec.hop, spec().hop);
     changed.spec.attempt = 2;
     assert_eq!(
         f.board.create(changed).await.unwrap(),

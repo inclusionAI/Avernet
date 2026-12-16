@@ -35,6 +35,8 @@ from agentclaw.community.adapters.http.openapi_v1.work_orders.schemas import (
     BotEditorRequestCreated,
     BotEditorRequestPolicy,
     NotificationDetailResponse,
+    NotificationOpenRequest,
+    NotificationOpenResponse,
     NotificationReadResponse,
     NotificationsReadAllResponse,
     SpaceJoinRequestCreated,
@@ -47,6 +49,7 @@ from agentclaw.community.adapters.http.openapi_v1.work_orders.schemas import (
     WorkOrderApprovalRequest,
     WorkOrderReviewResponse,
     WorkOrderLegacyReviewResponse,
+    FriendRequestWithdrawalResponse,
 )
 from agentclaw.community.adapters.http.openapi_v1.work_orders.converter import (
     display_summary,
@@ -69,6 +72,7 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderItemType as DomainWorkOrderItemType,
     WorkOrderListItem as DomainListItem,
     WorkOrderQueryType as DomainWorkOrderQueryType,
+    WorkOrderNotificationOpenSource as DomainNotificationOpenSource,
 )
 from agentclaw.community.di import Injected
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
@@ -81,6 +85,10 @@ router = APIRouter(tags=["work-orders"], route_class=PublicAPIRoute)
 PositiveIdPath = Annotated[int, Path(ge=1, description="Positive numeric identifier.")]
 BotIdPath = Annotated[
     str, Path(min_length=1, max_length=64, description="Identifier of the Bot.")
+]
+FriendRequestIdPath = Annotated[
+    str,
+    Path(min_length=1, max_length=128, description="BCN friend request identifier."),
 ]
 PageNoQuery = Annotated[int, Query(ge=1, description="One-based page number.")]
 PageSizeQuery = Annotated[
@@ -513,6 +521,24 @@ def _legacy_review_response(result) -> WorkOrderLegacyReviewResponse:
 
 
 @router.post(
+    "/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    response_model=Envelope[FriendRequestWithdrawalResponse],
+)
+@envelope_errors
+async def withdraw_friend_request_work_order(
+    request_id: FriendRequestIdPath,
+    request: Request,
+    caller: ActingCallerDep,
+    service: WorkOrderServiceProtocol = Injected(WorkOrderServiceProtocol),
+) -> Envelope[FriendRequestWithdrawalResponse]:
+    actor_id = _require_user_delegation(caller)
+    withdrawn = service.withdraw_friend_request(
+        request_id=request_id, actor_id=actor_id
+    )
+    return envelope(FriendRequestWithdrawalResponse(withdrawn=withdrawn), request)
+
+
+@router.post(
     "/openapi/v1/bots/work-orders/{work_order_id}/approval",
     response_model=Envelope[WorkOrderReviewResponse],
 )
@@ -674,6 +700,42 @@ async def mark_notification_read(
             notification_id=record.id,
             is_read=record.is_read,
             read_at=record.read_at,
+        ),
+        request,
+    )
+
+
+@router.post(
+    "/openapi/v1/bots/work-order-notifications/{notification_id}/open",
+    response_model=Envelope[NotificationOpenResponse],
+)
+@envelope_errors
+async def open_notification(
+    notification_id: PositiveIdPath,
+    body: NotificationOpenRequest,
+    request: Request,
+    caller: ActingCallerDep,
+    service: WorkOrderNotificationServiceProtocol = Injected(
+        WorkOrderNotificationServiceProtocol
+    ),
+) -> Envelope[NotificationOpenResponse]:
+    actor_id = _require_user_delegation(caller)
+    result = service.open_notification(
+        notification_id=notification_id,
+        actor_id=actor_id,
+        source=DomainNotificationOpenSource(body.source.value),
+        target_id=body.target_id,
+    )
+    return envelope(
+        NotificationOpenResponse(
+            notification_id=result.open.notification_id,
+            source=result.open.source,
+            target_id=result.open.biz_id,
+            first_opened_at=result.open.first_opened_at,
+            last_opened_at=result.open.last_opened_at,
+            open_count=result.open.open_count,
+            is_read=result.notification.is_read,
+            read_at=result.notification.read_at,
         ),
         request,
     )

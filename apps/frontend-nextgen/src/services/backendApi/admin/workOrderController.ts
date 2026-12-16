@@ -12,6 +12,8 @@ export const WORK_ORDER_ENDPOINTS = {
   list: '/openapi/v1/bots/work-orders',
   detail: (work_order_id: number | string) => `/openapi/v1/bots/work-orders/${work_order_id}`,
   approval: (work_order_id: number | string) => `/openapi/v1/bots/work-orders/${work_order_id}/approval`,
+  cancelFriendRequest: (requestId: string) =>
+    `/openapi/v1/bots/work-orders/friend-requests/${encodeURIComponent(requestId)}/cancel`,
 };
 
 export interface WorkOrderListParams {
@@ -65,4 +67,12 @@ export function submitWorkOrderApproval(
     params,
     data: body,
   });
+}
+
+/** BCN 撤回成功后，幂等终结 Backend 中同一申请对应的旧待审批工单。 */
+export function withdrawFriendRequestWorkOrder(requestId: string, userId: string) {
+  return backendRequest<BackendApiEnvelope<{ withdrawn: boolean }>>(
+    WORK_ORDER_ENDPOINTS.cancelFriendRequest(requestId),
+    { method: 'POST', params: { user_id: userId }, injectUserId: false },
+  );
 }

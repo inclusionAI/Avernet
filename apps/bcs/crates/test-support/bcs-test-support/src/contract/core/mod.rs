@@ -1,5 +1,6 @@
 //! Core service contract harnesses.
 
+pub mod a2a_delivery;
 pub mod message_delivery;
 
 use std::collections::BTreeMap;

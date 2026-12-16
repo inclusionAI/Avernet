@@ -20,6 +20,30 @@ scripts/
     └── bcs_frontend.sh     # 组合: BCS + 前端
 ```
 
+## 启动并行与插桩构建
+
+整栈串行等待独立分支会增加启动耗时；`all_start` 保留
+`baas → backend → bcsfuse → bcs → bots → gateway` 的依赖顺序，再并行启动
+`demo_bot` 与 `frontend`。两分支均汇合并按固定顺序回放日志后，才执行统一
+ready 检查；任一失败会回滚两次启动尝试和此前已启动的服务。
+
+默认五个 detached OpenClaw 网关在共享 preflight、配置、端口分配和 trusted
+registration 完成后并行等待各自 health。启动失败会汇合全部 worker，并停止
+本次创建的网关；已复用的网关不纳入此次回滚。session token、UUID 与 onboarding
+仍由原有检查负责。
+
+覆盖率栈用独立进程组提前执行
+`singlebox.sh --standalone prebuild-bcs-coverage`，复用
+[`bcs_coverage.sh`](modules/bcs_coverage.sh) 的 panel asset 与 Cargo 插桩逻辑。
+每轮强制构建一次，setup 保留 `BCS_SKIP_DEBUG_BUILD=1` 并避免重复写 panel；
+早期服务可与构建重叠，`bcs_start` 在消费插桩二进制前显式等待成功结果。
+失败或取消会终止并回收构建及其子进程。
+
+`reports/bcs-prebuild.log` 保留构建日志，`reports/bcs-prebuild.timing.json`
+记录独立耗时；该耗时与 `stack_setup`、`stack_start` 重叠，不能相加为总耗时。
+普通 `--standalone --with-bcs-coverage start all` 仍支持同步构建。
+现有 profile 参数选择函数位于 [`hybrid_options.sh`](lib/hybrid_options.sh)。
+
 ## 模块接口
 
 每个模块实现可选接口：

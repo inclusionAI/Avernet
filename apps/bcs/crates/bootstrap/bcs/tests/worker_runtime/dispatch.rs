@@ -31,6 +31,7 @@ impl Host {
                     .admit(AdmitRequest {
                         scope: scope(),
                         input: InputEnvelope {
+                            hop: Default::default(),
                             schema_version: 1,
                             sid: Sid(field(request, "sid")?.into()),
                             tid: Tid(field(request, "tid")?.into()),
@@ -77,6 +78,7 @@ impl Host {
                 Ok(serde_json::to_value(
                     self.inbox
                         .append_stream(AppendAgentEvent {
+                            hop: Default::default(),
                             sid: current.view.spec.sid,
                             tid,
                             event,
@@ -261,7 +263,7 @@ impl Host {
                 let cursor: TaskCursor = serde_json::from_value(request["cursor"].clone())?;
                 let mut stream = self.feed.follow(scope(), cursor);
                 match tokio::time::timeout(Duration::from_millis(250), stream.next()).await {
-                    Ok(Some(Ok(FollowItem::Events { items, next }))) => {
+                    Ok(Some(Ok(FollowItem::Events { items, next, .. }))) => {
                         Ok(json!({"kind":"events","items":items,"next":next}))
                     }
                     Ok(Some(Ok(FollowItem::Gap))) => Ok(json!({"kind":"gap"})),

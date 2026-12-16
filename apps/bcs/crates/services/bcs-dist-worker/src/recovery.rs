@@ -135,10 +135,12 @@ impl WorkerRuntime {
             .map_err(|_| err("store_outcome_unknown"))?;
             let page = match page {
                 Err(StoreError::NotApplied { code }) if code == PENDING_SCAN_DEFERRED => {
+                    self.observe(crate::observer::WorkerEvent::ScanPermit { granted: false });
                     return Ok(RecoveryVisit::Deferred);
                 }
                 result => result.map_err(store_error)?,
             };
+            self.observe(crate::observer::WorkerEvent::ScanPermit { granted: true });
             self.state()?.scans.insert(
                 claim.shard,
                 Scan {

@@ -19,6 +19,8 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderBizType,
     WorkOrderNotificationBadgeSummary,
     WorkOrderNotificationDetail,
+    WorkOrderNotificationLink,
+    WorkOrderNotificationOpenRecord,
     WorkOrderStatus,
     WorkOrderApprovalMode,
 )
@@ -27,6 +29,7 @@ from agentclaw.community.core.work_orders.repository.models import (
     WorkOrderModel,
     WorkOrderNotificationGroupModel,
     WorkOrderNotificationModel,
+    WorkOrderNotificationOpenModel,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 
@@ -39,6 +42,7 @@ class _WorkOrderNotificationRepository:
         self._db = db
         self._WorkOrder = WorkOrderModel
         self._Notification = WorkOrderNotificationModel
+        self._Open = WorkOrderNotificationOpenModel
         self._NotificationGroup = WorkOrderNotificationGroupModel
         self._Approver = WorkOrderApproverModel
         self._Member = SpaceMemberModel
@@ -52,17 +56,18 @@ class _WorkOrderNotificationRepository:
         biz_type: str,
         biz_id: str,
         title: str,
-        content_factory: Callable[
-            [dict[str, object] | None], dict[str, object]
-        ],
+        content_factory: Callable[[dict[str, object] | None], dict[str, object]],
         env: str,
     ) -> int:
         """Atomically create one notice or merge it into the open group.
 
         The callback receives the persisted content object so business callers
         own aggregation semantics while this repository owns locking,
-        uniqueness, persistence, and read-state transitions. Concurrent writers
-        sharing the same group key serialize through the unique group row.
+        uniqueness, persistence, and read-state transitions. Callbacks must be
+        pure: a changed read aggregate may be built twice—once against the prior
+        content to detect the change, and once from ``None`` to initialize the
+        fresh unread aggregate. Concurrent writers sharing the same group key
+        serialize through the unique group row.
         """
 
         for attempt in range(3):
@@ -90,9 +95,7 @@ class _WorkOrderNotificationRepository:
         biz_type: str,
         biz_id: str,
         title: str,
-        content_factory: Callable[
-            [dict[str, object] | None], dict[str, object]
-        ],
+        content_factory: Callable[[dict[str, object] | None], dict[str, object]],
         env: str,
     ) -> int:
         with self._db.transactional_orm_session() as db:
@@ -119,16 +122,30 @@ class _WorkOrderNotificationRepository:
                     .with_for_update()
                     .one_or_none()
                 )
-                if notification is None or notification.is_read:
-                    # A read notice must remain immutable. Close its group so a
-                    # later event opens a fresh aggregate and read timestamp.
+                if notification is None:
+                    # A broken group pointer is not notification data. Remove it
+                    # and let the normal first-write path recreate the aggregate.
                     db.delete(group)
                     db.flush()
                     group = None
                 else:
-                    current_content = self._decode_notice_content(
-                        notification.content
-                    )
+                    current_content = self._decode_notice_content(notification.content)
+                    if notification.is_read:
+                        candidate_content = self._notice_content_or_error(
+                            content_factory(current_content)
+                        )
+                        if candidate_content == current_content:
+                            # Retain the group pointer to the read row. Replaying
+                            # an identical action must not resurrect the inbox
+                            # notice or reset a one-shot channel decision.
+                            return notification.id or group.notification_id
+                        # The caller supplied a changed aggregate while the prior
+                        # notice is read. Keep that row immutable and open a
+                        # fresh unread aggregate using the reset form of the
+                        # business-owned content factory.
+                        db.delete(group)
+                        db.flush()
+                        group = None
 
             if group is None:
                 # Inserting the unique group first serializes two first-time
@@ -151,7 +168,10 @@ class _WorkOrderNotificationRepository:
                     biz_type=biz_type,
                     biz_id=biz_id,
                     title=notification_title_for(event_type, title),
-                    content=json.dumps(content_factory(None), ensure_ascii=False),
+                    content=json.dumps(
+                        self._notice_content_or_error(content_factory(None)),
+                        ensure_ascii=False,
+                    ),
                     env=env,
                 )
                 db.add(notification)
@@ -160,11 +180,9 @@ class _WorkOrderNotificationRepository:
                 db.flush()
                 return notification.id
 
-            next_content = content_factory(current_content)
-            if not isinstance(next_content, dict):
-                raise WorkOrderInvalidEventError(
-                    "aggregate notice content must be an object"
-                )
+            next_content = self._notice_content_or_error(
+                content_factory(current_content)
+            )
             notification.event_type = event_type
             notification.biz_type = biz_type
             notification.biz_id = biz_id
@@ -172,6 +190,16 @@ class _WorkOrderNotificationRepository:
             notification.content = json.dumps(next_content, ensure_ascii=False)
             db.flush()
             return notification.id or group.notification_id
+
+    @staticmethod
+    def _notice_content_or_error(
+        value: object,
+    ) -> dict[str, object]:
+        if not isinstance(value, dict):
+            raise WorkOrderInvalidEventError(
+                "aggregate notice content must be an object"
+            )
+        return value
 
     @staticmethod
     def _decode_notice_content(raw: str | None) -> dict[str, object] | None:
@@ -209,18 +237,6 @@ class _WorkOrderNotificationRepository:
                 row.is_read = True
                 row.read_at = now
                 row.gmt_modified = now
-                groups = (
-                    db.query(self._NotificationGroup)
-                    .filter(
-                        self._NotificationGroup.notification_id == notification_id,
-                        self._NotificationGroup.recipient_user_id == recipient_user_id,
-                        self._NotificationGroup.env == env,
-                    )
-                    .with_for_update()
-                    .all()
-                )
-                for group in groups:
-                    db.delete(group)
                 db.flush()
                 db.refresh(row)
             status = None
@@ -372,17 +388,6 @@ class _WorkOrderNotificationRepository:
     def mark_all_notifications_read(self, *, recipient_user_id: str, env: str) -> int:
         with self._db.transactional_orm_session() as db:
             now = db.execute(select(func.now())).scalar_one()
-            groups = (
-                db.query(self._NotificationGroup)
-                .filter(
-                    self._NotificationGroup.recipient_user_id == recipient_user_id,
-                    self._NotificationGroup.env == env,
-                )
-                .with_for_update()
-                .all()
-            )
-            for group in groups:
-                db.delete(group)
             return (
                 db.query(self._Notification)
                 .filter(
@@ -399,3 +404,94 @@ class _WorkOrderNotificationRepository:
                     synchronize_session=False,
                 )
             )
+
+    def list_notification_links(
+        self,
+        *,
+        recipient_user_id: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ) -> list[WorkOrderNotificationLink]:
+        with self._db.orm_session() as db:
+            notifications = (
+                db.query(self._Notification)
+                .filter(
+                    self._Notification.recipient_user_id == recipient_user_id,
+                    self._Notification.biz_type == biz_type,
+                    self._Notification.biz_id == biz_id,
+                    self._Notification.env == env,
+                )
+                .order_by(self._Notification.gmt_modified.desc())
+                .all()
+            )
+            notification_ids = [row.id for row in notifications if row.id is not None]
+            opens_by_id: dict[int, list] = {row: [] for row in notification_ids}
+            if notification_ids:
+                opens = (
+                    db.query(self._Open)
+                    .filter(
+                        self._Open.notification_id.in_(notification_ids),
+                        self._Open.recipient_user_id == recipient_user_id,
+                        self._Open.env == env,
+                    )
+                    .order_by(self._Open.last_opened_at.desc())
+                    .all()
+                )
+                for row in opens:
+                    opens_by_id.setdefault(row.notification_id, []).append(
+                        row.to_record()
+                    )
+            return [
+                WorkOrderNotificationLink(
+                    notification=row.to_record(),
+                    opens=opens_by_id.get(row.id, []),
+                )
+                for row in notifications
+            ]
+
+    def record_notification_open(
+        self,
+        *,
+        notification_id: int,
+        recipient_user_id: str,
+        source: str,
+        biz_type: str,
+        biz_id: str,
+        env: str,
+    ) -> WorkOrderNotificationOpenRecord:
+        with self._db.transactional_orm_session() as db:
+            now = db.execute(select(func.now())).scalar_one()
+            row = (
+                db.query(self._Open)
+                .filter(
+                    self._Open.notification_id == notification_id,
+                    self._Open.recipient_user_id == recipient_user_id,
+                    self._Open.source == source,
+                    self._Open.env == env,
+                )
+                .with_for_update()
+                .one_or_none()
+            )
+            if row is None:
+                row = self._Open(
+                    notification_id=notification_id,
+                    recipient_user_id=recipient_user_id,
+                    source=source,
+                    biz_type=biz_type,
+                    biz_id=biz_id,
+                    first_opened_at=now,
+                    last_opened_at=now,
+                    open_count=1,
+                    env=env,
+                )
+                db.add(row)
+                db.flush()
+                db.refresh(row)
+            else:
+                row.last_opened_at = now
+                row.open_count += 1
+                row.gmt_modified = now
+                db.flush()
+                db.refresh(row)
+            return row.to_record()

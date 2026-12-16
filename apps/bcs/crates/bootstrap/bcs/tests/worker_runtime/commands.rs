@@ -39,7 +39,9 @@ fn field<'a>(v: &'a Value, key: &str) -> anyhow::Result<&'a str> {
 impl Host {
     pub async fn command(&mut self, request: Value) -> anyhow::Result<Value> {
         match field(&request, "op")? {
-            "direct_listen" => Ok(json!(super::direct::listen(self, field(&request, "agent_url")?).await?)),
+            "direct_listen" => Ok(json!(super::direct::listen(
+                self, field(&request, "agent_url")?, field(&request, "registry_yaml")?,
+            ).await?)),
             "advance_connector_store_clock" => {
                 let millis = request["millis"].as_i64().filter(|ms| *ms >= 0)
                     .ok_or_else(|| anyhow::anyhow!("expected nonnegative millis"))?;
@@ -68,6 +70,7 @@ impl Host {
                     .admit(&scope(), TaskAdmissionCommand {
                         received_at: None,
                         input: InputEnvelope {
+                            hop: Default::default(),
                             schema_version: 1,
                             sid,
                             tid,
@@ -94,6 +97,7 @@ impl Host {
                     .admit(AdmitRequest {
                         scope: scope(),
                         input: InputEnvelope {
+                            hop: Default::default(),
                             schema_version: 1,
                             sid: Sid(field(&request, "sid")?.into()),
                             tid: Tid(field(&request, "tid")?.into()),

@@ -52,7 +52,7 @@ class _Dependencies(Module):
 @pytest.mark.parametrize("entity_id", ["owner", "original-entity"])
 def test_production_binding_unions_all_runtime_mcp_sources_and_exclusions(entity_id):
     dependencies = _Dependencies()
-    dependencies.capabilities.active_capabilities.return_value = (
+    dependencies.capabilities.read_effective_mcp_inputs.return_value = (
         BotCapabilitySnapshot(
             bot_id="bot-1",
             owner_id=entity_id,

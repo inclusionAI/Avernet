@@ -30,6 +30,7 @@ use bcs_service_api::application::v1::{
     UpdateSessionParticipant,
 };
 use serde_json::Value;
+use bcs_edge_log_context::{EdgeLogContext, current_edge_log_context};
 
 // ---------------------------------------------------------------------------
 // Shared test helpers (duplicated from group/session test files to keep each
@@ -284,6 +285,7 @@ impl RegisterService for NoopRegisterService {
 // ---------------------------------------------------------------------------
 
 pub(crate) struct FakeFriendConnectionService {
+    pub(crate) log_contexts: Mutex<Vec<EdgeLogContext>>,
     pub(crate) created_request: Mutex<Option<CreateFriendConnectionRequest>>,
     pub(crate) listed_requests: Mutex<Option<ListFriendConnectionRequests>>,
     pub(crate) accepted_request: Mutex<Option<AcceptFriendConnectionRequest>>,
@@ -302,6 +304,7 @@ pub(crate) struct FakeFriendConnectionService {
 impl Default for FakeFriendConnectionService {
     fn default() -> Self {
         Self {
+            log_contexts: Mutex::new(Vec::new()),
             created_request: Mutex::new(None),
             listed_requests: Mutex::new(None),
             accepted_request: Mutex::new(None),
@@ -325,6 +328,7 @@ impl FriendConnectionService for FakeFriendConnectionService {
         &self,
         command: CreateFriendConnectionRequest,
     ) -> Result<FriendConnectionCreateResult, ApplicationError> {
+        self.log_contexts.lock().expect("log context").push(current_edge_log_context());
         *self.created_request.lock().expect("create request lock") = Some(command);
         Ok(self.create_result.lock().expect("create result lock").clone())
     }
@@ -341,6 +345,7 @@ impl FriendConnectionService for FakeFriendConnectionService {
         &self,
         command: AcceptFriendConnectionRequest,
     ) -> Result<FriendConnectionRequestView, ApplicationError> {
+        self.log_contexts.lock().expect("log context").push(current_edge_log_context());
         *self.accepted_request.lock().expect("accept request lock") = Some(command);
         Ok(self.request_view.lock().expect("request view lock").clone())
     }
@@ -349,6 +354,7 @@ impl FriendConnectionService for FakeFriendConnectionService {
         &self,
         command: RejectFriendConnectionRequest,
     ) -> Result<FriendConnectionRequestView, ApplicationError> {
+        self.log_contexts.lock().expect("log context").push(current_edge_log_context());
         *self.rejected_request.lock().expect("reject request lock") = Some(command);
         Ok(self.request_view.lock().expect("request view lock").clone())
     }
@@ -357,6 +363,7 @@ impl FriendConnectionService for FakeFriendConnectionService {
         &self,
         command: CancelFriendConnectionRequest,
     ) -> Result<FriendConnectionRequestView, ApplicationError> {
+        self.log_contexts.lock().expect("log context").push(current_edge_log_context());
         *self.cancelled_request.lock().expect("cancel request lock") = Some(command);
         Ok(self.request_view.lock().expect("request view lock").clone())
     }
@@ -373,6 +380,7 @@ impl FriendConnectionService for FakeFriendConnectionService {
         &self,
         command: DeleteFriendConnection,
     ) -> Result<DeleteResult, ApplicationError> {
+        self.log_contexts.lock().expect("log context").push(current_edge_log_context());
         *self.deleted_connection.lock().expect("delete connection lock") = Some(command);
         if let Some(error) = self.delete_error.lock().expect("delete error lock").take() {
             return Err(error);

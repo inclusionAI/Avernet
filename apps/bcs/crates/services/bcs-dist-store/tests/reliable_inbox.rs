@@ -92,10 +92,22 @@ async fn retry_repairs_after_the_admission_document_was_created() {
     ));
 
     let retry = provider(store.clone());
+    let mut changed = request("created-before-reply");
+    let original = changed.input.hop.clone();
+    changed.input.hop = HopMetadata::new(9000, Some("another-request".into()));
     assert!(matches!(
-        retry.admit(request("created-before-reply")).await,
+        retry.admit(changed.clone()).await,
         Ok(AdmitOutcome::Duplicate(_))
     ));
+    let stored = retry.lookup(&scope(), &changed.input.input_id).await.unwrap().unwrap();
+    assert_eq!(stored.input.hop, original);
+    use bcs_store_api::stream::StreamStorePlugin;
+    use std::{num::NonZeroU32, ops::Bound};
+    let key = KeyLayout::new("test", "reliable").unwrap().inbox(&stored.input.sid).unwrap();
+    let rows = store.model.range(&key, Bound::Unbounded, Bound::Unbounded,
+        NonZeroU32::new(2).unwrap(), false).await.unwrap().entries;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(bcs_dist_store::codec::decode_inbox_entry(&stored.input.sid, &rows[0].fields).unwrap(), stored.input);
     assert!(retry
         .admission_decision(&scope(), &InputId("created-before-reply".into()))
         .await

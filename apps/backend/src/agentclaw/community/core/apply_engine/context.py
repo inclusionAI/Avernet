@@ -11,6 +11,7 @@ that genuinely needs a coordinate imports ``CONFIG_SURFACE`` directly, and
 lazily: that table indexes six core packages, one of which reaches the DI
 container at import time.
 """
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ class CapabilityApplyState:
     final_skill_dependency_codes: frozenset[str] | None = None
     manifest_mcp_candidates: dict[str, frozenset[str]] = field(default_factory=dict)
     delivered_mcp_codes: set[str] = field(default_factory=set)
+
 
 @dataclass(frozen=True)
 class ApplyContext:
@@ -77,6 +79,9 @@ class ApplyContext:
     the *owner's*, while the actor is whoever is applying. Materialisers that
     call a bot-configuration service pass both, exactly as the routers do.
     """
+
+    artifact_categories: frozenset[str] | None = field(default=None, kw_only=True)
+    #: Participating artifact categories for the closing delivery; None outside apply.
 
     bot_id: str
     #: The bot's owner. What the addressed-bot coordinates resolve against.

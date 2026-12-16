@@ -9,6 +9,54 @@ pub enum A2aBinding { HttpJson, JsonRpc, Grpc, Custom }
 #[serde(rename_all = "snake_case")]
 pub enum A2aUpdateMode { Stream, Poll }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorAuthMode {
+    #[default]
+    AgentCard,
+    ProviderDownlink,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChatRoute {
+    Legacy,
+    Gateway { url: String },
+    FrozenGateway(FrozenGateway),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrozenGateway {
+    pub interface: A2aInterface,
+    pub card_revision: u64,
+    pub extensions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct ChatGatewayConfig {
+    pub base_url: String,
+    pub token_secret: String,
+}
+
+impl ChatGatewayConfig {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        let origin = url::Url::parse(&self.base_url).map_err(|_| "invalid chat gateway URL")?;
+        if origin.scheme() != "https" || origin.host_str().is_none()
+            || self.base_url.trim_end_matches('/') != origin.origin().ascii_serialization()
+            || self.token_secret.trim().is_empty()
+        {
+            return Err("chat gateway requires an HTTPS origin and a secret reference");
+        }
+        Ok(())
+    }
+
+    pub fn endpoint(&self, bot_id: &str) -> String {
+        let path = crate::a2a_card_bcs_interfaces::expand_url("/a2a/agents/{bot_id}", bot_id);
+        format!("{}{path}", self.base_url.trim_end_matches('/'))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct A2aInterface {
     pub url: String,

@@ -7,7 +7,7 @@ use bcs_service_api::bot_provider::BotProviderRecord;
 use bcs_service_api::core::a2a_bot::{A2aProviderRegistrationCoreService, A2aProviderRegistrationResult};
 use bcs_service_api::port::repo::a2a_bot::A2aBotRecord;
 use bcs_service_api::port::repo::bot_provider::BotProviderRepoPort;
-use bcs_service_api::types::a2a_bot::A2aRegistrationCard;
+use bcs_service_api::types::a2a_bot::{A2aRegistrationCard, a2a_card_bcs_interfaces::BcsInterfacePolicy};
 use bcs_service_api::types::bot_authority::{AuthorityActor, AuthorityMutation, OwnershipInitialization};
 use super::{ids::{new_bot_uuid, new_session_token}, provider_core::parse_downlink_config};
 
@@ -15,14 +15,20 @@ pub struct A2aProviderRegistrationCore {
     providers: Arc<dyn ProviderCoreService>,
     bots: Arc<dyn BotProviderRepoPort>,
     catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
+    bcs_interfaces: Arc<BcsInterfacePolicy>,
 }
 
 impl A2aProviderRegistrationCore {
     pub fn new(providers: Arc<dyn ProviderCoreService>, bots: Arc<dyn BotProviderRepoPort>) -> Self {
-        Self { providers, bots, catalog_changes: None }
+        Self { providers, bots, catalog_changes: None, bcs_interfaces: Arc::new(BcsInterfacePolicy::disabled()) }
     }
     pub fn with_catalog_changes(mut self, port: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>) -> Self {
         self.catalog_changes = port;
+        self
+    }
+    /// The same policy instance as `A2aBotCore::with_bcs_interfaces`.
+    pub fn with_bcs_interfaces(mut self, policy: Arc<BcsInterfacePolicy>) -> Self {
+        self.bcs_interfaces = policy;
         self
     }
 }
@@ -113,8 +119,9 @@ impl A2aProviderRegistrationCoreService for A2aProviderRegistrationCore {
                 owner_user_id: owner.into(), mutation: AuthorityMutation {
             mutation_id: uuid::Uuid::new_v4().to_string(), actor: AuthorityActor::Provider {provider_id:provider_id.into()},
         }};
+        let agent_card = self.bcs_interfaces.normalize(&bot_uuid, &card.agent_card)?;
         let snapshot = A2aBotRecord { catalog_labels: card.catalog_labels, bot_uuid: bot_uuid.clone(), provider_id: provider_id.into(),
-            provider_bot_ref: reference.clone(), agent_card_url: card.agent_card_url, agent_card: card.agent_card,
+            provider_bot_ref: reference.clone(), agent_card_url: card.agent_card_url, agent_card,
             visibility: card.visibility, status: bcs_service_api::ActorStatus::Online,
             user_visibility: Default::default(), agent_id: agent_code, revision:1 };
         // No network calls or locks span this transaction. The existing composite

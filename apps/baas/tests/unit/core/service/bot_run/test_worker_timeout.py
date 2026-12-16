@@ -498,7 +498,7 @@ class _NotAcquiredLockCtx:
 class _NotAcquiredLockService:
     """测试用假锁服务：try_lock 恒未获取。"""
 
-    def try_lock(self, *, lock_name, expire_seconds, block=False):
+    def try_lock(self, *, lock_name, expire_seconds, block=False, lock_holder=None):
         return _NotAcquiredLockCtx()
 
 

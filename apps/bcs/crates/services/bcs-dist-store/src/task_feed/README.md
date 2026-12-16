@@ -41,6 +41,9 @@ Trim returns `NotCovered` at the first such row, which can pin the session’s
 retention boundary on long tasks with many text Deltas.
 Multi-event appends keep one completion for the whole batch. It lets a retry
 verify the exact batch and lets trim confirm that all its rows were written.
+When the batch includes a terminal event, this same document preserves the
+original hops separately from the completion proof. A retry can repair a
+missing terminal marker without trusting the caller's timestamps or trace.
 
 For a point GetTask on an initial Submitted snapshot with empty event coverage,
 the reader returns the stored view immediately. Working can be in the stream
@@ -55,6 +58,11 @@ and delivers subsequent events, including trailing Thinking. Older tasks and
 Thinking consume the same scan budget. An empty page before the fixed tail
 restarts restore from a fresh task snapshot and tail, within the existing three
 attempts and overall deadline. Exhausting the page budget returns a retryable error.
+When that tail exceeds the rendered position the opaque cursor carries it as
+a replay boundary. A [mixed page](../../../../application/bcs-app-dist-gateway/tests/gateway/hops.rs)
+can deliver both trailing history and new events. Only the new events retain
+the page's read time through Worker formatting. The enqueue time and trace
+come from the committed event even when publication is retried.
 The trim progress document retains the session removal boundary across restarts.
 [Working replay](../../tests/stream_first_working.rs) and
 [reader handoff](../../tests/stream_output_reader.rs) exercise these boundaries.
@@ -87,7 +95,9 @@ not measured deployment capacity or the maintenance profile from SPEC §8.2.
 Follow admits at most 128 subscriptions and retains at most 256 KiB of Task
 metadata per subscription. Native pages remain at most 1 MiB. Resolved delivery batches target 1 MiB
 plus 64 KiB for the event/cursor envelope; a single larger output is delivered
-alone. Output units, complete snapshots and cumulative output have no semantic
+alone. The provider emits each matching event with its own safe resume cursor from
+that buffered page, without another storage read per event. The last delivered
+cursor retains progress past scanned sibling tasks. Output units, complete snapshots and cumulative output have no semantic
 byte quota. Immutable Blob resolution verifies digests without an output size
 cap. Pagination never skips an event that did not fit. A Gap,
 terminal event, error or dropped stream releases the subscription. List cursors

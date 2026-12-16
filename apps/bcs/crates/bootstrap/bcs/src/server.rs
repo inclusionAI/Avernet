@@ -199,7 +199,7 @@ use wiring_common::*;
 use ws_dispatch::*;
 use ws_handlers::*;
 
-pub use resource_builders::resolve_config_secrets;
+pub use resource_builders::{outbound_url_guard_from_config, resolve_config_secrets};
 pub use state::{BcsServer, BcsServerExtensions, BcsServerState};
 
 

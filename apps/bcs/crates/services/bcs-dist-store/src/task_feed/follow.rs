@@ -1,4 +1,5 @@
 use super::*;
+use crate::inbox::{Clock, SystemClock};
 use futures::{StreamExt, stream::BoxStream};
 use storage::bounded_bytes;
 
@@ -27,6 +28,7 @@ impl StoreTaskFeed {
             permit: None,
             done: false,
         };
+        let cursors = self.clone();
         futures::stream::unfold(state, |mut state| async move {
             if state.done {
                 return None;
@@ -83,6 +85,30 @@ impl StoreTaskFeed {
             }
             Some((result, state))
         })
+        .flat_map(move |page| match page {
+            Ok(FollowItem::Events { items, next, read_at_ms, replay_through }) if items.len() > 1 => {
+                // The store owns opaque replay tokens. A consumer can disconnect
+                // after *any* event in a bounded read, not just the last one.
+                let last = items.len() - 1;
+                let cursors = cursors.clone();
+                futures::stream::iter(items.into_iter().enumerate().map(move |(i, event)| {
+                    let after = if i == last {
+                        // Preserve scan progress past unrelated tasks in this page.
+                        next.clone()
+                    } else {
+                        cursors.cursor(&next.sid, &next.tid, Some(event.id), replay_through)?
+                    };
+                    Ok(FollowItem::Events {
+                        items: vec![event],
+                        next: after,
+                        read_at_ms,
+                        replay_through,
+                    })
+                }))
+                .left_stream()
+            }
+            single => futures::stream::once(std::future::ready(single)).right_stream(),
+        })
         .boxed()
     }
 
@@ -91,7 +117,7 @@ impl StoreTaskFeed {
         task: &TaskSnapshot,
         cursor: &mut TaskCursor,
     ) -> Result<FollowItem, StoreError> {
-        let position = self.cursor_after(cursor)?;
+        let (position, replay_through) = self.cursor_position(cursor)?;
         loop {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
@@ -103,6 +129,7 @@ impl StoreTaskFeed {
                 tokio::time::sleep(self.config.poll_interval).await;
                 continue;
             }
+            let read_at_ms = Some(SystemClock.now().0);
             let mut scanned = position;
             let mut bytes = 0usize;
             let mut items = Vec::new();
@@ -126,9 +153,9 @@ impl StoreTaskFeed {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
             }
-            let next = self.cursor(&cursor.sid, &cursor.tid, scanned)?;
+            let next = self.cursor(&cursor.sid, &cursor.tid, scanned, replay_through)?;
             *cursor = next.clone();
-            return Ok(FollowItem::Events { items, next });
+            return Ok(FollowItem::Events { items, next, read_at_ms, replay_through });
         }
     }
     async fn resolve_follow_event(

@@ -18,6 +18,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     StatusEnum as S,
     AdjustTypeEnum as A,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import Adjustment
 from agentclaw.community.core.task.context_collab.l6_products.persistence.rollout_repository import (
     SqlProductRuntimeRepository,
 )
@@ -274,6 +275,37 @@ async def test_invalid_message_limits(created, limit):
             stage.stage_rollout_id, limit=limit
         )
     created.bot.get_session_messages.assert_not_awaited()
+
+
+async def test_request_shutdown_uses_current_rollout_and_durable_identity(created):
+    h = created
+    saved = h.repository.get_collet(h.collet.id)
+    h.interaction.propose.return_value = Adjustment(A.SHUTDOWN, "stop requested")
+
+    result = await h.service.request_shutdown(
+        h.collet.id, "todo_cancel:todo_1:v1"
+    )
+
+    assert result.stopped is True
+    assert result.collet_rollout_id == saved.current_rollout_id
+    assert result.message == "stop requested"
+    h.interaction.propose.assert_awaited_once()
+    stopped = h.repository.get_collet(h.collet.id)
+    assert stopped.stopped
+
+    replay = await h.service.request_shutdown(
+        h.collet.id, "todo_cancel:todo_1:v1"
+    )
+    assert replay.stopped is True
+    assert replay.collet_rollout_id is None
+    h.interaction.propose.assert_awaited_once()
+
+
+async def test_request_shutdown_rejects_a_non_shutdown_decision(created):
+    h = created
+    h.interaction.propose.return_value = Adjustment(A.DO_NOTHING, "unchanged")
+    with pytest.raises(Invalid):
+        await h.service.request_shutdown(h.collet.id, "todo_cancel:todo_1:v1")
 
 
 async def test_di_resolves_protocol_and_single_storage_instance(runtime):

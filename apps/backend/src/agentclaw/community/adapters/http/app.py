@@ -987,14 +987,12 @@ from agentclaw.community.adapters.http.openapi_v1 import build_public_router  # 
 app.include_router(build_public_router())
 from agentclaw.community.adapters.http.evolution_publisher import router as evolution_publisher_router  # noqa: E402
 app.include_router(evolution_publisher_router)
+from agentclaw.community.adapters.http.evolution_external import router as evolution_external_router  # noqa: E402
+app.include_router(evolution_external_router)
 
 
-# =============================================================================
-# Phase 2 — worker runtime
-# =============================================================================
-# ``eager`` is the default and completes initialization inline, so importing
-# this module returns an app that is ready to serve, exactly as before this seam
-# existed. ``preload`` stops here: the app is constructed, owns no thread,
-# connection or secret, and is safe to fork — the consumer finalizes each worker.
+# Phase 2 — worker runtime. Eager (default) finishes initialization on import.
+# Preload leaves the app fork-safe, without threads, connections or secrets.
+# The consumer finalizes each worker after forking.
 if _boot_mode is BootMode.EAGER:
     finalize_worker_runtime()

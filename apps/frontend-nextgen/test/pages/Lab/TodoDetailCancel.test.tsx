@@ -79,6 +79,7 @@ const todo: TodoRecord = {
   ownerId: 'owner-1',
   ownerName: '负责人',
   status: 'pending_action',
+  canCancel: true,
   createdAt: '2026-12-10T01:00:00Z',
   updatedAt: '2026-12-10T01:00:00Z',
 };
@@ -125,7 +126,9 @@ beforeEach(() => {
   resetStore();
   mockedService.loadTodo.mockResolvedValue(todo);
   mockedService.loadTodoOwners.mockResolvedValue([{ userId: 'owner-1', userName: '负责人' }]);
-  mockedService.loadTodoBots.mockResolvedValue([{ id: 'bot-1' } as unknown as BotDomain]);
+  mockedService.loadTodoBots.mockResolvedValue([
+    { id: 'bot-1', name: '数据分析助手' } as unknown as BotDomain,
+  ]);
   mockedService.loadTodoInteractions.mockResolvedValue([]);
   mockedService.loadTodoEvents.mockResolvedValue([]);
   mockedService.loadTodoArtifacts.mockResolvedValue([]);
@@ -140,7 +143,7 @@ beforeEach(() => {
 });
 
 describe('TodoDetailPage cancel entry', () => {
-  it('负责人可见取消入口，确认后调用接口并刷新为已取消', async () => {
+  it('后端授权时显示取消入口，确认后调用接口并刷新为已取消', async () => {
     mockedService.loadTodo
       .mockResolvedValueOnce(todo)
       .mockResolvedValue({ ...todo, status: 'cancelled' });
@@ -179,7 +182,7 @@ describe('TodoDetailPage cancel entry', () => {
     expect(mockedService.cancelTodo).not.toHaveBeenCalled();
   });
 
-  it('Space 管理员即使不是负责人也可见取消入口', async () => {
+  it('后端授权的 Space 管理员可见取消入口', async () => {
     mockIdentity.userId = 'admin-1';
     mockSpace.currentUserRole = 'ADMIN';
 
@@ -188,9 +191,8 @@ describe('TodoDetailPage cancel entry', () => {
     expect(await screen.findByRole('button', { name: '取消待办' })).toBeInTheDocument();
   });
 
-  it('普通成员不可见取消入口', async () => {
-    mockIdentity.userId = 'member-1';
-    mockSpace.currentUserRole = 'MEMBER';
+  it('后端未授权的普通成员不可见取消入口', async () => {
+    mockedService.loadTodo.mockResolvedValue({ ...todo, canCancel: false });
 
     render(<TodoDetailPage />);
 
@@ -199,7 +201,7 @@ describe('TodoDetailPage cancel entry', () => {
   });
 
   it.each(['completed', 'cancelled'] as const)('%s 终态待办不可见取消入口', async (status) => {
-    mockedService.loadTodo.mockResolvedValue({ ...todo, status });
+    mockedService.loadTodo.mockResolvedValue({ ...todo, status, canCancel: false });
     mockedService.loadTodoProgress.mockResolvedValue({ ...todoProgress, status });
 
     render(<TodoDetailPage />);

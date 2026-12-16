@@ -165,7 +165,6 @@ const BotWorkshopPage: React.FC = () => {
                       onEdit={(bot) =>
                         workshop.canEnterDetail(bot) ? workshop.openDetail(bot, 'edit') : setBasicInfoBot(bot)
                       }
-                      canEnterDetail={workshop.canEnterDetail}
                       onConversation={workshop.openConversation}
                       canOpenConversation={workshop.canOpenConversation}
                       onOpenLogs={showBotLogs ? workshop.openLogs : undefined}
@@ -281,6 +280,11 @@ const BotWorkshopPage: React.FC = () => {
             // 看重启进度。列表后台静默刷新——弹窗后面 bot 行状态格也更新到部署中。
             void workshop.retry({ silent: true });
             setTimeout(() => void workshop.retry({ silent: true }), 2000);
+          }}
+          onDeviceRetryAccepted={() => {
+            // 设备重试受理/窗口收敛：只读静默刷新行卡片（受理后状态恢复较慢，
+            // 窗口收敛时 modal 会再触发一次；此处不做延迟轮询,刷新只发 GET）。
+            void workshop.retry({ silent: true });
           }}
           onClose={() => setPublishProgress(undefined)}
         />

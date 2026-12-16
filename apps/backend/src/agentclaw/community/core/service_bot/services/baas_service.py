@@ -33,7 +33,9 @@ from agentclaw.community.core.service_bot.services.baas_api_response import (
     read_baas_bot_api_envelope,
 )
 from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotDestroyInProgressError,
     BaasBotNotFoundError,
+    BaasDeviceRetryError,
     BaasNoActiveDevicesError,
     BaasNoDevicesFoundError,
     BaasPublishNotFoundError,
@@ -1320,6 +1322,8 @@ class BaasService:  # pragma: no cover
 
         Raises:
             BaasServiceError: 销毁失败
+            BaasBotDestroyInProgressError: 目标 Bot 的销毁已在进行中（重复/并发
+                销毁命中 BaaS DESTROYING 状态保护；预期幂等拒绝，非新失败）
         """
         logger.info(
             f"[BaasService.destroy_bot] "
@@ -1362,6 +1366,36 @@ class BaasService:  # pragma: no cover
                 if isinstance(detail, dict) and detail.get("error_code") == "BOT_NOT_FOUND":
                     logger.info("[BaasService.destroy_bot] Target already absent: bot_uuid=%s", bot_uuid)
                     raise BaasBotNotFoundError("BaaS target Bot does not exist") from e
+            if e.response.status_code == 400:
+                # Expected idempotent rejection: the BaaS "Bot is already being
+                # destroyed" guard fires whenever a duplicate/concurrent destroy
+                # hits a Bot already in DESTROYING state (adjudicated as proper
+                # behavior, not a service defect — see Dima 2026112400120909773).
+                # The in-flight destroy owns the goal, so this is neither a fresh
+                # failure nor CDO ONLINE_ERROR noise. Cross-repo contract: this
+                # message string matches the guard in the BaaS repo
+                # (apps/baas `raise ValueError("Bot is already being destroyed")`);
+                # if the BaaS wording changes, this classification must follow,
+                # otherwise it degrades back to the generic error path (safe: the
+                # pre-fix behavior).
+                try:
+                    payload = e.response.json()
+                except ValueError:
+                    payload = None
+                detail = payload.get("detail") if isinstance(payload, dict) else None
+                if (
+                    isinstance(detail, dict)
+                    and detail.get("error_code") == "INVALID_REQUEST"
+                    and "Bot is already being destroyed" in str(detail.get("message", ""))
+                ):
+                    logger.info(
+                        "[BaasService.destroy_bot] Destroy already in progress "
+                        "(duplicate or concurrent destroy suppressed): bot_uuid=%s",
+                        bot_uuid,
+                    )
+                    raise BaasBotDestroyInProgressError(
+                        "BaaS destroy already in progress for target Bot"
+                    ) from e
             logger.error(
                 f"[BaasService.destroy_bot] "
                 f"HTTP error: {e.response.status_code} - {e.response.text}"
@@ -2201,6 +2235,76 @@ class BaasService:  # pragma: no cover
         except Exception as e:
             logger.error("[BaasService.open_folder_bot] Failed: %s", e)
             raise BaasServiceError(f"Failed to open folder in BaaS: {e}")
+
+    def retry_failed_publish_devices(
+        self, publish_id: int, *, operator: str, max_manual_retries: int = 3,
+    ) -> Dict[str, Any]:
+        """Retry failed devices of one existing tenant-scoped workflow, once."""
+        path = f"/api/v1/publishes/{publish_id}/devices/retry-failed"
+        request_id = uuid.uuid4().hex
+        body = {"request_id": request_id, "operator": operator, "max_manual_retries": max_manual_retries}
+        started = time.monotonic()
+        logger.info(
+            "baas.device_retry.request system=baas direction=outbound operation=retry_failed_devices "
+            "method=POST path=%s publish_id=%s tenant=%s request=%s",
+            path, publish_id, self._tenant, body,
+        )
+        status_code = None
+        try:
+            response = self._http.post(path, params={"tenant": self._tenant}, json=body, timeout=30.0)
+            status_code = response.status_code
+            if status_code >= 400:
+                error_message = f"BaaS device retry HTTP {status_code}"
+                if status_code in (404, 409):
+                    error_body = response.json()
+                    detail = error_body.get("detail") if isinstance(error_body, dict) else None
+                    if isinstance(detail, dict):
+                        error_message = f"{detail.get('error_code', 'DEVICE_RETRY_REFUSED')}: {detail.get('message', 'Retry refused')}"
+                raise BaasDeviceRetryError(
+                    error_message, status_code if status_code in (404, 409) else 502,
+                )
+            response.raise_for_status()
+            envelope = response.json()
+            if not isinstance(envelope, dict):
+                raise BaasDeviceRetryError("BaaS device retry returned an invalid envelope")
+            if envelope.get("code") != 0:
+                raise BaasDeviceRetryError(
+                    f"BaaS device retry refused: {envelope.get('message', 'Unknown error')}"
+                )
+            data = envelope.get("data")
+            if (not isinstance(data, dict) or data.get("publish_id") != publish_id
+                    or not isinstance(data.get("accepted"), list)
+                    or not isinstance(data.get("skipped"), list)
+                    or data.get("accepted_count") != len(data["accepted"])
+                    or data.get("skipped_count") != len(data["skipped"])):
+                raise BaasDeviceRetryError("BaaS device retry returned an invalid result")
+            # COSEC: log only the retry contract, never arbitrary upstream keys or headers.
+            result = {key: data[key] for key in (
+                "publish_id", "requested", "accepted_count", "skipped_count", "max_manual_retries",
+            )}
+            result["accepted"] = [{key: item[key] for key in (
+                "record_id", "device_uuid", "publish_manual_retry_count",
+            )} for item in data["accepted"]]
+            result["skipped"] = [{key: item[key] for key in (
+                "record_id", "device_uuid", "error_code", "message",
+            )} for item in data["skipped"]]
+            logger.info(
+                "baas.device_retry.success system=baas operation=retry_failed_devices "
+                "publish_id=%s request_id=%s status_code=%s elapsed_ms=%.1f result=%s",
+                publish_id, request_id, status_code, (time.monotonic() - started) * 1000, result,
+            )
+            return result
+        except Exception as exc:
+            error = exc if isinstance(exc, BaasDeviceRetryError) else BaasDeviceRetryError(
+                "BaaS device retry request failed"
+            )
+            logger.warning(
+                "baas.device_retry.failure system=baas operation=retry_failed_devices "
+                "publish_id=%s request_id=%s status_code=%s elapsed_ms=%.1f error_type=%s error=%s",
+                publish_id, request_id, status_code, (time.monotonic() - started) * 1000,
+                type(exc).__name__, error,
+            )
+            raise error from exc
 
     def get_publish_progress(
         self,

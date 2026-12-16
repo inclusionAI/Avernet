@@ -69,9 +69,10 @@ def create_bot_with_authorization(
 
     ``cookie`` forwards the browser session down to the service layer, which is
     **bad practice** — a transport credential has no business below the adapter
-    boundary. Threaded through only for the internal ``/api/bots`` path, whose
-    downstream memoryos call still relies on it; the public ``/openapi/v1``
-    surface does not pass it. Remove once the internal path stops needing it.
+    boundary. Threaded through for the internal ``/api/bots`` path and for
+    browser calls on ``/openapi/v1`` (both reach a downstream memoryos call
+    that still relies on it); machine callers on the public surface pass
+    nothing. Remove once that downstream call stops needing it.
     """
 
     # A bound lifecycle extension may reinterpret the request first (identity

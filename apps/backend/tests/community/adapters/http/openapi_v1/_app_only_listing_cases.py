@@ -235,6 +235,15 @@ _UNGRANTED_APP_CASES = {
         "request": lambda client: client.get("/openapi/v1/bots/work-orders/1"),
         "assert_starved": lambda response: response.status_code == 404,
     },
+    (
+        "POST",
+        "/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    ): {
+        "request": lambda client: client.post(
+            "/openapi/v1/bots/work-orders/friend-requests/request-1/cancel"
+        ),
+        "assert_starved": lambda response: response.status_code == 404,
+    },
     ("POST", "/openapi/v1/bots/work-orders/events"): {
         "request": lambda client: client.post(
             "/openapi/v1/bots/work-orders/events",
@@ -277,6 +286,13 @@ _UNGRANTED_APP_CASES = {
     ("POST", "/openapi/v1/bots/work-order-notifications/{notification_id}/read"): {
         "request": lambda client: client.post(
             "/openapi/v1/bots/work-order-notifications/1/read"
+        ),
+        "assert_starved": lambda response: response.status_code == 404,
+    },
+    ("POST", "/openapi/v1/bots/work-order-notifications/{notification_id}/open"): {
+        "request": lambda client: client.post(
+            "/openapi/v1/bots/work-order-notifications/1/open",
+            json={"source": "inbox", "target_id": "missing-todo"},
         ),
         "assert_starved": lambda response: response.status_code == 404,
     },

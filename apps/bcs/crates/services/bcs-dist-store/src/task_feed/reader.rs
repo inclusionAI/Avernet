@@ -8,6 +8,8 @@ use storage::bounded_bytes;
 struct Cursor {
     tid: Tid,
     after: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replay_through: Option<EventId>,
 }
 #[derive(Serialize, Deserialize)]
 struct ListCursor {
@@ -21,6 +23,7 @@ impl StoreTaskFeed {
         sid: &Sid,
         tid: &Tid,
         after: Option<EventId>,
+        replay_through: Option<EventId>,
     ) -> Result<TaskCursor, StoreError> {
         Ok(TaskCursor {
             sid: sid.clone(),
@@ -37,13 +40,17 @@ impl StoreTaskFeed {
                 value: serde_json::to_string(&Cursor {
                     tid: tid.clone(),
                     after,
+                    replay_through: replay_through.filter(|end| Some(*end) > after),
                 })
                 .map_err(|_| invalid("output_cursor"))?,
             },
         })
     }
     pub(super) fn cursor_after(&self, cursor: &TaskCursor) -> Result<Option<EventId>, StoreError> {
-        let expected = self.cursor(&cursor.sid, &cursor.tid, None)?;
+        Ok(self.cursor_position(cursor)?.0)
+    }
+    pub(super) fn cursor_position(&self, cursor: &TaskCursor) -> Result<(Option<EventId>, Option<EventId>), StoreError> {
+        let expected = self.cursor(&cursor.sid, &cursor.tid, None, None)?;
         if cursor.token.backend != expected.token.backend
             || cursor.token.generation != expected.token.generation
             || cursor.token.value.len() > 1024
@@ -55,7 +62,7 @@ impl StoreTaskFeed {
         if value.tid != cursor.tid {
             return Err(invalid("output_cursor_task"));
         }
-        Ok(value.after)
+        Ok((value.after, value.replay_through))
     }
     pub(super) async fn stream_tail(&self, key: &str) -> Result<Option<EventId>, StoreError> {
         let page = self
@@ -215,7 +222,7 @@ impl StoreTaskFeed {
                 content.snapshot = Payload::Inline(encode_json(&display)?);
                 let view = TaskView { scope: scope.clone(), sid: task.sid.clone(), tid: tid.clone(),
                     content, covered_through: None };
-                return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, None)? }));
+                return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, None, None)? }));
             }
             let stream_key = self.layout.ev(&task.sid)?;
             let final_snapshot = terminal_status(content.status).is_some();
@@ -290,7 +297,7 @@ impl StoreTaskFeed {
             }
             let position = if mode == RestoreMode::AtStreamTail { stream_tail } else { covered };
             return Ok(Some(RestoredTask::Live {
-                cursor: self.cursor(&task.sid, tid, position)?,
+                cursor: self.cursor(&task.sid, tid, position, stream_tail)?,
                 view,
             }));
         }

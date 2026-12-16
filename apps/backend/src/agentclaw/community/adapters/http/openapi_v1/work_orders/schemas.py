@@ -80,6 +80,18 @@ class NotificationCategory(_DocumentedEnum):
     }
 
 
+class NotificationOpenSource(_DocumentedEnum):
+    """Entry surface that opened a recipient notification."""
+
+    INBOX = "inbox"
+    DINGTALK_CARD = "dingtalk_card"
+
+    __descriptions__ = {
+        "inbox": "Opened from the in-app notification inbox.",
+        "dingtalk_card": "Opened through a deep link in a DingTalk notification card.",
+    }
+
+
 class WorkOrderEventStatus(_DocumentedEnum):
     """Persistence state returned after a unified event is accepted."""
 
@@ -348,6 +360,14 @@ class WorkOrderApprovalRequest(BaseModel):
     )
 
 
+class FriendRequestWithdrawalResponse(BaseModel):
+    """Idempotent local work-order synchronization after BCN cancellation."""
+
+    withdrawn: bool = Field(
+        description="True when a pending local work order was terminally closed."
+    )
+
+
 class WorkOrderReviewRequest(BaseModel):
     """Review comment supplied with an approval or rejection."""
 
@@ -558,4 +578,44 @@ class NotificationsReadAllResponse(BaseModel):
 
     updated_count: int = Field(
         description="Number of notifications changed from unread to read."
+    )
+
+
+class NotificationOpenRequest(BaseModel):
+    """Payload when a recipient opens one notification entry."""
+
+    source: NotificationOpenSource = Field(
+        description="Surface that produced the deep link to the target object."
+    )
+    target_id: str = Field(
+        min_length=1,
+        max_length=128,
+        description="Identifier of the business object linked by the notification.",
+    )
+
+
+class NotificationOpenResponse(_UtcResponseModel):
+    """Durable open fact recorded for one notification entry."""
+
+    notification_id: int = Field(description="Identifier of the notification.")
+    source: NotificationOpenSource = Field(
+        description="Surface that opened this notification."
+    )
+    target_id: str = Field(
+        description="Identifier of the business object linked by the notification."
+    )
+    first_opened_at: datetime = Field(
+        description="UTC time when this notification was first opened from this source."
+    )
+    last_opened_at: datetime = Field(
+        description="UTC time of the most recent open from this source."
+    )
+    open_count: int = Field(
+        ge=1,
+        description="Number of recorded opens from this source, including the current one.",
+    )
+    is_read: bool = Field(description="Whether the notification is now read.")
+    read_at: datetime | None = Field(
+        default=None,
+        description="UTC time when the notification was marked read.",
     )

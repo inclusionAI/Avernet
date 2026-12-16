@@ -5,6 +5,7 @@ use a2a::{
 };
 use bcs_cell_runtime::{CellHint, InvalidIdentity};
 use serde::{Deserialize, de::IgnoredAny};
+use crate::{GatewayEvent, GatewayMethod, GatewayObserver};
 
 #[derive(Deserialize)]
 pub(crate) struct RpcRequest {
@@ -47,6 +48,13 @@ pub(crate) struct Named<T> {
 }
 
 impl<T> Arguments<T> {
+    fn value(&self) -> Option<&T> {
+        match self {
+            Self::Parsed { params } => Some(&params.value),
+            Self::Invalid(_) => None,
+        }
+    }
+
     pub fn parse(self) -> Result<T, A2AError> {
         match self {
             Self::Parsed { params } => Ok(params.value),
@@ -57,15 +65,43 @@ impl<T> Arguments<T> {
     }
 }
 
+impl Method {
+    pub(crate) fn observe(&self, observer: &GatewayObserver) {
+        let method = match self {
+            Self::SendMessage(_) => GatewayMethod::SendMessage,
+            Self::SendStreamingMessage(_) => GatewayMethod::SendStreamingMessage,
+            Self::GetTask(_) => GatewayMethod::GetTask,
+            Self::SubscribeToTask(_) => GatewayMethod::SubscribeToTask,
+            Self::CancelTask(_) => GatewayMethod::CancelTask,
+            Self::ListTasks(_) => GatewayMethod::ListTasks,
+            Self::Other { .. } => GatewayMethod::Other,
+        };
+        observer.emit(GatewayEvent::Method(method));
+        match self {
+            Self::SendMessage(args) | Self::SendStreamingMessage(args) => {
+                if let Some(request) = args.value() {
+                    observer.identity(request.message.context_id.as_deref(), request.message.task_id.as_deref());
+                }
+            }
+            Self::GetTask(args) => observer.identity(None, args.value().map(|request| request.id.as_str())),
+            Self::SubscribeToTask(args) => observer.identity(None, args.value().map(|request| request.id.as_str())),
+            Self::CancelTask(args) => observer.identity(None, args.value().map(|request| request.id.as_str())),
+            Self::ListTasks(args) => observer.identity(args.value().and_then(|request| request.context_id.as_deref()), None),
+            Self::Other { .. } => {}
+        }
+    }
+}
+
 /// Parse the same envelope and parameter types as the local adapter. Invalid
 /// envelopes keep its normal error handling when there is no routable identity.
 /// Returns the Cell hint (a trusted home is added by the caller) and whether
 /// the method streams.
-pub(crate) fn classify_for_cell(body: &[u8]) -> (Result<CellHint, InvalidIdentity>, bool) {
+pub(crate) fn classify_for_cell(body: &[u8], observer: &GatewayObserver) -> (Result<CellHint, InvalidIdentity>, bool) {
     let home = || Ok(CellHint::Home { trusted: None });
     let Ok(request) = serde_json::from_slice::<RpcRequest>(body) else {
         return (home(), false);
     };
+    request.call.observe(observer);
     let streaming = matches!(request.call, Method::SendStreamingMessage(_) | Method::SubscribeToTask(_));
     let hint = match request.call {
         Method::SendMessage(args) | Method::SendStreamingMessage(args) => match args.parse() {

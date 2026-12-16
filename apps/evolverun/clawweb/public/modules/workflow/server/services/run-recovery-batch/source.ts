@@ -29,9 +29,17 @@ function failedTarget(row: RunControl): RecoveryTarget | null {
 }
 
 export class RunRecoveryBatchSource {
+  /** Fixed policy for freshMessageSource only; legacy fingerprints and observation are unchanged. */
+  readonly sourceEvidence?: 'native-run';
+
   constructor(private readonly db: IDatabase, private readonly options?: {
     exactIds: boolean; launchOrigin?: 'legacy-no-column'; launchEvidenceKey?: KeyObject;
-  }) {}
+    sourceEvidence?: 'native-run';
+  }) {
+    const sourceEvidence = options?.sourceEvidence;
+    if (sourceEvidence !== undefined && sourceEvidence !== 'native-run') throw new Error('Unknown recovery source evidence policy');
+    Object.defineProperty(this, 'sourceEvidence', { value: sourceEvidence, enumerable: true, writable: false, configurable: false });
+  }
 
   private get legacyLaunchOrigin(): boolean { return this.options?.launchOrigin === 'legacy-no-column'; }
 
@@ -129,7 +137,9 @@ export class RunRecoveryBatchSource {
     if (!row || row.workflow_id !== workflowId || row.flow_id !== flowId || (mode === 'retry' && !row.node_row_id)) return null;
     const current = failedTarget(row);
     if (!current || current.completedAt !== target.completedAt || current.epoch !== target.epoch) return null;
-    if (legacy) row.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, row,
+    // Native policy delegates authority to the host's native Run checks, not a website journal.
+    // Keep column/checkpoint contradictions and all legacy readers intact.
+    if (legacy && this.sourceEvidence !== 'native-run') row.recovery_launch_origin_digest = await readRunRecoveryLaunchEvidence(this.db, row,
       this.options?.launchEvidenceKey, { rejectInvalid: true });
     const runFingerprint = freshMessageFingerprint(row, mode);
     return { originBotId: row.origin_bot_id, runFingerprint,

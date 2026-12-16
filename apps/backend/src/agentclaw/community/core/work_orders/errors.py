@@ -71,6 +71,12 @@ class WorkOrderCallbackError(WorkOrderError):
     pass
 
 
+class WorkOrderFriendRequestTerminalError(WorkOrderError):
+    """BCN reports that the friend request can no longer be reviewed."""
+
+    pass
+
+
 class WorkOrderLocalFinalizeError(WorkOrderError):
     """Remote decision confirmed, local persistence failed or outcome is uncertain."""
 

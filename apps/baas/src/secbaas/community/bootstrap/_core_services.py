@@ -698,6 +698,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         TaskMessageDispatcher,
         run_repository=bot_run_repository,
         task_pool=task_concurrency_pool,
+        lock_service=distributed_lock_service,
         post_run_callback_factories=providers.Dict(
             {
                 "bcn_uplink": bcn_uplink_callback,
@@ -707,7 +708,6 @@ class CoreServiceContainer(containers.DeclarativeContainer):
     )
 
     # ── BotRun queue worker providers ─────────────────────────────────────────
-
     bot_qpm_manager = providers.Singleton(
         BotConcurrencyManager,
         repository=bot_qpm_repository,
@@ -808,10 +808,10 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         config=bot_request_worker_config,
         engine_abort_notifier=engine_abort_notifier,
     )
-
     bot_run_abort_service = providers.Singleton(
         DefaultBotRunAbortService,
         abort_surface=bot_request_worker,
+        cancel_local_run=task_message_dispatcher.provided.cancel_run,
     )
 
     # BCN 下行服务依赖 bot_request_worker 作为 chat.abort 的取消接入面

@@ -22,6 +22,9 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 from agentclaw.community.core.task.todos.services.todo_automatic_replan_timeline import (
     AutomaticAdjustment,
 )
+from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
+    gate_failure_message,
+)
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
     TodoStageStatus,
@@ -173,6 +176,30 @@ def _stage_event(
     )
 
 
+def _gate_failure_event(
+    todo_id: str,
+    stage: TodoStageRecord,
+    rollout_id: int,
+    runtime_stage: object,
+    occurred_at: str,
+) -> TodoProductInteractionTimelineEvent:
+    return TodoProductInteractionTimelineEvent(
+        event_id=(
+            f"timeline_gate_failure_{rollout_id}_{runtime_stage.stage_rollout_id}"
+        ),
+        todo_id=todo_id,
+        event_type=TodoProductInteractionTimelineEventType.PROGRESS,
+        occurred_at=occurred_at,
+        title="门禁未通过",
+        stage_code=runtime_stage.name,
+        stage_name=stage.stage_name,
+        description=(
+            gate_failure_message(runtime_stage) or "运行时未返回具体门禁失败项。"
+        ),
+        rollout_id=rollout_id,
+    )
+
+
 def _artifact_event(
     todo_id: str,
     runtime_stage: object,
@@ -221,42 +248,20 @@ class _InteractionSessionDraft:
 def _interaction_sessions(
     interactions: tuple[TodoProductInteraction, ...],
 ) -> tuple[_InteractionSessionDraft, ...]:
-    by_id = {interaction.interaction_id: interaction for interaction in interactions}
-    session_by_root: dict[str, _InteractionSessionDraft] = {}
-
-    def _root(interaction: TodoProductInteraction) -> str:
-        visited: set[str] = set()
-        current = interaction
-        while current.target_interaction_id:
-            if current.interaction_id in visited:
-                return current.interaction_id
-            visited.add(current.interaction_id)
-            target = by_id.get(current.target_interaction_id)
-            if target is None:
-                return current.interaction_id
-            current = target
-        return current.interaction_id
-
-    for interaction in interactions:
-        if interaction.kind is TodoProductInteractionKind.GATE_FAILURE:
-            continue
-        root_id = _root(interaction)
-        session = session_by_root.get(root_id)
-        if session is None:
-            session = _InteractionSessionDraft(
-                session_id=f"timeline_session_{root_id}",
-                started_at=interaction.created_at,
-                actor_id=interaction.actor_id,
-                actor_name=interaction.actor_name,
-                interactions=[],
-                target_rollout_id=interaction.collet_rollout_id
-                if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
-                else None,
-            )
-            session_by_root[root_id] = session
-        session.interactions.append(interaction)
-
-    return tuple(session_by_root.values())
+    return tuple(
+        _InteractionSessionDraft(
+            session_id=f"timeline_session_{interaction.interaction_id}",
+            started_at=interaction.created_at,
+            actor_id=interaction.actor_id,
+            actor_name=interaction.actor_name,
+            interactions=[interaction],
+            target_rollout_id=interaction.collet_rollout_id
+            if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
+            else None,
+        )
+        for interaction in interactions
+        if interaction.kind is not TodoProductInteractionKind.GATE_FAILURE
+    )
 
 
 def _session_event_ids(

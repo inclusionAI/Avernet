@@ -1,7 +1,16 @@
-import { redactText } from "@avernet/clawweb-shared/server/services/redaction";
+import { redactEvidenceValue, redactText } from "@avernet/clawweb-shared/server/services/redaction";
 import type { DeliveryReceipt, RecoveryRequest, RecoveryResult } from "./contracts.js";
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-record.js";
 import type { RecoveryInterventionStatus, RecoveryStoredTask, RecoveryTimelineEvent } from "./task-contracts.js";
+
+/** Reconciliation references have already been resolved against this task's audit ledger. */
+export function recoveryToolResult(name: string, value: unknown): unknown {
+  const redacted = redactEvidenceValue(value);
+  if (name !== "reconcile_write") return redacted;
+  const receipt = value as Record<string, unknown>;
+  return { ...redacted as Record<string, unknown>, sourceToolCallId: receipt.sourceToolCallId,
+    evidenceToolCallIds: receipt.evidenceToolCallIds };
+}
 
 /** Latest audited message attempt; channel acceptance still needs session/trajectory confirmation. */
 export function recoveryMessagePending(task: Pick<RecoveryStoredTask, "delivery"> & Partial<Pick<RecoveryStoredTask, "timeline">>): boolean {

@@ -17,6 +17,36 @@ struct RequestContext {
 tokio::task_local! {
     static REQUEST_CONTEXT: RequestContext;
     static CURRENT_OPERATION: uuid::Uuid;
+    static UPSTREAM_TRACE: Option<String>;
+    static DISPATCH: Option<DispatchContext>;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DispatchContext {
+    pub cell: Option<std::sync::Arc<str>>,
+    pub dispatch_id: std::sync::Arc<str>,
+}
+
+impl DispatchContext {
+    pub fn current() -> Option<Self> {
+        DISPATCH.try_with(Clone::clone).ok().flatten()
+    }
+
+    pub async fn scope<T>(self, future: impl Future<Output = T>) -> T {
+        DISPATCH.scope(Some(self), future).await
+    }
+}
+
+pub fn current_trace_id() -> Option<String> {
+    UPSTREAM_TRACE.try_with(Clone::clone).ok().flatten()
+}
+
+pub async fn with_trace_id<T>(trace_id: Option<String>, future: impl Future<Output = T>) -> T {
+    let valid = trace_id.filter(|value| {
+        (1..=128).contains(&value.len())
+            && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
+    });
+    UPSTREAM_TRACE.scope(valid, future).await
 }
 
 pub fn current_operation_id() -> String {
@@ -76,13 +106,15 @@ pub fn in_current_context<T>(future: impl Future<Output = T>) -> impl Future<Out
     let future = Box::pin(future);
     let context = REQUEST_CONTEXT.try_with(Clone::clone).ok();
     let operation_id = CURRENT_OPERATION.try_with(|id| *id).ok();
+    let trace_id = current_trace_id();
     let future = async move {
         match operation_id {
             Some(id) => CURRENT_OPERATION.scope(id, future).await,
             None => future.await,
         }
     };
-    let future = future.with_current_subscriber();
+    let future = UPSTREAM_TRACE.scope(trace_id, future.with_current_subscriber());
+    let future = DISPATCH.scope(DispatchContext::current(), future);
     async move {
         match context {
             Some(context) => REQUEST_CONTEXT.scope(context, future).await,

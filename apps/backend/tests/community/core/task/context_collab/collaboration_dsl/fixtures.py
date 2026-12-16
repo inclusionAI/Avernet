@@ -178,13 +178,19 @@ def runtime(tmp_path):
     engine.dispose()
 
 
+MODES = {
+    "workflow": "CollabModeWorkflow",
+    "relay_central": "CollabModeReact",
+    "relay_distributed": "CollabModeHandOff",
+    "open_discuss": "CollabModeOpen",
+}
+
+
 def options(template="relay_central", params=None, request_id=None):
     return CollaborationOptions(
         {
-            "kind": "template",
-            "origin": "system",
-            "template_id": template,
-            "template_version": "1" if template == "open_discuss" else "2",
+            "kind": "standard_mode",
+            "mode": MODES[template],
             "parameters": params or {"max_rollout_num": 2},
         },
         "todo",

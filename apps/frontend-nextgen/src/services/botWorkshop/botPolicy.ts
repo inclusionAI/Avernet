@@ -118,7 +118,11 @@ const blockedEntryReasons: Partial<Record<BotDomain['lifecycle'], string>> = {
 };
 
 export function getBotEntryAvailability(bot: BotDomain): BotActionAvailability {
-  const disabledReason = isServiceVerification(bot) ? undefined : blockedEntryReasons[bot.lifecycle];
+  const disabledReason = bot.pendingRestart
+    ? bot.pendingRestart.status === 'FAILED'
+      ? '本次重启失败，请查看日志或重试'
+      : 'Bot 正在重启，请就绪后再进入'
+    : isServiceVerification(bot) ? undefined : blockedEntryReasons[bot.lifecycle];
   return {
     action: 'view',
     visible: true,
@@ -162,7 +166,7 @@ export function getBotActionAvailability(bot: BotDomain, context: BotPolicyConte
         enabled = false;
         disabledReason = bot.runtime.engine === 'unknown' ? '引擎未识别' : '当前引擎不支持该操作';
       }
-      if (bot.lifecycle === 'deploying') {
+      if (bot.lifecycle === 'deploying' || (bot.pendingRestart && bot.pendingRestart.status !== 'FAILED')) {
         enabled = false;
         disabledReason = 'Bot 部署中';
       }
@@ -184,6 +188,8 @@ export function getBotActionAvailability(bot: BotDomain, context: BotPolicyConte
 }
 
 export function getInventoryActionAvailability(bot: BotDomain, action: BotInventoryAction): BotActionAvailability {
+  if (bot.pendingRestart && bot.pendingRestart.status !== 'FAILED' && ['edit', 'restart', 'engine_restart'].includes(action))
+    return { action: action as BotAction, visible: bot.actions.includes(action), enabled: false, disabledReason: 'Bot 正在重启' };
   // The validation entry opens a read-only editor; it does not grant config writes.
   if (action === 'edit' && canValidateServiceBot(bot)) {
     return { action: 'edit', visible: true, enabled: true };
@@ -252,7 +258,9 @@ export function getBotCollaborationMode(
   bot: BotDomain,
   isOwner: boolean,
 ): BotCollaborationMode | undefined {
-  if (bot.serviceMode === 'non-service' && !bot.runtime.isAgentCodingBot) return undefined;
+  // 团队空间的协作入口不按服务化区分：Owner 可授权编辑者、空间成员可申请，
+  // 服务 Bot、AI Coding Bot 与团队空间内的非服务 Bot（如迁入团队的个人 Bot）
+  // 统一由空间协作契约治理。个人空间 Bot 仍不开放协作入口。
   if (bot.spaceKind !== 'team') return undefined;
   if (isOwner) return 'authorize';
 

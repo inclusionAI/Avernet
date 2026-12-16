@@ -81,6 +81,11 @@ async fn v1_mutations_publish_to_fuse_and_rejected_writes_do_not() {
     assert_eq!(published.1["card"]["skills"][0]["tags"],json!(["orders"]));
     assert_eq!(published.1["card"]["domains"],json!(["billing"]));
     assert_eq!(published.1["card"]["scopes"],json!(["orders:read"]));
+    // Registration publishes the complete committed Card, not the capability subset.
+    assert_eq!(published.1["card"]["version"],"1.0.0");
+    assert_eq!(published.1["card"]["capabilities"],json!({"streaming":true}));
+    assert_eq!(published.1["card"]["supportedInterfaces"][0]["url"],"https://example.org/agent");
+    assert_eq!(published.1["card"]["defaultInputModes"],json!(["text/plain"]));
     assert_eq!(published.1["resource_type"],"agent");
     assert!(!published.1.to_string().contains("catalog-agent-id"));
     assert!(!published.1.to_string().contains("agent_id"));
@@ -97,6 +102,9 @@ async fn v1_mutations_publish_to_fuse_and_rejected_writes_do_not() {
         let (published_id,body)=tokio::time::timeout(std::time::Duration::from_secs(3),rx.recv()).await.unwrap().unwrap();
         assert_eq!(published_id,id);
         assert_eq!(body["labels"]["visibility"],json!(["public"]));
+        // Every mutation publish, including refresh, carries the full Card content.
+        assert_eq!(body["card"]["version"],"1.0.0");
+        assert_eq!(body["card"]["supportedInterfaces"][0]["url"],"https://example.org/agent");
     }
     let metadata_path=format!("/api/v1/collaboration/a2a/agents/{id}/agent-card/metadata");
     let (metadata_status,metadata_response)=call(&app,"PATCH",&metadata_path,json!({

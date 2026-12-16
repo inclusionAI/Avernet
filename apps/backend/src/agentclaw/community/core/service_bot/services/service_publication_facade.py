@@ -9,6 +9,8 @@ service.  That relation check is the IDOR boundary for publication identifiers.
 
 from __future__ import annotations
 
+from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import project_failure
+
 import copy
 import json
 from collections.abc import Iterable
@@ -44,9 +46,7 @@ from agentclaw.community.core.devices.services.device_instance_service import (
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver
 from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
-from agentclaw.community.core.repository.protocols.identity import (
-    UserListRepositoryProtocol,
-)
+from agentclaw.community.core.repository.protocols.identity import UserListRepositoryProtocol
 from agentclaw.community.core.repository.protocols.publishing import (
     BotPublishRepositoryProtocol,
 )
@@ -70,12 +70,8 @@ from agentclaw.community.core.service_bot.errors import (
 from agentclaw.community.core.service_bot.services.bot_publish_service import (
     BotPublishService,
 )
-from agentclaw.community.core.service_bot.services.service_publication_facade_rollback_mixin import (
-    ServicePublicationFacadeRollbackMixin,
-)
-from agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin import (
-    ServicePublicationFacadeScaleMixin,
-)
+from agentclaw.community.core.service_bot.services.service_publication_facade_rollback_mixin import ServicePublicationFacadeRollbackMixin
+from agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin import ServicePublicationFacadeScaleMixin
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
     PublishNotFoundError,
     PublishStatusInvalidError,
@@ -92,9 +88,9 @@ from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowService,
 )
 from agentclaw.community.core.service_bot.types import (
-    PublishStage,
     can_reset_to_draft_from_records,
     can_upgrade_publication_from_records,
+    retreat_stage_for_status,
 )
 from agentclaw.community.plugin_api.service_bot_eval import (
     ServiceBotEvalContext,
@@ -121,10 +117,7 @@ class _ServiceEditLockInfo:
     need_lock: bool
 
 
-class ServicePublicationFacade(
-    ServicePublicationFacadeRollbackMixin,
-    ServicePublicationFacadeScaleMixin,
-):
+class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePublicationFacadeScaleMixin):
     """One authorization and projection boundary for service publications."""
 
     def __init__(
@@ -280,17 +273,13 @@ class ServicePublicationFacade(
             action, target = "restart_publish", "running"
         else:
             action, target = "publish_staging", "prestable"
+        failure = project_failure(record)
         return {
             "action": action,
             "target": target,
             "status": "failed" if status == PublishStatus.FAILED.value else "running",
-            # Raw BaaS/device failures may contain credentials, internal hosts or
-            # stack traces. Public callers get a stable message and use logs for detail.
-            "error_message": (
-                "Deployment failed; inspect Bot logs for details."
-                if status == PublishStatus.FAILED.value
-                else None
-            ),
+            "error_message": failure.message if failure else None,
+            "failure": failure.model_dump(mode="json") if failure else None,
             "started_at": record.gmt_modified,
             "finished_at": (
                 record.gmt_modified if status == PublishStatus.FAILED.value else None
@@ -806,6 +795,18 @@ class ServicePublicationFacade(
             acknowledgement["ext"] = result["ext"]
         return acknowledgement
 
+    def retry_failed_devices(
+        self, bot_id: str, publication_id: int, *, actor_id: str,
+        owner_id: str, max_manual_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Retry the authorized publication's existing workflow, using the caller identity."""
+        _, publication, _ = self._resolve_publication(
+            bot_id, publication_id, actor_id=actor_id, owner_id=owner_id,
+        )
+        return self._flow_service.retry_failed_devices(
+            publication.id, operator=actor_id, max_manual_retries=max_manual_retries,
+        )
+
     def get_publish_progress(
         self,
         bot_id: str,
@@ -914,6 +915,11 @@ class ServicePublicationFacade(
             raise ServicePublicationStaleVersionError(reason)
         expected_ext = copy.deepcopy(record.ext)
         ext = copy.deepcopy(record.ext or {})
+        # 复位坑位:只清 publish/restart 中对应 stage(source_status=online_pub
+        # → online,否则 verify)的引用,防再推进时进度查询读老发布id;binding 保留。
+        stage = retreat_stage_for_status((record.ext or {}).get("source_status") or "")
+        ext.get("publish", {}).pop(stage, None)
+        ext.get("restart", {}).pop(stage, None)
         ext["source_status"] = ""
         try:
             updated = self._publish_service.update_publish_status_with_ext(

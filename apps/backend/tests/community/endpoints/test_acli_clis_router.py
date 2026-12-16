@@ -118,6 +118,14 @@ def _seed_market_cli_disabled(world) -> None:
     world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
 
 
+def _with_market_cli_hidden(seed):
+    def seed_hidden(world):
+        seed(world)
+        world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
+
+    return seed_hidden
+
+
 @endpoint_test(
     method="GET",
     path="/openapi/v1/bots/market/clis/availability",
@@ -128,30 +136,6 @@ def _seed_market_cli_disabled(world) -> None:
 )
 def market_cli_availability_disabled():
     """The probe reports the deployment switch to authenticated callers."""
-
-
-@endpoint_test(
-    method="GET",
-    path="/openapi/v1/bots/market/clis",
-    scenario="disabled",
-    input=CaseInput(headers=_HEADERS),
-    seed=_seed_market_cli_disabled,
-    expect=ExpectError(status=403, json_contains={"code": 403000, "message": "Forbidden", "data": None}),
-)
-def market_cli_list_disabled():
-    """The catalog uses the same deployment switch as its availability probe."""
-
-
-@endpoint_test(
-    method="GET",
-    path="/openapi/v1/bots/market/clis/{cli_code}",
-    scenario="disabled",
-    input=CaseInput(headers=_HEADERS, path_params={"cli_code": "example-cli"}),
-    seed=_seed_market_cli_disabled,
-    expect=ExpectError(status=403, json_contains={"code": 403000}),
-)
-def market_cli_detail_disabled():
-    """Availability is checked before calling the catalog service."""
 
 
 def _seed_bot(world, *, clis: list[str] | None = None) -> dict:
@@ -180,6 +164,15 @@ def _seed_bot(world, *, clis: list[str] | None = None) -> dict:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["clis", "clis/inspect-cli"])
+async def test_hidden_market_cli_catalog_requires_authentication(world, async_client, path):
+    _seed_market_cli_disabled(world)
+    response = await async_client.get(f"/openapi/v1/bots/market/{path}")
+    assert response.status_code == 401, response.text
+    assert response.json()["code"] == 401000
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("method", "path", "body"), [
     ("GET", "clis", None),
     ("POST", "clis", {"cli_code": "example-cli"}),
@@ -189,25 +182,18 @@ def _seed_bot(world, *, clis: list[str] | None = None) -> dict:
     ("PUT", "skill-sets/1/clis/example-cli", None),
     ("DELETE", "skill-sets/1/clis/example-cli", None),
 ])
-async def test_bot_market_cli_routes_are_disabled(world, async_client, method, path, body):
-    _seed_bot(world)
-    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
-    response = await async_client.request(
-        method, f"/openapi/v1/bots/{_BOT_ID}/{path}", headers=_HEADERS,
-        params=_QUERY | {"async": "true"}, json=body,
-    )
-    assert response.status_code == 403, response.text
-    assert response.json()["code"] == 403000, response.text
+async def test_hidden_bot_cli_routes_still_require_authorization(world, async_client, method, path, body):
+    _with_market_cli_hidden(_seed_bot)(world)
+    url = f"/openapi/v1/bots/{_BOT_ID}/{path}"
+    anonymous = await async_client.request(method, url, params=_QUERY, json=body)
+    assert anonymous.status_code == 401, anonymous.text
+    assert anonymous.json()["code"] == 401000
 
-
-@pytest.mark.asyncio
-async def test_market_cli_disabled_does_not_disable_skill_set_reads(world, async_client):
-    _seed_bot(world)
-    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
-    response = await async_client.get(
-        f"/openapi/v1/bots/{_BOT_ID}/skill-sets", headers=_HEADERS, params=_QUERY,
+    wrong_user = await async_client.request(
+        method, url, headers=_HEADERS, params={"user_id": "another-user"}, json=body,
     )
-    assert response.status_code == 200, response.text
+    assert wrong_user.status_code == 403, wrong_user.text
+    assert wrong_user.json()["code"] == 403000
 
 
 def _seed_bot_with_added_cli(world) -> None:
@@ -251,7 +237,7 @@ def _seed_bot_with_stateful_passport(world, codes: tuple[str, ...] = ("dataphin"
     path="/openapi/v1/bots/{bot_id}/clis",
     scenario="happy",
     input=CaseInput(path_params={"bot_id": _BOT_ID}, query_params=_QUERY, headers=_HEADERS),
-    seed=_seed_bot_with_added_cli,
+    seed=_with_market_cli_hidden(_seed_bot_with_added_cli),
     expect=ExpectSuccess(status=200, json_contains={"code": 200000}),
     extra_assertions=(lambda response, _world: _assert_default_listed(response, "dataphin"),),
 )
@@ -359,7 +345,7 @@ def _seed_bot_and_market(world) -> None:
     path="/openapi/v1/bots/market/clis",
     scenario="happy",
     input=CaseInput(query_params={"keyword": "d", "page_size": 1}, headers=_HEADERS),
-    seed=_seed_market,
+    seed=_with_market_cli_hidden(_seed_market),
     expect=ExpectSuccess(
         status=200,
         json_contains={
@@ -401,7 +387,7 @@ def search_acli_market_empty():
         headers=_HEADERS,
         json_body={"cli_code": "example-cli"},
     ),
-    seed=_seed_bot_with_stateful_passport,
+    seed=_with_market_cli_hidden(_seed_bot_with_stateful_passport),
     expect=ExpectSuccess(
         status=202,
         json_contains={
@@ -487,7 +473,7 @@ def add_bot_cli_alias():
         query_params=_QUERY | {"async": "true", "stage": "verify"},
         headers=_HEADERS,
     ),
-    seed=_seed_verify_bot_with_added_cli,
+    seed=_with_market_cli_hidden(_seed_verify_bot_with_added_cli),
     expect=ExpectSuccess(
         status=202,
         json_contains={"data": {"action": "uninstall", "cli_code": "yuque-cli",
@@ -664,7 +650,7 @@ def search_cli_catalog_filters():
     path="/openapi/v1/bots/market/clis/{cli_code}",
     scenario="happy",
     input=CaseInput(path_params={"cli_code": "inspect-cli"}, headers=_HEADERS),
-    seed=_seed_cli_catalog,
+    seed=_with_market_cli_hidden(_seed_cli_catalog),
     expect=ExpectSuccess(status=200, json_contains={"data": {
         "cli_code": "inspect-cli", "package_name": "@example/inspect-cli",
         "name": "Inspect", "command": "inspect", "description": "Build inspector",
@@ -796,7 +782,7 @@ def _assert_fresh_retry(response, _world):
 
 @endpoint_test(
     method="POST", path=_RETRY, scenario="happy", input=_RETRY_INPUT,
-    seed=_seed_failed_cli_delivery,
+    seed=_with_market_cli_hidden(_seed_failed_cli_delivery),
     expect=ExpectSuccess(status=202, json_contains={"data": {
         "cli_code": "retry-cli", "stage": "draft", "action": "install", "status": "running",
     }}),

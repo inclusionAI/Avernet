@@ -56,6 +56,28 @@ describe('mapTodoArtifactDto stage ownership contract', () => {
   });
 });
 
+describe('mapTodoDto cancellation permission contract', () => {
+  it('maps caller-specific can_cancel', () => {
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      can_cancel: true,
+    }).canCancel).toBe(true);
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+      can_cancel: false,
+    }).canCancel).toBe(false);
+  });
+
+  it('keeps list payloads without can_cancel compatible', () => {
+    expect(mapTodoDto({
+      todo_id: 'todo-1',
+      status: 'in_progress',
+    }).canCancel).toBeUndefined();
+  });
+});
+
 describe('mapTodoDto Dima import mode contract', () => {
   const base = { todo_id: 'todo-1', status: 'not_started' } as const;
 
@@ -74,6 +96,24 @@ describe('mapTodoDto Dima import mode contract', () => {
       source_type: 'manual',
       source_import_mode: 'automatic',
     }).sourceImportMode).toBeUndefined();
+  });
+});
+
+describe('mapTodoDto Dima source URL contract', () => {
+  const base = { todo_id: 'todo-1', status: 'not_started' } as const;
+
+  it('maps a captured Dima source URL into the domain model', () => {
+    expect(mapTodoDto({
+      ...base,
+      source_type: 'dima',
+      source_url: 'https://dima.example/items/work-1',
+    }).sourceUrl).toBe('https://dima.example/items/work-1');
+  });
+
+  it('omits missing, null, and blank source URLs', () => {
+    expect(mapTodoDto({ ...base, source_type: 'dima' }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: null }).sourceUrl).toBeUndefined();
+    expect(mapTodoDto({ ...base, source_type: 'dima', source_url: '   ' }).sourceUrl).toBeUndefined();
   });
 });
 
@@ -101,6 +141,7 @@ const stage = {
   updated_at: '2026-11-27T10:00:00Z',
   stage_rollout_id: 1001,
   session_id: 'session-1',
+  session_assignee_id: 'bot-1:owner-1',
 };
 
 describe('mapBotTeamNodeDto gate failure action contract', () => {
@@ -156,6 +197,7 @@ describe('mapTodoProgressDto contract', () => {
           detailsLoaded: true,
           stageRolloutId: 1001,
           sessionId: 'session-1',
+          sessionAssigneeId: 'bot-1:owner-1',
           messagesComplete: false,
           ignoredMessageCount: 1,
           attemptCount: 2,

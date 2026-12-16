@@ -103,6 +103,7 @@ impl CommandFeedPort for BatchFeed {
             self.first = false;
             assert!(max.get() >= 32);
             return Ok((0..32).map(|n| CommandDelivery {
+                hop: Default::default(), compensation: false, redelivered: false,
                 did: Did(format!("s0042.slow-claim-{n}")), backend: BackendId("test".into()),
                 consumer_generation: "test-generation".into(), opaque: format!("entry-{n}"),
             }).collect());

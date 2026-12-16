@@ -72,6 +72,7 @@ async fn an_active_connector_does_not_reissue_a_leading_wake_after_store_cache_c
     for n in 0..128 {
         inbox
             .append_stream(AppendAgentEvent {
+                hop: Default::default(),
                 sid: spec.sid.clone(),
                 tid: spec.tid.clone(),
                 event: AgentEvent {

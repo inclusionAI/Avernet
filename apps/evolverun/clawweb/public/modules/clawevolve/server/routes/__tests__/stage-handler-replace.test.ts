@@ -292,6 +292,31 @@ describe("Stage Handler replacement boundary", () => {
     const inputResponse = await fetch(`${baseUrl}/api/evolve/internal/tasks/${task.task_id}/steps/${next.stepId}/input`);
     expect(inputResponse.status).toBe(200);
     const runtimeInput = await inputResponse.json();
+    const progress = (attempt: number, diagnosis?: string) => callback(task.task_id, next.stepId, {
+      status: "hardening_progress", progress: { attempt, diagnosis },
+    });
+    expect(JSON.stringify(runtimeInput)).toContain('"hardening_attempt":0');
+    expect((await progress(1)).body.recorded).toBe(false);
+    expect((await progress(0, " ")).response.status).toBe(400);
+    expect((await progress(0)).body.recorded).toBe(true);
+    expect((await progress(0, "Checked instructions")).body.recorded).toBe(true);
+    expect((await progress(0)).body.recorded).toBe(false);
+    expect(JSON.parse((await repo.findStep(next.stepId))!.ext_json!).hardening_progress)
+      .toEqual({ attempt: 0, diagnosis: "Checked instructions" });
+    expect((await repo.findStep(next.stepId))!.status).toBe(step.status);
+    expect(dispatch).toHaveBeenCalledTimes(dispatchCount);
+    if (replace) {
+      const waiting = await callback(task.task_id, next.stepId, { status: "succeeded", output: {
+        hitl: true, question: { format: "text", tag: "scope", content: "Scope?" },
+      } });
+      const interaction = waiting.body.interaction as { interactionId: string; attempt: number };
+      expect((await progress(0, "stale")).body.recorded).toBe(false);
+      await post(`/tasks/${task.task_id}/steps/${next.stepId}/interactions/${interaction.interactionId}/answer`, {
+        answer: { tag: "scope", content: "Keep scope" },
+      });
+      expect((await progress(0)).body.recorded).toBe(false);
+      expect((await progress(interaction.attempt, "Confirmed")).body.recorded).toBe(true);
+    }
     const replacementPackageKey = `evolve/stage-implementations/${implementationId}/v1/package.zip`;
     if (replace) {
       // A wrapper that simply ignores the override must also fail this test.
@@ -311,12 +336,19 @@ describe("Stage Handler replacement boundary", () => {
     const report = { status: "succeeded", output: reportedOutput };
     const completed = await callback(task.task_id, next.stepId, report, reportId(11));
     const finalDispatches = dispatch.mock.calls.length;
+    expect((await progress(0, "late")).body.recorded).toBe(false);
     expect((await callback(task.task_id, next.stepId, report, reportId(11))).response.status).toBe(200);
     expect(dispatch).toHaveBeenCalledTimes(finalDispatches);
     expect((await callback(task.task_id, next.stepId, report, reportId(12))).response.status).toBe(409);
     expect.soft(completed.response.status, JSON.stringify(completed.body)).toBe(200);
     expect.soft(JSON.parse((await repo.findStep(next.stepId))!.output_json!)).toEqual(businessOutput);
     expect.soft(completed.body.nextStep).toMatchObject({ stepType: "skill_finalize" });
+    const beforeLoop = JSON.parse((await repo.findStep(next.stepId))!.ext_json!);
+    await repo.updateStepStatus(next.stepId, { status: "succeeded", ext: {
+      loop: { root_step_id: next.stepId, round: 1, previous_step_id: null },
+    } });
+    expect(JSON.parse((await repo.findStep(next.stepId))!.ext_json!).hardening_progress)
+      .toEqual(beforeLoop.hardening_progress);
   });
 });
 

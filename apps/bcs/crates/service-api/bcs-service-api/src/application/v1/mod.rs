@@ -59,3 +59,5 @@ pub use principal::{AuthenticatedUser, BotPrincipal, HumanPrincipal, Principal};
 pub use register::*;
 pub use session::*;
 pub use session_file::*;
+
+pub mod directed_edge;

@@ -70,6 +70,7 @@ pub(super) struct Prepared {
     pub purpose: CommitPurpose,
 }
 pub(super) struct Slot {
+    pub timing: super::timing::SlotTiming,
     pub acquired: AcquiredSession,
     pub commits_since_yield: u32,
     pub control: Option<ControlSnapshot>,
@@ -104,6 +105,7 @@ impl Slot {
     fn new(acquired: AcquiredSession) -> Self {
         let ack_pending = acquired.last_commit.is_some();
         Self {
+            timing: Default::default(),
             effects_pending: acquired.envelope.checkpoint.outbox.is_some(),
             acquired,
             commits_since_yield: 0,
@@ -341,7 +343,11 @@ impl WorkerProcessor {
         let effects_pending = slot.effects_pending;
         let ack_pending = slot.ack_pending;
         let settlement = slot.settlement.is_some();
-        let mut result = self.step(slot).await;
+        let mut result = if self.runtime.observer.get().is_some() {
+            bcs_observability::with_trace_id(slot.trace_id(), self.step(slot)).await
+        } else {
+            self.step(slot).await
+        };
         if let Err(error) = &result
             && super::diagnostics::requires_block(&error.code)
         {
@@ -383,6 +389,7 @@ impl WorkerProcessor {
             max_entries: NonZeroU32::MIN,
             max_bytes: NonZeroU32::new(128 * 1024).ok_or_else(|| err("processor_input_budget"))?,
         };
+        let started = tokio::time::Instant::now();
         let batch = match self
             .runtime
             .read_inputs(shard, limits, Duration::ZERO)
@@ -410,6 +417,7 @@ impl WorkerProcessor {
                     && slot.input.is_none()
                     && slot.commits_since_yield < self.config.max_commits_per_turn
                 {
+                    self.observe_read(slot, &batch, started);
                     slot.input = Some(batch);
                     slot.delivery_valid = true;
                 } else {

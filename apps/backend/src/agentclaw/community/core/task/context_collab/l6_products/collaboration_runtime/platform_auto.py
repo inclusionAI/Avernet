@@ -27,7 +27,7 @@ from agentclaw.community.core.task.context_collab.collaboration import (
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_values import positive_id, text
 from ..collaboration_dsl.options import CollaborationOptions
-from .mode_prediction import VERSIONS, fallback_prediction, parse_prediction
+from .mode_prediction import fallback_prediction, parse_prediction
 from .pending_modes import PendingModeRepository, PENDING_ENGINE
 
 _PREDICTION_TIMEOUT = 180
@@ -54,7 +54,8 @@ class PlatformAutoService(LifecycleBase):
         *,
         candidate_scope_binding: CandidateScopeBinding,
     ):
-        positive_id(profile_id)
+        if profile_id is not None:
+            positive_id(profile_id)
         text(content)
         if options is not None and (
             type(options) is not CollaborationOptions
@@ -198,14 +199,12 @@ class PlatformAutoService(LifecycleBase):
                         ):
                             return
                     runtime_event(
-                        "mode_decision.selected", template_id=selected["template_id"]
+                        "mode_decision.selected", collaboration_mode=selected["mode"]
                     )
                     options = CollaborationOptions(
                         {
-                            "kind": "template",
-                            "origin": "system",
-                            "template_id": selected["template_id"],
-                            "template_version": VERSIONS[selected["template_id"]],
+                            "kind": "standard_mode",
+                            "mode": selected["mode"],
                             "parameters": selected["parameters"],
                         },
                         "todo",

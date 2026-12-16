@@ -102,6 +102,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   }
 
   private sessionUrl(input: { botId: string; ownerId: string; sessionKey: string }): string {
+    if (!input.sessionKey) return "";
     // An oversized navigation URL must be omitted, never truncated into a different target.
     return ownerCardText(this.resolveSessionUrl?.(input) ?? "", "");
   }
@@ -130,7 +131,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
     if (!this.sender) throw new Error("Notification unavailable");
     const recovered = input.kind === "result" && input.effect === "recovered";
     const materials = input.handoff?.reason === "owner_material_needed";
-    const title = input.kind === "plan" ? "会话自愈方案待确认" : recovered ? "会话自愈已恢复，有后续建议" : materials ? "请补充任务材料" : "会话自愈需要人工处理";
+    const title = input.kind === "plan" ? (input.repairTicket ? "Repair V2 修复方案待确认" : "会话自愈方案待确认") : recovered ? "会话自愈已恢复，有后续建议" : materials ? "请补充任务材料" : "会话自愈需要人工处理";
     const url = new URL("/insight", this.publicBaseUrl);
     url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", input.taskId);
     if (input.kind === "result") {
@@ -304,7 +305,7 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
     const webhook = config.webhook;
     const source = task.timeline.find(event => event.event_id === input.eventId);
     if (!source) return skipped("source_event_missing");
-    if (input.kind === "result" && source.payload.failure_code === "INSUFFICIENT_EVIDENCE") return skipped("insufficient_evidence");
+    if (input.kind === "result" && (task.completionReason === "insufficient_evidence" || source.payload.failure_code === "INSUFFICIENT_EVIDENCE")) return skipped("insufficient_evidence");
     if (input.kind === "owner_card_sent" && (source.kind !== "notification" || source.payload.channel !== "owner_card"
       || source.payload.operation !== "create" || source.payload.state !== "sent" || source.payload.sent !== true)) return skipped("owner_card_not_delivered");
     const id = `notification-${input.kind}-${input.kind === "owner_card_sent" ? task.taskId : input.eventId}`;

@@ -9,7 +9,7 @@ export type RecoveryLevel = "debug" | "approval" | "automatic";
 export type RecoveryTaskStatus = "running" | "waiting_owner" | "waiting_effect" | "completed" | "failed" | "canceled";
 export type RecoveryPhase = "assess" | "observe" | "plan" | "apply" | "verify";
 export type RecoveryEffect = "recovered" | "not_recovered" | "unknown" | "not_intervened";
-export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailable", "owner_handoff", "mcp_permission_required", "no_recovery_needed", "owner_timeout"] as const;
+export const RECOVERY_COMPLETION_REASONS = ["user_continued", "target_unavailable", "owner_handoff", "mcp_permission_required", "no_recovery_needed", "owner_timeout", "insufficient_evidence"] as const;
 export type RecoveryCompletionReason = typeof RECOVERY_COMPLETION_REASONS[number];
 export type RecoveryInterventionStatus = "none" | "performed" | "unknown";
 /** Reasons for a verified no-intervention outcome; absent on legacy reports. */
@@ -51,6 +51,8 @@ export type RecoveryOwnerRequest = RecoveryOwnerRequestInput & {
   feedback?: { userId: string; text: string; atMs: number };
 };
 export type RecoveryAssessment = {
+  goals?: import("../repair-v2/outcomes.js").RepairGoals;
+  assessment_review_id?: string;
   decision: "message" | "environment" | "observe" | "wait_cron" | "no_recovery_needed";
   summary: string;
   evidence_ids: string[];
@@ -65,6 +67,7 @@ export type RecoveryEvidence = {
   excerpt: string;
 };
 export type RecoveryJudgment = {
+  goals?: import("../repair-v2/outcomes.js").RepairGoals;
   delivery: "confirmed" | "unconfirmed";
   response: "acted" | "replied" | "none" | "unknown";
   effect: RecoveryEffect;

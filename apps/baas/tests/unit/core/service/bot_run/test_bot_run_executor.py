@@ -302,7 +302,7 @@ async def test_executor_send_flow():
         _queue_rec(run_id="r1", bot_id="bot-1:ent", session_id="sess-1")
     )
 
-    repo.update_status.assert_called_once_with("r1", "RUNNING")
+    repo.mark_running.assert_called_once_with("r1")
     bot_svc.create_session.assert_not_awaited()
     bot_svc.send_message.assert_awaited_once()
     repo.update_result.assert_called_once()
@@ -490,7 +490,7 @@ async def test_executor_caller_meta_sandbox_builds_caller_binding():
     assert selected.sandbox_id == "sbx-caller-9"
     assert selected.engine_type == "aicoding"
     bot_svc.send_message.assert_awaited_once()
-    repo.update_status.assert_called_once_with("r-caller", "RUNNING")
+    repo.mark_running.assert_called_once_with("r-caller")
 
 
 async def test_executor_timeout_marks_timeout():
@@ -1574,7 +1574,7 @@ async def test_executor_rebuilds_attachments_from_meta():
     assert attachments[1].attachment_id == "att_2"
 
     # Verify repo state updates still called
-    repo.update_status.assert_called_once_with("r1", "RUNNING")
+    repo.mark_running.assert_called_once_with("r1")
     repo.update_result.assert_called_once()
 
 
@@ -1620,7 +1620,7 @@ async def test_executor_handles_missing_attachments_in_meta():
     assert call_kwargs["attachments"] is None
 
     # Verify repo state updates still called normally
-    repo.update_status.assert_called_once_with("r1", "RUNNING")
+    repo.mark_running.assert_called_once_with("r1")
     repo.update_result.assert_called_once()
 
 

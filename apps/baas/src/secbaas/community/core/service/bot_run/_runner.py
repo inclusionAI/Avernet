@@ -32,6 +32,7 @@ from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
     BotBindingNotFoundError,
     BotChatContext,
+    MessageAttachment,
     MessageInfo,
     SessionInfo,
     SessionRuntimeStatus,
@@ -153,7 +154,7 @@ class BotRunner:
         context: BotChatContext,
         metadata: dict[str, Any],
         message_id: str,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str | None]:
         """异步注入消息（不触发推理）
 
@@ -298,7 +299,7 @@ class BotRunner:
         metadata: dict[str, Any],
         message_id: str | None = None,
         callback: Any = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str | None]:
         """异步投递消息
 
@@ -480,7 +481,7 @@ class BotRunner:
         context: BotChatContext,
         metadata: dict[str, Any],
         message_id: str | None = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str, AsyncIterator[StreamChunk]]:
         """流式投递消息
 
@@ -1062,7 +1063,7 @@ class BotRunner:
         context: BotChatContext,
         route: _BotRoute,
         timeout: float,
-        attachments: list[Any] | None,
+        attachments: list[MessageAttachment] | None,
         session_pending: bool,
     ) -> AsyncIterator[StreamChunk]:
         """caller 模式流式发送：容器拉起（分钟级）在 iterator 首段执行。
@@ -1148,7 +1149,7 @@ class BotRunner:
         engine_type: str,
         callback: Any = None,
         timeout: float | None = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
         session_pending: bool = False,
     ) -> None:
         """caller 模式 dispatch 后台化：拉容器（分钟级）+ 运行时凭据安装 → 入队。
@@ -1195,7 +1196,7 @@ class BotRunner:
         engine_type: str,
         callback: Any = None,
         timeout: float | None = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
         session_pending: bool = False,
     ) -> None:
         """后台执行 caller dispatch：拉容器 → 组真实 caller binding → 入队。"""

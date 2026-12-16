@@ -85,10 +85,13 @@ impl DispatchControlPort for StoreDispatch {
         Ok(control_result(result, new))
     }
     async fn notify(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
-        self.append_notification(pool, did, false).await
+        self.append_notification(pool, did, "compensation").await
     }
     async fn notify_after_create(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
-        self.append_notification(pool, did, true).await
+        self.append_notification(pool, did, "create").await
+    }
+    async fn notify_after_replay(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
+        self.append_notification(pool, did, "retry").await
     }
     async fn get(&self, did: &Did) -> Result<Option<DispatchRecord>, StoreError> {
         Ok(self.document(did).await?.map(|mut d| {
@@ -150,21 +153,23 @@ impl DispatchControlPort for StoreDispatch {
     }
 }
 impl StoreDispatch {
-    async fn append_notification(&self, pool: &PoolId, did: &Did, after_create: bool) -> Result<(), StoreError> {
-        let confirmed_pool = self.last_create.try_lock().ok().and_then(|slot| {
-            slot.as_ref().filter(|last| &last.did == did).map(|last| last.pool.clone())
+    async fn append_notification(&self, pool: &PoolId, did: &Did, origin: &str) -> Result<(), StoreError> {
+        let confirmed = self.last_create.try_lock().ok().and_then(|slot| {
+            slot.as_ref().filter(|last| &last.did == did).map(|last| (last.pool.clone(), last.hop.clone()))
         });
-        let actual_pool = match confirmed_pool {
-            Some(pool) => pool,
-            None => self.document(did).await?.ok_or_else(|| unavailable("dispatch_missing"))?.value.view.spec.pool,
+        let (actual_pool, hop) = match confirmed {
+            Some(route) => route,
+            None => {
+                let spec = self.document(did).await?.ok_or_else(|| unavailable("dispatch_missing"))?.value.view.spec;
+                (spec.pool, spec.hop)
+            }
         };
         if actual_pool != *pool {
             return Err(invalid("dispatch_pool"));
         }
         let partition = self.config.command_streams.partition_of(did);
         let key = self.layout.command(pool, partition)?;
-        let fields =
-            BTreeMap::from([(crate::command::DID_FIELD.into(), did.0.as_bytes().to_vec())]);
+        let fields = crate::command::encode_notification(did, &hop, origin)?;
         let stream_id = self.io(
             async {
                 self.stores
@@ -177,7 +182,7 @@ impl StoreDispatch {
             &key,
         )
         .await?;
-        if after_create {
+        if origin != "compensation" {
             tracing::info!(did = %did.0, pool = %pool.0, partition,
                 entry = %format_args!("p{partition}:{}-{}", stream_id.major, stream_id.minor),
                 scope = %self.layout.namespace_identity(), "Worker dispatch command appended");

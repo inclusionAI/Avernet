@@ -57,8 +57,10 @@ All notable BCS changes are documented here. Items follow
   returns the Cell's `Arc<dyn DistGatewayService>` instead of a `Router`; zones
   and remote origins move to `CellDispatcherConfig`, the peer credential to
   `CellForwarder::new`. `validate_forward_origins` moves to `bcs-cell-runtime`
-  and is re-exported. The direct-agent card is served by the receiving Gateway
-  and is no longer Cell-routed or forwarded.
+  and is re-exported. The Cell router no longer exposes
+  `GET /a2a/agents/{target}/.well-known/agent-card.json`. Clients with a known
+  target can still use `POST /a2a/agents/{target}`. The non-Cell router's
+  direct and group card routes are unchanged.
 
 - Rename `collaboration.experimental_fixed_loop_execution` to
   `collaboration.loop_execution_enabled`. Update existing configuration files;

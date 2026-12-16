@@ -234,9 +234,41 @@ also fit.
 `apply/` holds the engine: an orchestrator, an ordering table, a materialiser
 registry, and five registered materialisers: `script`, `identity`, `resources`,
 `capabilities` and `cli_tools`. `capabilities` plans Direct Skills, SkillSets/Default,
-MCP, and market CLIs together. A Manifest capability target treats omitted
-`clis` lists as empty. The legacy Genome producer leaves SkillSets/Default and
+MCP, and market CLIs together. Each capability child (`skills`, `skill_sets`,
+`mcp`, `clis`) participates only when its key is declared. This also applies to
+the legacy flat `skills`, `skill_sets` and `mcp` inputs; Direct market `clis`
+use the wrapped form. The legacy Genome producer leaves SkillSets/Default and
 market CLIs nonparticipating.
+
+**Omission preserves; an explicit empty list clears.** Missing categories compile
+to `None`: apply neither reports nor modifies them. A version-only document and
+`manifest: {}` therefore leave every area untouched. To replace an area with an
+empty target, declare its key with `[]`; this applies independently to
+`identity`, `resources`, `cli_tools`, and each capability child. Declaring only
+`capabilities.skills: []` preserves MCP, SkillSets/Default and market CLIs.
+`capabilities: {}` has no participating children and is also a no-op.
+
+Teclaw artifact ownership and file collection follow the same participation:
+omitted file categories remain engine-owned, including on provision; an apply
+with no participating categories emits no closing artifact. Explicit empty file
+targets remain platform-owned. The closing delivery uses compiled participation,
+so a later stored-document edit cannot broaden its scope.
+
+- `identity: []` clears configurable files by empty writes, preserving
+  `MEMORY.md` and `IDENTITY.md` under the existing protection rules.
+- `resources: []` clears the unprotected workspace. Bot-source resources compile
+  into `bot_file_sync` only when a bot source is declared; an empty resource list
+  uses ordinary resource cleanup and does not initiate a bot copy.
+- `script` is a top-level section: omission preserves the startup row;
+  `script: []` clears it. The existing `script: null` spelling also clears it.
+- `engine_config` and `bot_config` keep their mapping grammar: omission is
+  `None`, not an empty declaration. For `bot_config`, a declared kind list
+  such as `render_screen: []` clears that kind; omitted kinds remain untouched.
+  `engine_config` remains unsupported by current delivery capabilities.
+
+These rules also apply during creation and to its phase-restricted compiles.
+Callers that previously relied on omission to clear an area must now declare
+that area's empty list explicitly.
 
 Schema v1 accepts `manifest.capabilities.clis` for Direct market CLIs and
 `clis` on each ordinary `skill_sets` entry. Each member is a mapping with a

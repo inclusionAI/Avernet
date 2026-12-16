@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from injector import inject
 
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
+)
+from agentclaw.community.core.spaces.errors import (
+    SpaceAccessDeniedError,
+    SpaceNotFoundError,
 )
 from agentclaw.community.core.spaces.models import SpaceRole
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
@@ -41,7 +46,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoCancelForbiddenError,
     TodoStateConflictError,
 )
-from agentclaw.community.core.task.todos.models import TodoRecord
+from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
     TodoStageStatus,
@@ -56,6 +61,9 @@ from agentclaw.community.core.task.todos.services.todo_product_progress_service 
 from agentclaw.community.core.task.todos.stage_outcome_protocol import (
     TodoStageServiceProtocol,
 )
+from agentclaw.community.core.task.todos.product_cancellation_protocol import (
+    TodoProductCancellationServiceProtocol,
+)
 
 
 class TodoStageService(TodoStageServiceProtocol):
@@ -68,11 +76,13 @@ class TodoStageService(TodoStageServiceProtocol):
         space_access: SpaceAccessServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
         rollout_progress: RolloutProgressServiceProtocol,
+        cancellations: TodoProductCancellationServiceProtocol,
     ) -> None:
         self._repository = repository
         self._space_access = space_access
         self._product_profiles = product_profiles
         self._rollout_progress = rollout_progress
+        self._cancellations = cancellations
 
     async def complete_human_stage(
         self,
@@ -226,6 +236,29 @@ class TodoStageService(TodoStageServiceProtocol):
         self._require_operator(todo, actor_id=actor_id, env=env)
         return self._repository.resume_todo(todo_id=todo_id)
 
+    def require_cancel_permission(
+        self, *, todo_id: str, actor_id: str, env: str | None = None
+    ) -> TodoRecord:
+        todo = self._repository.get_todo(todo_id=todo_id)
+        self._require_cancel_operator(todo, actor_id=actor_id, env=env)
+        return todo
+
+    def can_cancel(
+        self, *, todo_id: str, actor_id: str, env: str | None = None
+    ) -> bool:
+        todo = self._repository.get_todo(todo_id=todo_id)
+        if todo.status in {TodoStatus.COMPLETED, TodoStatus.CANCELLED}:
+            return False
+        try:
+            self._require_cancel_operator(todo, actor_id=actor_id, env=env)
+        except (
+            TodoCancelForbiddenError,
+            SpaceAccessDeniedError,
+            SpaceNotFoundError,
+        ):
+            return False
+        return True
+
     def cancel(
         self,
         *,
@@ -234,8 +267,7 @@ class TodoStageService(TodoStageServiceProtocol):
         reason: str | None = None,
         env: str | None = None,
     ) -> TodoRecord:
-        todo = self._repository.get_todo(todo_id=todo_id)
-        self._require_cancel_operator(todo, actor_id=actor_id, env=env)
+        self.require_cancel_permission(todo_id=todo_id, actor_id=actor_id, env=env)
         return self._repository.cancel_todo(todo_id=todo_id, reason=reason)
 
     def _require_cancel_operator(
@@ -255,6 +287,34 @@ class TodoStageService(TodoStageServiceProtocol):
             raise TodoCancelForbiddenError(
                 "Todo cancellation requires its owner or a Space admin"
             )
+
+    async def cancel_runtime(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        actor_name: str,
+        reason: str | None = None,
+        env: str | None = None,
+    ) -> TodoRecord:
+        todo = await asyncio.to_thread(
+            self.require_cancel_permission,
+            todo_id=todo_id,
+            actor_id=actor_id,
+            env=env,
+        )
+        if todo.product_collet_id is not None:
+            await self._cancellations.submit_stop_request(
+                todo_id=todo.todo_id,
+                actor_id=actor_id,
+                actor_name=actor_name,
+                product_collet_id=int(todo.product_collet_id),
+            )
+        return await asyncio.to_thread(
+            self._repository.cancel_todo,
+            todo_id=todo_id,
+            reason=reason,
+        )
 
     def _find_stage(self, *, todo_id: str, stage_instance_id: str):
         for stage in self._repository.list_stages(todo_id=todo_id):

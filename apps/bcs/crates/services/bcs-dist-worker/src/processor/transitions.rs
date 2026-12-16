@@ -127,7 +127,7 @@ pub(super) fn apply_decision(
             );
         }
     }
-    let mut outputs = assign_events(&metadata.tid, candidate.commit_seq, events)?;
+    let mut outputs = assign_events(&metadata.tid, candidate.commit_seq, events, &decision.hop)?;
     for event in &outputs {
         if matches!(
             event.body,
@@ -144,6 +144,7 @@ pub(super) fn apply_decision(
             // Count for publication cadence, without imposing an output quota
             // before the event is externalized into its bounded transport frame.
             let bytes = encoded_size(event, usize::MAX)
+                .and_then(|size| size.checked_sub(encoded_size(&event.hop, usize::MAX)? + b"\"hop\":,".len()))
                 .ok_or_else(|| invalid("snapshot_delta_encoding"))? as u64;
             task.publication.pending_bytes = task.publication.pending_bytes.saturating_add(bytes);
         }
@@ -267,6 +268,7 @@ pub(super) fn flush_snapshot(
         .filter(|s| s.tid == task.tid)
         .ok_or_else(|| invalid("runner_state_missing"))?;
     let decision = ValidatedDecision {
+        hop: HopMetadata::new(now.0, task.trace_id.clone()),
         next_state: state.state.clone(),
         display,
         usage: task.output_usage,
@@ -361,6 +363,7 @@ pub(super) fn archive_confirmed(
         EffectKind::AppendEvents {
             previous: before.last_event_id,
             events: vec![OutputEvent {
+                hop: HopMetadata::new(now.0, task.trace_id.clone()),
                 id: terminal_id,
                 tid: task.tid.clone(),
                 body: OutputBody::Terminal {
@@ -415,12 +418,14 @@ fn assign_events(
     tid: &Tid,
     commit: CommitSeq,
     bodies: Vec<OutputBody>,
+    hop: &HopMetadata,
 ) -> Result<Vec<OutputEvent>, StoreError> {
     bodies
         .into_iter()
         .enumerate()
         .map(|(index, body)| {
             Ok(OutputEvent {
+                hop: hop.clone(),
                 tid: tid.clone(),
                 id: EventId {
                     commit,

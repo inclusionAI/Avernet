@@ -220,6 +220,7 @@ impl WorkerProcessor {
             max_entries: NonZeroU32::MIN,
             max_bytes: NonZeroU32::new(128 * 1024).ok_or_else(|| err("processor_input_budget"))?,
         };
+        let started = Instant::now();
         let mut batch = self
             .runtime
             .read_sid(&slot.acquired.ownership, limits)
@@ -236,6 +237,7 @@ impl WorkerProcessor {
             if &input.sid != sid || !batch.sessions.is_empty() {
                 return Err(err("targeted_read_scope"));
             }
+            self.observe_read(slot, &input, started);
             slot.input = Some(input);
             slot.delivery_valid = true;
         }

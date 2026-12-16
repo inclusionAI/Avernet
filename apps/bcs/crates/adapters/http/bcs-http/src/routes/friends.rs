@@ -1,5 +1,5 @@
 use axum::{
-    Json,
+    Json, Extension,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, Uri},
     response::{IntoResponse, Response},
@@ -11,6 +11,9 @@ use bcs_service_api::{
     ListFriendRequestsCommand, ListFriendsCommand, RequestAuthHeaders, ServiceError,
 };
 use serde_json::Value;
+use bcs_edge_log_context::{EdgeLogContext, EdgeLogSubject, with_edge_log_context};
+use bcs_api_http::v1::common::RequestId;
+use bcs_network_tracing::HttpServerTraceId;
 
 use crate::state::HttpAppState;
 use crate::headers::extract_bearer_token;
@@ -47,6 +50,7 @@ pub async fn create_friend_request(
     State(state): State<HttpAppState>,
     headers: HeaderMap,
     uri: Uri,
+    trace: Option<Extension<HttpServerTraceId>>,
     Json(req): Json<CreateFriendRequestBody>,
 ) -> Response {
     let caller_actor_id =
@@ -82,14 +86,15 @@ pub async fn create_friend_request(
             }
         };
 
-    match state
+    let context = request_log_context(&headers, trace, caller_actor_id.subject);
+    match with_edge_log_context(context, state
         .services
         .friend_use_cases
         .create_friend_request(CreateFriendRequestCommand {
-            caller_actor_id,
+            caller_actor_id: caller_actor_id.actor_id,
             to_bot: req.to_bot,
             request_auth: Some(request_auth_headers(&headers)),
-        })
+        }))
         .await
     {
         Ok(request) => friend_request_created_response(request),
@@ -170,7 +175,7 @@ pub async fn list_friend_requests(
         .services
         .friend_use_cases
         .list_friend_requests(ListFriendRequestsCommand {
-            caller_actor_id,
+            caller_actor_id: caller_actor_id.actor_id,
             direction,
             status_filter,
         })
@@ -197,6 +202,7 @@ pub async fn accept_friend_request(
     Path(request_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
+    trace: Option<Extension<HttpServerTraceId>>,
 ) -> Response {
     let caller = match resolve_request_receiver_caller(
         &state,
@@ -211,7 +217,8 @@ pub async fn accept_friend_request(
         Err(response) => return response,
     };
 
-    match state
+    let context = request_log_context(&headers, trace, caller.subject);
+    match with_edge_log_context(context, state
         .services
         .friend_use_cases
         .accept_friend_request(FriendRequestDecisionCommand {
@@ -219,7 +226,7 @@ pub async fn accept_friend_request(
             request_id,
             request_to_bot: caller.request_to_bot,
             request_auth: Some(request_auth_headers(&headers)),
-        })
+        }))
         .await
     {
         Ok(()) => success_empty_response(),
@@ -232,6 +239,7 @@ pub async fn reject_friend_request(
     Path(request_id): Path<String>,
     headers: HeaderMap,
     uri: Uri,
+    trace: Option<Extension<HttpServerTraceId>>,
 ) -> Response {
     let caller = match resolve_request_receiver_caller(
         &state,
@@ -246,7 +254,8 @@ pub async fn reject_friend_request(
         Err(response) => return response,
     };
 
-    match state
+    let context = request_log_context(&headers, trace, caller.subject);
+    match with_edge_log_context(context, state
         .services
         .friend_use_cases
         .reject_friend_request(FriendRequestDecisionCommand {
@@ -254,7 +263,7 @@ pub async fn reject_friend_request(
             request_id,
             request_to_bot: caller.request_to_bot,
             request_auth: Some(request_auth_headers(&headers)),
-        })
+        }))
         .await
     {
         Ok(()) => success_empty_response(),
@@ -331,6 +340,17 @@ enum ActorOwnershipError {
 struct ResolvedRequestReceiverCaller {
     actor_id: String,
     request_to_bot: Option<String>,
+    subject: EdgeLogSubject,
+}
+
+struct ResolvedFriendCaller {
+    actor_id: String,
+    subject: EdgeLogSubject,
+}
+
+fn request_log_context(headers: &HeaderMap, trace: Option<Extension<HttpServerTraceId>>, subject: EdgeLogSubject) -> EdgeLogContext {
+    EdgeLogContext { request_id: Some(RequestId::from_headers(headers).0),
+        trace_id: trace.map(|Extension(id)| id.0).filter(|id| !id.is_empty()), subject: Some(subject) }
 }
 
 async fn resolve_caller(
@@ -338,14 +358,16 @@ async fn resolve_caller(
     headers: &HeaderMap,
     uri: &Uri,
     requested_actor_id: Option<&str>,
-) -> Result<String, ResolveCallerError> {
+) -> Result<ResolvedFriendCaller, ResolveCallerError> {
     if let Some(actor_id) = optional_caller_from_token(state, headers).await? {
-        return Ok(actor_id);
+        return Ok(ResolvedFriendCaller { subject: EdgeLogSubject::Bot(actor_id.clone()), actor_id });
     }
 
     if let Some(actor_id) = requested_actor_id.filter(|id| !id.is_empty()) {
         match check_actor_ownership(state, headers, uri, actor_id).await {
-            Ok(()) => return Ok(actor_id.to_string()),
+            Ok(user_id) => return Ok(ResolvedFriendCaller {
+                actor_id: actor_id.to_string(), subject: EdgeLogSubject::User(user_id),
+            }),
             Err(ActorOwnershipError::NoUserIdentity) => {
                 return Err(ResolveCallerError::NoUserIdentity);
             }
@@ -372,6 +394,7 @@ async fn resolve_request_receiver_caller(
 ) -> Result<ResolvedRequestReceiverCaller, Response> {
     if let Some(actor_id) = optional_caller_from_token(state, headers).await? {
         return Ok(ResolvedRequestReceiverCaller {
+            subject: EdgeLogSubject::Bot(actor_id.clone()),
             actor_id,
             request_to_bot: None,
         });
@@ -388,7 +411,8 @@ async fn resolve_request_receiver_caller(
     };
 
     match check_actor_ownership(state, headers, uri, &request_to_bot).await {
-        Ok(()) => Ok(ResolvedRequestReceiverCaller {
+        Ok(user_id) => Ok(ResolvedRequestReceiverCaller {
+            subject: EdgeLogSubject::User(user_id),
             actor_id: request_to_bot.clone(),
             request_to_bot: Some(request_to_bot),
         }),
@@ -424,7 +448,7 @@ async fn resolve_friends_list_caller(
     }
 
     match check_actor_ownership(state, headers, uri, target_actor_id).await {
-        Ok(()) => Ok(target_actor_id.to_string()),
+        Ok(_) => Ok(target_actor_id.to_string()),
         Err(ActorOwnershipError::NoUserIdentity) => Err(error_response(
             StatusCode::UNAUTHORIZED,
             "Unauthorized: no valid token or login session",
@@ -448,7 +472,9 @@ async fn check_actor_ownership(
     headers: &HeaderMap,
     uri: &Uri,
     actor_id: &str,
-) -> Result<(), ActorOwnershipError> {
+) -> Result<String, ActorOwnershipError> {
+    // The legacy identity adapter exposes authenticated user_id under the old
+    // staff_no field name. Retain that result; do not map or look it up for logs.
     let staff_no = state
         .user_identity
         .extract(headers, uri)
@@ -472,7 +498,7 @@ async fn check_actor_ownership(
             // Human self access is an identity check, not a Bot management edge.
             if bot.actor_kind == bcs_service_api::ActorKind::Human {
                 return if actor_id == format!("human_{staff_no}") {
-                    Ok(())
+                    Ok(staff_no)
                 } else {
                     Err(ActorOwnershipError::Denied)
                 };
@@ -491,7 +517,7 @@ async fn check_actor_ownership(
                 .can_manage(&staff_no, actor_id)
                 .await
             {
-                Ok(true) => Ok(()),
+                Ok(true) => Ok(staff_no),
                 Ok(false) => Err(ActorOwnershipError::Denied),
                 Err(error) => {
                     tracing::warn!(

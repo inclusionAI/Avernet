@@ -197,11 +197,13 @@ pub fn dist_connector_core_service_contract_tests(
         rules.input_request_id(did, InputSeq(2))
     );
     let payload = Payload::Inline(serde_json::json!({"state": "completed"}));
-    let mut first = ReportCursor { holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) };
-    let mut later = ReportCursor { holder_epoch: HolderEpoch(2), last_seq: InputSeq(0) };
+    let mut first = ReportCursor { enqueued_at_ms: 123, holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) };
+    let mut later = ReportCursor { enqueued_at_ms: 456, holder_epoch: HolderEpoch(2), last_seq: InputSeq(0) };
     let delta = rules.report(view, &mut first, AgentEventKind::Delta, None, payload.clone());
     match delta {
         Report::Stream(append) => {
+            assert_eq!(append.hop.enqueued_at_ms, 123);
+            assert_eq!(append.hop.trace_id, view.spec.hop.trace_id);
             assert_eq!(append.event.seq, InputSeq(1));
             assert_eq!(append.event.holder_epoch, HolderEpoch(1));
         }
@@ -211,6 +213,9 @@ pub fn dist_connector_core_service_contract_tests(
     let b = rules.report(view, &mut later, AgentEventKind::Final, None, payload.clone());
     match (a, b) {
         (Report::Key(a), Report::Key(b)) => {
+            assert_eq!(a.input.hop.enqueued_at_ms, 123);
+            assert_eq!(b.input.hop.enqueued_at_ms, 456);
+            assert_eq!(a.input.hop.trace_id, view.spec.hop.trace_id);
             assert_eq!(a.input.input_id, b.input.input_id);
             assert_eq!(a.input.business_digest, b.input.business_digest);
             assert_eq!(a.identity, b.identity);

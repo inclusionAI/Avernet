@@ -183,3 +183,12 @@ class ConversationKnowledgePage(BaseModel):
     selection_status: str | None = None
     publication_id: int | None = None
     captured_at: str | None = None
+
+
+class AutoAuthorizationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+    expected_revision: int = Field(ge=0, le=2**63 - 1)
+    operation_id: str = Field(
+        min_length=1, max_length=128, pattern=r"^[^\s\x00-\x1f\x7f/\\]+$"
+    )

@@ -64,6 +64,10 @@ async fn exercise(db: Arc<MysqlDbPlugin>, snapshot: StateMachineRunSnapshot) -> 
     for sql in include_str!("../../../../../migrations/mysql/028_fixed_loop_runtime.sql").split(';').map(str::trim).filter(|sql| !sql.is_empty()) {
         db.execute(DbStatement::new(sql)).await?;
     }
+    // The checkpoint contracts now read and CAS progress_version.
+    for sql in include_str!("../../../../../migrations/mysql/052_collaboration_checkpoint_progress_version.sql").split(';').map(str::trim).filter(|sql| !sql.is_empty()) {
+        db.execute(DbStatement::new(sql)).await?;
+    }
     let legacy = db.query(DbStatement::new("SELECT snapshot_json, execution_plan_json, execution_plan_content_hash, execution_plan_compiler_version FROM bcs_state_machine_definition_snapshots WHERE run_id = 'legacy'")).await?.remove(0);
     for field in ["execution_plan_json", "execution_plan_content_hash", "execution_plan_compiler_version"] {
         assert_eq!(bcs_db_api::db_get_column_opt::<String>(&legacy, field)?, None);

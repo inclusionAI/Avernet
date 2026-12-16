@@ -215,7 +215,7 @@ impl SessionStorePort for CoordinationStore {
     async fn load_for_recovery(&self, sid: &Sid) -> Result<Option<RecoveryRead>, StoreError> {
         Ok(self.checkpoint(sid).await?.map(|row| RecoveryRead { envelope: row.value.envelope, control_mode: Some(row.value.control.mode) }))
     }
-    async fn commit(&self, request: CommitRequest) -> Result<CommitOutcome, StoreError> {
+    async fn commit(&self, mut request: CommitRequest) -> Result<CommitOutcome, StoreError> {
         owner_valid(&request.owner)?;
         if request.expected_commit_seq.0.checked_add(1) != Some(request.candidate.commit_seq.0)
             || request.candidate.format_version != Checkpoint::FORMAT_VERSION
@@ -264,6 +264,15 @@ impl SessionStorePort for CoordinationStore {
             if let Some(previous) = receipt(sid, &current.value)
                 && previous.commit_id == request.commit_id
             {
+                let stored = &current.value.checkpoint;
+                for (task, original) in request.candidate.tasks.iter_mut().zip(&stored.tasks) {
+                    task.trace_id.clone_from(&original.trace_id);
+                }
+                if let (Some(batch), Some(saved)) = (&mut request.candidate.outbox, &stored.outbox) {
+                    for (effect, original) in batch.effects.iter_mut().zip(&saved.effects) {
+                        crate::evidence::restore_hops(&mut effect.kind, &original.kind);
+                    }
+                }
                 return Ok(
                     if previous.content_digest == request.content_digest
                         && current.value.checkpoint == request.candidate

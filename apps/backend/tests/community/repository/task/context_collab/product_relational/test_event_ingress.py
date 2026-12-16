@@ -216,6 +216,145 @@ def _require_clarification(ingress, *, request_id="clarification-required-1"):
     return body, ingress.client.post(ingress.path, json=body, headers=ingress.headers())
 
 
+@pytest.mark.parametrize(
+    "event",
+    [
+        {
+            "type": "RUN_FINISHED",
+            "artifacts": [
+                {
+                    "type": "text",
+                    "name": "design",
+                    "content": {"text": "finished before clarification completed"},
+                }
+            ],
+            "acceptances": [],
+            "error_msg": "",
+        },
+        {
+            "type": "RUN_FAILED",
+            "artifacts": [],
+            "acceptances": [],
+            "error_msg": "worker failed after requesting clarification",
+        },
+        {
+            "type": "ACCEPTANCE_SUCCEED",
+            "artifacts": [
+                {"type": "text", "name": "design", "content": {"text": "design"}}
+            ],
+            "acceptances": [
+                {
+                    "condition": "design accepted",
+                    "passed": True,
+                    "reason": "verified",
+                }
+            ],
+            "error_msg": "",
+        },
+        {
+            "type": "ACCEPTANCE_FAILED",
+            "artifacts": [
+                {"type": "text", "name": "design", "content": {"text": "draft"}}
+            ],
+            "acceptances": [
+                {
+                    "condition": "design accepted",
+                    "passed": False,
+                    "reason": "needs clarification",
+                }
+            ],
+            "error_msg": "",
+        },
+    ],
+)
+def test_open_clarification_rejects_ordinary_lifecycle_events(ingress, event):
+    h = ingress
+    required_body, required = _require_clarification(h)
+    assert required.status_code == 200, required.text
+    stage_id = required_body["event"]["stage_rollout_id"]
+    with h.business.db.orm_session() as session:
+        root = session.get(ColletRow, h.snapshot.collet.id)
+        revision = root.context_version
+        progress_count = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .count()
+        )
+
+    with pytest.raises(
+        Conflict, match="stage is waiting for requirement clarification"
+    ):
+        asyncio.run(
+            h.engine.report_internal(
+                parse_rollout_event({**event, "stage_rollout_id": stage_id}),
+                f"blocked-{event['type'].lower()}",
+            )
+        )
+
+    with h.business.db.orm_session() as session:
+        stage = session.get(StageRolloutRow, stage_id)
+        root = session.get(ColletRow, h.snapshot.collet.id)
+        assert stage.status == "REVIEWING"
+        assert root.status == "REVIEWING"
+        assert root.context_version == revision
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.progress")
+            .count()
+            == progress_count
+        )
+    with actor_context_scope(h.business.owner):
+        clarification = h.engine.repository.get_open_clarification(stage_id)
+    assert clarification is not None
+    assert clarification.event_ref == required.json()["data"]["event_ref"]
+
+
+def test_open_clarification_keeps_interaction_available(ingress):
+    h = ingress
+    required_body, required = _require_clarification(h)
+    assert required.status_code == 200, required.text
+    stage_id = required_body["event"]["stage_rollout_id"]
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": {
+            "content": json.dumps(
+                {
+                    "schema_version": "todo-replan@1",
+                    "action": "DO_NOTHING",
+                    "reason": "补充说明已记录，不修改当前确认流程。",
+                    "adjustment": "",
+                    "stages": [
+                        {
+                            "stage": name,
+                            "action": "DO_NOTHING",
+                            "adjustment": "",
+                        }
+                        for name in ("z_design", "a_build")
+                    ],
+                }
+            )
+        },
+    }
+
+    response = h.client.post(
+        f"/api/v1/collaboration/task/context_collab/rollouts/{h.snapshot.current_rollout_id}/interactive",
+        json={
+            "interactive_uuid": "clarification-comment",
+            "interactive_context": "补充说明：需要兼容历史数据。",
+        },
+        headers=h.headers(),
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["type"] == "DO_NOTHING"
+    with h.business.db.orm_session() as session:
+        assert session.get(StageRolloutRow, stage_id).status == "REVIEWING"
+    with actor_context_scope(h.business.owner):
+        clarification = h.engine.repository.get_open_clarification(stage_id)
+    assert clarification is not None
+    assert clarification.event_ref == required.json()["data"]["event_ref"]
+
+
 def test_clarification_required_is_atomic_replayable_and_skips_progress(ingress):
     h = ingress
     send_count = h.bot.send_message.await_count
@@ -274,6 +413,21 @@ def test_clarification_result_persists_then_returns_to_original_session(ingress)
     required_body, required = _require_clarification(h)
     assert required.status_code == 200, required.text
     clarification_ref = required.json()["data"]["event_ref"]
+    blocked_finish = h.client.post(
+        h.path,
+        json={
+            "request_id": "clarification-finish-must-wait",
+            "event": {
+                "type": "RUN_FINISHED",
+                "stage_rollout_id": required_body["event"]["stage_rollout_id"],
+                "artifacts": [],
+                "acceptances": [],
+                "error_msg": "",
+            },
+        },
+        headers=h.headers(),
+    )
+    assert blocked_finish.status_code == 409, blocked_finish.text
     with h.business.db.orm_session() as session:
         original_session = session.get(
             StageRolloutRow, required_body["event"]["stage_rollout_id"]
@@ -856,9 +1010,11 @@ def test_runtime_operations_do_not_require_recorded_owner(business, action):
     business.repo.authorization.check(action, context, business.owner.actor)
 
 
-def test_human_feedback_after_failed_event_dispatches_a_successor(ingress):
+def test_product_interactive_without_login_after_failed_event_dispatches_successor(
+    ingress,
+):
+    from fastapi import HTTPException
     from agentclaw.community.adapters.http.auth.dependencies import get_current_user
-    from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
     from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
         ColletRolloutRow,
     )
@@ -868,13 +1024,14 @@ def test_human_feedback_after_failed_event_dispatches_a_successor(ingress):
     assert failure.status_code == 200, failure.text
     assert h.bot.send_message.await_count - len(h.bot.planning_requests) == 1
     h.bot.get_run.assert_not_awaited()
-    h.client.app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        "provider-id", "creator", "test"
-    )
+    def unauthenticated():
+        raise HTTPException(status_code=401, detail="not authenticated")
+
+    h.client.app.dependency_overrides[get_current_user] = unauthenticated
     response = h.client.post(
         f"/api/v1/collaboration/task/products/rollouts/{h.snapshot.current_rollout_id}/interactive",
         json={
-            "interactive_uuid": "human-retry",
+            "interactive_uuid": "trusted-ingress-retry",
             "interactive_context": "Please retry the failed stage",
         },
     )

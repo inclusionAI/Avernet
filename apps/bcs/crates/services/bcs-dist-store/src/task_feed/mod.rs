@@ -17,7 +17,7 @@ use crate::{
     codec::{decode_json, encode_json},
     coordination::CoordinationStore,
     evidence::{EffectVerifier, completion_identity},
-    identity::{digest_fields, digest_json, hex_of},
+    identity::{digest_fields, digest_json, effect_digest, hex_of},
     layout::KeyLayout,
 };
 use async_trait::async_trait;
@@ -167,6 +167,13 @@ struct Completion {
     identity: String,
     digest: Digest,
     operation: CompletedOperation,
+}
+#[derive(Serialize, Deserialize)]
+struct StoredCompletion {
+    #[serde(flatten)]
+    proof: Completion,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    terminal_batch_hops: Vec<HopMetadata>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TaskRetention {

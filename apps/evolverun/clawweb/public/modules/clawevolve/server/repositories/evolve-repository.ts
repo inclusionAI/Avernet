@@ -2361,6 +2361,34 @@ export class EvolveRepository {
     });
   }
 
+  // Advisory only. Never advance the workflow, change a timeout or replace a report.
+  async recordHardeningProgress(taskId: string, stepId: string, attempt: number, diagnosis?: string): Promise<boolean> {
+    return skillAuditTransaction(this.db, async (tx) => {
+      const lock = tx.dbType === "sqlite" ? "" : " FOR UPDATE";
+      const task = (await tx.query<{ status: string }>(
+        `SELECT status FROM ce_tasks WHERE task_id = ? AND task_type = 'hardening'${lock}`, [taskId],
+      ))[0];
+      if (!task || !["pending", "accepted", "dispatched", "running"].includes(task.status)) return false;
+      const step = (await tx.query<{ ext_json: string | null }>(
+        `SELECT ext_json FROM ce_steps WHERE step_id = ? AND task_id = ? AND step_type = 'hardening'
+         AND status IN ('created', 'dispatching', 'dispatched', 'running')${lock}`, [stepId, taskId],
+      ))[0];
+      if (!step) return false;
+      const latest = (await tx.query<{ attempt_no: number }>(
+        `SELECT attempt_no FROM ce_stage_interactions WHERE task_id = ? AND step_id = ?
+         AND status = 'answered' ORDER BY attempt_no DESC LIMIT 1`, [taskId, stepId],
+      ))[0];
+      if ((latest?.attempt_no ?? 0) !== attempt) return false;
+      const ext = JSON.parse(step.ext_json ?? "{}");
+      if (!ext || typeof ext !== "object" || Array.isArray(ext)) return false;
+      const previous = ext.hardening_progress;
+      if (previous?.attempt === attempt && (previous.diagnosis || !diagnosis)) return false;
+      ext.hardening_progress = { attempt, diagnosis };
+      await tx.exec("UPDATE ce_steps SET ext_json = ? WHERE step_id = ?", [JSON.stringify(ext), stepId]);
+      return true;
+    });
+  }
+
   async updateStepStatus(stepId: string, input: {
     status: string; summary?: string; output?: Record<string, unknown>;
     errorCode?: string; errorMessage?: string; retryable?: boolean;
@@ -2391,8 +2419,12 @@ export class EvolveRepository {
         const current = (await tx.query<{ ext_json: string | null }>(
           `SELECT ext_json FROM ce_steps WHERE step_id = ?${tx.dbType === "sqlite" ? "" : " FOR UPDATE"}`, [stepId],
         ))[0];
-        const receipts = JSON.parse(current?.ext_json ?? "{}")?.report_delivery;
+        const saved = JSON.parse(current?.ext_json ?? "{}");
+        const receipts = saved?.report_delivery;
         if (receipts) ext = { ...(ext as Record<string, unknown>), report_delivery: receipts };
+        if (step.step_type === "hardening" && saved?.hardening_progress) {
+          ext = { ...(ext as Record<string, unknown>), hardening_progress: saved.hardening_progress };
+        }
       }
       await tx.exec(
         `UPDATE ce_steps SET status = ?, summary = COALESCE(?, summary),

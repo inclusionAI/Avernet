@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bcs-edge-log-context = { workspace = true }
 bcs-api-http.workspace = true
 bcs-tracing-api.workspace = true
 bcs-network-tracing.workspace = true
@@ -56,6 +57,7 @@ reqwest         = { workspace = true }
 bcs-test-support = { workspace = true }
 
 [dev-dependencies]
+bcs-cache-local = { workspace = true }
 bcs-network-tracing = { workspace = true, features = ["blocking", "reqwest13"] }
 bcs-provider-http = { workspace = true }
 bcs-collaboration-draft = { workspace = true }

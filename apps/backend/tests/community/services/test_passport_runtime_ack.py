@@ -17,6 +17,7 @@ class TestPassportRuntimeAcknowledgement(PassportFixtures):
         service = MagicMock()
         service.get_device.return_value = SimpleNamespace(
             id=20,
+            status="ACTIVE",
             device_id="draft-device",
             device_provider=provider,
             device_props={"sandbox_id": "ARCA-SANDBOX-test@0"},
@@ -81,6 +82,7 @@ class TestPassportRuntimeAcknowledgement(PassportFixtures):
             "entity_id": "owner",
             "bot_type": bot_type,
             "binding_id": 20,
+            "status": "ACTIVE",
             "ext": {"passport": {"agent_code": "agent-code"}},
         }
         bot_service._bot_publish_repo.get_by_publish_bot_id.return_value = None

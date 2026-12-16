@@ -96,7 +96,14 @@ Bot/session/message IDs, message text, Provider keys or credentials enter monito
 The scheduler shutdown waits for sampling to stop; the process LoggingGuard
 subsequently flushes the shared logging workers when runtime shutdown completes.
 
-Outbound A2A HTTP+JSON and JSON-RPC calls emit fixed-column digest records to
+Hosts install an HTTP peer through `BcsServerExtensions.a2a_http` using the deployment’s outbound URL guard.
+Bootstrap constructs the delivery core with its repositories, injects the peer into the application driver,
+and connects that driver to event ingestion and structured input. Without
+a host, JSONRPC and HTTP+JSON delivery reports `A2A transport is not configured`.
+Card services and configured gRPC/custom routes have their own composition paths.
+See the [delivery application](../../application/bcs-app-a2a-delivery/CONTEXT.md) and [wire contracts](../../plugin-api/bcs-a2a-binding-api/CONTEXT.md).
+
+The HTTP adapter's fixed-column digest records go to
 tracing target `bcs_a2a_http_client_digest`, routed through the existing
 `logging.outputs` pipeline to `a2a-http-client-digest.log` with `LogOutputFormat::Raw`
 and excluded from console and wildcard file outputs. Older explicit output lists
@@ -253,12 +260,11 @@ from continuing to run. See `apps/bcs/specs/2026-10-27-retire-service-session-po
 
 ## A2A input composition
 
-The optional `a2a_grpc` configuration is validated before startup and injected
-into both Card selection and the shared delivery adapter. Bootstrap owns this
-concrete binding choice. Its explicit routes map selected Card interfaces to
-deployment-owned MOSN metadata; the adapter dials only the local sidecar. An
-absent configuration preserves HTTP-only selection. Core owns no tonic types,
-channels, registry calls or transport-specific routing headers.
+Outbound A2A HTTP/JSON-RPC and custom binding clients are provided by the
+host via `bcs-a2a-binding-api` plugins (`HttpDeliveryPeer` and custom binding
+factories); public BCS ships only the SSRF-guarded AgentCard fetcher
+(`bcs-a2a-card`) and owns no tonic types, channels, registry calls or
+transport-specific routing headers.
 
 The infrastructure composition root passes full Card declarations to the outbound
 adapter and wires its InteractionProviderPort into the existing Provider mux.
@@ -369,7 +375,7 @@ With the `dist-direct-a2a` feature, [DirectA2aStores](src/dist_direct_a2a.rs)
 assembles the Gateway router, Worker runtime, processor and dispatch supervisor,
 and Connector engine for an embedding host. Mount the router behind a layer
 that supplies the authenticated GatewayCaller. Direct targets use
-`/a2a/agents/{target}`. The feature-gated [DirectSessionDirectory](src/dist_direct_a2a/directory.rs) provides
+`/a2a/agents/{target}`. The Gateway application's [DirectSessionDirectory](../../application/bcs-app-dist-gateway/src/directory.rs) provides
 tenant/target validation and immutable Direct configuration. The host must inject
 `DistSessionAuthorizerPort`; Gateway invokes the directory's authorization method
 before admitting each send or reply, and the directory forwards the unchanged
@@ -384,7 +390,10 @@ Dispatch providers reuse checkpoints confirmed by that instance. A cold Worker
 recovers from shared storage. The Worker and its durable scan providers share
 one scan budget. The host drives
 the Worker, processor, supervisor and Connector lifecycles and supplies the
-peer client for the registered Worker instance. Connector resolves the current
+peer client for the registered Worker instance. `DirectA2aStores::connector`
+requires an explicit `Arc<dyn DistAgentClientPort>`. The [test host](tests/worker_runtime/direct.rs)
+injects the [distributed delivery adapter](../../application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector)
+with a reference HTTP peer. Connector resolves the current
 registered agent endpoint and credentials when it calls the agent. Agent IDs are
 unique across the deployment: every Connector, in any pool, must resolve the same
 AgentId to the same endpoint and credentials, so a pool never namespaces agents. The Worker's

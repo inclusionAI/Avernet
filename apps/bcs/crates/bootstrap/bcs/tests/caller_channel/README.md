@@ -58,30 +58,12 @@ persisted lifecycle state. The fixture is absent from the ordinary BCS binary.
 python3 scripts/e2e-test/task_cache_story.py --binary target/debug/bcs-caller-e2e
 ```
 
-The companion coverage runner also runs the existing A2A user story with a
-deployment-owned gRPC mesh route. The external
-[gRPC peer](../a2a_grpc/runner.rs) translates protobuf requests/events to the
-story's scripted JSON-RPC peer, preserving its send, streaming, recovery,
-polling and cancellation assertions. BCS uses its normal gRPC client; neither
-the fixture nor the story calls that client or domain services directly.
-The story requires all five RPC methods to reach the peer, which also validates
-the deployment routing metadata. Both peer and BCS stop before aggregation.
-The gRPC journey uses explicit Workbench cancellation for both active tasks,
-then completes polling and named runs. HTTP stories continue to exercise the
-invalid-replacement automatic cleanup case.
-
-```sh
-cargo build -p bcs --features test-utils --bin bcs-caller-e2e --bin bcs-a2a-grpc-peer
-python3 scripts/e2e-test/custom_binding_story.py --binary target/debug/bcs-caller-e2e \
-  --grpc-peer-binary target/debug/bcs-a2a-grpc-peer \
-  --diagnostics-dir target/cov-e2e/grpc-binding
-```
-
-This gRPC invocation is separate from the custom-binding invocation; both feed
-the existing E2E profile pool. It does not merge unit-test profiles or change
-coverage thresholds or exclusions. See the
+The companion coverage runner exercises custom bindings installed via
+`bcs-a2a-binding-api` plugins; the legacy `[a2a_grpc]` mesh client and
+`bcs-a2a-grpc-peer` binary have been retired in favor of host-installed binding
+plugins. See the
 [SSE story guidance](../../../../../scripts/e2e-test/README.md) for the shared
-Singlebox producer's additional fault journeys and retained gRPC diagnostics.
+Singlebox producer's additional fault journeys.
 
 The local caller story leaves the Provider request header policy unconfigured.
 The preproduction story launches the same fixture with

@@ -13,6 +13,7 @@ pub(super) enum DecisionFailure {
     UnsafeState(&'static str),
 }
 pub(super) struct DecisionContext<'a> {
+    pub enqueued_at_ms: i64,
     pub spec: &'a SessionSpec,
     pub task: &'a TaskProgress,
     pub display: &'a DisplaySnapshot,
@@ -22,6 +23,7 @@ pub(super) struct DecisionContext<'a> {
     pub dispatch_pool: &'a PoolId,
 }
 pub(super) struct ValidatedDecision {
+    pub hop: HopMetadata,
     pub next_state: RunnerState,
     pub display: DisplaySnapshot,
     pub usage: OutputUsage,
@@ -40,6 +42,7 @@ pub(super) fn validate_decision(
     projection: &dyn OutputProjectionCoreService,
 ) -> Result<ValidatedDecision, DecisionFailure> {
     let limits = &context.task.output_limits;
+    let hop = HopMetadata::new(context.enqueued_at_ms, context.task.trace_id.clone());
     projection
         .validate_limits(limits)
         .map_err(projection_error)?;
@@ -152,7 +155,7 @@ pub(super) fn validate_decision(
                     .ok_or(DecisionFailure::UnsafeState("task_deadline_missing"))?;
                 request.deadline = deadline.at;
                 effects.push(EffectKind::CreateDispatch {
-                    spec: request.route(context.dispatch_pool.clone()),
+                    spec: request.route(context.dispatch_pool.clone(), hop.clone()),
                 });
             }
             ActionIntent::CancelDispatch { did, intent } => {
@@ -223,10 +226,23 @@ pub(super) fn validate_decision(
     {
         return Err(DecisionFailure::Invalid("deadline_history_capacity"));
     }
-    let output = projection
-        .project_candidate(context.display, context.task.output_usage, &changes, limits)
-        .map_err(projection_error)?;
+    let output = if context.spec.mode_envelope.mode == CollaborationMode::DirectA2a
+        && matches!(finish, Some((TerminalStatus::Completed, _)))
+    {
+        super::terminal_output::project_terminal(
+            &mut events,
+            &changes,
+            context.display,
+            context.task.output_usage,
+            limits,
+            projection,
+        )
+    } else {
+        projection.project_candidate(context.display, context.task.output_usage, &changes, limits)
+    }
+    .map_err(projection_error)?;
     Ok(ValidatedDecision {
+        hop,
         next_state: decision.next_state,
         display: output.snapshot,
         usage: output.usage,

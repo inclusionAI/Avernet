@@ -96,20 +96,40 @@ def _make_run_record(**overrides):
     return BotRunRecord(**defaults)
 
 
-def _make_message_request(bot_id="bot-1:entity-1", message="hello", metadata=None):
+def _make_message_request(
+    bot_id="bot-1:entity-1", message="hello", metadata=None, attachments=None
+):
     from secbaas.community.adapters.web.routers.open_api.model import MessageRequest
 
-    return MessageRequest(bot_id=bot_id, message=message, metadata=metadata)
+    return MessageRequest(
+        bot_id=bot_id, message=message, metadata=metadata, attachments=attachments
+    )
 
 
 def _make_stream_message_request(
-    bot_id="bot-1:entity-1", message="hello", metadata=None
+    bot_id="bot-1:entity-1", message="hello", metadata=None, attachments=None
 ):
     from secbaas.community.adapters.web.routers.open_api.model import (
         StreamMessageRequest,
     )
 
-    return StreamMessageRequest(bot_id=bot_id, message=message, metadata=metadata)
+    return StreamMessageRequest(
+        bot_id=bot_id, message=message, metadata=metadata, attachments=attachments
+    )
+
+
+def _make_attachment():
+    from secbaas.community.adapters.web.routers.open_api.model import (
+        MessageAttachment,
+    )
+
+    return MessageAttachment(
+        attachment_id="att-001",
+        type="file",
+        file_name="report.pdf",
+        url="https://example.com/report.pdf",
+        mime_type="application/pdf",
+    )
 
 
 # ── _normalize_bot_id ────────────────────────────────────────
@@ -236,6 +256,31 @@ class TestDeliverMessage:
                 eval_session_log=_make_eval_session_log(),
             )
             mock_policy.assert_called_once_with(api_key, "bot-1:123")
+
+    @pytest.mark.asyncio
+    async def test_attachments_are_passed_to_runner(self):
+        api_key = _make_api_key_record(app_type="system")
+        ctx = _make_context()
+        req = _make_message_request(attachments=[_make_attachment()])
+
+        mock_runner = AsyncMock()
+        mock_runner.deliver_message = AsyncMock(return_value=("msg-att", "sess-att"))
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            result = await deliver_message(
+                request=req,
+                api_key_record=api_key,
+                context=ctx,
+                bot_runner=mock_runner,
+                eval_session_log=_make_eval_session_log(),
+            )
+
+        assert result.code == 0
+        call_kwargs = mock_runner.deliver_message.call_args.kwargs
+        assert call_kwargs["attachments"] == [_make_attachment().to_domain()]
 
     @pytest.mark.asyncio
     async def test_lifecycle_stage_from_metadata(self):
@@ -689,6 +734,34 @@ class TestDeliverMessageStream:
         call_kwargs = mock_runner.deliver_message_stream.call_args.kwargs
         assert call_kwargs["metadata"]["stream"] == "true"
         assert call_kwargs["metadata"]["timeout"] == "30"
+
+    @pytest.mark.asyncio
+    async def test_attachments_are_passed_to_runner(self):
+        api_key = _make_api_key_record(app_type="system")
+        ctx = _make_context()
+        req = _make_stream_message_request(attachments=[_make_attachment()])
+
+        chunks = [StreamChunk(type="final", content="done")]
+        mock_runner = AsyncMock()
+        mock_runner.deliver_message_stream = AsyncMock(
+            return_value=("msg-att", "sess-att", _async_iter(chunks))
+        )
+
+        with patch(
+            "secbaas.community.adapters.web.routers.open_api.message_router.validate_policy",
+            return_value="bot-1:entity-1",
+        ):
+            await deliver_message_stream(
+                request=req,
+                api_key_record=api_key,
+                context=ctx,
+                bot_runner=mock_runner,
+                converter_factory=_make_converter_factory(),
+                eval_session_log=_make_eval_session_log(),
+            )
+
+        call_kwargs = mock_runner.deliver_message_stream.call_args.kwargs
+        assert call_kwargs["attachments"] == [_make_attachment().to_domain()]
 
     @pytest.mark.asyncio
     async def test_chunk_error_yields_error_sse(self):

@@ -54,7 +54,7 @@ jobs:
         run: python3 tests/e2e/cli.py check-map
 
       - name: Run E2E harness & gate self-tests
-        run: uv run --project apps/backend python -m pytest tests/e2e/test_framework_self.py -v
+        run: uv run --project apps/backend python -m pytest tests/e2e/ -v
 
       - name: Run Backend service-api E2E suite
         run: uv run --project apps/backend python -m pytest apps/backend/tests/e2e/ -v
@@ -62,9 +62,9 @@ jobs:
       - name: Run BaaS service-api E2E suite
         run: uv run --project apps/baas python -m pytest apps/baas/tests/e2e/contracts/ -v
 
-      - name: Dump head public OpenAPI schemas
+      - name: Dump head E2E contract schemas
         run: |
-          DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_backend_openapi.json
+          DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/head_backend_openapi.json --contract-prefixes
           uv run --project apps/baas python apps/baas/scripts/dump_openapi.py /tmp/head_baas_openapi.json
 
       - name: Gate 1b - Run E2E static quality linter
@@ -88,7 +88,7 @@ jobs:
         if: github.event_name == 'pull_request'
         shell: bash
         run: |
-          mapfile -t backend_changed < <(git diff --name-only "${E2E_BASE_REF}" -- apps/backend/src/ || true)
+          mapfile -t backend_changed < <(git diff --name-only "${E2E_BASE_REF}" -- apps/backend/ tests/e2e/ docs/verify/ .github/workflows/e2e-gates.yml || true)
           mapfile -t baas_changed < <(git diff --name-only "${E2E_BASE_REF}" -- apps/baas/src/ || true)
           if [ "${#backend_changed[@]}" -gt 0 ]; then
             echo "backend_changed=true" >> "$GITHUB_OUTPUT"
@@ -101,7 +101,7 @@ jobs:
             echo "baas_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Gate 3 - Verify new /openapi/v1/* routes have E2E coverage or valid exemption
+      - name: Gate 3 - Verify new /openapi/v1/* and /api/* routes have E2E coverage or valid exemption
         if: github.event_name == 'pull_request' && (steps.api_src.outputs.backend_changed == 'true' || steps.api_src.outputs.baas_changed == 'true')
         shell: bash
         run: |
@@ -110,9 +110,10 @@ jobs:
           git worktree add --detach "${tmp_wt}" "${E2E_BASE_REF}"
           trap 'git worktree remove --force "${tmp_wt}" >/dev/null 2>&1 || true' EXIT
 
+          # Run the HEAD exporter against BASE sources: old base CLI needs no new flags.
           cp /tmp/head_backend_openapi.json /tmp/base_backend_openapi.json
           if [ "${{ steps.api_src.outputs.backend_changed }}" = "true" ]; then
-            PYTHONPATH="${tmp_wt}/apps/backend/src" DEPLOY_PROFILE=test uv run --no-sync --project apps/backend python "${tmp_wt}/apps/backend/scripts/dump_openapi.py" /tmp/base_backend_openapi.json
+            PYTHONPATH="${tmp_wt}/apps/backend/src" DEPLOY_PROFILE=test uv run --no-sync --project apps/backend python apps/backend/scripts/dump_openapi.py /tmp/base_backend_openapi.json --contract-prefixes
           fi
 
           cp /tmp/head_baas_openapi.json /tmp/base_baas_openapi.json

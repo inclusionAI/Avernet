@@ -2029,7 +2029,7 @@ async def search_bots(
         "service_status_list": ["success", "init"],  // 可选，服务状态过滤
         "bot_type": "personal",            // 可选，ac_bots.bot_type 过滤（"personal" 或 "service"）
         "active_engine": "openclaw",       // 可选，ac_bots.active_engine 过滤（"openclaw"/"claude_code"/"aicoding" 等）
-        "collaborator_user_id": "user123", // 可选，协作者用户 ID，用于过滤该用户参与的 bot
+        "collaborator_user_id": "user123", // 可选，仅允许当前登录用户 ID
         "bot_id": "xxx",                   // 可选，按 bot_id 精确过滤
         "provider": "arca",                // 可选，按 device_provider 过滤（"arca"/"daas"/"local"/"baas"）
         "template_type": "applicationCoding",  // 可选，按 ac_bots.template_type 过滤
@@ -2038,9 +2038,9 @@ async def search_bots(
     }
 
     权限脱敏:
-        - 当前用户的 bot: 返回完整字段（含 publish、ext、engine_types、device_id 等）
+        - 当前用户的 bot 或按当前用户 ID 查询的协作 bot: 返回完整字段
         - 其他用户的 bot: 仅返回基础字段（id, bot_id, bot_name, owner_id, owner_name,
-          status, public, entity_id, user_role），移除 publish/ext 等敏感数据
+          status, public, entity_id），移除 publish/ext 等敏感数据
 
     Returns:
         {
@@ -2075,9 +2075,8 @@ async def search_bots(
                         "owner_name": "李四",
                         "status": "ACTIVE",
                         "public": "1",
-                        "entity_id": "yyy",
-                        "user_role": "collaborator"
-                        // 非当前用户的 bot，无 publish/ext 等字段
+                        "entity_id": "yyy"
+                        // 非当前用户的 bot，无 user_role/publish/ext 等字段
                     }
                 ]
             }
@@ -2095,6 +2094,13 @@ async def search_bots(
         bot_type = data.get("bot_type")
         active_engine = data.get("active_engine")
         collaborator_user_id = data.get("collaborator_user_id")
+        # A search filter is not caller identity. Never join another user's role
+        # and then use that role to authorize disclosure to the current caller.
+        if collaborator_user_id and collaborator_user_id != ctx.user_id:
+            return ApiResponse(
+                success=False, message="只能查询当前用户的协作Bot",
+                error_code=403, data=None,
+            )
         bot_id = data.get("bot_id")
         provider = data.get("provider")
         template_type = data.get("template_type")
@@ -2130,7 +2136,12 @@ async def search_bots(
             # owner 或协作者可以查看完整字段，其他用户脱敏
             # user_role 来自协作者表，值为 "admin" 或 "member"
             is_owner = bot.get("owner_id") == current_user
-            is_collaborator = bot.get("user_role") is not None
+            is_collaborator = (
+                bool(current_user) and collaborator_user_id == current_user
+                and bot.get("user_role") in {"admin", "member"}
+            )
+            if not is_collaborator:
+                bot.pop("user_role", None)
             if not (is_owner or is_collaborator):
                 # 移除非基础字段（如 ext, publish, engine_types, device_id, bot_desc 等）
                 bot_keys = list(bot.keys())

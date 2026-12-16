@@ -425,7 +425,7 @@ and MCPs alike.
 
 `ac_bot_skill_installation` materializes the current active Desired State with
 identity `(tenant, env, owner_id, bot_id, skill_id)`. Installation tables were
-never globally backfilled, so every read-side consumer runs the lazy flush
+never globally backfilled, so flush-fronted capability consumers run the lazy flush
 first: `CapabilityDesiredStateRepository.flush_installations` atomically makes
 Installation agree with Set configuration for one exact Bot — inserting active
 (and non-excluded Default) members' rows, Skills and MCPs alike, and deleting
@@ -461,6 +461,39 @@ the tool a backfill invokes for each affected Bot; selecting the Bots and pacing
 the calls stays with whoever drives it. It is DB-side only, exactly like the
 flush it runs, so a Bot converged this way still needs a runtime projection
 before its engine sees the change.
+
+### Read-only MCP supply
+
+MCP connection validation must not reconcile unrelated Skill membership: a
+Default Skill ownership conflict must not prevent saving a user's connection
+settings for otherwise valid consumers. `read_effective_mcp_inputs` therefore
+calls `active_capabilities(synchronize=False)` and adds applicable, unmaterialized
+Default SkillSet MCP association members through `list_sets` / `list_mcps`.
+The read explicitly includes Bot-owned legacy Defaults using the logical engine
+scope, regardless of `is_active`, alongside the first available global Default
+engine group. Those reads preserve Default engine precedence and per-Bot
+exclusions without writing Installation. `active_mcp_server_codes` retains its flush-then-read
+contract for consumers that explicitly need reconciliation.
+
+`EffectiveMCPStateReader` combines these inputs with engine/template platform
+MCP policy minus exclusions and the installed Skills' `mcp_dependencies`.
+Unmaterialized Default **Skills** and their dependencies are outside this
+read-only contract: they enter supply only after explicit initialization or
+reconciliation materializes their Installation. It does not repair ordinary
+SkillSet history or infer a Skill's installation from membership.
+
+Scoped connection writes re-read installed and unmaterialized Default MCP
+supply inside their transaction. Shared Default SkillSet rows and MCP
+association rows use ordinary SELECTs, never per-Bot `FOR UPDATE` locks;
+Bot-specific exclusion locking retains its existing semantics.
+
+Connection settings commit before best-effort runtime projection. A subsequent
+ownership conflict is isolated to that Bot and retains its stable reason and
+optional `SkillSetConflictContext`; it does not undo the user configuration or
+prevent sibling Bots from receiving it. Single-Bot OpenAPI writes report the
+conflict as a non-retryable `DEGRADED` runtime issue. Context identifies only the
+Bot, resource and conflicting Sets; connection headers, keys and URLs are not
+diagnostic context or log fields.
 
 ### Default Skill owner rollout
 

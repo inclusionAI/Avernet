@@ -29,8 +29,8 @@ import { BackendRequestError } from '../httpClient';
 import { isEnvelopeSuccess, type BackendApiEnvelope, type BackendApiPage } from '../types';
 import {
   archiveBotTeam,
-  cancelTodoProductInteraction as cancelTodoProductInteractionRequest,
   cancelTodo as cancelTodoRequest,
+  cancelTodoProductInteraction as cancelTodoProductInteractionRequest,
   completeTodoStageReview as completeTodoStageReviewRequest,
   createBotTeam,
   createTodo,
@@ -221,6 +221,11 @@ export async function acceptTodo(todoId: string, input: TodoAcceptanceInput): Pr
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.acceptance(todoId)));
 }
 
+export async function cancelTodo(todoId: string, reason?: string): Promise<TodoRecord> {
+  const response = await cancelTodoRequest(todoId, reason);
+  return mapTodoDto(unwrap(response, TODO_ENDPOINTS.cancel(todoId)));
+}
+
 export async function loadTodoInteractions(todoId: string): Promise<TodoEvent[]> {
   const response = await listTodoInteractions(todoId);
   const data = unwrap(response, TODO_ENDPOINTS.interactions(todoId));
@@ -252,11 +257,6 @@ export async function completeTodoStageReview(
 ): Promise<TodoRecord> {
   const response = await completeTodoStageReviewRequest(todoId, stageInstanceId, idempotencyKey, input);
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId)));
-}
-
-export async function cancelTodo(todoId: string, reason?: string): Promise<TodoRecord> {
-  const response = await cancelTodoRequest(todoId, reason);
-  return mapTodoDto(unwrap(response, TODO_ENDPOINTS.cancel(todoId)));
 }
 
 export async function addTodoProductInteraction(

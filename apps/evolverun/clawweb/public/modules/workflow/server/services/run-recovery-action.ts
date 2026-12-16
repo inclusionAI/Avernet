@@ -57,16 +57,19 @@ export type RunRecoveryDependencies = {
   facadeRepo?: Pick<FacadeBindingRepository, "findByWorkflowId"> | null;
 } & (
   | { sendIntervention: RecoverySender; resolveSender?: never; deliveryMode?: never; retryInNewSession?: undefined;
-      supportsFencedRetry?: (botId: string, stage: RecoveryLifecycleStage | undefined) => boolean }
+      supportsFencedRetry?: (botId: string, stage: RecoveryLifecycleStage | undefined) => boolean; sourceEvidence?: never }
   | {
     sendIntervention?: never;
     supportsFencedRetry?: never;
     /** Verify the host transport and the selected retry protocol for the exact target. */
     resolveSender: (run: FlowRunRow, prepared: PreparedRunRecovery) => Promise<RecoverySender>;
   } & (
-    | { deliveryMode?: RunRecoveryDeliveryMode; retryInNewSession?: undefined }
+    | { deliveryMode?: RunRecoveryDeliveryMode; retryInNewSession?: undefined; sourceEvidence?: never }
     /** Bot-scoped retry AND rerun; the resolver must verify the original Bot/device. */
-    | { deliveryMode: "openclaw-message"; retryInNewSession?: true }
+    | { deliveryMode: "openclaw-message"; retryInNewSession: true;
+        /** Host policy, not authenticated DB evidence. The resolver must verify the native
+         * Run during prepare and its returned sender must reverify immediately before send. */
+        sourceEvidence?: "native-run" }
   )
 );
 
@@ -80,6 +83,8 @@ export interface RunRecoveryActions {
   readonly deliveryMode?: RunRecoveryDeliveryMode;
   /** Host verifies the original Bot/device for retry and rerun; neither targets the old conversation. */
   readonly retryInNewSession?: true;
+  /** Fixed host policy; metadata inspection alone does not authenticate a native Run. */
+  readonly sourceEvidence?: "native-run";
   getSource(flowId: string): Promise<RunRecoverySource>;
   /** checkSource lets a trusted batch caller compare its ticket to the exact row used to prepare the command. */
   prepare(input: RunRecoveryInput, expectedScope?: RunOriginScope,
@@ -131,6 +136,12 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
   const flowRunRepo = deps.flowRunRepo;
   const supportsFencedRetry = deps.supportsFencedRetry;
   const fresh = deps.retryInNewSession === true;
+  const sourceEvidence = deps.sourceEvidence;
+  if (sourceEvidence !== undefined && (sourceEvidence !== "native-run" || !fresh
+    || deliveryMode !== "openclaw-message" || typeof resolveSender !== "function"
+    || sendIntervention !== undefined || supportsFencedRetry !== undefined)) {
+    throw new Error("Native Run sourceEvidence requires fresh OpenClaw delivery with only a sender resolver");
+  }
   if (fresh && (deliveryMode !== "openclaw-message" || typeof resolveSender !== "function")) {
     throw new Error("Bot-scoped recovery requires an OpenClaw message sender resolver");
   }
@@ -140,7 +151,8 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
     if (typeof flowId !== "string" || !RECOVERY_SAFE_ID.test(flowId)) throw new RunRecoveryError("bad_request");
     if (!flowRunRepo) throw new RunRecoveryError("unavailable");
     const run = fresh
-      ? await flowRunRepo.findFullByFlowIdStrict(flowId, { forBotRecovery: true })
+      ? await flowRunRepo.findFullByFlowIdStrict(flowId, { forBotRecovery: true,
+        ...(sourceEvidence === "native-run" && { includeRecoveryLaunchEvidence: false }) })
       : await flowRunRepo.findFullByFlowIdStrict(flowId);
     if (run?.flow_id !== flowId) throw new RunRecoveryError("not_found");
     return run;
@@ -152,7 +164,7 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
     }
   }
 
-  return {
+  const actions: RunRecoveryActions = {
     deliveryMode,
     ...(fresh && { retryInNewSession: true as const }),
     async inspectRetrySource(flowId, expectedScope) {
@@ -289,4 +301,5 @@ export function createRunRecoveryActions(deps: RunRecoveryDependencies): RunReco
       return entry.delivery;
     },
   };
+  return Object.defineProperty(actions, "sourceEvidence", { value: sourceEvidence, enumerable: true, writable: false, configurable: false });
 }

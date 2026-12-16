@@ -119,6 +119,7 @@ pub enum OutputBody {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct OutputEvent {
+    pub hop: crate::HopMetadata,
     pub id: EventId,
     pub tid: Tid,
     pub body: OutputBody,

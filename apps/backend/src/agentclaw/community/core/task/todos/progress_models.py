@@ -79,6 +79,7 @@ class TodoStageProgress:
     updated_at: str | None = None
     stage_rollout_id: int | None = None
     session_id: str | None = None
+    session_assignee_id: str | None = None
     review_required: bool = False
     review_stage_instance_id: str | None = None
 

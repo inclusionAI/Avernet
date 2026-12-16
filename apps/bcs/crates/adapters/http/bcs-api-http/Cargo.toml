@@ -11,6 +11,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bcs-edge-log-context = { workspace = true }
 bcs-auth-api = { workspace = true }
 async-trait = { workspace = true }
 axum = { workspace = true }

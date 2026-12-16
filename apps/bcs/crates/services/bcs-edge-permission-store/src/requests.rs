@@ -201,7 +201,7 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
             let edge_id = if let Some(edge) = approval_edges.get(index) {
                 let query = self.push_approval_edge(&mut steps, edge);
                 edge_id_queries.push(query);
-                Param::query_result(query, 0, "id")
+                Param::query_result(query.1, 0, "id")
             } else { DbValue::Null.into() };
             if index > 0 {
                 steps.push(Step::Execute(self.insert_request_statement(request, edge_id, None)));
@@ -230,10 +230,15 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
             (Some(Rows(rows)), Some(Executed(claim))) if rows.is_empty() && claim.affected_rows == 1 => {}
             _ => return Err(ServiceError::InternalError("invalid Connect creation claim result".into())),
         }
-        edge_id_queries.into_iter().map(|query_index| match results.get(query_index) {
+        let edge_ids = edge_id_queries.iter().map(|&(_, query_index)| match results.get(query_index) {
             Some(Rows(rows)) if rows.len() == 1 => required_u64(&rows[0], "id"),
             _ => Err(ServiceError::InternalError("created Connect edge id query did not return exactly one row".into())),
-        }).collect::<ServiceResult<_>>().map(ConnectCreationOutcome::Created)
+        }).collect::<ServiceResult<Vec<_>>>()?;
+        for ((edge, &id), &(before, _)) in approval_edges.iter().zip(&edge_ids).zip(&edge_id_queries) {
+            let mut edge = edge.clone(); edge.edge_id = id;
+            relationship_write::emit_change("create_connect_requests", &edge, &results, before);
+        }
+        Ok(ConnectCreationOutcome::Created(edge_ids))
     }
 
     async fn get(&self, request_id: &str, env: &str) -> Option<PermissionRequest> {
@@ -458,14 +463,17 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
                 DbValue::from(command.env.as_str()),
             ],
         ).with_transaction_stop_on_no_rows();
-        let mut steps = vec![bcs_db_api::DbTransactionStep::Execute(claim)];
+        let ids: Vec<_> = command.approval_edges.iter().flat_map(|e| [e.from_id.as_str(), e.to_id.as_str()]).collect();
+        let mut steps = relationship_write::lock_bots(self.flavor(), &command.env, &ids);
+        let claim_index = steps.len();
+        steps.push(bcs_db_api::DbTransactionStep::Execute(claim));
         let mut edge_id_queries = Vec::new();
 
         if approving {
             for (index, edge) in command.approval_edges.iter().enumerate() {
                 let query_index = self.push_approval_edge(&mut steps, edge);
                 edge_id_queries.push(query_index);
-                let bound_edge_id = bcs_db_api::DbTransactionParam::query_result(query_index, 0, "id");
+                let bound_edge_id = bcs_db_api::DbTransactionParam::query_result(query_index.1, 0, "id");
                 if index == 0 {
                     steps.push(bcs_db_api::DbTransactionStep::ExecuteChecked {
                         statement: DbStatement::with_transaction_params(
@@ -529,17 +537,21 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
             warn!(operation = "decide_connect", error = %err, "db_permission_request: atomic Connect decision failed");
             ServiceError::InternalError(format!("atomic Connect decision failed: {err}"))
         })?;
-        let won = matches!(results.first(), Some(bcs_db_api::DbTransactionStepResult::Executed(result)) if result.affected_rows > 0);
+        let won = matches!(results.get(claim_index), Some(bcs_db_api::DbTransactionStepResult::Executed(result)) if result.affected_rows > 0);
         if !won {
             return Ok(ConnectDecisionOutcome::NotPending);
         }
         let mut edge_ids = Vec::new();
-        for query_index in edge_id_queries {
+        for &(_, query_index) in &edge_id_queries {
             let rows = match results.get(query_index) {
                 Some(bcs_db_api::DbTransactionStepResult::Rows(rows)) if rows.len() == 1 => rows,
                 _ => return Err(ServiceError::InternalError("Connect edge id query did not return exactly one row".into())),
             };
             edge_ids.push(required_u64(&rows[0], "id")?);
+        }
+        for ((edge, &id), &(before, _)) in command.approval_edges.iter().zip(&edge_ids).zip(&edge_id_queries) {
+            let mut edge = edge.clone(); edge.edge_id = id;
+            relationship_write::emit_change("decide_connect", &edge, &results, before);
         }
         Ok(ConnectDecisionOutcome::Applied { edge_ids })
     }

@@ -15,6 +15,7 @@ import { useTaskEscortPanelNavigation } from '@/components/Workspace/TaskEscortP
 import { WorkflowRunMessageScope } from '@/components/Workspace/WorkflowRunCard/messageRenderers';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Empty } from '@/components/ui/Empty';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Spin } from '@/components/ui/Spin';
@@ -28,8 +29,10 @@ import { useDebugChatClearContext } from '@/pages/Workspace/hooks/useDebugChatCl
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import { botSessionService, type BotChatSessionView, type ChatBotView } from '@/services/workspace/botSessionService';
-import { Loader2, Maximize2, Minimize2, Plus, RefreshCw, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { chatBridge } from '@/services/workspace/chatBridge';
+import { useChatBridge } from '@tc-chat/adapters';
+import { Loader2, Maximize2, Minimize2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 interface DebugMessageLike {
@@ -73,6 +76,8 @@ export function DebugChatPanel({
   const [session, setSession] = useState<BotChatSessionView | null>(null);
   const [loading, setLoading] = useState(true);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<BotChatSessionView | null>(null);
+  const [deletingSession, setDeletingSession] = useState(false);
   const chatBot = useMemo<ChatBotView>(
     () => ({
       botId: bot.id,
@@ -87,6 +92,43 @@ export function DebugChatPanel({
     }),
     [bot.id, bot.lifecycle, bot.name, bot.ownerId, bot.serviceMode, ownerId, runtimeStage],
   );
+  const runtimeKey = JSON.stringify([chatBot.realBotId, chatBot.ownerId, chatBot.runtimeStage, identityId]);
+  const runtimeToken = useMemo(() => ({ key: runtimeKey }), [runtimeKey]);
+  const activeRuntime = useRef<typeof runtimeToken | null>(runtimeToken);
+  activeRuntime.current = runtimeToken;
+  const deleteInFlight = useRef(false);
+  useEffect(() => {
+    activeRuntime.current = runtimeToken;
+    setDeleteTarget(null);
+    setDeletingSession(false);
+    deleteInFlight.current = false;
+    return () => { activeRuntime.current = null; };
+  }, [runtimeToken]);
+  const removeSession = async () => {
+    if (!identityId || !deleteTarget || deleteInFlight.current) return;
+    const targetId = deleteTarget.sessionId;
+    const targetRuntime = runtimeToken;
+    deleteInFlight.current = true;
+    setDeletingSession(true);
+    try {
+      const result = await botSessionService.deleteSession(chatBot, identityId, targetId, false);
+      if (activeRuntime.current !== targetRuntime) return;
+      if (!result.ok) {
+        toast.error(result.error.friendlyMessage);
+        return;
+      }
+      const remaining = sessions.filter((item) => item.sessionId !== targetId);
+      setSessions(remaining);
+      setSession((current) => current?.sessionId === targetId ? remaining[0] ?? null : current);
+      setDeleteTarget(null);
+      toast.success('会话已删除');
+    } finally {
+      if (activeRuntime.current === targetRuntime) {
+        deleteInFlight.current = false;
+        setDeletingSession(false);
+      }
+    }
+  };
   const registerRenderScreenLibraries = useCallback(
     (botId: string) => botEditorService.registerRenderScreenLibraries(botId, ownerId ?? bot.ownerId),
     [bot.ownerId, ownerId],
@@ -95,6 +137,22 @@ export function DebugChatPanel({
     chatBot, session, undefined, registerRenderScreenLibraries, identityId,
     { subjectScoped: false },
   );
+  // 全局 aixBridge（卡片沙箱唯一出口）定向当前调试会话：handler 随组件卸载自动注销，
+  // 不与 /workspace/chat 的 useChatBridge 注册互扰。buildRequestParams 镜像本面板
+  // debug.chat 直发的 chat.onRequest 口径（顶层 content + sessionId + userMessage），
+  // 卡片 extra 不透传——task_ready「确认」动作携带的 __taskAction/task 天然剥除。
+  useChatBridge({
+    bridge: chatBridge,
+    chat: debug.chat,
+    buildRequestParams: (content: string) => ({
+      content,
+      sessionId: session?.sessionId ?? '',
+      userMessage: {
+        content,
+        extra: { displayTime: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) },
+      },
+    }),
+  });
   const spaceId = useSpaceContext((state) => state.currentSpaceId);
   // During space initialization an open request would be lost when the drawer scope changes.
   // Once initialization fails, let Task Escort show its existing error and retry UI.
@@ -116,21 +174,21 @@ export function DebugChatPanel({
   const drawerKey = JSON.stringify([...chatScope, drawerGeneration]);
   const { history: escortHistory, openRun, requestClose } = useTaskEscortPanelNavigation(drawerKey);
   const [openEscortHistory, setOpenEscortHistory] = useState<typeof escortHistory | null>(null);
-  const escortOpen = openEscortHistory === escortHistory;
-  const escortTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
+  const workflowRunOpen = openEscortHistory === escortHistory;
+  const workflowRunTriggerRef = useMemo(() => ({ current: null as HTMLElement | null }), [escortHistory]);
   const openWorkflowRun = useCallback(
     (reference: WorkflowRunReference) => {
       const trigger = document.activeElement;
       openRun(reference, () => {
         if (trigger instanceof HTMLElement && trigger.matches('[data-workflow-run-trigger]')) {
-          escortTriggerRef.current = trigger;
+          workflowRunTriggerRef.current = trigger;
         }
         setOpenEscortHistory(escortHistory);
       });
     },
-    [escortHistory, openRun, escortTriggerRef],
+    [escortHistory, openRun, workflowRunTriggerRef],
   );
-  const closeTaskEscort = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
+  const closeWorkflowRun = useCallback(() => requestClose(() => setOpenEscortHistory(null)), [requestClose]);
   const messages = debug.chat.messages;
   const projected = useMemo(() => projectWorkflowRunMessages(messages, getDebugMessageBlocks), [messages]);
   const clearContext = useDebugChatClearContext(chatBot, identityId, session?.sessionId, debug.reloadHistory);
@@ -148,7 +206,9 @@ export function DebugChatPanel({
       return;
     }
     setLoading(true);
+    const requestedRuntime = runtimeToken;
     const result = await botSessionService.listSessions(chatBot, identityId, false);
+    if (activeRuntime.current !== requestedRuntime) return;
     setLoading(false);
     if (!result.ok) {
       toast.error(result.error.friendlyMessage);
@@ -158,7 +218,7 @@ export function DebugChatPanel({
     setSession(
       (current) => result.data.find((item) => item.sessionId === current?.sessionId) ?? result.data[0] ?? null,
     );
-  }, [chatBot, identityId]);
+  }, [chatBot, identityId, runtimeToken]);
   useEffect(() => {
     void loadSessions();
   }, [loadSessions]);
@@ -207,7 +267,7 @@ export function DebugChatPanel({
                 variant="ghost"
                 size="icon"
                 aria-label="新建会话"
-                disabled={creatingSession}
+                disabled={creatingSession || deletingSession}
                 leftIcon={
                   creatingSession ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />
                 }
@@ -223,6 +283,7 @@ export function DebugChatPanel({
                 size="icon"
                 aria-label="刷新调试会话"
                 leftIcon={<RefreshCw className="size-4" />}
+                disabled={deletingSession}
                 onClick={() => void loadSessions()}
               />
             </TooltipTrigger>
@@ -250,7 +311,7 @@ export function DebugChatPanel({
             setSession(sessions.find((item) => item.sessionId === id) ?? null);
           }}
         >
-          <SelectTrigger className="w-44" aria-label="历史会话" disabled={creatingSession}>
+          <SelectTrigger className="w-44" aria-label="历史会话" disabled={creatingSession || deletingSession}>
             <SelectValue placeholder="历史会话" />
           </SelectTrigger>
           <SelectContent>
@@ -261,12 +322,40 @@ export function DebugChatPanel({
             ))}
           </SelectContent>
         </Select>
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="inline-flex">
+                <ConfirmDialog
+                  title="删除会话"
+                  description={`确认删除「${deleteTarget?.title ?? session?.title ?? '当前会话'}」？删除后无法恢复。`}
+                  open={deleteTarget !== null}
+                  loading={deletingSession}
+                  confirmText="删除"
+                  confirmVariant="destructive"
+                  onCancel={() => setDeleteTarget(null)}
+                  onConfirm={removeSession}
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="删除当前会话"
+                    disabled={!session || !identityId || loading || creatingSession || deletingSession || debug.chat.isRequesting || composerDisabled}
+                    leftIcon={<Trash2 className="size-4" />}
+                    onClick={() => setDeleteTarget(session)}
+                  />
+                </ConfirmDialog>
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>删除当前会话</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
         <TaskEscortTrigger
-          open={escortOpen}
+          open={workflowRunOpen}
           onClick={(event) => {
-            if (escortOpen) closeTaskEscort();
+            if (workflowRunOpen) closeWorkflowRun();
             else {
-              escortTriggerRef.current = event.currentTarget;
+              workflowRunTriggerRef.current = event.currentTarget;
               setOpenEscortHistory(escortHistory);
             }
           }}
@@ -335,14 +424,14 @@ export function DebugChatPanel({
           userId={identityId}
           isRequesting={debug.chat.isRequesting}
           onClear={clearContext}
-          composerDisabled={composerDisabled}
+          composerDisabled={composerDisabled || deletingSession}
           composerDisabledPlaceholder={composerDisabledPlaceholder}
           modelSelector={
             <BotModelSelector
               models={botModels.models}
               activeModelId={botModels.activeModelId}
               loading={botModels.isLoadingModels}
-              disabled={!session || composerDisabled}
+              disabled={!session || composerDisabled || deletingSession}
               onSelect={(modelId) => void botModels.selectModel(modelId)}
             />
           }
@@ -358,11 +447,11 @@ export function DebugChatPanel({
       {debugPane}
       <TaskEscortPanel
         key={drawerKey}
-        open={escortOpen}
+        open={openEscortHistory === escortHistory}
         history={escortHistory}
-        onClose={closeTaskEscort}
+        onClose={closeWorkflowRun}
         botName={bot.name}
-        returnFocusRef={escortTriggerRef}
+        returnFocusRef={workflowRunTriggerRef}
         reserveChatSpace
       />
     </div>

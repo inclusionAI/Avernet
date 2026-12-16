@@ -136,6 +136,69 @@ async def test_frozen_v1_profile_keeps_width_and_static_dag_after_restart(
     ).definition == definition
 
 
+def test_system_install_keeps_existing_relay_distributed_v2_immutable(runtime):
+    h = runtime
+    old = CollaborationTemplate(
+        "relay_distributed",
+        "2",
+        "system",
+        "",
+        'multi_rollout(open(min_participants=1,max_participants=1) --> swarm(planner="current_worker",stage_mode=$stage_mode), max_rollout_num=$max_rollout_num)',
+        {
+            "parameters": {
+                "max_rollout_num": {
+                    "type": "integer",
+                    "default": 1,
+                    "min": 1,
+                    "max": 32,
+                },
+                "stage_mode": {
+                    "type": "modes",
+                    "default": ["single", "open"],
+                    "enum": ["single", "open"],
+                },
+            }
+        },
+    )
+    with h.storage.transaction(write=True) as session:
+        session.add(
+            CollaborationTemplateRow(
+                **h.storage.axes(),
+                origin=old.origin,
+                owner_product_key=old.owner_product_key,
+                template_key=old.template_id,
+                template_version=old.version,
+                name=old.template_id,
+                description="",
+                definition_schema="context-collab/template@1",
+                dsl_language="context-collab-dsl",
+                dsl_version=1,
+                dsl=old.dsl,
+                parameter_schema=canonical(old.parameter_schema),
+                required_capabilities=canonical(old.required_capabilities),
+                definition_digest=old.definition_digest,
+                status="ONLINE",
+                revision=1,
+                creator="system",
+                modifier="system",
+            )
+        )
+    h.dsl.templates.install_system(h.actor)
+    definitions = {
+        row["definition"]["version"]: row["definition"]
+        for row in h.dsl.templates.list_for_product("todo", h.actor)
+        if row["definition"]["template_id"] == "relay_distributed"
+    }
+    assert set(definitions) == {"2", "3"}
+    assert definitions["2"] == old.to_dict()
+    assert definitions["3"]["parameter_schema"]["parameters"]["max_stages"] == {
+        "type": "integer",
+        "default": 8,
+        "min": 1,
+        "max": 100,
+    }
+
+
 def test_system_install_keeps_existing_v1_template_immutable(runtime):
     h = runtime
     old = CollaborationTemplate(

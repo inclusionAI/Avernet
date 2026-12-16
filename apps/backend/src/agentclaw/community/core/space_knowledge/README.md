@@ -128,11 +128,14 @@ existing covering index, not MySQL/OceanBase latency or plans.
 ```yaml
 purpose: "Orchestrate canonical Space knowledge creation and provisioning lookup without asset persistence."
 provides:
+  - BotKnowledgeLifecycleTaskHandler
+  - BotKnowledgeLifecycleRegistration
   - SpaceKnowledgeService
   - SpaceKnowledgeServiceProtocol
   - SpaceKnowledgeCaptureLifecycle
   - SpaceKnowledgeCaptureGuard
 consumes:
+  - BotKnowledgeTransitionExecutor
   - DatabasePlugin
   - SpacePersistenceEffects
   - SpaceAccessServiceProtocol
@@ -142,6 +145,7 @@ consumes:
   - SpaceKnowledgeSyncRepositoryProtocol
   - TaskQueueRepositoryProtocol
 internal_dependencies:
+  - agentclaw.community.core.ports
   - agentclaw.community.core.space_knowledge
   - agentclaw.community.core.spaces
   - agentclaw.community.core.base
@@ -157,3 +161,24 @@ internal_dependencies:
 ### Change impact
 Provider/sync contract changes affect deployment adapters and authenticated HTTP consumers.
 There is no Bot grant, enablement, or MCP installation side effect.
+
+## Bot knowledge lifecycle tasks
+
+Creation, actual Space changes, soft delete and committed Owner handoff append
+one immutable task in the source transaction, using one queue INSERT and no
+queue UPDATE or SELECT. The payload does not duplicate the queue row ID.
+No-op/status/name/ext do not.
+`bot_knowledge_lifecycle.capture_enabled` defaults false. Enabled capture uses
+explicit source transactions; task failure rolls back the Bot write.
+
+The existing Worker invokes BotKnowledgeTransitionExecutor off-loop, restoring
+the source tenant. The current executor lives in core/knowledge_management and
+uses current source facts, per-library switches and the external grant port.
+Source writers neither query KB policies nor call remote grants. No additional
+Bot membership projection, task-order ledger, progress state or timer is added.
+
+The queue is at-least-once, not per-Bot FIFO. Retry starts the handler again.
+Current membership rejects stale entry/exit decisions but does not make remote
+calls atomic with membership or manual changes. Failures/timeouts remain existing
+queue failures, not successful revocation. Native grant access uses the current
+library Owner through the configured provider; lifecycle capture defaults OFF.
