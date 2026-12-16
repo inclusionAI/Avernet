@@ -978,7 +978,7 @@ _已定案的决策（PR #610）：路径保持嵌套（`/openapi/v1/bots/mcp/..
 
 | 方法 | 路径 | 权限 | 用途 |
 |---|---|---|---|
-| GET | `/market/clis/availability` | 已认证调用方 | 已弃用，始终返回 `data.visible: true`。 |
+| GET | `/market/clis/availability` | 已认证调用方 | 已弃用，始终返回 `data.visible: true`。客户端直接停止探测，无需改调其他接口。响应沿用统一的弃用和退役提示头。 |
 | GET | `/market/clis`、`/market/clis/{cli_code}` | 已认证调用方 | 查询公开且已发布的目录与详情。列表支持 `keyword`、`category`、`sort_by`、`page_no`、`page_size`。 |
 | GET | `/skill-sets/{set_id}/clis` | MEMBER | 读取技能集成员或该 Bot 适用的 Default CLI。 |
 | PUT / DELETE | `/skill-sets/{set_id}/clis/{cli_code}` | 显式 MEMBER + 编辑锁 | 添加或移除普通集成员，或恢复和排除 Default 供给。有效态变化后异步交付。 |

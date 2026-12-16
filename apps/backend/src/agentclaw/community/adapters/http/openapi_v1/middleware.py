@@ -16,8 +16,8 @@ spelled the same way, which is the easy thing to get wrong here:
   (``Sunset: Sun, 15 Aug 2027 00:00:00 GMT``).
 
 Middleware rather than a per-route dependency for one reason: a dependency is
-something a new legacy route can be added without. The set is built from the
-registrations themselves, so a route that exists is a route that is stamped.
+something a new legacy route can be added without. The retirement inventory includes both
+registered migration shims and probes that callers can simply stop using.
 
 Named ``middleware.py`` to match ``adapters/http/middleware.py``: this is where
 anything that wraps the whole public surface belongs, and calling it what it is
@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from agentclaw.community.adapters.http.openapi_v1.deprecated import LEGACY_ROUTES
+from agentclaw.community.adapters.http.openapi_v1.deprecated import RETIRING_ROUTES
 
 #: When these addresses stop answering. A published promise, so it is a decision
 #: rather than a default — twelve months from the specification's approval,
@@ -144,7 +144,7 @@ def _is_legacy(scope: Scope) -> bool:
     router sets this while dispatching, so it is absent on a 404 — which is
     correct: an address that matched nothing is not an address we are retiring.
     """
-    return _matches_route(scope, LEGACY_ROUTES)
+    return _matches_route(scope, RETIRING_ROUTES)
 
 
 def _matches_route(scope: Scope, routes: set[tuple[str, str]]) -> bool:
