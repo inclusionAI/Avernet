@@ -1,7 +1,7 @@
 import { WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
 import { workflowSnapshotKey, type WorkflowSnapshotBinding } from '@avernet/clawweb-shared/server/contracts/workflow-snapshot';
 import type { RunViewScope } from '@avernet/clawweb-shared/server/services/run-view-permissions';
-import { runViewScopeCanRead } from '@avernet/clawweb-shared/server/services/run-view-permissions';
+import { knowledgeRunViewScopeCanRead } from '../services/run-view-scope-guard.js';
 import { analysisWorkflowSnapshot } from './analysis-workflow-snapshot.js';
 import { issuePriority, compareIssuePriority, type IssueSort, type IssuePriority } from '../services/evolution/issue-priority.js';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
@@ -132,10 +132,11 @@ export class IssueAggregationRepository {
   /** workflow-access.md: inherited (and other Bot-restricted) run viewers only
    * receive issue groups rebuilt from runs their scope allows. flow_runs.origin_bot_id
    * is stored as "botId:ownerId", so the filter matches the scope's exact
-   * Bot/owner identities through runViewScopeCanRead — a bare Bot ID never
-   * matches, and unattributable runs are dropped. A shrunken group's input no
-   * longer matches its frozen workflow-level aggregation snapshot, so summaries
-   * stay unavailable to it. */
+   * Bot/owner identities through knowledgeRunViewScopeCanRead — a bare Bot ID never
+   * matches, runs missing from flow_runs are dropped, and unattributed
+   * (NULL/empty origin) runs stay readable like the run list. A shrunken
+   * group's input no longer matches its frozen workflow-level aggregation
+   * snapshot, so summaries stay unavailable to it. */
   private async restrictToRunViewBots(workflowId: string, groups: IssueGroup[], scope: Exclude<RunViewScope, "all" | "deny">): Promise<IssueGroup[]> {
     const flowIds = [...new Set(groups.flatMap(group => group.flowIds))];
     const runBots = new Map<string, string | null>();
@@ -150,7 +151,7 @@ export class IssueAggregationRepository {
     for (const group of groups) {
       const sources = group.sources.filter(source => {
         const originBotId = runBots.get(source.flowId);
-        return originBotId !== undefined && runViewScopeCanRead(scope, originBotId);
+        return originBotId !== undefined && knowledgeRunViewScopeCanRead(scope, originBotId);
       });
       if (!sources.length) continue;
       if (sources.length === group.sources.length) { scoped.push(group); continue; }

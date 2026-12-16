@@ -37,8 +37,7 @@ import {
 } from "../services/evolution/contracts.js";
 import { presentEvidence } from "../services/evolution/evidence-presentation.js";
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access";
-import { resolveRunViewRestriction } from "../services/run-view-scope-guard.js";
-import { runViewScopeCanRead } from "@avernet/clawweb-shared/server/services/run-view-permissions";
+import { resolveRunViewRestriction, knowledgeRunViewScopeCanRead } from "../services/run-view-scope-guard.js";
 import type { InsightImprovementPort, InsightTaskSourcePort } from "../internal/module-api.js";
 import type { BotSkillGateway } from "../contracts/bot-skill-gateway.js";
 import {
@@ -6392,7 +6391,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     if (!runViewRestriction) return;
     if (runViewRestriction.restricted) {
       const run = await repo.getFlowRun(flowId);
-      if (!run || !runViewScopeCanRead(runViewRestriction.scope, run.origin_bot_id)) {
+      if (!run || !knowledgeRunViewScopeCanRead(runViewRestriction.scope, run.origin_bot_id)) {
         res.status(403).json({ error: "Forbidden", message: "No run view permission for this flow" });
         return;
       }
@@ -6998,7 +6997,13 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const body = req.body ?? {};
     if (typeof body.workflowId !== 'string' || typeof body.signature !== 'string') { res.status(400).json({ error: 'invalid_group' }); return; }
     if (!await requireWorkflowAccess(req, res, botWorkflowPermissionRepo, body.workflowId, 'edit')) return;
-    const group = (await new IssueAggregationRepository(db).list(body.workflowId)).find(group => group.signature === body.signature);
+    // workflow-access.md: validate the digest against the caller's own scoped
+    // rebuild — the digest frozen by GET /group-repairs — so a Bot-restricted
+    // editor is not held to an unscoped group they can never reproduce.
+    const groupRepairRestriction = await resolveRunViewRestriction(req, res, botWorkflowPermissionRepo, body.workflowId);
+    if (!groupRepairRestriction) return;
+    const group = (await new IssueAggregationRepository(db).list(body.workflowId, ISSUE_AGGREGATION_INPUT_V2, undefined,
+      undefined, groupRepairRestriction.restricted ? groupRepairRestriction.scope : undefined)).find(group => group.signature === body.signature);
     if (!group) { res.status(409).json({ error: 'group_changed' }); return; }
     let selection: RepairSelection;
     try { selection = selectRepairCandidates(group, body.inputDigest, body.candidateIds); }
