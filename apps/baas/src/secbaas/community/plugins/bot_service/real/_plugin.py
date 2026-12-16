@@ -54,6 +54,7 @@ from secbaas.community.spi.bot_service import (
     Result,
 )
 
+from ._binding_errors import binding_envelope_error
 from ._principal_signer import CallerPrincipalSigner
 
 logger = get_logger("plugin-bot-service")
@@ -231,45 +232,18 @@ class AiohttpBotServicePlugin(BotServicePlugin):
     def _check_binding_envelope(result: Result[BotBindingData]) -> BotBindingData:
         """Validate the GET binding response envelope (typed).
 
-        Business failure heuristics: error_code 404, or 500 with a
-        "no (success|validating) publish found" message, map to NOT_FOUND;
-        anything else to PLATFORM_ERROR.
-
-        The backend also reports a missing eval-environment binding
-        (``未找到 bot_id=... 的评测环境绑定``) as a 500 business failure;
-        that is a binding miss like the publish-not-found cases, so it maps
-        to NOT_FOUND instead of PLATFORM_ERROR.
+        Business failure heuristics (see ``_binding_errors`` for the exact
+        upstream contract): error_code 404, or 500 with a
+        "no (success|validating) publish found" message, or 500 with the
+        anchored missing-eval-binding template, map to NOT_FOUND; anything
+        else to PLATFORM_ERROR.
 
         Returns the typed ``data`` on success.
         """
         if not result.success:
             error_code = result.error_code
             message = result.message or "API returned failure without message"
-            is_not_found = (
-                error_code == 404
-                or (
-                    error_code == 500
-                    and "no success publish found".lower() in message.lower()
-                )
-                or (
-                    error_code == 500
-                    and "no validating publish found".lower() in message.lower()
-                )
-                or (
-                    error_code == 500
-                    and "评测环境绑定" in message
-                    and "未找到" in message
-                )
-            )
-            if is_not_found:
-                raise PaasError(
-                    ErrorCode.NOT_FOUND,
-                    f"AgentClaw binding not found (code={error_code}): {message}",
-                )
-            raise PaasError(
-                ErrorCode.PLATFORM_ERROR,
-                f"AgentClaw binding API error (code={error_code}): {message}",
-            )
+            raise binding_envelope_error(error_code, message)
 
         if result.data is None:
             raise PaasError(
