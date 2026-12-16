@@ -61,25 +61,39 @@ const output = 'max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs lea
 function FileContents({ body }: { body: string }) {
   const formatted = pretty(body)
   let services: [string, unknown][] = []
+  let partial = false
   try {
     services = Object.entries(fields(fields(JSON.parse(formatted)).mcpServers))
-  } catch { /* Non-JSON files are displayed as text. */ }
+  } catch {
+    // Record redaction can replace a whole member, leaving a bare marker and a suffix.
+    // Discard that entire line. Only the service list may be shown from this projection.
+    const projection = body.replace(/^[ \t]*\[REDACTED_SECRET_TEXT\].*$/gm, line =>
+      line.trimEnd().endsWith(',') ? '"":null,' : '"":null')
+    if (projection !== body) {
+      try {
+        const servers = fields(fields(JSON.parse(projection)).mcpServers)
+        services = Object.entries(servers).filter(([name, value]) => name && value && typeof value === 'object')
+        partial = true
+      } catch { /* Other malformed or truncated JSON stays hidden. */ }
+    }
+  }
   if (!services.length) return <div>
     <p className="mb-1 text-muted-foreground">文件内容</p>
     <pre className={output}>{formatted}</pre>
   </div>
   return <div>
+    {partial && <p className="text-warning-foreground">部分配置已脱敏，仅展示可识别的服务。</p>}
     <p className="text-muted-foreground">MCP 服务（{services.length}）</p>
     <ul className="my-2 max-h-72 divide-y divide-border overflow-auto rounded-md border border-border bg-card px-3">
       {services.map(([name, service]) => <li key={name} className="py-2">
-        <p className="font-medium">{text(fields(service).description) || name}</p>
-        {text(fields(service).description) && <code className="break-all text-muted-foreground">{name}</code>}
+        <p className="font-medium">{mask(text(fields(service).description) || name)}</p>
+        {text(fields(service).description) && <code className="break-all text-muted-foreground">{mask(name)}</code>}
       </li>)}
     </ul>
-    <details>
+    {!partial && <details>
       <summary className="cursor-pointer text-primary">查看脱敏配置</summary>
       <pre className={output}>{formatted}</pre>
-    </details>
+    </details>}
   </div>
 }
 

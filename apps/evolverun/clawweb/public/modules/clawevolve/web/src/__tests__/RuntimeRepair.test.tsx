@@ -302,3 +302,35 @@ it('retains log lines that begin with a brace and are not JSON', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
   expect(screen.getByText('{worker} 连接超时')).toBeTruthy()
 })
+
+it('keeps the MCP service list when redaction replaced config members with bare markers', async () => {
+  const stdout = `{
+    "mcpServers": {
+      "charts": {
+        "description": "查询图表",
+        "headers": {
+          [REDACTED_SECRET_TEXT] leftover {broken}",
+          [REDACTED_SECRET_TEXT],
+          "other": "not-for-display"
+        }
+      },
+      "docs": { "description": "搜索文档" }
+    }
+  }`
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'runtime_inspect', excerpt: '{"stdout":"{' }] },
+    { operation: 'fs_read', stdout })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  await screen.findByText('MCP 服务（2）')
+  expect(screen.getByText('查询图表')).toBeTruthy()
+  expect(screen.getByText('搜索文档')).toBeTruthy()
+  expect(screen.getByText(/仅展示可识别的服务/)).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/查看脱敏配置|REDACTED|leftover|broken|not-for-display/)
+})
+
+it('does not expose malformed configuration if discarded redactions still leave incomplete JSON', async () => {
+  const stdout = '{"mcpServers": {\n[REDACTED_SECRET_TEXT],\n"partial": {"headers": "hidden"'
+  show({ ...task, evidence: [{ ...task.evidence[0], excerpt: JSON.stringify({ operation: 'fs_read', stdout }) }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  expect(screen.getByText('内容不完整，无法安全展示。')).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/partial|hidden|REDACTED|查看脱敏配置/)
+})
