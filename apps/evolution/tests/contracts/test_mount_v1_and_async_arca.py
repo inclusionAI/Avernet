@@ -286,3 +286,68 @@ def test_arca_async_mount_lifecycle_and_fail_closed_guards(
             assert cleaned == {"sandbox": SID, "cleanup": "destroyed"}
             assert calls.count("DELETE") == 1
             assert sys.version_info >= (3, 12)
+
+
+def test_async_arca_mount_v1_allows_template_pinned_image_without_override() -> None:
+    """When claim['image'] is empty, mount_v1 uses the pinned template_version's built-in image."""
+    created_bodies: list[dict] = []
+    mounts = [
+        MountSpec(id="oss-1", remote_dir="/rsi/shared", local_dir="/mnt/rsi/shared", permission="ro"),
+        MountSpec(id="oss-1", remote_dir="/rsi/runs/r1/output", local_dir="/mnt/rsi/output", permission="rw"),
+    ]
+    ownership_holder: dict[str, dict] = {}
+
+    def platform(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == INSTANCES:
+            body = json.loads(request.content)
+            created_bodies.append(body)
+            ownership_holder["meta"] = body["metadata"]
+            return httpx.Response(200, json={"success": True, "data": {"sandbox_id": SID}})
+        if request.method == "GET" and request.url.path == f"{INSTANCES}/{SID}":
+            return httpx.Response(
+                200,
+                json={
+                    "success": True,
+                    "data": {
+                        "sandbox_id": SID,
+                        "tenantIdentity": "team",
+                        "status": "RUNNING",
+                        "template_id": "tpl-rsi",
+                        "templateVersion": 3,
+                        "image": "registry.test/team/dockerfile-custom:20261215_tag",
+                        "metadata": ownership_holder["meta"],
+                        "mountPoints": [
+                            {
+                                "ossConfig": {"id": m.id},
+                                "remoteDir": m.remote_dir,
+                                "localDir": m.local_dir,
+                                "permission": "READ_ONLY" if m.permission == "ro" else "READ_WRITE",
+                            }
+                            for m in mounts
+                        ],
+                    },
+                },
+            )
+        return httpx.Response(
+            200,
+            json={"success": True, "data": {"status": "completed", "exit_code": 0, "outputs": []}},
+        )
+
+    claim = {
+        "run": RID,
+        "image": "",
+        "deadline": time.time() + 3600,
+        "mounts": mounts,
+        "allowed_outbound_domains": [],
+        "job": {"io_mode": "mount_v1", "stage": "strategy", "run_id": RID},
+    }
+    with httpx.Client(
+        transport=httpx.MockTransport(platform),
+        base_url="https://platform.test",
+        headers={"x-agent-sandbox-api-key": "k"},
+    ) as client:
+        arca = Arca(client, "team", "tpl-rsi", 3)
+        started = arca.start(claim)
+        assert started["sandbox"] == SID
+        assert "image" not in created_bodies[0]
+        assert created_bodies[0]["template_version"] == 3

@@ -291,7 +291,10 @@ class Arca:
                 raw.extend(chunk)
         envelope = json.loads(raw, object_pairs_hook=unique)
         if envelope.get("success") is not True:
-            raise ValueError("platform request not confirmed")
+            detail = str(envelope.get("message") or envelope.get("code") or "").strip()[:200]
+            raise ValueError(
+                f"platform request not confirmed: {detail}" if detail else "platform request not confirmed"
+            )
         return envelope["data"]
 
     def info(self, sid, ownership):
@@ -448,7 +451,8 @@ class Arca:
         job = claim["job"]
         if job.get("io_mode") != "mount_v1" or job.get("stage") not in {"strategy", "evaluate"}:
             raise ValueError("async start requires a mount_v1 strategy or evaluate job")
-        image = pinned_image(claim["image"])
+        raw_image = str(claim.get("image") or "").strip()
+        image = pinned_image(raw_image) if raw_image else None
         raw = json.dumps(job, ensure_ascii=False).encode()
         if len(raw) > 65536:
             raise ValueError("invalid assignment")
@@ -479,12 +483,13 @@ class Arca:
         body: dict = {
             "template_id": self.template,
             "template_version": self.version,
-            "image": image,
             "ready_timeout_in_seconds": ready,
             "ttl_in_minutes": ttl_minutes,
             "metadata": ownership,
             "mount_points": [m.to_arca_dict() for m in mounts],
         }
+        if image is not None:
+            body["image"] = image
         if validated_outbound is not None:
             body["outbound_operation_rule"] = validated_outbound
         if claim.get("resource_spec"):
@@ -498,10 +503,8 @@ class Arca:
         try:
             info = self.info(sid, ownership)
             cleanup = True
-            if (info.get("status"), info.get("template_id"), info.get("image")) != (
-                "RUNNING",
-                self.template,
-                image,
+            if (info.get("status"), info.get("template_id")) != ("RUNNING", self.template) or (
+                image is not None and info.get("image") != image
             ):
                 raise ValueError("platform did not confirm ready template and digest")
             if any(
