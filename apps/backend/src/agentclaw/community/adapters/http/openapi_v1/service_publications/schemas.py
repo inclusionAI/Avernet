@@ -194,6 +194,8 @@ class LifecycleRestartRequest(BaseModel):
 class EditLock(BaseModel):
     """Current collaborative edit-lock state."""
 
+    can_edit: bool = Field(default=False, description="Caller has explicit editor standing; lock ownership is separate.")
+
     locked: bool = Field(description="Whether an edit lock currently exists.")
     acquired: bool | None = Field(
         default=None,

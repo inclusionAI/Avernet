@@ -925,3 +925,19 @@ matching runtime detail. Ordinary Bots and published service instances keep thei
 existing behavior. Regression tests cover [observation and refresh](test/services/botWorkshop/codingRestartProgress.test.ts),
 [polling](test/hooks/useCodingRestartProgress.test.tsx), and the
 [horizontal popover](test/components/BotWorkshop/CodingRestartProgress.test.tsx).
+
+## Personal Bot collaboration in Team Spaces
+
+Ordinary cloud personal Bots reuse Team Space editor grants, requests and the
+Owner's approval policy. Their cards expose acquire/steal/release actions using
+the existing edit-lock API. Acquiring a lock on an editable running personal Bot
+opens the ordinary editor at draft runtime scope; no service publication is created.
+The editor checks explicit standing and lock state on entry, every 15 seconds
+and on window focus. Failed checks keep configuration read-only. Backend write
+checks remain authoritative after lock stealing or permission revocation.
+
+Coding engines (including Claude Code) and desktop Bots retain their existing
+flows. Personal Spaces remain single-user. Owner-only actions keep their current
+permission bars. Deploy the compatible Backend first: the editor requires its
+additive `can_edit` lock response. Tests cover personal lock state, stale identity
+responses, lock navigation and existing service/Coding behaviors.

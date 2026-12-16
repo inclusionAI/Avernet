@@ -1,4 +1,4 @@
-"""Batch service-Bot edit-lock projection for the unified inventory."""
+"""Batch collaborative Bot edit-lock projection for the unified inventory."""
 
 from __future__ import annotations
 

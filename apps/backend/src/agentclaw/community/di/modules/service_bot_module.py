@@ -26,6 +26,7 @@ bindings exist so production routes can use ``Injected(...)``.
 """
 from __future__ import annotations
 
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.bot_management.engines.artifact_transfer import ArtifactTransferRegistry
 from agentclaw.community.core.bot_management.engines.aicoding.artifact_transfer import AicodingArtifactTransferStrategy
 from agentclaw.community.core.bot_management.engines.aicoding.artifact_config import parse_fastdisk_publish_config
@@ -930,12 +931,14 @@ class ServiceBotModule(Module):
         bot_repo: BotRepository,
         collaborator_service: CollaboratorServiceProtocol,
         lock_service: CollaboratorLockServiceProtocol,
+        space_access: SpaceAccessServiceProtocol,
     ) -> ServiceEditLockService:
         """Construct edit locks without resolving the publication pipeline."""
         return ServiceEditLockService(
             bot_repo=bot_repo,
             collaborator_service=collaborator_service,
             lock_service=lock_service,
+            space_access=space_access,
         )
 
     @singleton

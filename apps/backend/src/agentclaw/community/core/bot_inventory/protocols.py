@@ -185,7 +185,7 @@ class ServiceLifecyclePort(Protocol):
 
 @runtime_checkable
 class ServiceEditLockPort(Protocol):
-    """Batch service-Bot edit-lock projection consumed by inventory."""
+    """Batch service/Team-personal Bot edit-lock projection consumed by inventory."""
 
     def states_for_bots(
         self, *, bots: Sequence[Mapping[str, Any]]

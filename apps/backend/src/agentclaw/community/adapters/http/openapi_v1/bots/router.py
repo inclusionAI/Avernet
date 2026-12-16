@@ -119,7 +119,7 @@ from .schemas import (
 )
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
 
-from .converter_bot import _require_service_capable_engine, _to_bot
+from .converter_bot import _require_service_capable_engine, _to_bot, _to_public_space
 from .router_listings import router as listings_router
 from .router_listings import list_bots as list_bots, query_bot_metadata as query_bot_metadata
 from .router_runtime import router as runtime_router
@@ -508,6 +508,7 @@ async def get_bot(
     user_id: UserIdDep,
     owner_id: OwnerIdDep,
     bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
+    space_context: BusinessSpaceContextProtocol = Injected(BusinessSpaceContextProtocol),
     bot_copy_repo: BotCopyRepositoryProtocol = Injected(BotCopyRepositoryProtocol),
     apply_repo: BotConfigManifestApplyRepositoryProtocol = Injected(
         BotConfigManifestApplyRepositoryProtocol
@@ -517,7 +518,10 @@ async def get_bot(
     bot = bot_service.get_bot(bot_id, owner_id)
     # A collaborator reading a shared bot gets the record without the owner's
     # template snapshot — see `_to_bot` for why the passthrough ends here.
-    bot_record = _to_bot(bot, include_template=(user_id == owner_id))
+    bot_record = _to_bot(
+        bot, include_template=(user_id == owner_id),
+        space=_to_public_space(space_context.bot_space(bot=bot, owner_id=user_id)),
+    )
     # Derive-on-read copy_state: legacy bots (no ac_bot_copy row) → null, so the
     # additive field does not change their response. entity_id is the dst's apply
     # key; fall back to owner_id for personal bots whose entity_id equals it.

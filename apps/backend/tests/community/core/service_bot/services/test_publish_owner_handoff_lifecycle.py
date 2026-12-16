@@ -183,6 +183,7 @@ def test_new_platform_lock_surfaces_keep_locator_separate_from_permission(
     if surface == "edit_lock":
         service = ServiceEditLockService(
             bot_repo=lifecycle.bots, collaborator_service=collaborators, lock_service=locks,
+            space_access=Mock(),
         )
     else:
         service = ServicePublicationFacade(
