@@ -70,6 +70,7 @@ def _lock_payload(info: Any, *, acquired: bool | None = None) -> EditLock:
     has_collaborators = bool(getattr(info, "has_collaborators", False))
     return EditLock(
         locked=lock is not None,
+        can_edit=bool(getattr(info, "can_edit", False)),
         acquired=acquired,
         holder_user_id=getattr(lock, "holder_user_id", None),
         holder_name=getattr(info, "holder_name", None),

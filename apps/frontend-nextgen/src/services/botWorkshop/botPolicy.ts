@@ -187,12 +187,29 @@ export function getBotActionAvailability(bot: BotDomain, context: BotPolicyConte
   });
 }
 
+/** 新增通用协作只覆盖团队空间中的普通云端个人 Bot；Coding 保留既有定制链路。 */
+export function isTeamPersonalCollaborationBot(bot: BotDomain): boolean {
+  const engine = bot.runtime.engine.toLowerCase().replace(/[\s_-]/g, '');
+  return bot.serviceMode === 'non-service' && bot.deployment === 'cloud' &&
+    bot.spaceKind === 'team' && !bot.runtime.isAgentCodingBot &&
+    !['aicoding', 'applicationcoding', 'claudecode'].includes(engine) &&
+    !['personalcoding', 'applicationcoding', 'generalcc'].includes(bot.runtime.templateType?.trim().toLowerCase() ?? '');
+}
+
+export function canEnterPersonalBotEditorAfterLock(bot: BotDomain): boolean {
+  return isTeamPersonalCollaborationBot(bot) && bot.lifecycle === 'running' && bot.actions.includes('edit');
+}
+
 export function getInventoryActionAvailability(bot: BotDomain, action: BotInventoryAction): BotActionAvailability {
   if (bot.pendingRestart && bot.pendingRestart.status !== 'FAILED' && ['edit', 'restart', 'engine_restart'].includes(action))
     return { action: action as BotAction, visible: bot.actions.includes(action), enabled: false, disabledReason: 'Bot 正在重启' };
   // The validation entry opens a read-only editor; it does not grant config writes.
   if (action === 'edit' && canValidateServiceBot(bot)) {
     return { action: 'edit', visible: true, enabled: true };
+  }
+  if (action === 'edit' && isTeamPersonalCollaborationBot(bot) &&
+      bot.actions.includes('edit') && bot.needsEditLock && bot.lock?.status !== 'mine') {
+    return { action: 'edit', visible: true, enabled: false, disabledReason: '请先获取编辑锁' };
   }
   const backendReason = bot.disabledActions[action];
   const declaredEnabled = bot.actions.includes(action);
@@ -228,7 +245,7 @@ export function getInventoryActionAvailability(bot: BotDomain, action: BotInvent
 export type BotCollaborationMode = 'authorize' | 'request';
 
 // VIEW_CONFIG grants read-only configuration access, but the inventory
-// backend emits it only for an explicit service-Bot collaborator. Treat it
+// backend emits it only for an explicit collaborator on a supported Bot. Treat it
 // as collaboration standing (not edit capability). Approved collaborators
 // may also be identified by lifecycle/management actions such as EDIT,
 // RESTART_PUBLISH or OFFLINE. Ordinary Space members are reduced to VIEW/CHAT.

@@ -305,6 +305,7 @@ fn ordinary_candidates() -> Result<Vec<Checkpoint>, StoreError> {
                             source: CorrelationKey(identity(5)),
                             artifact_id: ArtifactId(identity(i + 800)),
                             class: OutputClass::Output,
+                            completion: ArtifactCompletion::InProgress,
                             update: ArtifactUpdate::AppendText {
                                 delta: reference.clone(),
                             },

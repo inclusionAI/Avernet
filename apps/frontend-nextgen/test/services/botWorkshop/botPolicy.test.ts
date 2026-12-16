@@ -443,3 +443,11 @@ describe('编辑 standing 判定（fix-edit-lock-steal-permission-ux）', () => 
     expect(hasBotEditStanding(personalSpaceBot, 'member-user')).toBe(true);
   });
 });
+
+test('团队个人 Bot 编辑需要持锁，Owner/协作者均不能通过编辑按钮绕过', () => {
+  const bot = mapBotDto({ bot_id: 'team-personal', bot_type: 'personal', engine: 'openclaw',
+    space: { space_id: '22', kind: 'team' }, display_state: 'running', actions: ['view', 'edit'],
+    edit_lock: { locked: false, need_lock: true, has_collaborators: true } }).item;
+  expect(getInventoryActionAvailability(bot, 'edit')).toMatchObject({ enabled: false, disabledReason: '请先获取编辑锁' });
+  expect(getInventoryActionAvailability({ ...bot, lock: { status: 'mine' } }, 'edit')).toMatchObject({ enabled: true });
+});

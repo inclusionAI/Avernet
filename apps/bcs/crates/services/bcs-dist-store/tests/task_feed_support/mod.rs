@@ -219,6 +219,7 @@ pub fn hello_snapshot(sequence: u64, covered: EventId) -> TaskSnapshot {
                 source: CorrelationKey("source".into()),
                 artifact_id: ArtifactId("answer".into()),
                 class: OutputClass::Output,
+                completion: ArtifactCompletion::InProgress,
                 content: serde_json::json!("hello"),
             }],
         })
@@ -273,6 +274,7 @@ pub fn text_events(commit: u64) -> Vec<OutputEvent> {
             source: CorrelationKey("source".into()),
             artifact_id: ArtifactId("answer".into()),
             class: OutputClass::Output,
+            completion: ArtifactCompletion::InProgress,
             update,
         },
     })

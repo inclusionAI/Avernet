@@ -15,6 +15,7 @@ fn upsert(id: &str, value: Value) -> ArtifactChange {
         source: CorrelationKey("source".into()),
         artifact_id: ArtifactId(id.into()),
         class: OutputClass::Output,
+        completion: ArtifactCompletion::InProgress,
         update: ArtifactUpdate::Upsert {
             content: Payload::Inline(value),
         },
@@ -26,6 +27,21 @@ fn append(id: &str, delta: &str) -> ArtifactChange {
         delta: Payload::Inline(json!(delta)),
     };
     change
+}
+
+#[test]
+fn completion_is_per_artifact_and_survives_snapshot_replay() {
+    let mut last = append("a", "!");
+    last.completion = ArtifactCompletion::Completed;
+    let changes = [upsert("a", json!("hi")), upsert("b", json!("second")), last];
+    let projected = project(&changes);
+    let restored = OutputProjectionService.fold_committed(&empty(), &changes, &PHASE_ONE_OUTPUT_LIMITS).unwrap();
+    assert_eq!(restored, projected.snapshot);
+    assert_eq!(restored.units[0].completion, ArtifactCompletion::Completed);
+    assert_eq!(restored.units[1].completion, ArtifactCompletion::InProgress);
+    for invalid in [append("a", "late"), upsert("a", json!("hi!"))] {
+        assert!(OutputProjectionService.fold_committed(&restored, &[invalid], &PHASE_ONE_OUTPUT_LIMITS).is_err());
+    }
 }
 fn project(changes: &[ArtifactChange]) -> OutputProjection {
     OutputProjectionService

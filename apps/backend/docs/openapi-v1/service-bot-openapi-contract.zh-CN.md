@@ -11,6 +11,7 @@
 - `owner_id`：已废弃，`entity_id` 的旧名字；仅在未传 `entity_id` 时读取，两者同时传且不一致时答 `422`。迁移完成后移除。
 - 成功和失败统一使用 OpenAPI v1 Envelope。
 - 常规生命周期动作按 `bot_id`、当前环境和目标状态选择最新可操作版本；进度、回滚和设备断点重试等精确版本接口显式使用 `publication_id`，并校验该发布单属于目标 Bot 和当前环境。
+- 服务 Bot 直接创建和授权完成路径会在产生外部副作用前拒绝不支持服务化的引擎。
 
 ## 接口清单
 
@@ -29,6 +30,10 @@
 | POST | `/{bot_id}/lifecycle/retry` | 重试最新失败发布 |
 | POST | `/{bot_id}/lifecycle/{publication_id}/devices/retry-failed` | 在原工作流重试该版本的失败设备 |
 | POST | `/{bot_id}/lifecycle/reset-to-draft` | 按 entity 和版本将失败发布退回草稿 |
+| POST | `/{bot_id}/lifecycle/{publication_id}/upgrade` | 从运行中的服务发布创建下一个草稿版本 |
+| GET | `/{bot_id}/lifecycle/{publication_id}/progress` | 查询该发布单的 BaaS 发布进度 |
+| GET | `/{bot_id}/lifecycle/{publication_id}/can-rollback` | 查询该发布单是否可回滚 |
+| POST | `/{bot_id}/lifecycle/{publication_id}/rollback` | 回滚到上一个正式版本并重新部署 |
 | GET | `/{bot_id}/edit-lock` | 查询编辑锁 |
 | POST | `/{bot_id}/edit-lock` | 获取编辑锁 |
 | DELETE | `/{bot_id}/edit-lock` | 释放自己的编辑锁 |
@@ -210,7 +215,8 @@ Content-Type: application/json
   不会因 `X-Space-Id` 自动放宽权限。
 - Flow、Channel、Skill Set、文件复用统一 Bot OpenAPI，由对应能力模块提供，
   本生命周期模块不重复实现。
-- 容器实例、评测以及独立协作者 CRUD 属后续批次，不包含在本文第一期接口内。
+- 容器实例和独立协作者 CRUD 属后续批次，不包含在本文第一期接口内。服务 Bot 评测由独立的 bot-first 接口 `/openapi/v1/bots/{bot_id}/eval/...` 提供，语义与权限见 [service_bot README](../../src/agentclaw/community/core/service_bot/README.md)。
+- 本次不删除存量 `/api` 内部接口。新 OpenAPI 是新增的 bot-first 公开面；未调用新接口的现有前端和调用方行为不变。
 
 ## 主要错误
 
@@ -282,3 +288,15 @@ guidance. This adds no provider query to lifecycle card reads.
 The existing coding-engine pre-restart failure contract is retained: a serving
 version remains `running`/`prestable` with `deployment=null`; the current safe
 operation failure stays in `ext.aicoding.restart`.
+
+## 团队空间普通个人 Bot 的编辑锁扩展
+
+既有 `/{bot_id}/edit-lock` GET/POST/DELETE 与 `/steal` 路径增加对团队空间内
+普通云端个人 Bot 的支持。AICoding、Claude Code 等 Coding 引擎类以及桌面 Bot
+不在本次扩展范围，维持既有业务。服务 Bot 生命周期接口不变。
+
+GET 响应新增 `can_edit`，表示当前用户具有 Owner 或显式协作者资格，与持锁状态
+独立。普通空间成员可查询但不能获取、抢占或释放锁；锁写操作继续使用无权限 404
+掩码。存在协作者时，个人 Bot 配置写操作需要当前操作者持锁，未持锁为 423；
+没有协作者的 Owner 不需先取锁。原有 Owner 专属操作不因持锁而向协作者开放。
+个人 Bot 仍修改自己的运行配置，不新增草稿发布、预发或线上发布流程。

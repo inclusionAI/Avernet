@@ -538,3 +538,75 @@ def test_collaboration_template_maintenance(
         json={"expected_revision": 1, "description": "stale maintenance description"},
     )
     e2e_recorder.expect("stale revision rejected", stale.status_code, 409)
+
+
+@e2e_case(
+    id="BACKEND-LEGACY-COLLABORATION-011",
+    suite="backend-legacy-collaboration",
+    layer="service-api",
+    state="ready",
+    covers=["POST /api/v1/collaboration/task/context_collab/collaboration_templates"],
+    summary="Create a product-custom collaboration template without authentication, replay it idempotently, and reject a same-version digest conflict",
+)
+def test_collaboration_template_creation(
+    projection_snapshot,
+    resource_registry,
+    backend_client,
+    e2e_recorder,
+):
+    root = "/api/v1/collaboration/task/context_collab/collaboration_templates"
+    template_record_id: int | None = None
+
+    def restored_store_has_no_template():
+        if template_record_id is None:
+            return
+        response = backend_client.patch(
+            f"{root}/{template_record_id}",
+            json={"expected_revision": 1, "description": "restored"},
+        )
+        assert response.status_code == 404, response.text
+
+    projection_snapshot(
+        "collaboration-template-creation", restored_store_has_no_template
+    )
+
+    body = {
+        "template_key": "custom-e2e",
+        "template_version": "1",
+        "owner_product_key": "todo",
+        "name": "Custom E2E template",
+        "description": "Created by the internal collaboration-template E2E case.",
+        "dsl": 'single(candidates=["bot-a"])',
+        "parameter_schema": {"parameters": {}},
+        "required_capabilities": [],
+    }
+    created_response = backend_client.post(root, json=body)
+    assert created_response.status_code == 201, created_response.text
+    created = created_response.json()["data"]
+    template_record_id = created["template_record_id"]
+    e2e_recorder.expect(
+        "template draft created",
+        (created["template_record_id"], created["revision"], created["created"]),
+        (template_record_id, 1, True),
+    )
+
+    replay_response = backend_client.post(root, json=body)
+    assert replay_response.status_code == 200, replay_response.text
+    e2e_recorder.expect(
+        "exact draft replay",
+        replay_response.json()["data"],
+        {
+            "template_record_id": template_record_id,
+            "revision": 1,
+            "definition_digest": created["definition_digest"],
+            "created": False,
+        },
+    )
+
+    conflicting_response = backend_client.post(
+        root,
+        json={**body, "dsl": 'single(candidates=["different-bot"])'},
+    )
+    e2e_recorder.expect(
+        "same-version digest conflict", conflicting_response.status_code, 409
+    )

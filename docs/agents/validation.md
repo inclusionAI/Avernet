@@ -6,9 +6,27 @@ repository root. Backend and other module guides select the affected checks.
 ## Agent Documentation Gate
 
 Moving guidance can break existing links to files or sections. The E2E quality
-workflow checks active agent docs, including the root `docs/agents/*.md` guides,
-for relative links, Markdown heading anchors, and local script paths. Run
-`python3 -I scripts/check_agent_docs.py` after moving guidance.
+workflow checks active agent docs, including the root and app-local
+`docs/agents/*.md` guides, for relative links, Markdown heading anchors, and
+local script paths. Run `python3 -I scripts/check_agent_docs.py` after moving
+guidance. The same check verifies app ADR numbering and flags test-count
+and coverage snapshots in active guides and Context Boundary READMEs.
+Keep explicit thresholds in prose and read current results from CI.
+
+Run the remaining documentation checks from the repository root. The
+OpenAPI comparison uses the same contract dump as the E2E workflow.
+
+```bash
+python3 -I scripts/check_adr_docs.py
+python3 -I scripts/check_doc_references.py
+for gate in agent_docs adr_docs doc_references openapi_docs; do
+  python3 -I "scripts/test_check_${gate}.py" || exit 1
+done
+spec=$(mktemp)
+DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py "$spec" --contract-prefixes
+python3 -I scripts/check_openapi_docs.py --spec "$spec"
+rm -f "$spec"
+```
 
 ## Pre-push Module Selection
 
@@ -101,6 +119,15 @@ pathspec regression tests live in
 BCS-only edits to the shared workflow
 therefore do not run full Backend tests, while Backend workflow edits still run
 the unchanged gate.
+
+Public OpenAPI, API and WebSocket changes also run the `E2E Quality Gates`
+workflow (`.github/workflows/e2e-gates.yml`). Its gates and the `@e2e_case`
+metadata contract are defined in the [E2E standard](../verify/e2e-standard.md):
+FEATURE-MAP sync, static E2E lint, base-branch anti-tampering, and coverage for
+new Backend `/openapi/v1` and `/api` operations, including the
+[legacy-debt baseline](../verify/e2e-standard.md#legacy-api-contracts-and-domain-selection).
+Run `python3 tests/e2e/cli.py sync-map` after changing the coverage metadata so
+`FEATURE-MAP.md` stays in sync.
 
 The hook only checks committed changes in the pushed ref. Uncommitted working
 tree changes are outside the natural boundary of a pre-push hook.

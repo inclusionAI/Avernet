@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 from injector import inject
 
@@ -383,8 +384,9 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
             )
 
+        runtime_todo = await self._project_todo_for_runtime(todo)
         content = build_product_collet_content(
-            todo=todo,
+            todo=runtime_todo,
         )
         try:
             with actor_context_scope(
@@ -427,6 +429,21 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         return EnsureProductColletResult(
             status=TodoProductColletStatus.READY,
             todo=bound,
+        )
+
+    async def _project_todo_for_runtime(self, todo: TodoRecord) -> TodoRecord:
+        """Load the source binding projection used by the runtime task text."""
+
+        source = await asyncio.to_thread(
+            self._repository.get_source_binding,
+            todo_id=todo.todo_id,
+        )
+        if source is None or not source.url:
+            return todo
+        return replace(
+            todo,
+            source_type=source.source_type,
+            source_url=source.url,
         )
 
     async def start_product_todo(
@@ -508,7 +525,8 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
                 error_code="product_runtime_unavailable",
             )
-        content = build_product_collet_content(todo=todo)
+        runtime_todo = await self._project_todo_for_runtime(todo)
+        content = build_product_collet_content(todo=runtime_todo)
         try:
             with actor_context_scope(context):
                 collet = await self._product_profiles.create_product_collet(

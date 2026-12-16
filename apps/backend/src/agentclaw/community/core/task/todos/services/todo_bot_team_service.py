@@ -157,21 +157,22 @@ def build_bot_team_product_profile_spec(
     owners = bot_owners or {}
     for node in definition.nodes:
         conditions = [node.completion_gate or "stage output must be complete"]
-        stages.append(
-            {
-                "name": node.code,
-                "candidates": [
-                    {
-                        "type": "bot",
-                        "uuid": _qualified_bot_candidate(bot_id, owners),
-                    }
-                    for bot_id in node.bot_ids
-                ],
-                "depends_on": [] if previous is None else [previous],
-                "acceptance": [{"condition": condition} for condition in conditions],
-                "need_manual_review": node.approval_required,
-            }
-        )
+        stage = {
+            "name": node.code,
+            "candidates": [
+                {
+                    "type": "bot",
+                    "uuid": _qualified_bot_candidate(bot_id, owners),
+                }
+                for bot_id in node.bot_ids
+            ],
+            "depends_on": [] if previous is None else [previous],
+            "acceptance": [{"condition": condition} for condition in conditions],
+            "need_manual_review": node.approval_required,
+        }
+        if node.stage_instruction:
+            stage["stage_instruction"] = node.stage_instruction
+        stages.append(stage)
         previous = node.code
     return BotTeamProductProfileSpec(
         name=name or definition.name,
@@ -535,6 +536,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     executor_candidates=candidates,
                     completion_condition=node.completion_gate,
                     gate_failure_action=node.gate_failure_action.value,
+                    stage_instruction=node.stage_instruction,
                 )
             )
             if node.approval_required:
@@ -619,6 +621,14 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             if not isinstance(node.gate_failure_action, BotTeamGateFailureAction):
                 raise TodoTemplateValidationError(
                     f"Bot team node {node.code!r} gate_failure_action is invalid"
+                )
+            if not isinstance(node.stage_instruction, str):
+                raise TodoTemplateValidationError(
+                    f"Bot team node {node.code!r} stage_instruction must be text"
+                )
+            if len(node.stage_instruction) > 4000:
+                raise TodoTemplateValidationError(
+                    "Bot team node stage_instruction must not exceed 4000 characters"
                 )
 
     @classmethod
@@ -730,6 +740,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     gate_failure_action=BotTeamGateFailureAction(
                         stage.gate_failure_action
                     ),
+                    stage_instruction=stage.stage_instruction,
                 )
             )
             index += 1

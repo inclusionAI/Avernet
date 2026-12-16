@@ -5,7 +5,7 @@
 //! | A2A event | Kind | Payload |
 //! | --- | --- | --- |
 //! | artifact update | `Delta` | `artifact`, `append`, `last_chunk` |
-//! | working / submitted status, or a message, with a new tools-extension record | `Tool` | `tool` |
+//! | new tools-extension record on any status or message | `Tool` before the state event | `tool` |
 //! | working / submitted status, or a message, with any other message | `Thinking` | `message` |
 //! | a whole non-terminal task | `Snapshot` | `task` (history left out) |
 //! | working / submitted status without content | nothing | — |
@@ -133,21 +133,29 @@ impl Mapper {
         }
     }
 
-    /// The events one stream response stands for (usually one, sometimes none
-    /// or several tool records).
-    pub fn map(&mut self, response: StreamResponse) -> Vec<RemoteEvent> {
-        let event = |remote: RemoteTaskRef, (kind, payload): (AgentEventKind, Value)| RemoteEvent {
-            remote,
-            // The bindings expose no event id or replay position, so events
-            // carry none and `subscribe` cannot resume from a position.
-            event_id: None,
-            cursor: None,
-            kind,
-            payload: Payload::Inline(payload),
+    pub(super) fn take_tools(&mut self, message: &mut Option<a2a::Message>) -> Vec<Payload> {
+        let Some(message) = message.take_if(|message| {
+            message.metadata.as_ref().is_some_and(|meta| meta.contains_key(crate::tools::EXTENSION))
+                || message.extensions.as_ref().is_some_and(|uris| uris.iter().any(|uri| uri == crate::tools::EXTENSION_V2))
+        }) else {
+            return Vec::new();
         };
-        match response {
-            StreamResponse::Task(task) => {
-                vec![event(remote_of(&task.id, &task.context_id), task_event(&task))]
+        match self.tools.decode(&message) {
+            Ok(records) => records.into_iter()
+                .map(|record| Payload::Inline(json!({ "tool": record["data"] })))
+                .collect(),
+            Err(reason) => {
+                tracing::debug!(reason, "tool record ignored");
+                Vec::new()
+            }
+        }
+    }
+
+    pub fn map(&mut self, response: StreamResponse) -> Vec<RemoteEvent> {
+        let (remote, tools, event) = match response {
+            StreamResponse::Task(mut task) => {
+                let tools = self.take_tools(&mut task.status.message);
+                (remote_of(&task.id, &task.context_id), tools, Some(task_event(&task)))
             }
             StreamResponse::ArtifactUpdate(update) => {
                 let payload = json!({
@@ -155,66 +163,35 @@ impl Mapper {
                     "append": update.append.unwrap_or(false),
                     "last_chunk": update.last_chunk.unwrap_or(false),
                 });
-                vec![event(remote_of(&update.task_id, &update.context_id), (AgentEventKind::Delta, payload))]
+                (remote_of(&update.task_id, &update.context_id), Vec::new(), Some((AgentEventKind::Delta, payload)))
             }
-            StreamResponse::StatusUpdate(update) => {
+            StreamResponse::StatusUpdate(mut update) => {
                 let remote = remote_of(&update.task_id, &update.context_id);
-                if let Some(state) = state_event(&update.status.state, message_of(&update.status), None) {
-                    return vec![event(remote, state)];
-                }
-                let Some(message) = &update.status.message else {
-                    return Vec::new();
-                };
-                self.message_events(message)
-                    .into_iter()
-                    .map(|content| event(remote.clone(), content))
-                    .collect()
+                let tools = self.take_tools(&mut update.status.message);
+                let event = state_event(&update.status.state, message_of(&update.status), None)
+                    .or_else(|| thinking(update.status.message));
+                (remote, tools, event)
             }
             StreamResponse::Message(message) => {
                 let remote = RemoteTaskRef {
-                    task_id: message.task_id.clone().unwrap_or_default(),
-                    context_id: message.context_id.clone(),
+                    task_id: message.task_id.clone().unwrap_or_default(), context_id: message.context_id.clone(),
                 };
-                self.message_events(&message)
-                    .into_iter()
-                    .map(|content| event(remote.clone(), content))
-                    .collect()
+                let mut message = Some(message);
+                let tools = self.take_tools(&mut message);
+                (remote, tools, thinking(message))
             }
-        }
+        };
+        tools.into_iter()
+            .map(|payload| (AgentEventKind::Tool, payload))
+            .chain(event.map(|(kind, value)| (kind, Payload::Inline(value))))
+            .map(|(kind, payload)| RemoteEvent {
+                remote: remote.clone(), event_id: None, cursor: None, kind, payload,
+            })
+            .collect()
     }
+}
 
-    /// A message during work: tool records when it carries the negotiated
-    /// tools extension, otherwise the agent thinking aloud.
-    ///
-    /// The tools extension (`crate::tools::EXTENSION`) is our own A2A
-    /// extension: an agent reports tool calls as data parts of a status
-    /// message whose metadata holds the extension URI as key with
-    /// `{"version": "1"}` as value (the marker). It is observation only.
-    /// - New records: one `Tool` event each, payload
-    ///   `{"tool": {"phase", "toolCallId", "name", "args" | "result" + "isError"}}`.
-    /// - A marked message with no new record (all repeats): no event.
-    /// - Malformed, conflicting, from a non-agent role, or not negotiated:
-    ///   dropped (debug log), never relayed.
-    /// - No marker: one `Thinking` event with the whole message.
-    fn message_events(&mut self, message: &a2a::Message) -> Vec<(AgentEventKind, Value)> {
-        let raw = serde_json::to_value(message).unwrap_or(Value::Null);
-        let tool_message = raw.get("metadata").and_then(|m| m.get(crate::tools::EXTENSION)).is_some()
-            || message.extensions.as_ref().is_some_and(|exts| exts.iter().any(|uri| uri == crate::tools::EXTENSION_V2));
-        match self.tools.decode(message) {
-            Ok(records) if !records.is_empty() => records
-                .into_iter()
-                .map(|record| (AgentEventKind::Tool, json!({ "tool": record["data"] })))
-                .collect(),
-            // A tool message with nothing new (a repeated record): no event.
-            // It must not be relayed as thinking, it carries tool payload.
-            Ok(_) if tool_message => Vec::new(),
-            Ok(_) if raw.is_null() => Vec::new(),
-            Ok(_) => vec![(AgentEventKind::Thinking, json!({ "message": raw }))],
-            // An unnegotiated or malformed tool record is dropped, not relayed.
-            Err(reason) => {
-                tracing::debug!(reason, "tool record ignored");
-                Vec::new()
-            }
-        }
-    }
+fn thinking(message: Option<a2a::Message>) -> Option<(AgentEventKind, Value)> {
+    let message = serde_json::to_value(message?).ok()?;
+    Some((AgentEventKind::Thinking, json!({ "message": message })))
 }

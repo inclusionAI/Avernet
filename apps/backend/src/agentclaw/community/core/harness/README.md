@@ -7,7 +7,7 @@ Harness domain — scan / patch / bot-profile management for the test-harness fl
 ```yaml
 purpose: "Harness domain — scan / patch / bot-profile management for the test-harness flows."
 provides:
-  - "HarnessService"
+  - "PatchEngine"
   - "Scan/patch repository protocols"
   - "BotProfile model"
 consumes:

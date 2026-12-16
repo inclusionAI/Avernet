@@ -355,8 +355,15 @@ class ApplyDesiredStateCommittedError(RuntimeError):
     """A Manifest command committed desired state before a later step failed."""
 
 
+class McpOwnerRequiredError(SkillSetAccessDeniedError):
+    MESSAGE = "需由 Bot 所有者本人申请 MCP 权限"
+
+    def __init__(self) -> None:
+        super().__init__(self.MESSAGE)
+
+
 class McpPermissionDeniedError(DomainError):
-    """The actor cannot install or activate the addressed MCP server."""
+    """The Bot owner cannot install or activate the addressed MCP server."""
 
     def __init__(self, detail: str = "MCP permission denied") -> None:
         super().__init__(detail)

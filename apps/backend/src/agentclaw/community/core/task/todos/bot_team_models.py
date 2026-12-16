@@ -70,6 +70,7 @@ class BotTeamNode:
     gate_failure_action: BotTeamGateFailureAction = (
         BotTeamGateFailureAction.HUMAN_INTERVENTION
     )
+    stage_instruction: str = ""
 
 
 @dataclass(frozen=True)

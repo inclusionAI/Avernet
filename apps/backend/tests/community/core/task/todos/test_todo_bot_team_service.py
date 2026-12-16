@@ -59,6 +59,7 @@ def _bot_team_definition(name: str = "Coding delivery") -> BotTeamDefinition:
                 bot_ids=("bot_requirement",),
                 approval_required=False,
                 completion_gate="需求理解和验收项完整",
+                stage_instruction="执行前先阅读需求原文并保留待澄清问题。",
             ),
             BotTeamNode(
                 code="simulator_verification",
@@ -485,6 +486,10 @@ async def test_create_bot_team_expands_nodes_and_publishes_first_revision() -> N
     assert (
         created_definition.stages[1].completion_condition
         == "Simulator 验证通过并给出结论"
+    )
+    assert (
+        created_definition.stages[0].stage_instruction
+        == "执行前先阅读需求原文并保留待澄清问题。"
     )
     assert [call["operation"] for call in templates.calls] == [
         "create_template",

@@ -115,6 +115,33 @@ def test_gate_failure_action_defaults_to_human_and_persists_only_when_automated(
         codec.decode(json.dumps(automated_primitive))
 
 
+def test_stage_instruction_round_trips_and_keeps_old_data_readable() -> None:
+    codec = TodoTemplateDefinitionCodec()
+    definition = replace(
+        _definition(),
+        stages=(
+            replace(
+                _definition().stages[0],
+                stage_instruction="先完成需求澄清，再进入实现。",
+            ),
+        ),
+    )
+
+    encoded = codec.encode(definition)
+    primitive = json.loads(encoded.definition_json)
+    assert primitive["stages"][0]["stage_instruction"] == "先完成需求澄清，再进入实现。"
+    assert codec.decode(encoded.definition_json) == definition
+
+    del primitive["stages"][0]["stage_instruction"]
+    legacy = codec.decode(json.dumps(primitive))
+    assert legacy.stages[0].stage_instruction == ""
+
+    without_instruction = replace(definition, stages=(legacy.stages[0],))
+    assert codec.hash_definition(definition) != codec.hash_definition(
+        without_instruction
+    )
+
+
 def test_hash_is_stable_for_mapping_key_order_but_stage_order_is_semantic() -> None:
     codec = TodoTemplateDefinitionCodec()
     definition = _definition()

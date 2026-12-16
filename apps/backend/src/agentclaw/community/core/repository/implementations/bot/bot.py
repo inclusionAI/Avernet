@@ -346,6 +346,24 @@ class BotRepository(
             )
             return [row[0] for row in rows]
 
+    def list_for_bot_pagination(
+        self, user_id: str, *, bot_id: str | None = None,
+        owner_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Metadata only; complete scope and deterministic order for new lists."""
+        with self._db.orm_session() as db:
+            query = self._reachable_by(db, user_id)
+            if bot_id is not None:
+                query = query.filter(self.Model.bot_id == bot_id)
+            if owner_id is not None:
+                query = query.filter(self.Model.owner_id == owner_id)
+            # Boolean ordering is portable to both SQLite and OceanBase/MySQL.
+            rows = query.order_by(
+                self.Model.gmt_create.is_(None), self.Model.gmt_create.desc(),
+                self.Model.id.asc(),
+            ).all()
+            return [row.to_dict() for row in rows]
+
     def list_by_owner_or_collaborator(
         self, owner_id: str, page: int = 1, page_size: int = 20
     ) -> tuple[int, List[Dict[str, Any]]]:

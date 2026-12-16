@@ -1,4 +1,6 @@
 import { ExpertCreationDetails } from '@/components/BotWorkshop/ExpertCreationDetails';
+import { BotEditLockAction } from '@/components/BotWorkshop/BotCard/BotEditLockAction';
+import { usePersonalBotEditLock } from '@/hooks/usePersonalBotEditLock';
 import { useBotEditorAddress } from './useBotEditorAddress';
 import { useBotEditorPanels } from './useBotEditorPanels';
 import { DetailDebugChat } from './DetailDebugChat';
@@ -34,10 +36,11 @@ const BotWorkshopDetailPage: React.FC = () => {
     !!detail.bot &&
     detail.bot.serviceMode === 'service' &&
     (runtimeStage === 'verify' || isServiceVerification(detail.bot));
-  const editable = requestedEditable && !verifying;
+  const personalLock = usePersonalBotEditLock(detail.bot, requestIdentity.userId, requestedEditable);
+  const editable = requestedEditable && !verifying && !personalLock.blocked;
   // 查看模式下预发(prestable)与运行态保持一致的只读体验:锁定横幅与整页禁用
   // 仅在请求编辑时生效;查看模式由 editable=false 自然只读,可浏览但不能改。
-  const panelLocked = verifying && requestedEditable;
+  const panelLocked = (verifying && requestedEditable) || personalLock.blocked;
   // Editing a service Bot must execute against its draft configuration. Keep
   // explicit verification and ordinary online views on their requested stages.
   const debugRuntimeStage = verifying
@@ -148,6 +151,24 @@ const BotWorkshopDetailPage: React.FC = () => {
           }}
           onReload={() => void detail.retry()}
         />
+        {personalLock.enabled && (
+          <div className="flex items-center gap-3 border-b border-divider bg-muted px-6 py-3 text-sm">
+            <span className="flex-1 text-muted-foreground">
+              {personalLock.error ?? (personalLock.loading ? '正在检查编辑权限和锁…' :
+                !personalLock.state?.canEdit ? '你尚无编辑权限，请返回 Bot 管理申请协作权限。' :
+                personalLock.blocked ? '当前为只读，请获取编辑锁后再修改。' :
+                personalLock.state?.needLock ? '修改将作用于当前个人 Bot；请保存后释放编辑锁。' : '当前可编辑，修改将作用于当前个人 Bot。')}
+            </span>
+            {personalLock.error ? <Button variant="ghost" onClick={() => void personalLock.refresh()}>重试</Button> : null}
+            {personalLock.state ? <BotEditLockAction
+              bot={{ ...bot, lock: personalLock.state.lock, needsEditLock: personalLock.state.needLock,
+                hasCollaborators: personalLock.state.hasCollaborators }}
+              canManageLock={personalLock.state.canEdit}
+              onClaimLock={personalLock.claim}
+              onReleaseLock={personalLock.release}
+            /> : null}
+          </div>
+        )}
         {isOwner && !panelLocked && bot.expertOriginName && <ExpertCreationDetails key={bot.id} botId={bot.id} />}
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <DetailNavigation
@@ -174,7 +195,7 @@ const BotWorkshopDetailPage: React.FC = () => {
               debugFullscreen && 'hidden',
             )}
           >
-            {panelLocked ? (
+            {verifying && requestedEditable ? (
               <p className="border-b border-divider bg-muted px-6 py-3 text-sm text-muted-foreground">
                 试运行验证中，配置已锁定；请在右侧对话区验证 Bot。
               </p>
