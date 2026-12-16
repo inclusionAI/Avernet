@@ -3,7 +3,9 @@
 import pytest
 
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterTransport
 from tests.community.factories.access import make_staff_user
+from tests.community.factories.publish_ignore import seed_publish_ignore
 from tests.community.framework import (
     CaseInput,
     ExpectError,
@@ -128,29 +130,40 @@ async def test_build_ignore_other_user_cannot_read_or_change(world, async_client
 
 
 @pytest.mark.asyncio
-async def test_coding_editor_get_opt_in_is_read_only_and_scoped_to_draft(world, async_client, monkeypatch):
-    from unittest.mock import AsyncMock
-    from agentclaw.community.api.file_count_service import FileCountServiceProtocol
-
-    make_staff_user(world, user_id=_OWNER)
-    world.get(BotRepository).insert({
-        "bot_id": _BOT, "bot_name": "Coding", "owner_id": _OWNER, "owner_name": "Owner",
-        "entity_id": _OWNER, "entity_type": "staff", "creator_id": _OWNER,
-        "bot_type": "service", "status": "ACTIVE", "active_engine": "aicoding",
-    })
-    service = world.get(FileCountServiceProtocol)
+async def test_coding_editor_get_opt_in_is_read_only_and_scoped_to_draft(world, async_client):
+    # Give the Bot distinct online and draft bindings so a wrong-stage read is observable.
+    seed_publish_ignore(world, stage="online")
+    params = {"bot_id": "ignore-bot", "entity_id": "ignore_owner"}
+    headers = {"x-user-id": "ignore_owner"}
+    world.get(BotRepository).update_by_owner("ignore-bot", "ignore_owner", {"active_engine": "aicoding"})
+    transport = world.get(DeviceAdapterTransport)
     defaults = ["/workspace/.runtime-home/"]
-    monkeypatch.setattr(service, "draft_defaults", AsyncMock(return_value=defaults))
-    initial = await async_client.get(_PATH, headers=_HEADERS, params=_PARAMS)
+
+    async def invoke(_conn, _method, _path, *, body, **_kwargs):
+        return {"success": True, "data": {
+            "build_policy_revision": body["build_policy"]["revision"],
+            "default_excludes": defaults,
+        }}
+
+    transport.set_override("invoke", invoke)
+    initial = await async_client.get(_PATH, headers=headers, params=params)
     assert initial.json()["success"] is True
-    service.draft_defaults.assert_not_awaited()
+    assert not transport.calls_to("invoke")
+
     response = await async_client.get(
-        _PATH, headers=_HEADERS, params={**_PARAMS, "include_runtime_defaults": True},
+        _PATH, headers=headers, params={**params, "include_runtime_defaults": True},
     )
-    assert response.json()["data"]["default_excludes"] == defaults
-    assert response.json()["data"]["paths"] == []
-    assert service.draft_defaults.await_args.args[0].stage == "draft"
-    await async_client.post(_PATH, headers=_HEADERS, json={
-        **_PARAMS, "operation": "add", "path": "workspace/bin",
+    data = response.json()["data"]
+    assert data["default_excludes"] == defaults
+    assert data["paths"] == []
+    assert data["revision"] == 0
+    call, = transport.calls_to("invoke")
+    assert call.args[0]["bot_uuid"] == "draft-runtime"
+    assert call.args[1:3] == ("POST", "/api/file/count")
+    assert call.kwargs["body"]["count_mode"] == "defaults"
+
+    saved = await async_client.post(_PATH, headers=headers, json={
+        **params, "operation": "add", "path": "workspace/bin",
     })
-    service.draft_defaults.assert_awaited_once()
+    assert saved.json()["data"]["paths"] == ["workspace/bin"]
+    assert len(transport.calls_to("invoke")) == 1
