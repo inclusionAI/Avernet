@@ -1,0 +1,25 @@
+apps/bcs/scripts/e2e-test/oauth/candidate_discovery.py
+  s_1f855e42b9a323::t_7f09b8e2610580 19,35,40-43,48-60,108,141,144,173,186
+apps/bcs/scripts/test_candidate_discovery_story.py
+  s_1f855e42b9a323::t_087c8a4cc76a2d 6-8,20,25,35-36,42-58
+docs/specs/2026-12-15-bot-agentcard-generation/implementation.md
+  s_1f855e42b9a323::t_d5b21a9dcd5c87 172-181
+docs/specs/2026-12-15-bot-agentcard-generation/tasks.md
+  s_1f855e42b9a323::t_c9eaf4409a0a30 52-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "879f5a5a12a44f4854afafcec1105615b3373013",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}
