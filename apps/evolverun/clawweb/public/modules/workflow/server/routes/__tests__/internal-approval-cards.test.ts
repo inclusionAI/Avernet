@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { SqliteDatabase } from "@avernet/clawweb-shared/server/db";
+import { sqliteApprovalReadyDdl } from "@avernet/clawweb-shared/server/schema-approval-consumption";
 import express from "express";
 import { once } from "node:events";
 import type { Server } from "node:http";
@@ -348,6 +349,7 @@ function sqliteFixture() {
     );
     CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
   `);
+  raw.exec(sqliteApprovalReadyDdl);
   const add = (id: number, opts: {
     status?: string; flowStatus?: string | null; completedAt?: number; owner?: string | null;
     deliveryMode?: string; processedAt?: number; missingRun?: boolean;
@@ -549,26 +551,25 @@ describe("approval poller consumption over HTTP with SQLite", () => {
     const find = vi.spyOn(repo, "findResolvedCardWeb");
     const { base } = await createServer(repo);
     expect(await pollIds(base)).toEqual([1]);
-    raw.exec(`CREATE TRIGGER fail_ack BEFORE UPDATE ON approval_cards
-      BEGIN SELECT RAISE(ABORT, 'ack persistence failed'); END;`);
+    raw.pragma("query_only = ON");
     const response = await acknowledge(base, 1, { consumed: true });
     expect(response.status).toBe(500);
     expect(await response.json()).toMatchObject({ success: false, message: "Approval card operation failed" });
     expect(await repo.findById(1)).toEqual(history);
     expect(await pollIds(base)).toEqual([1]);
     expect(find).toHaveBeenCalledTimes(1);
-    raw.exec("DROP TRIGGER fail_ack");
+    raw.pragma("query_only = OFF");
     expect((await acknowledge(base, 1, { consumed: true })).status).toBe(200);
     expect(await pollIds(base)).toEqual([]);
   });
 
   it("does not return success or drop cache when a zero-row write has not persisted", async () => {
-    const { db, repo, add } = sqliteFixture();
+    const { repo, add } = sqliteFixture();
     add(1);
     const find = vi.spyOn(repo, "findResolvedCardWeb");
     const { base } = await createServer(repo);
     expect(await pollIds(base)).toEqual([1]);
-    vi.spyOn(db, "exec").mockResolvedValue({ affectedRows: 0 });
+    vi.spyOn(SqliteDatabase.prototype, "exec").mockResolvedValueOnce({ affectedRows: 0 });
     const response = await acknowledge(base, 1, { consumed: true });
     expect(response.status).toBe(409);
     expect((await response.json()).success).toBe(false);
@@ -578,13 +579,13 @@ describe("approval poller consumption over HTTP with SQLite", () => {
   });
 
   it("propagates acknowledgment-verification read failures without clearing cache", async () => {
-    const { db, repo, add } = sqliteFixture();
+    const { repo, add } = sqliteFixture();
     add(1);
     const find = vi.spyOn(repo, "findResolvedCardWeb");
     const { base } = await createServer(repo);
     expect(await pollIds(base)).toEqual([1]);
-    vi.spyOn(db, "exec").mockResolvedValue({ affectedRows: 0 });
-    vi.spyOn(db, "query").mockRejectedValue(new Error("ack verification failed"));
+    vi.spyOn(SqliteDatabase.prototype, "exec").mockResolvedValueOnce({ affectedRows: 0 });
+    vi.spyOn(SqliteDatabase.prototype, "query").mockRejectedValueOnce(new Error("ack verification failed"));
     const response = await acknowledge(base, 1, { consumed: true });
     expect(response.status).toBe(500);
     expect(await response.json()).toMatchObject({ success: false, message: "Approval card operation failed" });
@@ -631,7 +632,6 @@ describe("approval poller consumption over HTTP with SQLite", () => {
 
   it("never joins or restores an old in-flight legacy read after a policy rollback", async () => {
     const { repo, raw, add } = sqliteFixture();
-    raw.exec("CREATE TABLE schema_version (id INTEGER PRIMARY KEY, version INTEGER, description TEXT)");
     add(1);
     let policy: ReadyPollPolicy = { mode: "off" };
     const { base } = await createServer(repo, { currentPolicy: () => policy });
@@ -646,11 +646,8 @@ describe("approval poller consumption over HTTP with SQLite", () => {
     await captured.promise;
     try {
       policy = { mode: "ready" };
+      expect(await pollIds(base)).toEqual([]); // The empty index wins over the in-flight legacy result.
       raw.exec("UPDATE approval_cards SET processed_at=1 WHERE id=1");
-      const unavailable = await fetch(`${base}/resolved`);
-      expect(unavailable.status).toBe(503);
-      expect(unavailable.headers.get("Retry-After")).toBe("2");
-      expect(await unavailable.json()).toMatchObject({ success: false });
       expect(spy).toHaveBeenCalledTimes(1); // Only the legacy request admitted before the transition.
       policy = { mode: "off" };
       expect(await pollIds(base)).toEqual([]);

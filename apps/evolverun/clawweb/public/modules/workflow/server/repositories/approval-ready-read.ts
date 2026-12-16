@@ -1,6 +1,6 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db'
 import type { ApprovalCardRow } from './approval-card-repository.js'
-import { approvalCardLegacyProjection, approvalReadyBotScope, approvalReadyCardSql, approvalReadyFlowSql } from './approval-ready-sql.js'
+import { readyKeyParam as numberParam, readyKeyText as numberText, approvalCardLegacyProjection, approvalReadyBotScope, approvalReadyCardSql, approvalReadyFlowSql } from './approval-ready-sql.js'
 
 export function readApprovalBaseline(tx: IDatabase, limit: number, botId?: string): Promise<ApprovalCardRow[]> {
   const scope = approvalReadyBotScope('fr', botId)
@@ -18,8 +18,6 @@ const MAX_CANDIDATES = 1024
 
 // Driver numbers can round adjacent BIGINTs to the same value. Keep exact
 // decimal strings for all internal keys, casting parameters, not indexed columns.
-const numberParam = (tx: IDatabase) => tx.dialect.driver === 'mysql2' ? 'CAST(? AS SIGNED)' : 'CAST(? AS INTEGER)'
-const numberText = (tx: IDatabase, column: string) => `CAST(${column} AS ${tx.dialect.driver === 'mysql2' ? 'CHAR' : 'TEXT'})`
 const idParams = (tx: IDatabase, ids: string[]) => ids.map(() => numberParam(tx)).join(', ')
 
 type Candidate = { cardKey: string; timeKey: string | null }
@@ -70,10 +68,9 @@ async function loadParents(tx: IDatabase, cards: CardDetail[], cache: Map<string
   for (const { flow_id } of matches) cache.set(flow_id, true)
 }
 
-/** Caller owns the consistent read snapshot and the proof that the index is
- * complete for that snapshot (including matching origin_bot_id collation on
- * index and source). No repairs here. An untrustworthy ordering key
- * or exhausted scan budget rejects the *whole* result instead of returning partial delivery.
+/** The index is the sole candidate source. Recheck only those cards and their
+ * parents in the caller's snapshot; never scan for missing entries or repair them.
+ * A stale ordering key or exhausted scan budget rejects the whole result.
  */
 export async function readApprovalReady(tx: IDatabase, limit: number, botId?: string): Promise<ApprovalCardRow[]> {
   if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Invalid approval ready limit')

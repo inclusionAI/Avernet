@@ -9,6 +9,8 @@ import { createHash } from 'node:crypto';
 import { FlowRunMarkerError, normalizeFlowRunMarkers, type FlowRunMarkers } from '../services/flow-run-markers.js';
 import type { IDatabase, FlowControlAppConfig } from '@avernet/clawweb-shared/server/db';
 import { FlowRunLinkRepository } from '@avernet/clawweb-shared/server/repositories/flow-run-link-repository';
+import { approvalReadyFlowSql } from './approval-ready-sql.js';
+import { syncReadyForFlow } from './approval-ready-write.js';
 import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
 
 type ObjectValue = Record<string, unknown>;
@@ -22,7 +24,8 @@ type Group = ObjectValue & {
   status: string; deadlineAt: string | null; childWorkflow: ObjectValue; childPublishedVersion?: number;
   invocation?: ObjectValue; children: Child[];
 };
-type RunRow = { flow_id: string; workflow_id: string; status: string; origin_session_key: string | null; state_json: string | null };
+type RunRow = { flow_id: string; workflow_id: string; status: string; origin_session_key: string | null;
+  state_json: string | null; was_ready: number | string };
 export type FanoutChildRecord = {
   flowId: string; workflowId: string; status: string; sessionKey: string;
   stateJson: ObjectValue; revision: number;
@@ -341,7 +344,8 @@ export class FanoutStateRepository {
   private async read(flowId: string, db = this.db, current = false): Promise<RunRow | null> {
     this.available();
     const lock = current && db.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
-    const rows = await db.query<RunRow>(`SELECT flow_id, workflow_id, status, origin_session_key, state_json FROM flow_runs WHERE flow_id = ?${lock}`, [flowId]);
+    const rows = await db.query<RunRow>(`SELECT flow_id, workflow_id, status, origin_session_key, state_json,
+      ${approvalReadyFlowSql('flow_runs')} AS was_ready FROM flow_runs WHERE flow_id = ?${lock}`, [flowId]);
     return rows[0] ?? null;
   }
 
@@ -581,6 +585,7 @@ export class FanoutStateRepository {
         }
         throw error;
       }
+      await syncReadyForFlow(tx, childFlowId);
       if (existingLink === null) await links.insert(link);
       return { created: true, run: this.childRecord(this.requireRun(await this.read(childFlowId, tx)), parentFlowId) };
     });
@@ -622,11 +627,16 @@ export class FanoutStateRepository {
         const state = { ...mergeMirror(current.stateJson, incoming), _fanoutIdentity: identity,
           _fanoutRevision: current.revision + 1, _fanoutStarted: incoming._fanoutStarted ?? current.stateJson._fanoutStarted };
         const guard = this.stateGuard(row.state_json);
+        const completedAt = terminal.has(input.status) ? Math.floor(Date.now() / 1000) : null;
         const result = await tx.exec(`UPDATE flow_runs SET state_json = ?, status = ?, current_phase = COALESCE(?, current_phase),
           completed_at = ? WHERE flow_id = ? AND ${guard.sql} AND status = ?${deadline.sql}`,
-        [JSON.stringify(state), input.status, input.currentStep ?? null, terminal.has(input.status) ? Math.floor(Date.now() / 1000) : null,
+        [JSON.stringify(state), input.status, input.currentStep ?? null, completedAt,
           childFlowId, ...guard.params, row.status, ...deadline.params]);
-        if (result.affectedRows > 0) return { ...current, stateJson: state, revision: state._fanoutRevision, status: input.status };
+        if (result.affectedRows > 0) {
+          const wasReady = Number(row.was_ready) === 1;
+          if (wasReady !== (completedAt === null)) await syncReadyForFlow(tx, row.flow_id);
+          return { ...current, stateJson: state, revision: state._fanoutRevision, status: input.status };
+        }
       }
       throw new FanoutStorageError(409, 'Concurrent child checkpoint or expired deadline');
     });

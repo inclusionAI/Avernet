@@ -11,12 +11,11 @@ function fixture(mode: 'shadow' | 'ready') {
   const tx = {} as IDatabase;
   const transaction = vi.fn((work: (snapshot: IDatabase) => Promise<unknown>) => work(tx));
   const db = { transaction } as unknown as IDatabase;
-  const gate = vi.fn<Operations['gate']>().mockResolvedValue(true);
   const baseline = vi.fn<Operations['baseline']>().mockResolvedValue(rows);
   const ready = vi.fn<Operations['ready']>().mockResolvedValue(rows);
   const events: string[] = [];
-  const poll = createReadyPoller(db, mode, { gate, baseline, ready }, event => events.push(event));
-  return { db, tx, transaction, gate, baseline, ready, events, poll };
+  const poll = createReadyPoller(db, mode, { baseline, ready }, event => events.push(event));
+  return { db, tx, transaction, baseline, ready, events, poll };
 }
 
 function latch() {
@@ -27,11 +26,10 @@ function latch() {
 
 describe('approval ready polling', () => {
   it('compares complete rows in one snapshot and serves the baseline even on mismatch', async () => {
-    const { tx, transaction, gate, ready, baseline, poll, events } = fixture('shadow');
+    const { tx, transaction, ready, baseline, poll, events } = fixture('shadow');
     ready.mockResolvedValueOnce([{ ...rows[0], message: 'different' }]);
     expect(await poll(2, 'bot-a')).toBe(rows);
     expect(await poll(2, 'bot-a')).toBe(rows);
-    expect(gate).toHaveBeenCalledWith(tx);
     expect(ready).toHaveBeenCalledWith(tx, 2, 'bot-a');
     expect(baseline).toHaveBeenCalledWith(tx, 2, 'bot-a');
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolation: 'repeatable-read' });
@@ -48,19 +46,20 @@ describe('approval ready polling', () => {
     expect(events).toEqual(['error', 'error', 'shadowMatch']);
   });
 
-  it('serves a verified empty or nonempty ready result without a baseline read', async () => {
-    const { ready, baseline, poll, events } = fixture('ready');
+  it('reads the index directly in each snapshot, including empty results', async () => {
+    const { tx, transaction, ready, baseline, poll, events } = fixture('ready');
     ready.mockResolvedValueOnce([]);
     expect(await poll(2)).toEqual([]);
-    expect(await poll(2)).toBe(rows);
+    expect(await poll(2, 'bot-a')).toBe(rows);
+    expect(transaction).toHaveBeenCalledTimes(2);
+    expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolation: 'repeatable-read' });
+    expect(ready.mock.calls).toEqual([[tx, 2, undefined], [tx, 2, 'bot-a']]);
     expect(baseline).not.toHaveBeenCalled();
     expect(events).toEqual(['empty', 'indexed']);
   });
 
-  const failures = ['not caught up', 'gate error', 'index error', 'transaction error'] as const;
-  function failOnce({ gate, ready, transaction }: ReturnType<typeof fixture>, failure: typeof failures[number]) {
-    if (failure === 'not caught up') gate.mockResolvedValueOnce(false);
-    if (failure === 'gate error') gate.mockRejectedValueOnce(new Error('gate'));
+  const failures = ['index error', 'transaction error'] as const;
+  function failOnce({ ready, transaction }: ReturnType<typeof fixture>, failure: typeof failures[number]) {
     if (failure === 'index error') ready.mockRejectedValueOnce(new Error('index'));
     if (failure === 'transaction error') transaction.mockRejectedValueOnce(new Error('snapshot'));
   }
@@ -70,7 +69,7 @@ describe('approval ready polling', () => {
     failOnce(f, failure);
     await expect(f.poll(3, 'bot-b')).rejects.toBeInstanceOf(ApprovalPollUnavailable);
     expect(f.ready).toHaveBeenCalledTimes(failure === 'index error' ? 1 : 0);
-    expect(f.events).toEqual([failure === 'not caught up' ? 'notReady' : 'error']);
+    expect(f.events).toEqual(['error']);
     expect(await f.poll(3, 'bot-b')).toBe(rows);
     expect(f.baseline).not.toHaveBeenCalled();
   });
@@ -82,12 +81,12 @@ describe('approval ready polling', () => {
       expect(await f.poll(3, 'bot-b')).toBe(rows);
       expect(f.ready).toHaveBeenCalledTimes(failure === 'index error' ? 1 : 0);
       expect(f.baseline.mock.calls).toEqual([[f.db, 3, 'bot-b']]);
-      expect(f.events).toEqual([failure === 'not caught up' ? 'notReady' : 'error', 'fallback']);
+      expect(f.events).toEqual(['error', 'fallback']);
     });
 
     it('reports fallback failure as unavailable, releases the slot, and does not return an empty delivery', async () => {
-      const { gate, baseline, poll } = fixture('shadow');
-      gate.mockResolvedValue(false);
+      const { ready, baseline, poll } = fixture('shadow');
+      ready.mockRejectedValue(new Error('index unavailable'));
       baseline.mockRejectedValue(new Error('db failed'));
       for (let i = 0; i < 2; ++i) await expect(poll(1)).rejects.toBeInstanceOf(ApprovalPollUnavailable);
       baseline.mockResolvedValue(rows);
@@ -97,7 +96,7 @@ describe('approval ready polling', () => {
   });
 
   it('skips only the optional index read on saturation and keeps both emergency slots independent', async () => {
-    const { db, gate, ready, baseline, events, poll } = fixture('shadow');
+    const { db, transaction, ready, baseline, events, poll } = fixture('shadow');
     const comparing = latch(), releaseComparisons = latch(), fallingBack = latch(), releaseFallbacks = latch();
     let comparisons = 0, fallbacks = 0;
     baseline.mockImplementation(async (connection, _limit, bot) => {
@@ -117,14 +116,13 @@ describe('approval ready polling', () => {
       expect(ready).toHaveBeenCalledTimes(2);
       expect(events).toEqual(['shadowSkipped', 'shadowSkipped']);
 
-      gate.mockResolvedValue(false);
+      for (let i = 0; i < 3; ++i) transaction.mockRejectedValueOnce(new Error('snapshot unavailable'));
       const contingencies = Promise.all([poll(1), poll(1)]);
       try {
         await Promise.race([fallingBack.promise, contingencies]);
         await expect(poll(1)).rejects.toBeInstanceOf(ApprovalPollUnavailable);
         expect(fallbacks).toBe(2);
         expect(events.filter(e => e === 'busy')).toHaveLength(1);
-        gate.mockResolvedValue(true);
         // Even when both pools are occupied, a healthy poll gets an authoritative response.
         expect(await poll(1, 'healthy')).toBe(rows);
         expect(events.at(-1)).toBe('shadowSkipped');

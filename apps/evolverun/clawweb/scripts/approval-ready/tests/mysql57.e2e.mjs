@@ -1,74 +1,82 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import mysql from 'mysql2/promise';
-import { MysqlDatabase } from '../../../public/shared/dist/server/db/mysql-database.js';
-import { ApprovalPollUnavailable, createReadyPoller } from '../../../public/modules/workflow/dist/server/services/approval-ready-polling.js';
-import { readApprovalBaseline } from '../../../public/modules/workflow/dist/server/repositories/approval-ready-read.js';
-import { ApprovalCardRepository } from '../../../public/modules/workflow/dist/server/repositories/approval-card-repository.js';
-import { invoke, output } from './helpers.mjs';
+import { MysqlDatabase } from '@avernet/clawweb-shared/server/db/mysql-database';
+import { ApprovalPollUnavailable, createReadyPoller } from '@avernet/workflow/server/services/approval-ready-polling';
+import { readApprovalBaseline } from '@avernet/workflow/server/repositories/approval-ready-read';
+import { ApprovalCardRepository } from '@avernet/workflow/server/repositories/approval-card-repository';
+import { FlowRunRepository } from '@avernet/workflow/server/repositories/flow-run-repository';
+import { invoke, scan } from './helpers.mjs';
 import { startMysql57 } from './mysql57-daemon.mjs';
 
-// EXPLAIN on the public view does not show the SQL inside its function. Read
-// the installed RETURN expression and explain that exact SELECT as its actual
-// definer, in its own default schema, without adding grants to runtime users.
-async function explainInstalledVerifier(socket, database) {
-  const conn = await mysql.createConnection({ socketPath: socket, database, user: 'ar_install' });
-  try {
-    const [[routine]] = await conn.query(`SELECT ROUTINE_DEFINITION AS body, DEFINER AS definer,
-      CURRENT_USER() AS identity, DATABASE() AS db FROM information_schema.ROUTINES
-      WHERE ROUTINE_SCHEMA = DATABASE() AND ROUTINE_TYPE = 'FUNCTION' AND ROUTINE_NAME = 'ar_v1_capture_definitions'`);
-    assert.equal(routine.definer, routine.identity);
-    assert.equal(routine.db, database);
-    const select = /^RETURN\s*\((SELECT\b[\s\S]+)\)$/i.exec(routine.body)?.[1];
-    assert.ok(select, 'expected one installed RETURN (SELECT ...) expression');
-    const [plan] = await conn.query(`EXPLAIN ${select}`);
-    const scans = plan.filter(row => row.table === 'TRIGGERS').map(row => row.Extra);
-    assert.doesNotMatch(JSON.stringify(plan), /Scanned all databases/i);
-    assert.equal(scans.length, 2, 'expected one TRIGGERS lookup per source table');
-    for (const extra of scans) assert.match(extra, /\bScanned 0 databases\b/i, 'expected an exact schema/table lookup');
-    return { definer: routine.definer, scans };
-  } finally { await conn.end(); }
-}
-
-test('compiled operator → MySQL 5.7 capture/backfill → shadow/ready → consumption and invalidation', async t => {
+test('MySQL 5.7: offline repair, read-only comparison, polling and transactional application writes', async t => {
   const { dba, socket, version } = await startMysql57(t);
   const database = 'approval_fixture';
-  dba(`CREATE DATABASE ${database} CHARACTER SET utf8mb4`);
+  dba(`CREATE DATABASE ${database} CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci`);
   const pool = mysql.createPool({ user: 'ar_serve', socketPath: socket, database, connectionLimit: 2 });
   const db = new MysqlDatabase(pool, 'mysql');
   t.after(() => db.close());
   const env = { DATABASE_MODE: 'mysql', ZDAS_SOCKET: socket, ZDAS_USER: 'ar_worker', ZDAS_DATABASE: database };
-  const status = () => output(['status'], env).then(JSON.parse);
-  const ids = rows => rows.map(r => r.id);
-  // Model only the four existing tables needed here; there is no deployment DDL
-  // or fixture-creation entry point in the operator command.
-  dba(`CREATE TABLE schema_version (id BIGINT PRIMARY KEY, version INT, description TEXT) ENGINE=InnoDB;
-    INSERT INTO schema_version VALUES (55,55,'existing');
-    CREATE TABLE flow_runs(flow_id VARCHAR(80) PRIMARY KEY, origin_bot_id VARCHAR(80), status VARCHAR(32), completed_at BIGINT) ENGINE=InnoDB;
+  const reader = { ...env, ZDAS_USER: 'ar_check' };
+  const check = ['check', '--delay-ms', '25'];
+  const backfill = ['backfill', '--batch-size', '16', '--delay-ms', '25'];
+
+  // The first batch checks the actual column types, unique keys and collations.
+  // Both flow IDs and both owner columns inherit the same database collation.
+  dba(`CREATE TABLE flow_runs(flow_id VARCHAR(80) PRIMARY KEY, origin_bot_id VARCHAR(80), status VARCHAR(32), completed_at BIGINT,
+      retry_epoch INT NOT NULL DEFAULT 0, result_json TEXT, gmt_modified DATETIME) ENGINE=InnoDB;
     CREATE TABLE approval_cards(id BIGINT PRIMARY KEY, flow_id VARCHAR(80), node_id VARCHAR(80), workflow_id VARCHAR(80), workflow_title VARCHAR(80),
       approval_type VARCHAR(32), message TEXT, card_fields_json TEXT, approver_ids TEXT, approver_names TEXT, approval_policy TEXT,
       approved_by TEXT, rejected_by TEXT, status VARCHAR(32), delivery_mode VARCHAR(32), created_at BIGINT, resolved_at BIGINT,
       comment TEXT, gmt_create BIGINT, gmt_modified BIGINT, processed_at BIGINT, KEY(flow_id,node_id)) ENGINE=InnoDB;
     CREATE TABLE approval_ready_index(card_id BIGINT PRIMARY KEY, origin_bot_id VARCHAR(80), resolved_at BIGINT,
       KEY ready_time(resolved_at,card_id), KEY ready_owner(origin_bot_id,resolved_at,card_id)) ENGINE=InnoDB;
-    INSERT INTO flow_runs VALUES ('a','bot:owner','running',NULL), ('b','other','running',NULL), ('h',NULL,NULL,NULL), ('c','bot',' COMPLETED ',NULL);
+    CREATE TABLE flow_retry_requests(flow_id VARCHAR(80) PRIMARY KEY, status VARCHAR(32)) ENGINE=InnoDB;
+    INSERT INTO flow_runs(flow_id,origin_bot_id,status,completed_at) VALUES
+      ('a','bot:owner','running',NULL), ('b','other','running',NULL), ('h',NULL,NULL,NULL), ('c','bot',' COMPLETED ',NULL);
     INSERT INTO approval_ready_index VALUES (999,'stale',1), (1,'obsolete',100);`, database);
   const history = Array.from({ length: 128 }, (_, n) => [n + 1, ['a','b','h','c','missing'][n % 5],
     n % 2 ? 'approved' : 'rejected', 'card-web', n % 7 ? n % 4 : null, n > 11 ? 42 : null]);
   dba(mysql.format('INSERT INTO approval_cards(id,flow_id,status,delivery_mode,resolved_at,processed_at) VALUES ?', [history]), database);
-  // No schema-wide DML/DDL (or temporary tables that could shadow the view).
-  dba(`CREATE USER 'ar_install'@'localhost'; CREATE USER 'ar_serve'@'localhost'; CREATE USER 'ar_worker'@'localhost';
-    GRANT CREATE ROUTINE, CREATE VIEW ON ${database}.* TO 'ar_install'@'localhost';
-    GRANT SELECT, TRIGGER ON flow_runs TO 'ar_install'@'localhost';
-    GRANT SELECT, TRIGGER ON approval_cards TO 'ar_install'@'localhost';
-    GRANT SELECT, INSERT, UPDATE, DELETE ON approval_ready_index TO 'ar_install'@'localhost';
-    GRANT SELECT ON flow_runs TO 'ar_serve'@'localhost', 'ar_worker'@'localhost';
-    GRANT SELECT ON approval_cards TO 'ar_serve'@'localhost', 'ar_worker'@'localhost';
-    GRANT UPDATE(processed_at) ON approval_cards TO 'ar_serve'@'localhost';
-    GRANT SELECT ON schema_version TO 'ar_serve'@'localhost';
-    GRANT SELECT, UPDATE(description), DELETE ON schema_version TO 'ar_worker'@'localhost';
-    GRANT SELECT ON approval_ready_index TO 'ar_serve'@'localhost';
-    GRANT SELECT, INSERT, UPDATE, DELETE ON approval_ready_index TO 'ar_worker'@'localhost'`, database);
+  // The checker has SELECT only. Withhold individual write grants until the
+  // corresponding rollback test has proved that a partial change cannot commit.
+  dba(`CREATE USER 'ar_check'@'localhost'; CREATE USER 'ar_serve'@'localhost'; CREATE USER 'ar_worker'@'localhost';
+    GRANT SELECT ON flow_runs TO 'ar_check'@'localhost', 'ar_serve'@'localhost', 'ar_worker'@'localhost';
+    GRANT SELECT ON approval_cards TO 'ar_check'@'localhost', 'ar_serve'@'localhost', 'ar_worker'@'localhost';
+    GRANT SELECT ON approval_ready_index TO 'ar_check'@'localhost', 'ar_serve'@'localhost', 'ar_worker'@'localhost';
+    GRANT INSERT, DELETE ON approval_ready_index TO 'ar_worker'@'localhost';
+    GRANT SELECT ON flow_retry_requests TO 'ar_serve'@'localhost';
+    GRANT UPDATE(status,origin_bot_id,gmt_modified) ON flow_runs TO 'ar_serve'@'localhost';
+    GRANT UPDATE(approved_by,rejected_by,status,resolved_at,comment,processed_at) ON approval_cards TO 'ar_serve'@'localhost'`, database);
+
+  const index = () => db.query('SELECT card_id, origin_bot_id, resolved_at FROM approval_ready_index ORDER BY card_id');
+  const initial = await index();
+  assert.deepEqual(await scan(check, reader, { code: 2 }), {
+    command: 'check', batches: 3, examined: 129, missing: 7, stale: 1, changed: 1, done: true,
+  });
+  assert.deepEqual(await index(), initial);
+  const denied = await invoke(['backfill', '--batch-size', '200'], env);
+  assert.equal(denied.code, 1); assert.equal(denied.out, '');
+  assert.doesNotMatch(denied.err, /ar_worker|approval_fixture|obsolete|UPDATE|bot:owner/);
+  assert.deepEqual(await index(), initial, 'failed update must roll back inserts and deletes in the batch');
+  dba("GRANT UPDATE ON approval_ready_index TO 'ar_worker'@'localhost'", database);
+  const cut = await scan(['backfill', '--batch-size', '16', '--delay-ms', '60000'], env, { interrupt: 'SIGTERM', code: 143 });
+  assert.equal(cut.examined, 16); assert.equal(cut.stale, 1);
+  assert.deepEqual(await index(), [{ card_id: 1, origin_bot_id: 'obsolete', resolved_at: 100 }]);
+  const t0 = performance.now();
+  const repaired = await scan(backfill, env);
+  const repairMs = performance.now() - t0;
+  // All 128 cards are revisited, including the 15 already examined before interruption.
+  assert.deepEqual(repaired, { command: 'backfill', batches: 8, examined: 128, missing: 7, stale: 0, changed: 1, done: true });
+  const expected = await index();
+  assert.deepEqual(expected.map(r => r.card_id), [1, 2, 3, 6, 7, 8, 11, 12]);
+  assert.deepEqual(expected[0], { card_id: 1, origin_bot_id: 'bot:owner', resolved_at: null });
+  assert.deepEqual(await scan(backfill, env), { ...repaired, missing: 0, changed: 0 });
+  assert.deepEqual(await index(), expected);
+  const clean = await scan(check, reader);
+  assert.deepEqual(clean, { command: 'check', batches: 3, examined: 128, missing: 0, stale: 0, changed: 0, done: true });
+  assert.deepEqual(await scan(check, { ...reader, DATABASE_MODE: 'zdas' }), clean);
+
   const events = [], observed = [];
   // Trace a real read transaction so EXPLAIN uses the exact executed statement
   // and bound values, not a hand-written approximation.
@@ -79,72 +87,12 @@ test('compiled operator → MySQL 5.7 capture/backfill → shadow/ready → cons
   const ready = createReadyPoller(trace, 'ready', undefined, e => events.push(e));
   const shadow = createReadyPoller(db, 'shadow', undefined, e => events.push(e));
   const baseline = bot => readApprovalBaseline(db, 50, bot);
-  const before = await baseline('bot');
-  assert.ok(before.length > 1 && before.length < 12);
-  async function rejectsReady(signal, bot) {
-    events.length = 0;
-    observed.length = 0;
-    await assert.rejects(ready(50, bot), ApprovalPollUnavailable);
-    assert.deepEqual(events.splice(0), [signal]);
-    assert.ok(!observed.some(([sql]) => /FROM approval_cards ac\s+WHERE[\s\S]+AND EXISTS/.test(sql)),
-      'ready mode must never retry the baseline query');
-  }
-  await rejectsReady('notReady', 'bot');
-  assert.equal((await invoke(['status'], env)).code, 1); // verifier not installed yet
-  assert.equal((await invoke(['print-seed'], env)).code, 1);
-  // DBA intentionally runs the printed *client* script; the CLI never executes DDL.
-  const ddl = await output(['print-ddl', 'mysql']);
-  dba(ddl, database, 'ar_install');
-  dba(`REVOKE CREATE ROUTINE, CREATE VIEW ON ${database}.* FROM 'ar_install'@'localhost';
-    REVOKE ALTER ROUTINE ON FUNCTION ar_v1_capture_definitions FROM 'ar_install'@'localhost'`, database);
-  const verifierPlan = await explainInstalledVerifier(socket, database);
-  dba(`ALTER USER 'ar_install'@'localhost' ACCOUNT LOCK;
-    GRANT SELECT ON ar_v1_capture_catalog TO 'ar_serve'@'localhost', 'ar_worker'@'localhost'`, database);
-  // Even a differently selected schema and an unrelated trigger on the same
-  // source cannot change the six rows of this schema's verifier.
-  dba('CREATE TRIGGER fixture_unrelated BEFORE DELETE ON flow_runs FOR EACH ROW DO 1', database);
-  for (const user of ['ar_worker', 'ar_serve']) {
-    // Neither user can see the six raw trigger rows or invoke the helper directly.
-    assert.equal(dba('SELECT COUNT(*) AS n FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()', database, user), 'n\n0\n');
-    assert.equal(dba(`SELECT JSON_LENGTH(definitions) AS n FROM ${database}.ar_v1_capture_catalog`, 'information_schema', user), 'n\n6\n');
-    assert.doesNotMatch(dba('SHOW GRANTS', database, user), /\b(TRIGGER|EXECUTE|CREATE|ALTER|DROP|ALL PRIVILEGES)\b/i);
-    assert.throws(() => dba('SELECT ar_v1_capture_definitions()', database, user), /denied/i);
-    assert.deepEqual(JSON.parse(await output(['status'], { ...env, ZDAS_USER: user })), {captureVerified:true, caughtUp:false});
-  }
-  assert.equal((await invoke(['backfill'], env)).code, 1); // no seed yet
-  const seed = await output(['print-seed'], env);
-  assert.throws(() => dba(seed, database, 'ar_worker'), /denied/i);
-  dba(seed, database);
-  assert.equal((await invoke(['invalidate'], { ...env, ZDAS_USER: 'ar_serve' })).code, 1);
-  const cut = await invoke(['backfill', '--batch-size', '16', '--delay-ms', '60000'], env, { interrupt: 'SIGTERM' });
-  assert.equal(cut.code, 143, JSON.stringify(cut));
-  const t0 = performance.now();
-  const resumed = (await output(['backfill','--batch-size','16','--delay-ms','25'], env)).trim().split('\n').map(x => JSON.parse(x));
-  const resumeMs = performance.now() - t0;
-  assert.equal(resumed.reduce((s,r) => s + r.examined, 0), 113); // 128 cards + stale id - 16 committed
-  assert.deepEqual(await status(), { captureVerified: true, caughtUp: true });
-  assert.deepEqual(JSON.parse(await output(['status'], { ...env, DATABASE_MODE: 'zdas' })), await status());
-  assert.equal((await db.query('SELECT * FROM approval_ready_index WHERE card_id=999')).length, 0);
-  assert.deepEqual(await db.query('SELECT origin_bot_id, resolved_at FROM approval_ready_index WHERE card_id=1'), [{origin_bot_id:'bot:owner', resolved_at:null}]);
   for (const bot of ['bot', 'other', 'nobody', undefined]) {
     const rows = await baseline(bot);
     assert.deepEqual(await shadow(50, bot), rows);
     assert.deepEqual(await ready(50, bot), rows);
     assert.deepEqual(events.splice(0), ['shadowMatch', rows.length ? 'indexed' : 'empty']);
   }
-  const repo = new ApprovalCardRepository(db);
-  const consumed = before[0].id;
-  assert.equal(await repo.markProcessed(consumed, true), true);
-  assert.ok(!ids(await ready(50, 'bot')).includes(consumed));
-  // Old writer directly changes parent or inserts a card; trigger must maintain
-  // the replica without that writer or the poller running repair logic.
-  dba("UPDATE flow_runs SET completed_at=0 WHERE flow_id='a'", database);
-  assert.deepEqual(await ready(50, 'bot'), await baseline('bot'));
-  dba("UPDATE flow_runs SET completed_at=NULL, origin_bot_id='moved' WHERE flow_id='a'", database);
-  dba("INSERT INTO approval_cards(id,flow_id,status,delivery_mode,resolved_at) VALUES (130,'a','rejected','card-web',140)", database);
-  assert.deepEqual(await ready(50, 'moved'), await baseline('moved'));
-  assert.equal((await ready(50,'moved'))[0].id, 130);
-  assert.ok(!events.splice(0).includes('fallback'));
   dba('ANALYZE TABLE approval_cards,flow_runs,approval_ready_index', database);
   observed.length = 0;
   const measure = async fn => { const start = performance.now(); for (let i=0; i<20; ++i) await fn(); return +(performance.now()-start).toFixed(2); };
@@ -155,40 +103,49 @@ test('compiled operator → MySQL 5.7 capture/backfill → shadow/ready → cons
     const query = observed.find(([sql]) => regex.test(sql)); assert.ok(query, `missing ${tag} on ready path`);
     plans[tag] = (await db.query(`EXPLAIN ${query[0]}`, query[1])).map(({table,type,key,rows,Extra}) => ({table,type,key,rows,Extra}));
   }
-  t.diagnostic(JSON.stringify({ version, fixtureRows:history.length, resumedBatches:resumed.length, resumeMs:+resumeMs.toFixed(2),
-    sequentialPolls:20, baselineMs, readyMs, verifierPlan, plans }));
-  // Fault injection only on this disposable database: leave the completed
-  // marker in place to prove both consumers recheck live evidence every time.
-  async function refusesReady(signal) {
-    await rejectsReady(signal, 'moved');
-    assert.equal((await invoke(['backfill'], env)).code, 1);
-  }
-  dba("REVOKE SELECT ON ar_v1_capture_catalog FROM 'ar_serve'@'localhost', 'ar_worker'@'localhost'", database);
-  await refusesReady('error');
-  assert.equal((await invoke(['status'], env)).code, 1);
-  dba("GRANT SELECT ON ar_v1_capture_catalog TO 'ar_serve'@'localhost', 'ar_worker'@'localhost'", database);
-  // A mistakenly restored table with the exact previous evidence is not a
-  // live verifier. Do not trust it even if the old SELECT grant still works.
-  dba('CREATE TABLE saved_catalog AS SELECT * FROM ar_v1_capture_catalog', database);
-  dba('RENAME TABLE ar_v1_capture_catalog TO held_view, saved_catalog TO ar_v1_capture_catalog', database);
-  assert.deepEqual(await status(), {captureVerified:false,caughtUp:false});
-  await refusesReady('notReady');
-  dba('RENAME TABLE ar_v1_capture_catalog TO saved_catalog, held_view TO ar_v1_capture_catalog', database);
-  // All valid definitions with a different generation: evidence is real but
-  // not continuous with this marker. A partial set must not verify either.
-  const fresh = (await output(['print-ddl', 'mysql'])).split('$$');
-  const triggers = fresh.filter(s => s.trimStart().startsWith('CREATE TRIGGER '));
-  assert.equal(triggers.length, 6);
-  for (const trigger of triggers) dba(`DROP TRIGGER ${trigger.match(/CREATE TRIGGER (\w+)/)[1]}`, database);
-  assert.deepEqual(await status(), {captureVerified:false,caughtUp:false});
-  await refusesReady('notReady');
-  dba(`DELIMITER $$\n${triggers.join('$$')}$$\nDELIMITER ;`, database);
-  assert.deepEqual(await status(), {captureVerified:true,caughtUp:false});
-  await refusesReady('notReady');
-  await output(['invalidate'], env);
-  assert.deepEqual(await status(), {captureVerified:true,caughtUp:false});
-  await rejectsReady('notReady', 'bot');
-  await rejectsReady('notReady', undefined);
-  assert.equal((await invoke(['backfill'], env)).code, 1);
-  assert.deepEqual(await db.query('SELECT id FROM schema_version'), [{id:55}]);
+  t.diagnostic(JSON.stringify({ version, fixtureRows: history.length, batches: repaired.batches, repairMs: +repairMs.toFixed(2),
+    sequentialPolls: 20, baselineMs, readyMs, plans }));
+
+  // Exercise application transactions, not raw SQL that pretends to maintain the index.
+  dba(`INSERT INTO approval_cards(id,flow_id,node_id,status,delivery_mode,approver_ids,approval_policy,approved_by,rejected_by)
+    VALUES (130,'a','approval','pending','card-web','voter','any','','')`, database);
+  const cards = new ApprovalCardRepository(db);
+  const runs = new FlowRunRepository(db);
+  const vote = () => cards.recordAction(130, 'voter', 'approve');
+  await assert.rejects(vote(), { code: 'ER_TABLEACCESS_DENIED_ERROR' });
+  const pending = await cards.findById(130);
+  assert.equal(pending.status, 'pending'); assert.equal(pending.approved_by, ''); assert.equal(pending.resolved_at, null);
+  assert.deepEqual(await index(), expected);
+  dba("GRANT INSERT, UPDATE ON approval_ready_index TO 'ar_serve'@'localhost'", database);
+  assert.equal((await vote()).status, 'approved');
+  const approved = await cards.findById(130);
+  assert.ok(approved.resolved_at > 0);
+  assert.deepEqual((await index()).at(-1), { card_id: 130, origin_bot_id: 'bot:owner', resolved_at: approved.resolved_at });
+  assert.equal((await ready(50, 'bot'))[0].id, 130);
+  assert.equal(await runs.updateSessionInfo('a', { originBotId: 'moved' }), true);
+  assert.deepEqual(await ready(50, 'bot'), await baseline('bot'));
+  assert.deepEqual(await ready(50, 'moved'), await baseline('moved'));
+  assert.equal((await ready(50, 'moved'))[0].id, 130);
+
+  assert.equal(await cards.markProcessed(130), true);
+  assert.equal((await cards.findById(130)).processed_at, null);
+  await assert.rejects(cards.markProcessed(130, true), { code: 'ER_TABLEACCESS_DENIED_ERROR' });
+  assert.equal((await cards.findById(130)).processed_at, null);
+  assert.equal((await ready(50, 'moved'))[0].id, 130);
+  dba("GRANT DELETE ON approval_ready_index TO 'ar_serve'@'localhost'", database);
+  assert.equal(await cards.markProcessed(130, true), true);
+  assert.ok((await cards.findById(130)).processed_at > 0);
+  assert.ok(!(await index()).some(row => row.card_id === 130));
+  assert.deepEqual(await ready(50, 'moved'), await baseline('moved'));
+  assert.equal(await runs.updateStatus('a', 'cancelled'), true);
+  assert.deepEqual((await index()).map(row => row.card_id), [2, 3, 7, 8, 12]);
+  assert.deepEqual(await scan(check, reader), { ...clean, examined: 129 });
+
+  // A real read failure must not silently fall back to the baseline or return empty.
+  dba('RENAME TABLE approval_ready_index TO unavailable_index', database);
+  events.length = 0; observed.length = 0;
+  await assert.rejects(ready(50, 'other'), ApprovalPollUnavailable);
+  assert.deepEqual(events, ['error']);
+  assert.ok(!observed.some(([sql]) => /FROM approval_cards ac\s+WHERE[\s\S]+AND EXISTS/.test(sql)));
+  assert.equal((await invoke(check, reader)).code, 1);
 });

@@ -1,3 +1,4 @@
+import { sqliteApprovalReadyDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption'
 import Database from 'better-sqlite3'
 import { afterEach, expect, it } from 'vitest'
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database'
@@ -6,6 +7,8 @@ import { ApprovalCardRepository } from '../approval-card-repository'
 import { searchApprovalWorkbench } from '../../services/approval-workbench'
 // Older fixture rows remain NULL, just as rows predating the production migration do.
 function addWorkbenchColumns(raw: Database.Database) {
+ raw.exec(sqliteApprovalReadyDdl)
+ raw.exec('ALTER TABLE flow_runs ADD COLUMN origin_bot_id TEXT; ALTER TABLE flow_runs ADD COLUMN completed_at INTEGER')
  const existing = new Set((raw.prepare('PRAGMA table_info(approval_cards)').all() as {name:string}[]).map(c=>c.name))
  for (const column of ['approver_names','notification_ids','notification_names','params_json','input_json','input_snapshot_at','processed_at','gmt_create','gmt_modified']) {
   if (!existing.has(column)) raw.exec(`ALTER TABLE approval_cards ADD COLUMN ${column} ${column.endsWith('_at') ? 'INTEGER' : 'TEXT'} NULL`)

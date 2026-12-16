@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sqliteApprovalReadyDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption'
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteDatabase } from "@avernet/clawweb-shared/server/db";
@@ -77,6 +78,7 @@ function consumptionFixture() {
   const raw = new Database(":memory:");
   const db = new SqliteDatabase(raw);
   databases.push(db);
+  raw.exec(sqliteApprovalReadyDdl);
   raw.exec(`
     CREATE TABLE approval_cards (
       id INTEGER PRIMARY KEY, flow_id TEXT NOT NULL, node_id TEXT DEFAULT 'review',
@@ -219,31 +221,31 @@ describe("resolved approval-card consumption", () => {
     const before = await repo.findById(1);
     // MySQL may report changed rows, not matched rows, on an unchanged COALESCE update.
     const exec = db.exec.bind(db);
-    vi.spyOn(db, "exec").mockImplementation(async (sql, params) => {
+    vi.spyOn(SqliteDatabase.prototype, "exec").mockImplementation(async (sql, params) => {
       await exec(sql, params);
       return { affectedRows: 0 };
     });
-    const query = vi.spyOn(db, "query");
+    const query = vi.spyOn(SqliteDatabase.prototype, "query");
     expect(await repo.markProcessed(1, true)).toBe(true);
     expect(query).toHaveBeenCalled();
     expect(await repo.findById(1)).toEqual(before);
   });
 
   it("does not report a successful no-op write without a persisted acknowledgment", async () => {
-    const { db, repo, add } = consumptionFixture();
+    const { repo, add } = consumptionFixture();
     add(1, "approved", "waiting");
-    vi.spyOn(db, "exec").mockResolvedValue({ affectedRows: 0 });
+    vi.spyOn(SqliteDatabase.prototype, "exec").mockResolvedValue({ affectedRows: 0 });
     expect(await repo.markProcessed(1, true)).toBe(false);
     expect((await repo.findById(1))?.processed_at).toBeNull();
   });
 
   it("propagates write and acknowledgment-verification failures", async () => {
-    const { db, repo, add } = consumptionFixture();
+    const { repo, add } = consumptionFixture();
     add(1, "approved", "waiting");
-    const exec = vi.spyOn(db, "exec").mockRejectedValue(new Error("write unavailable"));
+    const exec = vi.spyOn(SqliteDatabase.prototype, "exec").mockRejectedValue(new Error("write unavailable"));
     await expect(repo.markProcessed(1, true)).rejects.toThrow("write unavailable");
     exec.mockResolvedValue({ affectedRows: 0 });
-    vi.spyOn(db, "query").mockRejectedValue(new Error("verification unavailable"));
+    vi.spyOn(SqliteDatabase.prototype, "query").mockRejectedValue(new Error("verification unavailable"));
     await expect(repo.markProcessed(1, true)).rejects.toThrow("verification unavailable");
   });
 });

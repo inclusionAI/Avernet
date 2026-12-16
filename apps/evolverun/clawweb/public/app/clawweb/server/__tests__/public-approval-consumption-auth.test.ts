@@ -148,7 +148,7 @@ it('never serves a legacy result on cold start while reading a persisted ON swit
     expect(ready).not.toHaveBeenCalled();
     unavailable = false;
     await vi.advanceTimersByTimeAsync(10_000);
-    expect((await request('/resolved')).status).toBe(503); // Ready switch loaded; fixture has no verified index.
+    expect(await pollIds()).toEqual([]); // The switch is now known and the index is empty.
     expect(ready).toHaveBeenCalledExactlyOnceWith('ready');
     expect(legacy).not.toHaveBeenCalled();
   } finally { await stop(); vi.useRealTimers(); }
@@ -186,9 +186,12 @@ it('hot-switches all signed polls from cm_app_config without a per-request confi
 
     writeBoolean.run('true', 1, APPROVAL_READY_POLLING_KEY);
     await tick();
-    raw.exec('UPDATE approval_cards SET processed_at=1 WHERE id=1');
-    // This DB has no capture or ready marker. An ON poll cannot return cached,
-    // baseline, or empty success when the index is unavailable.
+    raw.exec(`UPDATE approval_cards SET processed_at=1 WHERE id=1;
+      INSERT INTO approval_ready_index (card_id, origin_bot_id, resolved_at) VALUES (3, 'bot-b:owner', 30);`);
+    expect(await pollIds(botA)).toEqual([]); // Neither the cached result nor the unindexed card is delivered.
+    expect(await pollIds('?botId=bot-b')).toEqual([3]);
+    expect(await pollIds()).toEqual([3]);
+    raw.exec('DROP TABLE approval_ready_index');
     for (let i = 0; i < 4; ++i) {
       for (const query of queries) {
         const response = await request('/resolved' + query);

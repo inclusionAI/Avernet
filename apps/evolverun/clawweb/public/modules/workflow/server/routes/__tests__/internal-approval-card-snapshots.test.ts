@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
 import { migrations } from '@avernet/clawweb-shared/server/schema';
 import { approvalInputSnapshotDdl } from '@avernet/clawweb-shared/server/schema-approval-input-snapshot';
-import { approvalConsumptionColumnDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption';
+import { approvalConsumptionColumnDdl, sqliteApprovalReadyDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption';
 import { ApprovalCardRepository } from '../../repositories/approval-card-repository.js';
 import { createInternalApprovalCardsRouter, invalidateResolvedCache } from '../internal/approval-cards.js';
 import { createApprovalRouter } from '../approval.js';
@@ -27,6 +27,7 @@ async function fixture({ legacySchema = false, publicBaseUrl, trustedOrigins }: 
   const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); databases.push(db);
   for (const ddl of migrations.find(m => m.version === 15)!.sql) raw.exec(db.dialect.renderDdl(ddl));
   raw.exec(db.dialect.renderDdl(approvalConsumptionColumnDdl));
+  raw.exec(sqliteApprovalReadyDdl);
   if (legacySchema) raw.exec('ALTER TABLE approval_cards ADD COLUMN comment TEXT NULL DEFAULT NULL');
   else for (const ddl of approvalInputSnapshotDdl) raw.exec(db.dialect.renderDdl(ddl));
   raw.exec('CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, params_json TEXT, input_json TEXT, origin_bot_id TEXT, status TEXT, completed_at INTEGER)');
