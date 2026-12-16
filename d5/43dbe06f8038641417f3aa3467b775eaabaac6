@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_7a798d84ef6599 752
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_7a798d84ef6599 403-404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d543dbe06f8038641417f3aa3467b775eaabaac6",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
