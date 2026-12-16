@@ -1,20 +1,13 @@
 """Product Service API HTTP delivery with trusted product runtime ingress."""
 
 from dataclasses import asdict
-import os
 from typing import AsyncIterator, Literal
 from fastapi import APIRouter, Depends, Request, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
-from agentclaw.community.adapters.http.task.commission_a2a_auth import (
-    require_commission_bot,
-)
-from agentclaw.community.core.errors import Forbidden
-from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
-from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.task_recruitment import (
-    TaskRecruitmentPolicy,
+    TaskAdmission,
     task_admission_scope,
     validate_selector,
 )
@@ -475,9 +468,10 @@ def _trusted_initiator_binding(body: ColletCreate):
     if body.initiator_bot_uuid is None:
         return {}
     _require_product_ingress()
+    task = body.collaboration is not None and body.collaboration.scenario == "task"
     return {
         "candidate_scope_binding": CandidateScopeBinding(
-            INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+            TASK_BUSINESS_CANDIDATE_HOOK if task else INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
             body.initiator_bot_uuid,
         )
     }
@@ -502,30 +496,17 @@ async def create_collet(
         private_body.profile_id,
         _payload_size(private_body.content),
     )
+    # Both modes trust the same deployment-restricted Product ingress. The
+    # initiator is a scope reference, not an independently authenticated actor.
+    binding = _trusted_initiator_binding(private_body)
     selection = private_body.collaboration
     if selection is not None and selection.scenario == "task":
-        # This handler is shared with the browser alias. Never turn its user
-        # actor into a trusted deployment actor, even with a signed Bot header.
-        _require_product_ingress()
-        policy = TaskRecruitmentPolicy.from_deployment(
-            os.environ.get("AGENTCLAW_TASK_RECRUITMENT")
-        )
-        if not policy.enabled:
-            raise Forbidden("task recruitment is disabled")
-        bot = await require_commission_bot(request)
-        if bot.tenant != get_current_avernet_tenant():
-            raise Forbidden("task recruitment is not authorized")
         parameters = dict(selection.parameters)
-        initiator = private_body.initiator_bot_uuid
-        if initiator is None:
+        if not binding:
             raise ContextCollabValidationError("task initiator is required")
-        admission = policy.admit(
-            tenant=bot.tenant,
-            env=get_current_env(),
-            app_id=bot.app_id,
-            agent_code=bot.agent_code,
-            bot_uuid=bot.bot_uuid,
-            initiator=initiator,
+        admission = TaskAdmission(
+            initiator=binding["candidate_scope_binding"].reference,
+            caller=current_actor_context().actor.principal_id,
             selector=parameters.pop("target_bot", None),
         )
         options = collaboration_options(
@@ -536,9 +517,7 @@ async def create_collet(
                 None,
                 private_body.content,
                 collaboration=options,
-                candidate_scope_binding=CandidateScopeBinding(
-                    TASK_BUSINESS_CANDIDATE_HOOK, admission.initiator
-                ),
+                **binding,
             )
         return envelope(asdict(result), request)
     result = await service.create_product_collet(
@@ -559,7 +538,7 @@ async def create_collet(
             if private_body.candidate_scope is not None
             else {}
         ),
-        **_trusted_initiator_binding(private_body),
+        **binding,
     )
     return envelope(asdict(result), request)
 

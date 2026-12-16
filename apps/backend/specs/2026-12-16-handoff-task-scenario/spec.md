@@ -6,7 +6,7 @@
 
 [规格索引](../README.md) · [技术方案和版本基线](plan.md) · [任务清单](tasks.md) · [模型指令](uct-goal-prompts.md) · [验证记录与缺口](evaluation.md)
 
-实现与验证：[创建入口](../../src/agentclaw/community/adapters/http/task/product_profiles.py) · [候选范围](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/candidate_scope.py) · [签名入口集成测试](../../tests/community/core/task/context_collab/collaboration_dsl/test_task_scenario_http.py) · [首棒与后继回归](../../tests/community/core/task/context_collab/collaboration_dsl/test_initial_target.py)。
+实现与验证：[创建入口](../../src/agentclaw/community/adapters/http/task/product_profiles.py) · [候选范围](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/candidate_scope.py) · [受信入口集成测试](../../tests/community/core/task/context_collab/collaboration_dsl/test_task_scenario_http.py) · [首棒与后继回归](../../tests/community/core/task/context_collab/collaboration_dsl/test_initial_target.py)。
 
 ## Summary｜用户价值
 
@@ -43,7 +43,7 @@
 - [ ] **AC01 自主受理**：寒暄不建单；已知任务追问不重建；能区分发起、确认、补充、进度、反馈、转人工及寒暄。用户问“刚才那单怎么样了”时，优先使用原会话已有的任务回执；无法唯一关联时请用户确认，不猜测、不新建。能力可按需选用，不要求所有请求经过同一组步骤。
 - [ ] **AC02 完整任务要求**：原话、交付、基础验收、背景与资源不丢失；保留所有用户条件。正式受理有本轮经验核验依据，只能在范围内追加至多一项有依据的要求；未命中与检索失败可区分。
 - [ ] **AC03 执行分工**：入口只受理、组织与验收。入口查用户会话和关联任务，执行者只凭本次正式派发读取本棒目标和前序成果，不能用聊天摘要代替交接。即使是同一 Bot 也按角色隔离。只读任务没有线上写入。
-- [ ] **AC04 场景隔离**：同一 Bot 并发发起普通与值班协作。普通请求保持原行为；只有明确声明且获准的值班场景才启用任务策略。未知、未授权、禁用或普通协作夹带指定目标的请求均不启动，不自动改成普通协作。
+- [ ] **AC04 场景隔离**：同一 Bot 并发发起普通与值班协作。普通请求保持原行为；只有通过原 HandOff 受信创建入口并明确声明值班场景才启用任务策略。未知场景、非受信入口或普通协作夹带指定目标的请求均不启动，不自动改成普通协作。
 - [ ] **AC05 任务路由与首棒选择（决策 D04）**：任务路由只推荐首棒执行者，不直接建单或派发。用户点名优先。无点名时，当前助手能全部解决或能先交付部分有效证据，推荐自身；只能转派不算有效工作。完全超出职责且唯一匹配时推荐专业助手；歧义或无可靠推荐时在范围内正常招募。仅提及平台不是点名。已选定的目标必须精确命中，重名、不可用或越界不得静默改派。
 - [ ] **AC06 值班圈选（决策 D05）**：统一展示生产候选名，按当前环境选择执行身份。生产六项、预发四项旧值班名单分别加上获准的当前入口，再按平台授权和实时资格收窄。额外普通成员不得入选；预发缺项不得借生产身份。首棒 B 后合法 C 可接力、范围外 D 不可，成员退出后不再新派。分开评估旧搜索命中与历史执行者排除。
 - [ ] **AC07 目标验收与交付**：按用户原话、补充及最终验收逐项核对当前有效证据，区分满足、缺失与未知。协作成功但未解释原因时不结单；仍有获准的可行路径则继续，否则明确阻塞。用户要求建议时不得漏交。按约交付文件、链接、代码或报告；不能提供时明确说明缺口，不能用聊天声称代替。

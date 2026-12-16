@@ -68,7 +68,7 @@ python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
 | task、合法调用方、HandOff、单根、无目标 | 绑定任务策略，在实时合法候选中沿用原招募 |
 | 同上且给出唯一名称或完整 ID | 解析规范身份，只匹配指定 Bot；不支持模糊选人 |
 | 空值、未知、目标双填、缺场景带目标、其他模式或 Profile 配置夹带场景 | 请求无效，不进入新执行。显式 null 不当作省略 |
-| 未授权、未启用、无受信发起身份 | 明确拒绝，绝不以普通创建重发 |
+| 未授权入口、缺发起身份 | 明确拒绝，绝不以普通创建重发 |
 | 重名、越界、不可用 | 创建前可知则拒绝；运行期资格变化则返回不可招募，不能随机改派；错误不暴露范围外成员 |
 | 同请求标识换场景、身份、目标或正文 | 冲突；同主体相同请求重放原回执。错误码沿用项目错误映射，合约测冻结实际值 |
 
@@ -155,17 +155,17 @@ return None, 'unresolved'  # 不把平台纯提及、转述或无依据降级当
 +     scenario: Literal['task'] | None = None  # 显式 null 另拒绝
 + intent = extract_create_only_fields(private_body)  # 剥离保留字段，再转为通用 options
 + if intent.is_legacy: return existing_create_path(private_body)
-+ return await create_with_trusted_policy(intent, verified_caller)
++ return await create_with_trusted_binding(intent, binding)
 ```
 
-同文件 60–71 的固定 actor 不提供调用方证明。新增受信授权解析不得取信模型声明；普通创建不可借助任意参数、Profile、内联 DSL 或内部未授权调用触发新能力。`L/collaboration_dsl/options.py:58–96` 严格验证通用选项，推荐单独传服务端私有创建上下文，不向所有 options 增加可选空字段。
+同文件 60–71 的固定 actor 不提供调用方证明。由部署侧保护原有受信创建路由和身份来源；普通创建不可借助任意参数、Profile、内联 DSL 或内部未授权调用触发新能力。`L/collaboration_dsl/options.py:58–96` 严格验证通用选项，推荐单独传服务端私有创建上下文，不向所有 options 增加可选空字段。
 
 ```python
 # L/product_profile_service/task_recruitment.py（拟新增）
-def authorize_task(caller, initiator_uuid, selection) -> TrustedTaskIntent: ...
+def task_admission_scope(admission: TaskAdmission): ...
 def bind_scope(intent, policy_version) -> CandidateScopeBinding: ...
 def resolve_unique_target(selector, authorized_directory) -> str: ...
-# 默认关闭；按可信调用方、发起者、task、HandOff 和灰度交集放行。
+# 复用受信入口和现有租户环境，场景只决定范围和首棒约束。
 ```
 
 ```diff
@@ -239,7 +239,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 
 ## Risks & Mitigations｜主要风险
 
-- 已有固定入口身份不能区别场景：无可验证来源则新路径关闭；普通流量保持原逻辑。
+- 已有固定入口身份不能区别场景：未确认部署侧信任边界前，不在消费侧启用任务请求；普通流量保持原逻辑。
 - 任务漏传场景：受信任务消费端校验必传，普通入口不按文本推断。新旧调用方分别测线上的版本兼容前提。
 - 任务资格变化：绑定不随默认映射漂移，但实时成员收缩生效。若既有派发恢复路径存在缺口，先补齐范围回归再放量。
 - 执行能力差异：旧群组、公开承接、文件、导航、补参恢复与旁路分项评估，未达标不当作已等价；F4 等扩展不自动进入本期。
@@ -252,11 +252,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 
 ## Rollout｜发布顺序
 
-```json
-{"enabled":false,"grants":[]}
-```
-
-仅在 Task HTTP 适配器收到显式 `scenario=task` 的创建请求时读取进程配置 `AGENTCLAW_TASK_RECRUITMENT`，不依赖全局启动逻辑或 `app.state`。每个 grant 是 `[tenant, environment, numericAppId, agentCode, botUuid]`，按签名 Bot 与部署环境整体精确匹配，不是多个独立名单的笛卡尔积。默认无放量。task 创建需要真实网关注入；客户端不自造签名。现有干预入口不能区分人工与自动，所以 task 范围内两者共用一次局部修订上限，整根替换拒绝。真实配置、渠道和验收缺口见 [实施报告](evaluation.md)。
+任务模式直接复用原 HandOff 的 `trusted_collet_creator` 和 `_trusted_initiator_binding`。不新增开关、五元组或签名请求头。原入口由部署侧限制访问并保证发起身份可信，固定 actor 不证明单个 Bot 身份。所有能使用该受信入口的调用方都可以显式选择 task；Alisd 试点由消费侧装配与既有访问控制实施，不是服务端独立白名单。任务仍需有效 Space、环境候选和实时执行资格。现有干预入口不能区分人工与自动，两者共用一次局部修订上限，整根替换拒绝。详见[实施报告](evaluation.md)。
 
 兼容读取、Hook 注册与拒绝分支先行；确认所有服务实例支持后，灰度可信调用方，再启用 Skill。回退先停新任务创建，保留在途 Hook、快照读取和查询能力；禁止降级重发。跨版本不支持点名时明确告知用户。
 
