@@ -32,7 +32,7 @@ impl Fixture {
             .with_bot_provider_repo(metadata.clone()).with_a2a_cards(cards.clone()));
         let core = ProviderCore::new(metadata.clone(), metadata.clone(), metadata.clone(), registry.clone())
             .with_bot_provider_repo(metadata.clone()).with_agent_card_template(
-                AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap(), Arc::new(BcsInterfacePolicy::disabled()));
+                AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.test/a2a/rpc".into()).unwrap(), Arc::new(BcsInterfacePolicy::disabled()));
         let registered = core.register_provider("Generated replay".into(), Some("https://example.test/hook".into()),
             ProviderAuthMode::StaticBearer, "alice".into(), None, None).await.unwrap();
         Self { db, repo, metadata, cards, registry, core, provider: registered.provider.provider_id,

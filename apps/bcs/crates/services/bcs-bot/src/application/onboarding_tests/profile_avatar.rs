@@ -169,7 +169,7 @@ async fn admin_opt_in_generates_card_in_profile_write_and_preserves_existing_onl
         name: Some("Old Name".into()), summary: Some("old summary".into()), ..Default::default()
     })]));
     let service = avatar_service(registry.clone()).with_agent_card_template(
-        bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap(),
+        bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.test/a2a/rpc".into()).unwrap(),
         Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
     );
     let mut req = admin_command("target:owner", AvatarChange::Keep);
@@ -209,7 +209,7 @@ async fn admin_opt_in_preserves_explicit_summary_bytes_and_can_clear_description
             name: Some("Current Name".into()), summary: Some("previous summary".into()), ..Default::default()
         })]));
         let service = avatar_service(registry.clone()).with_agent_card_template(
-            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap(),
+            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.test/a2a/rpc".into()).unwrap(),
             Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
         );
         let mut req = admin_command("target:owner", AvatarChange::Keep);

@@ -34,7 +34,7 @@ impl Fixture {
         let core = ProviderCore::new(providers.clone(), providers.clone(), providers,
             registry.clone()).with_bot_provider_repo(metadata.clone());
         let core = if enabled { core.with_agent_card_template(
-            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap(),
+            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.test/a2a/rpc".into()).unwrap(),
             Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
         ) } else { core };
         let core = Arc::new(core);

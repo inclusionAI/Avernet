@@ -13,7 +13,7 @@ class AgentCardStoryHelpersTest(unittest.TestCase):
             "/providers/provider-a/bots:backfill")
 
     def test_template_fixture_is_the_full_public_contract(self):
-        card = story.expected_template_card("tenant:39464", "Bot", "", "http://127.0.0.1:8", "http://127.0.0.1:9/a2a/rpc")
+        card = story.expected_template_card("tenant:39464", "Bot", "", "http://127.0.0.1:8/a2a/agents/{bot_id}", "http://127.0.0.1:9/a2a/rpc")
         self.assertEqual(card["description"], "")
         self.assertEqual(card["version"], "1.0.0")
         self.assertEqual(card["supportedInterfaces"], [{

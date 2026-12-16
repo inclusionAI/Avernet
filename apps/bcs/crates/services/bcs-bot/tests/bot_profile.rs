@@ -389,7 +389,7 @@ async fn generated_profile_card_replaces_old_name_and_corrupt_card_without_relax
     use bcs_service_api::types::generated_agent_card::AgentCardTemplate;
     let (db, _, repo, _) = counted_core().await;
     seed_avatar(&repo, "generated:owner", "https://example.test/avatar").await;
-    let template = AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap();
+    let template = AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.test/a2a/rpc".into()).unwrap();
     let old = template.build("generated:owner", "Previous Name", Some("previous")).unwrap();
     db.execute(DbStatement::with_params(
         "UPDATE bcs_bots SET name='Previous Name',agent_card=?,agent_card_revision=1,provider_id='provider',provider_bot_ref='reference',connection_mode='gateway',agent_code='immutable-parent' WHERE bot_uuid=?",

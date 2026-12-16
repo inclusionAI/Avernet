@@ -52,7 +52,7 @@ async fn batch_http_commits_sqlite_card_then_publishes_complete_card_to_fuse_v2(
     let credentials=Arc::new(MemoryProviderStore::new());
     credentials.insert_credential(ProviderCredential {provider_id:"provider-a".into(),credential_kind:"provider_admin".into(),
         secret_value:"admin-backfill".into(),disabled:false,created_at:0,updated_at:0}).await.unwrap();
-    let template=AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.org/a2a/rpc".into()).unwrap();
+    let template=AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.org/a2a/rpc".into()).unwrap();
     let stack=build_a2a_catalog_stack_with_template(&chain,credentials,Arc::new(NoFetch),template);
     let app=bcs_api_http::router(register_support::test_state(chain.register_service.clone())
         .with_a2a_service(Arc::new(stack.api)));
@@ -116,7 +116,7 @@ async fn http_rejects_invalid_protocol_and_auth_before_storage_access() {
     let chain=registration_chain().await;
     let credentials=Arc::new(MemoryProviderStore::new());
     let stack=build_a2a_catalog_stack_with_template(&chain,credentials,Arc::new(NoFetch),
-        AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.org/a2a/rpc".into()).unwrap());
+        AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.org/a2a/rpc".into()).unwrap());
     let app=bcs_api_http::router(register_support::test_state(chain.register_service.clone()).with_a2a_service(Arc::new(stack.api)));
     for (method,payload,token,accept,expected) in [
         ("GET",json!({"bot_ids":["x"]}),Some("admin"),"application/json",StatusCode::METHOD_NOT_ALLOWED),

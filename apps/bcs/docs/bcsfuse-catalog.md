@@ -74,7 +74,7 @@ that object, without rewriting the source. Malformed or deeper encodings fail.
 Generated Cards use software `version="1.0.0"`, `capabilities.streaming=true`,
 input/output modes `["text/plain"]` and `skills=[]`. Before any independently
 configured BCS-interface policy, the template produces two ordered JSONRPC 1.0
-interfaces. For Bot `default:39464`:
+interfaces. For Bot `default:39464` with the example template below:
 
 ```json
 {
@@ -85,7 +85,7 @@ interfaces. For Bot `default:39464`:
 }
 ```
 
-The runtime interface has **no tenant**. Its final URL segment is the complete
+The runtime interface has **no tenant**. Its `{bot_id}` segment is the complete
 BCS `bot_uuid` encoded once as one path segment using the chat gateway's
 encoder: ASCII letters, digits, `-`, `_` and `~` stay literal; all other UTF-8
 bytes are percent-encoded (`:` becomes `%3A`, `.` becomes `%2E`, `%` becomes
@@ -97,16 +97,20 @@ config. Suffixes are `local`, `dev`, `pre`, `prod` and `gray`, resolved as for
 main-config overlays, including when given an explicit main file. Example:
 
 ```toml
-bcn_url = "https://runtime.example.com"
+bcn_url = "https://runtime.example.com/a2a/agents/{bot_id}"
 baas_url = "https://business.example.com/a2a/rpc"
 ```
 
-Both keys are required in a present file. `bcn_url` is an HTTP(S)
-origin without a path, credentials, query or fragment; `baas_url` is the
-complete business endpoint. Missing file or two empty strings disables template
-generation. Partial pairs, malformed files, unknown keys, invalid URLs and
-non-not-found read errors fail loading. There is no interpolation, main-config
-template section, implicit production URL or fallback to another file. Hosts
+Both keys are required in a present file. `bcn_url` is a complete HTTP(S) URL
+with exactly one `{bot_id}` placeholder occupying a whole path segment. Do not
+include credentials, query or fragment. Bootstrap validates the template; Card
+generation substitutes the encoded ID without adding a path prefix. `baas_url`
+is the complete business endpoint and is used verbatim. Changing the template
+does not change the chat gateway route; its exact-match requirement still applies.
+A missing file or two empty strings disable template generation. Partial pairs,
+malformed files, unknown keys, invalid URLs and non-not-found read errors fail
+loading. There is no environment-variable interpolation, main-config template
+section, implicit production URL or fallback to another file. Hosts
 may explicitly supply the same pair in multiple environments. Public defaults
 remain unconfigured. Without a template, generation requests fail; ordinary
 profile writes and explicit Card registration do not require a template.

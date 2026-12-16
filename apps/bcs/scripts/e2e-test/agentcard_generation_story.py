@@ -57,7 +57,7 @@ def expected_template_card(bot_uuid, name, summary, bcn_url, baas_url):
         "description": summary,
         "version": "1.0.0",
         "supportedInterfaces": [{
-            "url": f"{bcn_url}/a2a/agents/{urllib.parse.quote(bot_uuid, safe='').replace('.', '%2E')}",
+            "url": bcn_url.replace("{bot_id}", urllib.parse.quote(bot_uuid, safe="").replace(".", "%2E")),
             "protocolBinding": "JSONRPC",
             "protocolVersion": "1.0",
         }, {
@@ -185,7 +185,7 @@ class CatalogAndPeer:
             thread.start()
             base = f"http://127.0.0.1:{server.server_port}"
             with fixture.lock:
-                fixture.bcn_url = base
+                fixture.bcn_url = base + "/a2a/agents/{bot_id}"
                 fixture.baas_url = base + RPC_PATH
                 fixture.remote_card = explicit_source_card("Remote source Card", base + "/a2a/remote")
             try:

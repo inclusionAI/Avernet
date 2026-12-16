@@ -1,5 +1,6 @@
 //! Opt-in Bot profile Card generation. No environment access or persistence.
 use crate::{ServiceError, ServiceResult};
+use bcs_domain::a2a_card_bcs_interfaces::{expand_url, valid_agent_runtime_template};
 use crate::types::a2a_bot::a2a_management::{self, ManagementCode, ManagementError};
 use serde_json::{Value, json};
 
@@ -12,12 +13,12 @@ pub struct AgentCardTemplate {
 
 impl AgentCardTemplate {
     pub fn new(bcn_url: String, baas_url: String) -> ServiceResult<Self> {
-        if !bcs_domain::a2a::valid_agent_runtime_origin(&bcn_url) {
+        if !valid_agent_runtime_template(&bcn_url) {
             return Err(ManagementError::new(ManagementCode::InvalidCard,
-                "bcn_url", "INVALID_RUNTIME_ORIGIN").into());
+                "bcn_url", "INVALID_RUNTIME_TEMPLATE").into());
         }
         a2a_management::validate_card_url(&baas_url)?;
-        Ok(Self { bcn_url: bcn_url.trim_end_matches('/').into(), baas_url })
+        Ok(Self { bcn_url, baas_url })
     }
 
     pub fn build(&self, bot_uuid: &str, name: &str, summary: Option<&str>) -> ServiceResult<Value> {
@@ -30,7 +31,7 @@ impl AgentCardTemplate {
             "description": summary.unwrap_or(""),
             "version": "1.0.0",
             "supportedInterfaces": [{
-                "url": format!("{}{}", self.bcn_url, bcs_domain::a2a::agent_runtime_path(bot_uuid)),
+                "url": expand_url(&self.bcn_url, bot_uuid),
                 "protocolBinding": "JSONRPC",
                 "protocolVersion": "1.0",
             }, {

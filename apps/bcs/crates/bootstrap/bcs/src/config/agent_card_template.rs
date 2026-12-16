@@ -27,7 +27,7 @@ pub(super) fn load(
     }
     AgentCardTemplate::new(selected.bcn_url, selected.baas_url)
         .map(Some)
-        .map_err(|_| format!("{}: provide a valid bcn_url origin and baas_url, or leave both empty", path.display()))
+        .map_err(|_| format!("{}: provide a bcn_url template with one {{bot_id}} path segment and a valid baas_url, or leave both empty", path.display()))
 }
 
 #[cfg(test)]

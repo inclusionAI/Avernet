@@ -320,7 +320,7 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
     std::fs::write(directory.path().join("catalog-labels.toml"), "[labels]\n").unwrap();
     for environment in ["local", "dev", "pre", "prod", "gray"] {
         std::fs::write(directory.path().join(format!("agent-card-template-{environment}.toml")),
-            "bcn_url='https://runtime.example.org'\nbaas_url='https://selected.example.org/a2a/rpc'\n").unwrap();
+            "bcn_url='https://runtime.example.org/custom/dispatch/{bot_id}'\nbaas_url='https://selected.example.org/a2a/rpc'\n").unwrap();
     }
     let mut config = BcsConfig::from_file(&config_path).unwrap();
     config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
@@ -354,7 +354,7 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
         assert_eq!(published["labels"]["visibility"],json!(["protected"]));
         if supports_a2a {
             assert_eq!(published["card"]["supportedInterfaces"], json!([{
-                "url":format!("https://runtime.example.org/a2a/agents/{}",bot.bot_uuid.replace(':', "%3A")),
+                "url":format!("https://runtime.example.org/custom/dispatch/{}",bot.bot_uuid.replace(':', "%3A")),
                 "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
             }, {
                 "url":"https://selected.example.org/a2a/rpc", "tenant":bot.bot_uuid,
