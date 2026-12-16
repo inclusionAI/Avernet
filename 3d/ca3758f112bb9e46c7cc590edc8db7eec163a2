@@ -1,0 +1,50 @@
+apps/evolution/tests/contracts/test_kubernetes_worker.py
+  s_37d9b17345492b::t_751b38b894c35b 19,87
+apps/evolution/tests/test_platform_http.py
+  s_37d9b17345492b::t_751b38b894c35b 123,140
+apps/backend/tests/community/integration/test_real_rsi_chain.py
+  s_37d9b17345492b::t_751b38b894c35b 110
+devops/hook/check_secrets.py
+  s_37d9b17345492b::t_f3261354315fa7 383-385,387
+  s_37d9b17345492b::t_66a0698ed1d59b 231-236,238-251,253-275,277-281,426,528
+  s_37d9b17345492b::t_751b38b894c35b 353-354,427,437-440
+  s_37d9b17345492b::t_b895c16b54e504 276
+apps/backend/tests/community/adapters/http/openapi_v1/test_evolution_service_wiring.py
+  s_37d9b17345492b::t_751b38b894c35b 324
+apps/backend/tests/community/adapters/http/openapi_v1/test_evolution.py
+  s_37d9b17345492b::t_751b38b894c35b 195
+apps/backend/tests/community/plugins/evolution/test_worker_sandboxes.py
+  s_37d9b17345492b::t_751b38b894c35b 15
+apps/backend/tests/community/plugins/evolution/test_session_experience.py
+  s_37d9b17345492b::t_751b38b894c35b 210
+apps/evolution/tests/test_cli_restart.py
+  s_37d9b17345492b::t_751b38b894c35b 92,96,98
+devops/hook/test_check_secrets.py
+  s_37d9b17345492b::t_b7fe62e92ac38f 132-133,190-206,208-241,243-247,250-277
+  s_37d9b17345492b::t_d19e6dac0593e4 242
+  s_37d9b17345492b::t_f3261354315fa7 278-282
+  s_37d9b17345492b::t_7062fa7e090cdf 207,248-249
+  s_37d9b17345492b::t_bb5564527a1145 188-189
+docs/agents/validation.md
+  s_37d9b17345492b::t_d19e6dac0593e4 24-33
+apps/evolution/tests/test_backend_access.py
+  s_37d9b17345492b::t_751b38b894c35b 69-70
+apps/evolution/tests/contracts/test_worker_http.py
+  s_37d9b17345492b::t_751b38b894c35b 304,312,314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3dca3758f112bb9e46c7cc590edc8db7eec163a2",
+  "prompts": {},
+  "sessions": {
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
