@@ -170,7 +170,8 @@ export function TodoProductInteractionPanel({
       role="region"
       aria-label="人工介入操作"
       className={cn(
-        'border-t border-warning/30 bg-warning/5 p-3 transition-shadow duration-300',
+        'border-t p-3 transition-shadow duration-300',
+        notApplied ? 'border-destructive/30 bg-destructive/5' : 'border-warning/30 bg-warning/5',
         interventionHighlighted && 'ring-2 ring-primary/40 ring-inset',
       )}
     >
@@ -189,9 +190,9 @@ export function TodoProductInteractionPanel({
         <div className="flex flex-col gap-3">
           <div className="min-w-0 space-y-1">
             <div className="text-sm font-medium text-foreground">当前阶段等待人工介入</div>
-            <div className="text-xs text-muted-foreground">
+            <div className={cn('text-xs', notApplied ? 'text-destructive' : 'text-muted-foreground')}>
               {notApplied
-                ? '待办助手决定保持当前方案，可继续选择通过或再次退回修改。'
+                ? '待办助手已回复：保持当前方案。当前仍在等待人工处理，可继续选择取消、通过或退回修改。'
                 : '请查看本阶段的执行轨迹与产物后，选择取消、通过或退回修改。'}
             </div>
             {activeReworkTransition?.status === 'failed' ? (

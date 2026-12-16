@@ -192,6 +192,16 @@ class TodoService(TodoServiceProtocol):
         )
         return self._project_todo(todo)
 
+    def get_todo_for_runtime(self, *, todo_id: str) -> TodoRecord:
+        """Read a persisted Todo for trusted internal runtime compensation."""
+
+        normalized_todo_id = self._required_text(
+            todo_id, "todo_id", MAX_TODO_ID_LENGTH
+        )
+        return self._project_todo(
+            self._repository.get_todo(todo_id=normalized_todo_id)
+        )
+
     def create_todo(
         self,
         *,

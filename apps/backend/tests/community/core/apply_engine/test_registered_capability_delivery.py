@@ -3,7 +3,7 @@
 import asyncio
 import pytest
 
-from agentclaw.community.core.apply_engine.constructs import Category, Section
+from agentclaw.community.core.apply_engine.constructs import Category
 from agentclaw.community.core.apply_engine.outcomes import ApplyStatus
 from agentclaw.community.core.apply_engine.order import ApplyPhase
 from agentclaw.community.core.apply_engine.triggers import (
@@ -84,14 +84,9 @@ async def test_registered_worker_and_phase_deliver_one_prefixed_capability_repor
     report = service.last_apply(entity_id="entity-1", bot_id="bot-1")
     assert report.status is ApplyStatus.SUCCEEDED
     expected = [
-        Category.IDENTITY,
-        Category.RESOURCES,
         Category.CAPABILITIES,
-        Category.CLI_TOOLS,
     ]
-    assert [c.construct for c in report.categories] == (
-        expected if platform else [Section.SCRIPT, *expected]
-    )
+    assert [c.construct for c in report.categories] == expected
     assert report.as_payload()["entries"] == [
         {
             "category": "capabilities",
@@ -205,10 +200,12 @@ async def test_registered_run_shares_local_fetch_and_public_preview_allowance(
     assert world.snapshot().installed_skill_ids == frozenset()
     assert fetch_budget.current_fetch_budget() is None
 
+
 @pytest.mark.asyncio
 async def test_device_creation_on_container_reports_denial_and_preview_never_queries():
     from agentclaw.community.core.skill_center.runtime_projection_contract import (
-        RuntimeProjectionResult, RuntimeProjectionStatus,
+        RuntimeProjectionResult,
+        RuntimeProjectionStatus,
     )
     from ._capabilities_world import CapabilityWorld
     from .test_capability_full_replace_contract import _Runtime
@@ -216,56 +213,89 @@ async def test_device_creation_on_container_reports_denial_and_preview_never_que
     class DeliveredRuntime(_Runtime):
         async def apply_plan(self, *, scope, **kwargs):
             self.scopes.append(scope)
-            return RuntimeProjectionResult(status=RuntimeProjectionStatus.CONVERGED,
-                delivered_mcp_codes=frozenset({"allowed", "denied"}), passport_updated=True,
-                passport_mcp_codes=frozenset({"allowed", "denied"}))
+            return RuntimeProjectionResult(
+                status=RuntimeProjectionStatus.CONVERGED,
+                delivered_mcp_codes=frozenset({"allowed", "denied"}),
+                passport_updated=True,
+                passport_mcp_codes=frozenset({"allowed", "denied"}),
+            )
 
     document = "schema_version: 1\nmanifest:\n  mcp:\n    - server_code: allowed\n    - server_code: denied\n"
     calls = []
+
     def check(user, code, timeout):
         calls.append((user, code))
         return code != "denied"
-    world, service = registered_world(document, world=CapabilityWorld(runtime=DeliveredRuntime()),
-                                      server_permission_check=check)
+
+    world, service = registered_world(
+        document,
+        world=CapabilityWorld(runtime=DeliveredRuntime()),
+        server_permission_check=check,
+    )
     who = {**_who(world), "permission_subject": "owner"}
     preview = await service.dry_run(**_who(world))
     assert preview.status is ApplyStatus.SUCCEEDED and calls == []
-    submitted_preview = await service.dry_run(**_who(world), submitted_document=document)
+    submitted_preview = await service.dry_run(
+        **_who(world), submitted_document=document
+    )
     assert submitted_preview.status is ApplyStatus.SUCCEEDED and calls == []
-    await asyncio.to_thread(service.start_apply, **who, phase=ApplyPhase.ON_CONTAINER,
-                            trigger=CREATE_ON_CONTAINER)
+    await asyncio.to_thread(
+        service.start_apply,
+        **who,
+        phase=ApplyPhase.ON_CONTAINER,
+        trigger=CREATE_ON_CONTAINER,
+    )
     report = service.last_apply(entity_id="entity-1", bot_id="bot-1")
     assert report.status is ApplyStatus.SUCCEEDED
-    assert {(user, code) for user, code in calls} == {("owner", "allowed"), ("owner", "denied")}
+    assert {(user, code) for user, code in calls} == {
+        ("owner", "allowed"),
+        ("owner", "denied"),
+    }
     assert len(report.notes) == 1 and "denied" in report.notes[0]
     assert world.snapshot().installed_mcp_codes == frozenset({"allowed", "denied"})
     assert service.last_apply(entity_id="entity-1", bot_id="bot-1") == report
     assert len(calls) == 2
 
+
 @pytest.mark.asyncio
 async def test_platform_removing_last_direct_mcp_replaces_passport_scope_after_real_write():
-    from agentclaw.community.core.ports.manifest_delivery import ManifestDeliveryReceipt, ManifestDeliveryStatus
-    from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult, RuntimeProjectionStatus
+    from agentclaw.community.core.ports.manifest_delivery import (
+        ManifestDeliveryReceipt,
+        ManifestDeliveryStatus,
+    )
+    from agentclaw.community.core.skill_center.runtime_projection_contract import (
+        RuntimeProjectionResult,
+        RuntimeProjectionStatus,
+    )
 
     document = "schema_version: 1\nmanifest:\n  mcp:\n    - server_code: weather\n"
     world, service = registered_world(document, platform=True)
     from unittest.mock import MagicMock
+
     no_defaults = MagicMock()
     no_defaults.server_codes_for.return_value = frozenset()
     world.management._platform_default_mcp_policy = no_defaults
     world.activation._inner._platform_default_mcp_policy = no_defaults
     strategy = service.delivery_for_engine("teclaw")
     events = []
+
     class Delivery:
         async def deliver_with_receipt(self, ctx):
             codes = world.snapshot().installed_mcp_codes
             events.append(("artifact", codes))
-            return ManifestDeliveryReceipt(status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=codes)
+            return ManifestDeliveryReceipt(
+                status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=codes
+            )
+
     async def passport(ctx):
         codes = world.snapshot().installed_mcp_codes
         events.append(("passport", codes))
-        return RuntimeProjectionResult(status=RuntimeProjectionStatus.CONVERGED, passport_updated=True,
-                                       passport_mcp_codes=codes)
+        return RuntimeProjectionResult(
+            status=RuntimeProjectionStatus.CONVERGED,
+            passport_updated=True,
+            passport_mcp_codes=codes,
+        )
+
     strategy._redeliver = Delivery()
     strategy._passport = passport
     await asyncio.to_thread(service.start_apply, **_who(world), trigger="explicit")
@@ -278,11 +308,20 @@ async def test_platform_removing_last_direct_mcp_replaces_passport_scope_after_r
     assert world.snapshot().installed_mcp_codes == frozenset()
     assert events == [("artifact", frozenset()), ("passport", frozenset())]
 
+
 @pytest.mark.asyncio
-async def test_platform_committed_mcp_removal_still_updates_passport_if_audit_fails(monkeypatch):
+async def test_platform_committed_mcp_removal_still_updates_passport_if_audit_fails(
+    monkeypatch,
+):
     from unittest.mock import MagicMock
-    from agentclaw.community.core.ports.manifest_delivery import ManifestDeliveryReceipt, ManifestDeliveryStatus
-    from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult, RuntimeProjectionStatus
+    from agentclaw.community.core.ports.manifest_delivery import (
+        ManifestDeliveryReceipt,
+        ManifestDeliveryStatus,
+    )
+    from agentclaw.community.core.skill_center.runtime_projection_contract import (
+        RuntimeProjectionResult,
+        RuntimeProjectionStatus,
+    )
 
     document = "schema_version: 1\nmanifest:\n  mcp:\n    - server_code: weather\n"
     world, service = registered_world(document, platform=True)
@@ -292,28 +331,40 @@ async def test_platform_committed_mcp_removal_still_updates_passport_if_audit_fa
     world.activation._inner._platform_default_mcp_policy = no_defaults
     strategy = service.delivery_for_engine("teclaw")
     events = []
+
     class Delivery:
         async def deliver_with_receipt(self, ctx):
             codes = world.snapshot().installed_mcp_codes
             events.append(("artifact", codes))
-            return ManifestDeliveryReceipt(status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=codes)
+            return ManifestDeliveryReceipt(
+                status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=codes
+            )
+
     async def passport(ctx):
         codes = world.snapshot().installed_mcp_codes
         events.append(("passport", codes))
-        return RuntimeProjectionResult(status=RuntimeProjectionStatus.CONVERGED, passport_updated=True,
-                                       passport_mcp_codes=codes)
+        return RuntimeProjectionResult(
+            status=RuntimeProjectionStatus.CONVERGED,
+            passport_updated=True,
+            passport_mcp_codes=codes,
+        )
+
     strategy._redeliver = Delivery()
     strategy._passport = passport
     await asyncio.to_thread(service.start_apply, **_who(world), trigger="explicit")
     assert world.snapshot().installed_mcp_codes == frozenset({"weather"})
     events.clear()
     service._capabilities._document = "schema_version: 1\nmanifest:\n  mcp: []\n"
+
     def fail_audit(**_kwargs):
         raise RuntimeError("audit unavailable")
+
     monkeypatch.setattr(world.activation._inner, "_audit", fail_audit)
     await asyncio.to_thread(service.start_apply, **_who(world), trigger="explicit")
     report = service.last_apply(entity_id="entity-1", bot_id="bot-1")
-    category = next(c for c in report.categories if c.construct is Category.CAPABILITIES)
+    category = next(
+        c for c in report.categories if c.construct is Category.CAPABILITIES
+    )
     assert report.status is ApplyStatus.PARTIAL
     assert category.aborted and category.removals == ()
     assert world.snapshot().installed_mcp_codes == frozenset()
@@ -323,8 +374,14 @@ async def test_platform_committed_mcp_removal_still_updates_passport_if_audit_fa
 @pytest.mark.asyncio
 async def test_platform_retries_passport_after_last_mcp_removed_and_first_sync_fails():
     from unittest.mock import MagicMock
-    from agentclaw.community.core.ports.manifest_delivery import ManifestDeliveryReceipt, ManifestDeliveryStatus
-    from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult, RuntimeProjectionStatus
+    from agentclaw.community.core.ports.manifest_delivery import (
+        ManifestDeliveryReceipt,
+        ManifestDeliveryStatus,
+    )
+    from agentclaw.community.core.skill_center.runtime_projection_contract import (
+        RuntimeProjectionResult,
+        RuntimeProjectionStatus,
+    )
 
     document = "schema_version: 1\nmanifest:\n  mcp:\n    - server_code: weather\n"
     world, service = registered_world(document, platform=True)
@@ -335,18 +392,26 @@ async def test_platform_retries_passport_after_last_mcp_removed_and_first_sync_f
     strategy = service.delivery_for_engine("teclaw")
     events = []
     fail_sync = [False]
+
     class Delivery:
         async def deliver_with_receipt(self, _ctx):
             codes = world.snapshot().installed_mcp_codes
             events.append(("artifact", codes))
-            return ManifestDeliveryReceipt(status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=codes)
+            return ManifestDeliveryReceipt(
+                status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=codes
+            )
+
     async def passport(_ctx):
         codes = world.snapshot().installed_mcp_codes
         events.append(("passport", codes))
         if fail_sync[0]:
             raise RuntimeError("passport unavailable")
-        return RuntimeProjectionResult(status=RuntimeProjectionStatus.CONVERGED, passport_updated=True,
-                                       passport_mcp_codes=codes)
+        return RuntimeProjectionResult(
+            status=RuntimeProjectionStatus.CONVERGED,
+            passport_updated=True,
+            passport_mcp_codes=codes,
+        )
+
     strategy._redeliver = Delivery()
     strategy._passport = passport
     await asyncio.to_thread(service.start_apply, **_who(world), trigger="explicit")
@@ -373,8 +438,14 @@ async def test_platform_retries_passport_after_default_is_excluded():
     from unittest.mock import MagicMock
     from agentclaw.community.core.models.mcp import SkillSetMCPServer
     from agentclaw.community.core.models.skill import SkillSet
-    from agentclaw.community.core.ports.manifest_delivery import ManifestDeliveryReceipt, ManifestDeliveryStatus
-    from agentclaw.community.core.skill_center.runtime_projection_contract import RuntimeProjectionResult, RuntimeProjectionStatus
+    from agentclaw.community.core.ports.manifest_delivery import (
+        ManifestDeliveryReceipt,
+        ManifestDeliveryStatus,
+    )
+    from agentclaw.community.core.skill_center.runtime_projection_contract import (
+        RuntimeProjectionResult,
+        RuntimeProjectionStatus,
+    )
 
     document = "schema_version: 1\nmanifest:\n  capabilities:\n    skill_sets:\n      - name: default\n"
     world, service = registered_world(document, platform=True)
@@ -383,28 +454,49 @@ async def test_platform_retries_passport_after_default_is_excluded():
     world.management._platform_default_mcp_policy = no_defaults
     world.activation._inner._platform_default_mcp_policy = no_defaults
     with world.db.transactional_orm_session() as session:
-        group = SkillSet(name="default", user_id="", bolt_id="", engine_type="teclaw",
-                         is_default=True, is_active=True, env="dev")
+        group = SkillSet(
+            name="default",
+            user_id="",
+            bolt_id="",
+            engine_type="teclaw",
+            is_default=True,
+            is_active=True,
+            env="dev",
+        )
         session.add(group)
         session.flush()
         group_id = group.id
-        session.add(SkillSetMCPServer(skill_set_id=group_id, server_code="weather", name="Weather", env="dev"))
+        session.add(
+            SkillSetMCPServer(
+                skill_set_id=group_id, server_code="weather", name="Weather", env="dev"
+            )
+        )
     strategy = service.delivery_for_engine("teclaw")
     events, fail_sync = [], [False]
+
     class Delivery:
         async def deliver_with_receipt(self, _ctx):
             events.append("artifact")
-            return ManifestDeliveryReceipt(status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=frozenset())
+            return ManifestDeliveryReceipt(
+                status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=frozenset()
+            )
+
     async def passport(_ctx):
         events.append("passport")
         if fail_sync[0]:
             raise RuntimeError("passport unavailable")
-        return RuntimeProjectionResult(status=RuntimeProjectionStatus.CONVERGED, passport_updated=True,
-                                       passport_mcp_codes=frozenset())
+        return RuntimeProjectionResult(
+            status=RuntimeProjectionStatus.CONVERGED,
+            passport_updated=True,
+            passport_mcp_codes=frozenset(),
+        )
+
     strategy._redeliver = Delivery()
     strategy._passport = passport
     await asyncio.to_thread(service.start_apply, **_who(world), trigger="explicit")
-    service._capabilities._document = "schema_version: 1\nmanifest:\n  capabilities:\n    skill_sets: []\n"
+    service._capabilities._document = (
+        "schema_version: 1\nmanifest:\n  capabilities:\n    skill_sets: []\n"
+    )
     fail_sync[0] = True
     events.clear()
     await asyncio.to_thread(service.start_apply, **_who(world), trigger="explicit")

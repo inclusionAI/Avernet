@@ -174,14 +174,25 @@ def test_no_cookie_query_reads_real_snapshot_without_auth_writes_or_dispatch(
         port.assert_not_awaited()
 
 
-def test_legacy_query_still_returns_login_redirect(query_http):
+def test_legacy_query_reads_without_login_and_uses_internal_reader(query_http):
     h = query_http
     response = h.client.get(
-        f"{LEGACY}/{h.snapshot.collet.id}/rollouts", follow_redirects=False
+        f"{LEGACY}/{h.snapshot.collet.id}/rollouts",
+        follow_redirects=False,
     )
-    assert response.status_code == 302, response.text
-    h.auth.resolve_user_from_request.assert_awaited_once()
-    assert h.authorization.calls == []
+    assert response.status_code == 200, response.text
+    assert response.json()["code"] == 200000
+    assert response.json()["data"]["revision"] == h.snapshot.revision
+    h.auth.resolve_user_from_request.assert_not_awaited()
+    assert h.authorization.calls == [
+        (
+            "read",
+            ActorContext(
+                PrincipalRef("system", "product-runtime-ingress"), "product_query"
+            ),
+            h.business.owner.actor,
+        )
+    ]
 
 
 @pytest.mark.parametrize("axis", ["tenant", "environment"])

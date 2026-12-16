@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ._config import (
     _STORAGE_ID_ANNOTATION,
+    _TEMPLATE_ID_ANNOTATION,
     _build_header_rules_configmap_name,
     _build_service_name,
 )
@@ -28,6 +29,14 @@ def read_deployment(
         if exc.status == 404:
             return None
         raise
+
+
+def deployment_template_id(deployment: V1Deployment | None, sandbox_id: str) -> str:
+    """Legacy deployments only have a lossy template label."""
+    if deployment is None or deployment.metadata is None:
+        return sandbox_id
+    template_id = (deployment.metadata.annotations or {}).get(_TEMPLATE_ID_ANNOTATION)
+    return template_id if isinstance(template_id, str) else sandbox_id
 
 
 def deployment_storage_id(deployment: V1Deployment | None) -> str | None:

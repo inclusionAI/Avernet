@@ -444,7 +444,13 @@ impl BotRegistryCoreService for BotCore {
     }
 
     async fn resolve_delivery_target(&self, bot_id: &str) -> ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id, false, None, "").await
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Default).await
+    }
+
+    async fn resolve_connector_target(
+        &self, bot_id: &str, policy: &bcs_service_api::core::registry::ConnectorA2aPolicy,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Connector(policy)).await
     }
 
     async fn has_enabled_provider_binding(&self, bot_id: &str) -> ServiceResult<bool> {
@@ -455,11 +461,11 @@ impl BotRegistryCoreService for BotCore {
     async fn resolve_chat_target(
         &self, bot_id: &str, route: &bcs_service_api::types::a2a::ChatRoute, run_id: &str,
     ) -> ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id, false, Some(route), run_id).await
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Chat { route, run_id }).await
     }
 
     async fn resolve_abort_target(&self,bot_id:&str)->ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id, true, None, "").await
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Abort).await
     }
 
     async fn resolve_coordination_surface(

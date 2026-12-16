@@ -6,6 +6,26 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from uuid import uuid4
 
+from agentclaw.community.core.bot_genome.genome_registry_protocol import (
+    GenomeRegistryProtocol,
+)
+from agentclaw.community.core.bot_genome.models import (
+    BotRef,
+    Provenance,
+    ProvenanceKind,
+    RevisionStatus,
+    RunScope,
+)
+from agentclaw.community.core.bot_genome.promotion.promotion_service_protocol import (
+    GenomePromotionServiceProtocol,
+    ManualPromotionAuthorization,
+)
+from agentclaw.community.core.content_store.tree import decode_tree_bytes
+from agentclaw.community.core.evolution_bindings import clawevolve
+from agentclaw.community.core.repository.protocols.evolution import (
+    EvolutionBindingRepositoryProtocol,
+    EvolutionReleaseRepositoryProtocol,
+)
 from avernet_evolution.evaluation_wire import EvaluationInput, validated_score
 from avernet_evolution.smoke_profiles import (
     CASES,
@@ -22,26 +42,6 @@ from avernet_genome.mutation_scope import (
 )
 from avernet_genome.patch_models import GenomePatch
 from injector import ProviderOf, inject
-
-from agentclaw.community.core.bot_genome.genome_registry_protocol import (
-    GenomeRegistryProtocol,
-)
-from agentclaw.community.core.bot_genome.models import (
-    BotRef,
-    Provenance,
-    ProvenanceKind,
-    RevisionStatus,
-    RunScope,
-)
-from agentclaw.community.core.bot_genome.promotion.promotion_service_protocol import (
-    GenomePromotionServiceProtocol,
-    ManualPromotionAuthorization,
-)
-from agentclaw.community.core.content_store.tree import decode_tree_bytes
-from agentclaw.community.core.repository.protocols.evolution import (
-    EvolutionBindingRepositoryProtocol,
-    EvolutionReleaseRepositoryProtocol,
-)
 
 from .protocols import EvolutionRunServiceProtocol, RunConflict, RunJournal, key
 
@@ -67,7 +67,18 @@ class OfflineRuns(EvolutionRunServiceProtocol):
     def journal_port(self) -> RunJournal:
         return self.journal
 
-    def submit(self, env, tenant, bot, operator, request_key, body, profiles):
+    def submit(
+        self,
+        env,
+        tenant,
+        bot,
+        operator,
+        request_key,
+        body,
+        profiles,
+        *,
+        native_space="",
+    ):
         scope = key(env, tenant, bot.entity_id, bot.bot_id)
         submission, fingerprint = key(scope, operator, request_key), key(body)
         prior = self.journal.replay(submission, fingerprint)
@@ -78,6 +89,52 @@ class OfflineRuns(EvolutionRunServiceProtocol):
             (b for b in draft.get("bindings", []) if b["id"] == body["binding_id"]),
             None,
         )
+        if binding and clawevolve.reserved(binding):
+            image = profiles.get(clawevolve.PROFILE, ("", "", ""))[0]
+            native_pins = asdict(clawevolve.selection(image))
+            release = self.releases.lookup(
+                env, tenant, "strategy", *clawevolve.STRATEGY.split("@")
+            )
+            if (
+                not image
+                or not release
+                or release["runtime"]["image"] != image
+                or not native_space
+                or bot.engine_type != "openclaw"
+                or operator != bot.owner_id
+                or body.get("params")
+                or body.get("budget") is not None
+                or clawevolve.normalize_pins(draft["pins"].get(binding["id"], {}))
+                != native_pins
+            ):
+                raise ValueError("ClawEvolve unavailable")
+            clawevolve.validate_native(binding)
+            parent = self.registry.get_revision(bot, "active")
+            payload = dict(
+                **native_pins,
+                executor="clawevolve",
+                binding_id=binding["id"],
+                binding_etag=draft["etag"],
+                profile=clawevolve.PROFILE,
+                parent=parent.revision.id,
+                scope=None,
+                bot=asdict(bot),
+                operator=operator,
+                budget=binding["budget"],
+                space=native_space,
+                goal=binding["params"]["goal"],
+                scores=None,
+                events=[],
+                stage="strategy",
+                bot_env=env,
+            )
+            return self.journal.submit(
+                scope,
+                submission,
+                fingerprint,
+                payload,
+                binding["budget"]["max_wall_clock_s"],
+            )
         if (
             not binding
             or body.get("budget") is not None
@@ -221,6 +278,25 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         p = row["payload"]
         stage = p["stage"]
         bot = BotRef(**p["bot"])
+        if p["profile"] == clawevolve.PROFILE:
+            job = {
+                k: p[k]
+                for k in ("profile", "stage", "goal", "space", "operator", "bot_env")
+            }
+            job.update(
+                run_id=row["id"],
+                task_id=clawevolve.task_id(row),
+                ref=clawevolve.STRATEGY,
+                bot={k: p["bot"][k] for k in ("owner_id", "bot_id")},
+                deadline=row["deadline"],
+            )
+            return dict(
+                run=row["id"],
+                attempt=row["fence"],
+                deadline=row["deadline"],
+                image=p["strategy"]["image"],
+                job=job,
+            )
         revision = p["candidate"]["revision"] if stage == "candidate" else p["parent"]
         rev = self.registry.get_revision(bot, revision)
         meeting = p["profile"] == MEETING
@@ -304,6 +380,12 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         if meeting and stage != "strategy":
             event["details"]["job_id"] += "_" + p["case_id"].split("/")[-1]
         p["events"] = [*p["events"], event]
+        if p["profile"] == clawevolve.PROFILE:
+            tid = clawevolve.task_id(row)
+            if result != {"kind": "delegated", "task_id": tid}:
+                raise ValueError("invalid delegated receipt")
+            p["native_task"] = {"task_id": tid, "status": "accepted", "version": 0}
+            return await asyncio.to_thread(self.journal.move, row, "running", p)
         if stage == "strategy":
             if set(result) != {"patch"}:
                 raise ValueError("invalid strategy result")

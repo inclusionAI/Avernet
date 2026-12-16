@@ -227,7 +227,7 @@ beforeEach(() => {
   mockedService.loadTodo.mockResolvedValue(todo);
   mockedService.loadTodoOwners.mockResolvedValue([]);
   mockedService.loadTodoBots.mockResolvedValue([
-    { id: 'bot-1', ownerId: 'actual-owner-id' } as unknown as BotDomain,
+    { id: 'bot-1', name: 'Bot One', ownerId: 'actual-owner-id' } as unknown as BotDomain,
   ]);
   mockedService.loadTodoInteractions.mockResolvedValue([
     event(1, { eventType: 'task.created', actorType: 'human', content: '整理三款产品的定价与功能矩阵' }),

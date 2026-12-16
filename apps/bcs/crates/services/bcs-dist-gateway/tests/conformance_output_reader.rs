@@ -38,7 +38,7 @@ async fn conformance_worker_output_reader_uses_the_injected_format() {
         hop: Default::default(), read_at_ms: None,
         id: eid(1, 1), tid: Tid(TID.into()), body: FormattedOutputBody::Artifact {
             content: json!({ "change": {
-                "source": "n1", "artifact_id": "a-1", "class": "output",
+                "source": "n1", "artifact_id": "a-1", "class": "output", "completion": "in_progress",
                 "update": { "op": "upsert", "content": { "kind": "inline", "value": "hello" } }
             } }),
         },

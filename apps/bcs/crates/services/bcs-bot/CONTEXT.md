@@ -3,12 +3,27 @@
 ## Provides
 
 - [Chat target resolution](src/core/bot_delivery.rs) checks the current Bot,
-  binding, Provider and downlink. `Legacy` skips Card reads and chooses
+  Provider affiliation and downlink. `Legacy` skips Card reads and chooses
   WebSocket or Provider webhook. `Gateway` searches all interfaces for the
   exact configured JSONRPC 1.0 HTTPS destination. A missing Card or interface
   logs `agent_card_missing` or `bcn_http_interface_missing` with the Run, Bot,
   scene and fallback transport. Store, affiliation and security errors propagate.
   Frozen gateway requests retain the selected interface across Card changes.
+
+- Gateway chat and explicit `resolve_connector_target` may use an active
+  Plugin's `bcs_bots` Provider ID and reference when the binding is absent.
+  A disabled binding rejects delivery. The Card's Bot, Provider and reference
+  must agree with the resolved identity. Frozen routes recheck current ownership.
+  This lookup confers no webhook or management privileges.
+- For Connector lookups, BotCore passes eligible URLs in Card order to the
+  [host selector](../../service-api/bcs-service-api/src/core/registry.rs).
+  It keeps the validated binding, tenant and streaming mode for the returned
+  index. A missing or out-of-range index stops resolution. Ordinary lookups
+  still select the first eligible interface.
+- `agent_card` evaluates Card security requirements. `provider_downlink`
+  requires an enabled, nonblank `downlink_bcs_to_provider` credential even
+  for an anonymous Card. Missing business interfaces and authentication
+  failures stop resolution.
 
 - Delivery and abort do not infer WebSocket from a missing local Provider binding.
   A retained affiliation marker needs current, nondeleted Plugin metadata to select

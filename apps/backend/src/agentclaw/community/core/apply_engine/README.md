@@ -77,6 +77,11 @@ An unchanged Direct Skill installation still reaches the claim flow so Device
 delivery can retry runtime projection. The report keeps `unchanged` and exposes
 any pending/degraded projection; Platform delegates retain their no-projection
 behavior. Dry run stops after planning and can still fetch and cache sources.
+Platform-managed TeClaw file ownership follows compiled participation at closing
+delivery and the stored declaration at provision. Omitted file categories remain
+engine-owned; explicit empty targets are platform-owned. An apply with no
+category results does not redeliver. File collection uses the same category
+answer as the artifact ownership map.
 For a live platform-managed TeClaw Apply, the closing redelivery records the
 MCP codes in the artifact actually accepted by the runtime. The Passport-only
 projection returns the codes actually written to its scope; permission notes
@@ -110,6 +115,13 @@ records the resources-root rule (the workspace root minus
 `core/workspace/protected_entries`, cleared then written on every
 apply that declares resources) and the typed state reference an apply run
 starts from.
+
+`ApplyContext.owner_id` keeps the supplied storage coordinate for identity
+files, workspace resources and cleanup across Bot transfers. At execution,
+`mcp_owner_id` uses the current Bot owner for MCP permission checks and
+personal configuration. Delivery still reads Bot overrides by stable
+`entity_id`. The actor remains the caller for Bot authorization and audit.
+Personal Manifest report notes retain their separately verified subject.
 
 ## Context Boundary
 

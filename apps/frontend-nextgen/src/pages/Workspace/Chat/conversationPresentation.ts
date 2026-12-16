@@ -21,7 +21,7 @@ export interface ConversationPresentation {
 
 const STANDARD_PRESENTATION: ConversationPresentation = {
   variant: 'standard',
-  composerPlaceholder: '可使用 /file 引用文件、/skill 调用能力',
+  composerPlaceholder: '可使用 /file 引用文件、/skill 调用技能、/mcp 调用 MCP、/cli 调用 CLI',
   composerExtensions: true,
   taskComposer: true,
   modelSelector: true,
@@ -84,7 +84,7 @@ export function resolveConversationPresentation(
     ...STANDARD_PRESENTATION,
     resourceManager: supportsBotSessionFiles(bot),
     composerPlaceholder: supportsBotSessionFiles(bot)
-      ? STANDARD_PRESENTATION.composerPlaceholder : '可使用 /skill 调用能力',
+      ? STANDARD_PRESENTATION.composerPlaceholder : '可使用 /skill 调用技能、/mcp 调用 MCP、/cli 调用 CLI',
   };
 
   if (connectionRuntime.resolved) {

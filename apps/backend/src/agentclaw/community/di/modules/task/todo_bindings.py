@@ -49,7 +49,6 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.reposi
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
-from agentclaw.community.core.task.forum.shared.protocols import BbsLLMProtocol
 from agentclaw.community.core.task.task_config.repository_protocol import (
     TaskConfigRepositoryProtocol,
 )
@@ -120,16 +119,6 @@ from agentclaw.community.core.task.todos.product_cancellation_service import (
 )
 from agentclaw.community.core.task.todos.notification_publisher_protocol import (
     TodoNotificationPublisherProtocol,
-)
-from agentclaw.community.core.task.todos.progress_projection_scheduler import (
-    TodoProgressProjectionScheduler,
-)
-from agentclaw.community.core.task.todos.progress_projection_service import (
-    TodoProgressProjectionService,
-)
-from agentclaw.community.core.task.todos.progress_summary import (
-    TodoProgressLLMProtocol,
-    TodoProgressLLMService,
 )
 from agentclaw.community.core.task.todos.product_creation_protocol import (
     TodoProductCreationServiceProtocol,
@@ -221,6 +210,9 @@ from agentclaw.community.core.task.todos.services.todo_template_service import (
     TodoTemplateService,
 )
 from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _block
+from agentclaw.community.di.modules.task.todo_progress_projection_bindings import (
+    TaskTodoProgressProjectionBindings,
+)
 from agentclaw.community.di.modules.task.gate_failure_config import (
     parse_todo_gate_failure_config,
 )
@@ -270,7 +262,7 @@ _GATE_FAILURE_RETRY_KEYS = frozenset(
 )
 
 
-class TaskTodoBindings(Module):
+class TaskTodoBindings(TaskTodoProgressProjectionBindings, Module):
     """Compose Todo persistence, services, runtime adapter, and scheduler."""
 
     def configure(self, binder: Binder) -> None:
@@ -655,39 +647,6 @@ class TaskTodoBindings(Module):
 
     @singleton
     @provider
-    @inject
-    def todo_progress_llm(self, injector: Injector) -> TodoProgressLLMProtocol:
-        """Reuse the public BBS completion adapter as a composition detail."""
-        return TodoProgressLLMService(injector.get(BbsLLMProtocol))
-
-    @singleton
-    @provider
-    def todo_progress_projection_service(
-        self,
-        todos: TodoRepositoryProtocol,
-        product_profiles: ProductProfileServiceProtocol,
-        projection: TodoProgressProjectionRepositoryProtocol,
-        llm: TodoProgressLLMProtocol,
-    ) -> TodoProgressProjectionService:
-        return TodoProgressProjectionService(
-            todos=todos,
-            product_profiles=product_profiles,
-            projection=projection,
-            llm=llm,
-        )
-
-    @singleton
-    @provider
-    def todo_progress_projection_scheduler(
-        self,
-        projection: TodoProgressProjectionService,
-        cache: CachePlugin,
-        config: TodoProgressProjectionConfig,
-    ) -> TodoProgressProjectionScheduler:
-        return TodoProgressProjectionScheduler(projection, cache, config)
-
-    @singleton
-    @provider
     def todo_state_sync_config(self) -> TodoStateSyncConfig:
         default = TodoStateSyncConfig()
         todo = _mapping(_block("todo"), where="todo")
@@ -737,7 +696,9 @@ class TaskTodoBindings(Module):
 
     @singleton
     @provider
-    def todo_product_cancellation_config(self) -> TodoProductCancellationSchedulerConfig:
+    def todo_product_cancellation_config(
+        self,
+    ) -> TodoProductCancellationSchedulerConfig:
         return parse_todo_product_cancellation_config(_block("todo"))
 
     @singleton

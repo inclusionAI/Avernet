@@ -441,6 +441,10 @@ class BotRunAbortSurface(Protocol):
     bot 共享同一 ``session_id`` 时，仅取消目标 bot 的 RUNNING run，不影响其它 bot。
     """
 
+    async def abort_run(self, run_id: str) -> None:
+        """Persist and propagate cancellation for exactly one run."""
+        ...
+
     async def abort_runs_by_session(self, session_id: str, bot_id: str) -> AbortOutcome:
         """取消目标 bot 在该 session 下所有 RUNNING 的 run。
 

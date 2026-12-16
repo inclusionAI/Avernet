@@ -8,7 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from secbaas.community.api.bot_manage import BotConfig
-from secbaas.community.api.device_manage import DeviceOperationOutcome
+from secbaas.community.api.device_manage import (
+    DestroyDeviceResponse,
+    DeviceOperationOutcome,
+)
 from secbaas.community.api.publish_manage import PublishConfig
 from secbaas.community.api.template_manage import (
     ArcaTemplateConfig,
@@ -161,7 +164,9 @@ class TestDriveRecordAttemptGuards:
         svc._device_repo.get_by_device_uuid.return_value = MagicMock(
             provider_device_id="prov-1"
         )
-        svc._device_service.destroy_device_by_uuid = AsyncMock(return_value=None)
+        svc._device_service.destroy_device_by_uuid = AsyncMock(
+            return_value=DestroyDeviceResponse(success=True)
+        )
         svc._device_service.prepare_for_reprovision.return_value = True
         svc._device_service.start_device = AsyncMock(
             return_value=MagicMock(
@@ -207,7 +212,9 @@ class TestDriveRecordAttemptOrdering:
         svc._device_repo.get_by_device_uuid.return_value = MagicMock(
             provider_device_id="prov-1"
         )
-        svc._device_service.destroy_device_by_uuid = AsyncMock(return_value=None)
+        svc._device_service.destroy_device_by_uuid = AsyncMock(
+            return_value=DestroyDeviceResponse(success=True)
+        )
         svc._device_service.prepare_for_reprovision.return_value = True
         svc._device_service.start_device = AsyncMock(
             return_value=MagicMock(operation_outcome=outcome)
@@ -237,6 +244,7 @@ class TestDriveRecordAttemptOrdering:
 
         async def _destroy(**_):
             order.append("destroy")
+            return DestroyDeviceResponse(success=True)
 
         svc._device_service.destroy_device_by_uuid.side_effect = _destroy
 
@@ -264,7 +272,8 @@ class TestDriveRecordAttemptOrdering:
         assert started is True
         assert order == ["claim", "destroy", "prepare", "create"]
 
-    async def test_failed_destroy_prevents_creation(self):
+    @pytest.mark.parametrize("raises", [True, False])
+    async def test_failed_destroy_prevents_creation(self, raises):
         svc = _make_service()
         rec = _make_record()
         svc._publish_record_repo.get_retry_state.return_value = _state()
@@ -274,7 +283,8 @@ class TestDriveRecordAttemptOrdering:
             provider_device_id="prov-1"
         )
         svc._device_service.destroy_device_by_uuid = AsyncMock(
-            side_effect=RuntimeError("destroy exploded")
+            side_effect=RuntimeError("destroy exploded") if raises else None,
+            return_value=DestroyDeviceResponse(success=False),
         )
 
         with _patch_env():
@@ -1053,6 +1063,7 @@ class TestHookFailedReProvisions:
 
         async def _destroy(**_):
             order.append("destroy")
+            return DestroyDeviceResponse(success=True)
 
         svc._device_service.destroy_device_by_uuid.side_effect = _destroy
 

@@ -605,7 +605,7 @@ test.each([false, true])('AgentCoding 切换模板重置模型状态，不回写
   }
   render(<Harness />);
   fireEvent.click(screen.getByRole('button', { name: '请选择默认模型' }));
-  fireEvent.click(screen.getByRole('button', { name: 'GLM-5.2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'GLM-5.2 Theta' }));
   expect(changes[changes.length - 1]?.values.default_model).toMatchObject({ model: 'GLM-5.2' });
   const beforeSwitch = changes.length;
   fireEvent.click(screen.getByRole('button', { name: /第二模板/ }));
@@ -615,7 +615,7 @@ test.each([false, true])('AgentCoding 切换模板重置模型状态，不回写
     !(draft.values.default_model as { model?: string })?.model,
   )).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: '请选择默认模型' }));
-  fireEvent.click(screen.getByRole('button', { name: 'GLM-5.3[1m]' }));
+  fireEvent.click(screen.getByRole('button', { name: 'GLM-5.3[1m] Theta' }));
   expect(changes[changes.length - 1]?.values.default_model).toMatchObject({ model: 'GLM-5.3[1m]' });
   fireEvent.click(screen.getByRole('button', { name: /架构 Bot/ }));
   expect(screen.getByRole('button', { name: '请选择默认模型' })).toBeInTheDocument();

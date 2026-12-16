@@ -12,7 +12,7 @@ from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolver,
     stable_resource_owner_id,
 )
-from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
+from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError, BotLookupAmbiguousError
 
 from agentclaw.community.core.skill_center.authorization_hook import (
     BotCapabilityAuthorizationHookProtocol,
@@ -25,6 +25,7 @@ from agentclaw.community.core.repository.protocols.capability_desired_state impo
     CapabilityDesiredStateRepositoryProtocol,
 )
 from agentclaw.community.core.skill_center.errors import (
+    McpOwnerRequiredError,
     McpPermissionDeniedError,
     SkillSetControlPlaneNotFoundError,
     SkillSetAccessDeniedError,
@@ -116,11 +117,14 @@ class SkillSetManagementService(
         self._mcp_config = mcp_config
         self._platform_default_mcp_policy = PlatformDefaultMcpPolicy(ext_info_provider)
 
-    def _bot(self, *, bot_id: str, owner_id: str, user_id: str) -> dict:
+    def _bot(
+        self, *, bot_id: str, owner_id: str | None, user_id: str, entity_id: str | None = None,
+    ) -> dict:
         """Resolve the exact addressed Bot before applying caller policy."""
         try:
             bot = self._bot_address_resolver.resolve(
-                bot_id=bot_id, legacy_owner_id=owner_id
+                bot_id=bot_id, legacy_owner_id=owner_id, entity_id=entity_id,
+                allow_unique_bot_id=owner_id is None and entity_id is None,
             ).bot
         except BotAddressNotFoundError:
             # The SkillSet control plane speaks one error vocabulary so the HTTP
@@ -365,20 +369,28 @@ class SkillSetManagementService(
             default_engine_types=self._default_engine_types(bot),
         )
 
+    def mcp_install_owner(
+        self, *, bot_id: str, entity_id: str | None, actor_id: str,
+    ) -> str:
+        if not actor_id:
+            raise SkillSetAccessDeniedError()
+        try:
+            bot = self._bot(bot_id=bot_id, owner_id=None, entity_id=entity_id, user_id=actor_id)
+        except BotLookupAmbiguousError as exc:
+            raise SkillSetControlPlaneNotFoundError() from exc
+        return str(bot["owner_id"])
+
     def list_mcp_permissions(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
     ) -> list[dict]:
-        mcps = self._list_mcp_memberships(
-            bot_id=bot_id,
-            owner_id=owner_id,
-            user_id=user_id,
-            set_id=set_id,
-        )
+        bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
+        target = self._target_set(bot=bot, bot_id=bot_id, set_id=set_id)
+        mcps = self._list_mcp_memberships(bot=bot, bot_id=bot_id, target=target)
         return [
             {
                 "server_code": item["server_code"],
                 **self._mcp_center.check_mcp_permission_detail(
-                    user_id, str(item["server_code"])
+                    str(bot["owner_id"]), str(item["server_code"])
                 ),
             }
             for item in mcps
@@ -393,17 +405,16 @@ class SkillSetManagementService(
         set_id: str,
         reason: str,
     ) -> list[dict]:
-        mcps = self._list_mcp_memberships(
-            bot_id=bot_id,
-            owner_id=owner_id,
-            user_id=user_id,
-            set_id=set_id,
-        )
+        bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
+        if user_id != str(bot["owner_id"]):
+            raise McpOwnerRequiredError()
+        target = self._target_set(bot=bot, bot_id=bot_id, set_id=set_id)
+        mcps = self._list_mcp_memberships(bot=bot, bot_id=bot_id, target=target)
         return [
             {
                 "server_code": item["server_code"],
                 **self._mcp_auth.apply_permission(
-                    staff_no=user_id,
+                    staff_no=str(bot["owner_id"]),
                     service_code=str(item["server_code"]),
                     tool_list=[],
                     is_public=self._is_public_mcp(str(item["server_code"])),
@@ -414,11 +425,9 @@ class SkillSetManagementService(
         ]
 
     def _list_mcp_memberships(
-        self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
+        self, *, bot: dict, bot_id: str, target: dict
     ) -> list[dict]:
         """Read persisted MCP members without expanding Default policy."""
-        bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
-        target = self._target_set(bot=bot, bot_id=bot_id, set_id=set_id)
         return self._repository.list_mcps(
             bot_id=bot_id,
             owner_id=stable_resource_owner_id(bot),
@@ -431,17 +440,7 @@ class SkillSetManagementService(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
     ) -> dict:
         bot = self._bot(bot_id=bot_id, owner_id=owner_id, user_id=user_id)
-        target = self._repository.get_set(
-            bot_id=bot_id,
-            owner_id=stable_resource_owner_id(bot),
-            set_id=set_id,
-            engine_type=self._engine(bot),
-            default_engine_types=self._default_engine_types(bot),
-        )
-        if not target["is_default"]:
-            self._require_set_mcp_permissions(
-                bot_id=bot_id, actor_id=user_id, set_id=set_id, bot=bot
-            )
+        self._require_set_mcp_permissions(bot_id=bot_id, set_id=set_id, bot=bot)
         cli_options = await self._cli_activation_options(bot, set_id, user_id)
         return await self._mutate(
             bot=bot,
@@ -489,6 +488,7 @@ class SkillSetManagementService(
     ) -> dict:
         """Compatibility command that adds this Set without disabling peers."""
         bot = self._legacy_bot(bot_id=bot_id, owner_id=owner_id, actor_id=actor_id)
+        self._require_set_mcp_permissions(bot_id=bot_id, set_id=set_id, bot=bot)
         cli_options = await self._cli_activation_options(bot, set_id, actor_id)
         return await self._mutate(
             bot=bot,
@@ -586,8 +586,8 @@ class SkillSetManagementService(
             }
         )
 
-    def _require_mcp_permission(self, *, actor_id: str, server_code: str) -> None:
-        result = self._mcp_center.check_mcp_permission_detail(actor_id, server_code)
+    def _require_mcp_permission(self, *, owner_id: str, server_code: str) -> None:
+        result = self._mcp_center.check_mcp_permission_detail(owner_id, server_code)
         # The catalogue endpoint deliberately reports fail-open during an
         # upstream outage.  Desired-state writes cannot use that advisory
         # answer: an empty access level is its documented outage sentinel, so
@@ -600,17 +600,14 @@ class SkillSetManagementService(
         return bool(detail and detail.get("accessLevel") == "PUBLIC")
 
     def _require_set_mcp_permissions(
-        self, *, bot_id: str, actor_id: str, set_id: str, bot: dict
+        self, *, bot_id: str, set_id: str, bot: dict
     ) -> None:
-        for mcp in self._repository.list_mcps(
-            bot_id=bot_id,
-            owner_id=stable_resource_owner_id(bot),
-            set_id=set_id,
-            engine_type=self._engine(bot),
-            default_engine_types=self._default_engine_types(bot),
-        ):
+        target = self._target_set(bot=bot, bot_id=bot_id, set_id=set_id)
+        if target["is_default"]:
+            return
+        for mcp in self._list_mcp_memberships(bot=bot, bot_id=bot_id, target=target):
             self._require_mcp_permission(
-                actor_id=actor_id, server_code=str(mcp["server_code"])
+                owner_id=str(bot["owner_id"]), server_code=str(mcp["server_code"])
             )
 
     def _platform_default_mcp_codes(self, bot: dict, bot_id: str) -> frozenset[str]:

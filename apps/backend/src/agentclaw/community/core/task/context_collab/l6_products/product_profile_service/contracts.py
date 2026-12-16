@@ -1,6 +1,7 @@
 """Seven-method product Service API; progress ingress is a separate L5 capability."""
 
 from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
     CandidateScopeBinding,
 )
 from abc import abstractmethod
@@ -32,7 +33,6 @@ from ..collaboration_dsl.options import CollaborationOptions
 from ..collaboration_dsl.definition import DslProductProfile
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l6_products.collaboration_runtime.views import (
-    CollaborationRollout,
     CollaborationStageDetails,
 )
 
@@ -73,9 +73,10 @@ class StageRolloutDetails:
 class ProductProfileServiceProtocol(Protocol):
     """No top-level context/request_id parameters; trusted entrypoints bind the G1 actor scope.
 
-    Optional collaboration selects config@3/template/DSL on either create method.
-    Omission preserves legacy Profile creation; Collet omission inherits the
-    Profile. Explicit Collet selection overrides this instance only. DSL results
+    Optional collaboration selects config@3 standard-mode/DSL on either create
+    method. Omission preserves legacy Profile creation; an unselected manual Collet
+    inherits the Profile. Platform-auto delegation needs no Profile. Explicit Collet
+    selection overrides this instance only. DSL results
     are versioned branches; query False returns one head per root, True history.
     Legacy Profile creation accepts name/stages and installs interactive
     MultiRollout NEST Swarm over the static YAML workflow. Profile update is a
@@ -130,20 +131,36 @@ class ProductProfileServiceProtocol(Protocol):
     @abstractmethod
     async def create_product_collet(
         self,
-        profile_id: int,
+        profile_id: int | None,
         content: str,
         *,
         collaboration: CollaborationOptions | None = None,
         mode: str = "manual",
         candidate_scope_binding: CandidateScopeBinding | None = None,
+        candidate_scope: CandidateScope | None = None,
     ) -> Collet | CollaborationCollet:
-        """platform_auto persists a delegated pending Collet and returns before Bot IO.
+        """An explicit standard mode admits directly, without mode-prediction Bot IO.
+
+        profile_id=None is valid with an explicit standard mode or platform_auto;
+        neither path creates a Profile. Explicit creation defaults its namespace
+        to agent_collaboration and bindings to {}.
+        Explicit standard-mode multi_rollout width defaults to 1; supplied widths
+        and inherited frozen Profile definitions remain unchanged. A selected mode
+        takes precedence over platform_auto, which still requires its trusted hook.
+        With no selected mode, platform_auto persists a delegated pending Collet
+        and returns before prediction Bot IO. Prediction uses the todo namespace
+        and admits that same Collet without preparing a Profile. A supplied Profile
+        must still be an ONLINE config@3 Todo Profile for compatibility.
 
         candidate_scope_binding is a server-side named hook/opaque reference;
         platform_auto requires it. Ordinary DSL defaults to public discovery.
-        Neither task text nor assistant/DSL parameters can select this hook.
-        Only Todo config@3 Profiles support this mode. Collaboration may carry a
-        stable request_id, but not caller-selected execution/bindings. Recovery
+        An ordinary DSL caller may instead provide one explicit allowlist
+        CandidateScope; this is trusted request input at the transport boundary,
+        persists beside the create receipt, and never contributes to platform_auto.
+        An empty explicit allowlist is rejected before creating a work item. Neither
+        task text nor assistant/DSL parameters can select either form.
+        Deferred prediction is the Todo delegation path, independent of a Profile.
+        Collaboration may carry a stable request_id but no DSL or bindings. Recovery
         continues the persisted delegation and rechecks runtime authorization and
         the business candidate scope at admission; no product ACL is configured.
         """
@@ -152,7 +169,7 @@ class ProductProfileServiceProtocol(Protocol):
     @abstractmethod
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
-    ) -> list[ColletRollout | CollaborationRollout]:
+    ) -> list[ColletRollout]:
         """Read within a trusted actor scope and the authoritative tenant/env.
 
         A deployment-network query entrypoint may bind a fixed system reader,
@@ -217,20 +234,22 @@ class ProductProfileConfigAdminProtocol(Protocol):
         ...
 
 
-class RolloutList(list[ColletRollout | CollaborationRollout]):
+class RolloutList(list[ColletRollout]):
     """List result with transport/control metadata, not extra domain fields."""
 
     def __init__(
         self,
-        values: list[ColletRollout | CollaborationRollout],
+        values: list[ColletRollout],
         revision: int,
         current_rollout_id: int | None,
         stopped: bool,
         *,
         multi_rollout_control: dict | None = None,
+        execution_engine: str = "legacy",
     ) -> None:
         super().__init__(values)
         self.revision = revision
         self.current_rollout_id = current_rollout_id
         self.stopped = stopped
         self.multi_rollout_control = multi_rollout_control
+        self.execution_engine = execution_engine

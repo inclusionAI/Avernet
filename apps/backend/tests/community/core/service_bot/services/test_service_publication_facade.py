@@ -494,7 +494,11 @@ async def test_rollback_publish_delegates_to_domain_service(deps, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_rollback_publish_rejects_non_success_publication(deps, monkeypatch):
+async def test_rollback_publish_delegates_failed_publication_to_domain(
+    deps, monkeypatch
+):
+    """FAILED(online 灰度失败)须透传给 domain 六条件裁决,由 domain 挡
+    verify 失败(source_status=BUILT)。facade 不在 seam 层复制状态过滤。"""
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
         lambda: "dev",
@@ -502,6 +506,36 @@ async def test_rollback_publish_rejects_non_success_publication(deps, monkeypatc
     failed = record(2, PublishStatus.FAILED, version=2)
     deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
     deps.publish_repo.get_by_id.return_value = failed
+    deps.publish_service.rollback_publish = AsyncMock(
+        return_value={
+            "rolled_back_publish_id": 2,
+            "target_publish_id": 1,
+            "target_version": 1,
+            "target_status": "online_pub",
+        }
+    )
+
+    result = await deps.facade.rollback_publish(
+        "bot-1", 2, actor_id="admin", owner_id="owner"
+    )
+
+    assert result["target_publish_id"] == 1
+    deps.publish_service.rollback_publish.assert_awaited_once_with(
+        publish_id=2, operator="admin"
+    )
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_rejects_non_rollbackable_status_publication(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    draft = record(2, PublishStatus.DRAFT, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = draft
     deps.publish_service.rollback_publish = AsyncMock()
 
     with pytest.raises(ServicePublicationConflictError):
@@ -1665,6 +1699,42 @@ def test_reset_failed_to_draft_reuses_generic_service_with_exact_entity(deps):
     assert args["ext"]["nested"] is not original["nested"]
     assert original["source_status"] == "building"
     deps.lock_service.get_lock_info.assert_called_once_with("bot-1", "entity-1", "new-owner")
+
+
+def test_reset_failed_to_draft_purges_stale_stage_refs(deps):
+    """回退草稿须清掉残留的 stage 发布引用(publish/restart)。
+
+    否则下次推进到预发,BUILDING/BUILT 窗口期 get_publish_progress 按
+    progress_stage_order 探测到 ext["publish"]["verify"] 的上一轮 BaaS
+    发布 id,前端会暂时查到老的脏发布id进度。binding 保留(复用设备)。
+    """
+    deps.bot_repo.get_by_id_and_entity.return_value = {
+        "id": 10, "bot_id": "bot-1", "entity_id": "entity-1",
+        "owner_id": "owner", "bot_type": "service", "env": "dev",
+    }
+    original = {
+        "source_status": "online_pub",
+        "publish": {"verify": 111, "online": 222},
+        "restart": {"verify": 333, "online": 444},
+        "binding": {"verify": "b-1"},
+    }
+    failed = record(91, PublishStatus.FAILED, version=3, ext=original)
+    deps.publish_repo.get_by_source_bot_and_version.return_value = failed
+    deps.publish_repo.list_by_source_bot.return_value = [failed]
+    deps.publish_service.update_publish_status_with_ext.return_value = record(
+        91, PublishStatus.DRAFT, version=3
+    )
+
+    deps.facade.reset_failed_to_draft("bot-1", 3, actor_id="actor", entity_id="entity-1")
+
+    args = deps.publish_service.update_publish_status_with_ext.call_args.kwargs
+    # 只清对应 stage(失败前 source_status=online_pub → online)的引用,
+    # 另一 stage(verify)的数据不动。
+    assert args["ext"]["publish"] == {"verify": 111}
+    assert args["ext"]["restart"] == {"verify": 333}
+    assert args["ext"]["binding"] == {"verify": "b-1"}
+    # expected_ext 是写前快照,原引用仍在,供 CAS 乐观锁比对。
+    assert args["expected_ext"]["publish"] == {"verify": 111, "online": 222}
 
 
 @pytest.mark.parametrize("case", ["missing", "wrong-bot", "wrong-env", "draft", "race", "denied", "locked", "personal"])

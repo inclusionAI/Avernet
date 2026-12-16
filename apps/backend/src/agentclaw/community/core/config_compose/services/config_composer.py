@@ -18,6 +18,7 @@ Explicitly **not** its job:
   which is the only layer that talks to the engine. The composer never fetches
   or interprets it (keeps the backend free of engine-specific logic).
 """
+
 from __future__ import annotations
 
 from agentclaw.community.core.config_compose.models import ComposeRequest
@@ -25,7 +26,9 @@ from agentclaw.community.core.config_compose.protocols import (
     ComposeInputCollector,
     PlatformOwnershipReader,
 )
-from agentclaw.community.core.config_compose.services.mcporter_composer import McporterComposer
+from agentclaw.community.core.config_compose.services.mcporter_composer import (
+    McporterComposer,
+)
 from agentclaw.community.kernel.bot_config import (
     OWNERSHIP_ENGINE,
     OWNERSHIP_PLATFORM,
@@ -44,6 +47,7 @@ from agentclaw.community.log import get_logger
 logger = get_logger()
 
 __all__ = ["ConfigComposer"]
+
 
 class ConfigComposer:
     """Aggregates a bot's config-contributing state into a BotConfigArtifact."""
@@ -215,19 +219,11 @@ class ConfigComposer:
     def _ownership(self, req: ComposeRequest) -> dict[str, str] | None:
         """The artifact's ``ownership`` map (W8, contract §9) — teclaw only.
 
-        Ownership follows the operation. When the collector says the platform
-        owns this compose — the closing redeliver of a manifest apply, or the
-        first artifact of a bot that carries a manifest, with the
-        platform-managed switch on — every category is the platform's: the
-        lists in this artifact are the complete desired state. Otherwise
-        every category is the engine's, which is what the engine did with
-        each of them before the map existed. ``mcp`` is the one category
-        that is the platform's on every occasion: the artifact has carried
-        the whole MCP set on every compose since W12, so there is no engine
-        state for it to keep. An ARCA artifact carries no map: nothing
-        composes for ARCA at runtime, and a map would state a delivery that
-        does not happen. A collector that cannot answer (the bare/unit
-        collector) owns nothing for the platform.
+        During apply/provision the collector answers ownership independently
+        for each declared file category. An omitted category remains engine-owned
+        even if another category participates. Runtime edits also leave files
+        engine-owned. MCP always carries the complete platform set; ARCA carries
+        no ownership map. A bare collector owns no file categories.
 
         ``cli_tools`` joins ``mcp`` in the always-platform branch since W9.
         That category is platform-managed on every occasion and independent of
@@ -238,13 +234,13 @@ class ConfigComposer:
         """
         if req.engine_type != "teclaw":
             return None
-        owned = isinstance(self._collector, PlatformOwnershipReader) and bool(
-            self._collector.platform_owns(req)
-        )
         return {
             category.value: (
                 OWNERSHIP_PLATFORM
-                if owned
+                if (
+                    isinstance(self._collector, PlatformOwnershipReader)
+                    and self._collector.platform_owns(req, category.value)
+                )
                 or category in (OwnershipCategory.MCP, OwnershipCategory.CLI_TOOLS)
                 else OWNERSHIP_ENGINE
             )
@@ -267,7 +263,9 @@ class ConfigComposer:
         """
         # Local import: keep the (heavy) collector module off the composer's
         # import path; cheap after first call (import cache).
-        from agentclaw.community.core.config_compose.services.collector import bot_data_relpath
+        from agentclaw.community.core.config_compose.services.collector import (
+            bot_data_relpath,
+        )
 
         store = self._stores.get("bot-data")
         if store is None or not store.base:
@@ -276,11 +274,14 @@ class ConfigComposer:
             # misconfiguration worth surfacing rather than silently mis-keying.
             logger.warning(
                 "store_key_for: no 'bot-data' store configured; falling back to "
-                "lstripped path for %r", host_path,
+                "lstripped path for %r",
+                host_path,
             )
             return host_path.lstrip("/")
         rel = bot_data_relpath(host_path)
-        if not rel or rel == host_path:  # empty (==base) or unchanged ⇒ not a bot-data file
+        if (
+            not rel or rel == host_path
+        ):  # empty (==base) or unchanged ⇒ not a bot-data file
             raise ValueError(
                 f"store_key_for: path not under bolt_data, refusing to mis-key: {host_path!r}"
             )

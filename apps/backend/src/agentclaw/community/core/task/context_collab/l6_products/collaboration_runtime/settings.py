@@ -5,6 +5,9 @@ from ...l4_context_primitives.task_handoff import HandoffSkillBindings
 from ...errors import ContextCollabValidationError as Invalid
 
 
+_MAX_TIMEOUT_SECONDS = 7 * 24 * 60 * 60
+
+
 @dataclass(frozen=True)
 class CollaborationSettings:
     skills: HandoffSkillBindings
@@ -47,6 +50,6 @@ class CollaborationSettings:
             )
         if (
             type(self.timeout_seconds) is not int
-            or not 1 <= self.timeout_seconds <= 86400
+            or not 1 <= self.timeout_seconds <= _MAX_TIMEOUT_SECONDS
         ):
             raise Invalid("invalid collaboration deadline")

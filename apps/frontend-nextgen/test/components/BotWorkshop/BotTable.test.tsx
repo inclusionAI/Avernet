@@ -123,16 +123,17 @@ describe('BotTable 表格结构', () => {
     expect(dataRow().className).toContain('transition-colors');
   });
 
-  test('行点击进入详情', () => {
+  test('点击行空白处不进入详情，只保留显式查看与编辑入口', () => {
     const onView = jest.fn();
     render(<BotTable bots={[bot]} onView={onView} />);
 
+    expect(dataRow()).not.toHaveAttribute('tabindex');
     fireEvent.click(dataRow());
 
-    expect(onView).toHaveBeenCalledWith(bot);
+    expect(onView).not.toHaveBeenCalled();
   });
 
-  test('无详情权限时行点击只触发基础查看，即使 Coding Bot 也不进入对话', () => {
+  test('无详情权限时点击行空白处也不触发基础查看或对话', () => {
     const restrictedBot = mapBotDto({
       bot_id: 'restricted-coding',
       bot_name: '受限 Coding Bot',
@@ -143,12 +144,12 @@ describe('BotTable 表格结构', () => {
     const onView = jest.fn();
     const onConversation = jest.fn();
     render(
-      <BotTable bots={[restrictedBot]} onView={onView} onConversation={onConversation} canEnterDetail={() => false} />,
+      <BotTable bots={[restrictedBot]} onView={onView} onConversation={onConversation} />,
     );
 
     fireEvent.click(dataRow());
 
-    expect(onView).toHaveBeenCalledWith(restrictedBot);
+    expect(onView).not.toHaveBeenCalled();
     expect(onConversation).not.toHaveBeenCalled();
   });
 
@@ -982,7 +983,7 @@ describe('Agent Coding Bot row actions', () => {
     expect(screen.queryByRole('button', { name: /重启引擎/ })).not.toBeInTheDocument();
   });
 
-  test('Coding Bot 点击整行进入对话而非详情', () => {
+  test('Coding Bot 点击行空白处也不进入对话或详情', () => {
     const bot = mapBotDto({
       bot_id: 'general-row-click',
       bot_name: 'GeneralCC 行点击 Bot',
@@ -999,7 +1000,7 @@ describe('Agent Coding Bot row actions', () => {
 
     fireEvent.click(dataRow());
 
-    expect(onConversation).toHaveBeenCalledWith(bot);
+    expect(onConversation).not.toHaveBeenCalled();
     expect(onView).not.toHaveBeenCalled();
   });
 });

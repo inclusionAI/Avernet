@@ -16,3 +16,7 @@ cd clawevolve-hardening && python3 scripts/run.py '<完整 /clawevolve-hardening
 ```
 
 等待脚本结束并返回最后的 JSON。不要在脚本运行期间另起加固任务，不要手工调用 Stage Runtime、ClawWeb 接口或 `report.py`，不要在失败后改参数重试。默认实现与 replace 实现的选择、业务 Skill 执行、结果校验和上报均由 Handler 完成。
+
+## 进度展示
+
+仅当平台在输入中提供 `hardening_attempt` 时，Handler 通过已有 Step report 接口发送可选的 `hardening_progress`。该值是本 Step 最近已回答的交互序号，首次为 0。开始检查时只传序号，开始修改前可附诊断摘要。进度不会提交业务结果、调度下一步或重置任务超时。未收到进度时，仍按原交互和结果回报处理。

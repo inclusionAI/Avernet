@@ -88,6 +88,20 @@ export class MonitoringRepository implements MonitoringStore {
   async summaries(targets: readonly MonitoringTarget[], window: MonitoringWindow) {
     return this.run(() => readMonitoringSummaries(this.db, targets.map(target), window));
   }
+  /** Internal lookup only. Never return an unfiltered runtime identity to a client. */
+  async repairIncident(eventId: string, botId: string, env: string) {
+    const [row] = await this.db.query(
+      `SELECT ${columns.join(', ')} FROM ${DIAGNOSES_TABLE} WHERE event_id = ? AND bot_id = ? AND env = ?`,
+      [eventId, botId, env]);
+    if (!row) return;
+    const event = eventFromRow(row);
+    if (event.eventId !== eventId || event.botId !== botId || event.env !== env) return;
+    const target = buildRecoveryTarget(event);
+    if (!target) return null;
+    return { target, sessionKey: event.sessionKey, sessionId: event.sessionId, traceId: event.traceId,
+      faultAt: event.occurredAt ? Date.parse(event.occurredAt) : undefined };
+  }
+
   /** Resolve the report for an already-authorized recovery task. */
   async diagnosisForRecovery(request: RecoveryRequest) {
     return this.run(async () => {

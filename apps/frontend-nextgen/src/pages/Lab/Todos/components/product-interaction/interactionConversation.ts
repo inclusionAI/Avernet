@@ -1,4 +1,8 @@
-import type { TodoProductInteraction, TodoProductInteractionDeliveryState } from '@/domain/todos/models';
+import type {
+  TodoProductInteraction,
+  TodoProductInteractionDeliveryState,
+  TodoProductInteractionResponseType,
+} from '@/domain/todos/models';
 
 export const TODO_ASSISTANT_NAME = '待办助手';
 
@@ -18,6 +22,20 @@ export const INTERACTION_STATE_CLASSES: Record<TodoProductInteractionDeliverySta
   failed: 'border-destructive/30 bg-destructive/5 text-destructive',
   cancel_requested: 'border-warning/40 bg-warning/10 text-warning',
   cancelled: 'border-border bg-muted/50 text-muted-foreground',
+};
+
+export const INTERACTION_RESPONSE_LABELS: Record<TodoProductInteractionResponseType, string> = {
+  DO_NOTHING: '无需调整',
+  OPTIMIZE: '调整方案',
+  RE_DO: '重新执行',
+  SHUTDOWN: '停止任务',
+};
+
+export const INTERACTION_RESPONSE_CLASSES: Record<TodoProductInteractionResponseType, string> = {
+  DO_NOTHING: 'border-destructive/30 bg-destructive/10 text-destructive',
+  OPTIMIZE: 'border-border bg-muted/50 text-muted-foreground',
+  RE_DO: 'border-border bg-muted/50 text-muted-foreground',
+  SHUTDOWN: 'border-warning/40 bg-warning/10 text-warning',
 };
 
 export interface InteractionConversation {

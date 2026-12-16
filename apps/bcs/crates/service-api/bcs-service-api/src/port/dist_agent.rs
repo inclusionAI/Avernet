@@ -58,6 +58,7 @@ pub enum QueryOutcome {
     Found {
         remote: RemoteTaskRef,
         status: TaskStatus,
+        tool_observations: Vec<Payload>,
         snapshot: Payload,
     },
     NotFound,

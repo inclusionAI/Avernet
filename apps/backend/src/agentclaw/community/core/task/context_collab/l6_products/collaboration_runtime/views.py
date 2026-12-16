@@ -1,15 +1,6 @@
-"""Versioned DSL projections carried by the existing product result envelopes."""
+"""DSL transport projections behind the unified Product rollout domain objects."""
 
 from dataclasses import dataclass
-import json
-
-
-@dataclass(frozen=True)
-class CollaborationRollout:
-    data: str
-
-    def to_dict(self):
-        return json.loads(self.data)
 
 
 @dataclass(frozen=True)

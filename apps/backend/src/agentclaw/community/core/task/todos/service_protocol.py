@@ -44,6 +44,14 @@ class TodoServiceProtocol(Protocol):
     ) -> TodoRecord: ...
 
     @abstractmethod
+    def get_todo_for_runtime(self, *, todo_id: str) -> TodoRecord:
+        """Read one persisted Todo for trusted runtime compensation.
+
+        Unlike ``get_todo``, this read must not treat the Todo owner as a
+        Human visitor and must not resolve Space membership.
+        """
+
+    @abstractmethod
     def create_todo(
         self,
         *,

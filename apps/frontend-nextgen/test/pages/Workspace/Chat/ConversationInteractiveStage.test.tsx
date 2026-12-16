@@ -70,9 +70,9 @@ const mockFileFeature: UseBotSessionFilesFeatureResult = {
   openFileDrawer: () => {},
   closeFileDrawer: () => {},
   fileDrawerOpen: false,
+  decorateCommands: (value) => value,
   openUpload: () => {},
   cancelUploads: () => {},
-  capabilitySets: null,
   // 「Bot 资源目录」只读 Tab（openspec add-chat-drawer-bot-resource-tab）：装配 mock 补缺省场
   botResources: {
     resources: [], loadingPaths: [], loadedPaths: [], errors: {}, rootReady: false, hidden: false,

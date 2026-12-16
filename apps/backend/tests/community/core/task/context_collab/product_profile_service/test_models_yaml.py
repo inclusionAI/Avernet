@@ -93,6 +93,7 @@ def test_enum_values_are_exact():
         "RUNNING",
         "RUN_FINISHED",
         "REVIEWING",
+        "RUN_BLOCKED",
         "RUN_FAILED",
         "ACCEPTANCE_SUCCEED",
         "ACCEPTANCE_FAILED",

@@ -181,6 +181,22 @@ class TestUpdateStatus:
         assert update_dict["status"] == "RUNNING"
 
 
+class TestMarkRunning:
+    def test_marks_running_and_returns_match_status(self, repository, mock_session):
+        mock_session.query.return_value.filter.return_value.update.return_value = 1
+        assert repository.mark_running("run-003") is True
+
+        call_kwargs = (
+            mock_session.query.return_value.filter.return_value.update.call_args
+        )
+        update_dict = call_kwargs[0][0]
+        assert update_dict["status"] == "RUNNING"
+        assert "gmt_modified" in update_dict
+
+        mock_session.query.return_value.filter.return_value.update.return_value = 0
+        assert repository.mark_running("run-003") is False
+
+
 # ---------------------------------------------------------------------------
 # TestUpdateResult
 # ---------------------------------------------------------------------------
@@ -313,6 +329,38 @@ class TestUpdateAborted:
         repository.update_aborted("run-002", "aborted by chat.abort")
 
         mock_session.query.return_value.filter.return_value.update.assert_called_once()
+
+
+class TestBeginAbort:
+    @pytest.mark.parametrize("status", ["PENDING", "RUNNING"])
+    def test_sets_aborted_with_reason(self, repository, mock_session, status):
+        query = mock_session.query.return_value.filter.return_value
+        query.with_for_update.return_value.first.return_value = MagicMock(
+            status=status, result_extra=json.dumps({"session_id": "shared"})
+        )
+        query.update.return_value = 1
+        repository.begin_abort("run-001", "aborted by chat.abort")
+
+        mock_session.query.return_value.filter.return_value.update.assert_called_once()
+        call_kwargs = (
+            mock_session.query.return_value.filter.return_value.update.call_args
+        )
+        update_dict = call_kwargs[0][0]
+        assert update_dict["status"] == "ABORTED"
+        assert json.loads(update_dict["result_extra"]) == {
+            "session_id": "shared",
+            "abort_requires_engine": status == "RUNNING",
+        }
+        assert update_dict["error"] == "aborted by chat.abort"
+        assert "completed_at" in update_dict
+        assert "gmt_modified" in update_dict
+
+    def test_skips_when_already_terminal(self, repository, mock_session):
+        query = mock_session.query.return_value.filter.return_value
+        query.with_for_update.return_value.first.return_value = None
+        repository.begin_abort("run-002", "aborted by chat.abort")
+
+        query.update.assert_not_called()
 
 
 @pytest.mark.parametrize(

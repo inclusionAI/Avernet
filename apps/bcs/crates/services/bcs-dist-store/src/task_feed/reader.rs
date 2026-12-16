@@ -125,6 +125,7 @@ impl StoreTaskFeed {
                 source,
                 artifact_id,
                 class,
+                completion,
                 update,
             } => {
                 if class == OutputClass::Thinking {
@@ -164,6 +165,7 @@ impl StoreTaskFeed {
                             source,
                             artifact_id,
                             class,
+                            completion,
                             update,
                         }],
                         &task.output_limits,

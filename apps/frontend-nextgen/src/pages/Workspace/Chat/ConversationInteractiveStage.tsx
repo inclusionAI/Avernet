@@ -96,7 +96,12 @@ export function ConversationInteractiveStage(props: {
         }
         onSend={model.handleSend}
       >
-        {(composer) => (
+        {(composer) => {
+          const { header, onSend } = fileFeature.decorateCommands({
+            header: presentation.composerExtensions ? composer.header : undefined,
+            onSend: composer.onSend,
+          });
+          return (
           <ChatPanel
             target={model.target}
             viewer={model.viewer}
@@ -123,8 +128,8 @@ export function ConversationInteractiveStage(props: {
             panelRef={asPanelRef(model.panelRef)}
             chatBridge={model.chatBridge}
             onDraftChange={model.onDraftChange}
-            onSend={composer.onSend}
-            composerHeader={presentation.composerExtensions ? composer.header : undefined}
+            onSend={onSend}
+            composerHeader={header}
             onStop={botChat.stop}
             onReconnect={() => void botChat.reconnect()}
             onPanelAction={model.handlePanelAction}
@@ -157,8 +162,6 @@ export function ConversationInteractiveStage(props: {
                   onWorkflowSelected={taskExecution.selectWorkflow}
                   onDynamicSelected={taskExecution.selectDynamic}
                   onRemoveSelection={taskExecution.removeSelection}
-                  /* 能力集只读查看：我的/团队空间 Bot 装配（好友 Bot 为 null 不渲染文案区）。 */
-                  capabilitySets={fileFeature.capabilitySets}
                   /* 平台注入的额外菜单行（capability 覆盖式插槽），如知识库引用入口。 */
                   extraMenuRows={composer.extraMenuRows}
                   onEvolution={rsiEnabled && rsiScope ? () => {
@@ -179,7 +182,8 @@ export function ConversationInteractiveStage(props: {
             interactive
             inputRef={asSenderRef(model.inputRef)}
           />
-        )}
+          );
+        }}
       </ConversationComposerHost>
       {/* 计算任务副屏：与对话并排（xl+ 占宽，窄屏覆盖），按会话隔离。 */}
       <AgentComputePanel

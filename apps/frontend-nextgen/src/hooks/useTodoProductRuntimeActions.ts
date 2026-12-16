@@ -52,7 +52,7 @@ export function useTodoProductRuntimeActions({
 
   const completeStageReview = useCallback(
     async (stage: TodoStageProgress, input: CompleteTodoStageReviewInput) => {
-      const stageInstanceId = stage.reviewStageInstanceId ?? stage.stageInstanceId;
+      const stageInstanceId = stage.reviewStageInstanceId;
       if (!todoId || !isProductInteractionRuntime || !stageInstanceId) {
         safeReportError(new Error('当前阶段不支持人工审核'), { title: '审核失败' });
         return false;

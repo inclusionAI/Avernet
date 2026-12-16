@@ -35,19 +35,33 @@ from business rows and append-only `collaboration_dsl.*` control events.
   evidence and cancellation intents; a late real route still needs cancellation.
 - `single` fans an admitted roster into independent Stage/Task results; `group`
   has one Task and an actual shared session, distinct member deliveries and a
-  frozen coordinator/completion policy. A trusted host verifies aggregate group
+  frozen coordinator/completion policy. The Host records and checks aggregate group
   evidence before the coordinator may complete it; a model's claim is not evidence.
+  For relational projection, each Stage row records the frozen task coordinator in
+  `assignee_type`/`assignee_uuid`; `session_id` records the group's shared session
+  or, for direct single-Bot delivery, the active returned provider route. Empty
+  values remain observable until the corresponding fact exists.
 - Agent planning and current-worker proposals pass the same bounded typed Stage
-  validator. Distributed relay's first worker is the Bot selected by `open`, not
+  validator. Distributed relay@3 is bounded by its frozen `max_stages` value
+  (default 8; 1..100). Its first worker is the Bot selected by `open`, not
   a second independent selection. Next/finish commands require the active assigned
-  Bot and a relay grant. Overall finish requires trusted verification.
+  Bot and a relay grant. Every relay grant carries `relay_stage` and
+  `max_relay_stages`; at the final allowed hop, `propose_next` is rejected and the
+  worker must submit an evidence-backed `propose_finish`, or fail. A final-hop
+  finish is consumed before the exhausted-stage check. Historical frozen @2
+  snapshots retain their previous implicit limit and grant shape. Overall finish
+  always requires recorded artifact evidence.
 - Rollout intervention creates one successor on the targeted root. Precise Stage
   intervention creates a Task revision, invalidates consumed downstream evidence
   and defers static dependents. Dynamic subsequent plans are discarded and must
   be proposed again. Old reports and operation results cannot advance replacements.
 
 Task commands are an internal capability consumed by a trusted host skill bridge,
-not a new public product API. `DslProductRuntime.task_command` binds the existing
+not a new public product API. `report_blocked` records a bounded, nonempty reason,
+moves the active Task/Stage to `RUN_BLOCKED`, does not consume a retry and requires
+the existing exact Stage intervention to create a replacement Task and resume.
+
+`DslProductRuntime.task_command` binds the existing
 G1 actor context and checks the actual assigned Bot/attempt. A deployment must
 provide authenticated Bot ingress and verified active named skills (the
 [production Host](../collaboration_host/README.md) supplies the

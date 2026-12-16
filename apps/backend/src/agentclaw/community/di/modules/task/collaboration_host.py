@@ -5,9 +5,6 @@ from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolverProtocol,
 )
-from agentclaw.community.core.bot_public.bot_discover_service_protocol import (
-    BotDiscoverServiceProtocol,
-)
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
 )
@@ -45,6 +42,7 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_host
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.task_bridge import (
     TaskBridge,
 )
+from agentclaw.community.api.bot_public_service import BotPublicServiceProtocol
 from agentclaw.community.core.task.task_runner.client.ports import BcsClientPort
 from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
     BcsBotTokenProvider,
@@ -70,11 +68,19 @@ class CollaborationHostModule(Module):
     def candidates(
         self,
         addresses: BotAddressResolverProtocol,
-        discovery: BotDiscoverServiceProtocol,
+        bot_public: BotPublicServiceProtocol,
         skills: BotCapabilityStateReaderProtocol,
         runtime: SkillsPoolRuntimeProtocol,
     ) -> HostCandidates:
-        return HostCandidates(addresses, discovery, skills, runtime)
+        # Reuse the Task module's catalog candidate adapter rather than a second,
+        # over-filtered public discovery policy.
+        from agentclaw.community.core.task.task_runner.client.catalog_keyword_discover import (
+            CatalogKeywordBotDiscover,
+        )
+
+        return HostCandidates(
+            addresses, CatalogKeywordBotDiscover(bot_public), skills, runtime
+        )
 
     @singleton
     @provider
@@ -89,7 +95,7 @@ class CollaborationHostModule(Module):
         dependencies = (
             OpenApiBotDeliveryPort,
             BotAddressResolverProtocol,
-            BotDiscoverServiceProtocol,
+            BotPublicServiceProtocol,
             BotCapabilityStateReaderProtocol,
             SkillsPoolRuntimeProtocol,
             DatabasePlugin,

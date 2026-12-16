@@ -8,23 +8,18 @@ from agentclaw.community.kernel.knowledge_management import KnowledgeManagementE
 
 
 class KnowledgeAutoAuthorizationService(KnowledgeAutoAuthorizationServiceProtocol):
-    def __init__(self, repository, management, spaces, identities, *, config):
+    def __init__(self, repository, management, *, config):
         self.repository, self.management = repository, management
-        self.spaces, self.identities = spaces, identities
         self.config = config
 
     def get_policy(self, *, space_id: int, kb_id: str, actor_id: str) -> dict:
         detail = self.management.detail(
             space_id=space_id, kb_id=kb_id, actor_id=actor_id
         )
-        # Existing creation/read contract returns the original creator, not an
-        # arbitrary manager. No browser-supplied creator or system marker.
-        asset = self.spaces.get(space_id=space_id, kb_id=kb_id, actor_id=actor_id).state
         allowed = (
             self.config.enabled
             and detail.get("can_manage") is True
             and detail.get("status") == "active"
-            and asset.created_by == self.identities.staff_no(actor_id)
         )
         value = self.repository.policy(space_id, kb_id)
         task = value.get("task_id")

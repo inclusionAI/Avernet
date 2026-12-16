@@ -44,6 +44,14 @@ The [client contract](tests/conformance_dist_agent_client.rs) and
 [loopback tests](tests/dist_agent.rs) cover classification, continuation,
 stream recovery, cancellation and negotiated tool events.
 
+The [event mapper](src/dist_agent/events.rs) extracts negotiated tool
+observations from status messages before forwarding the actual task state.
+This applies to streamed updates, whole Tasks and `GetTask` recovery. Queries
+return the observations separately in `QueryOutcome::Found` so the Connector
+can report each `Tool` before admitting the terminal event. A marked tool
+message never supplies answer text or a second output artifact. Ordinary
+status messages and authoritative task artifacts retain their existing roles.
+
 ## Delivery guarantees
 
 A complete protocol rejection of an initial submission fails the Run. A lost response leaves the outcome uncertain. Retrying requires a negotiated idempotent submission. Query and continuation failures retain the frozen Task identity.

@@ -66,6 +66,7 @@ fn show(text: String) -> ActionIntent {
         source: CorrelationKey("source".into()),
         artifact_id: ArtifactId("answer".into()),
         class: OutputClass::Output,
+        completion: ArtifactCompletion::Completed,
         update: ArtifactUpdate::Upsert {
             content: Payload::Inline(serde_json::json!(text)),
         },
@@ -127,6 +128,8 @@ fn validated_output_retains_the_original_operation_and_full_display() {
     assert_eq!(valid.events.len(), 1);
     assert!(matches!(valid.events[0], OutputBody::Artifact { .. }));
 }
+
+mod terminal_confirmation;
 
 #[test]
 fn sealed_commit_digest_covers_checkpoint_and_rejects_corrupted_late_effects() {

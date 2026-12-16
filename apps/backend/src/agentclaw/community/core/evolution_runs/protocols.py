@@ -68,6 +68,8 @@ class EvolutionRunServiceProtocol(Protocol):
         request_key: str,
         body: dict,
         profiles: dict[str, tuple[str, str, str]],
+        *,
+        native_space: str = "",
     ) -> str: ...
 
     @abstractmethod

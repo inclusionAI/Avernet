@@ -914,3 +914,10 @@ def test_legacy_todo_without_owner_binding_falls_back_to_creator_without_backfil
     with db.orm_session() as session:
         row = session.query(TodoModel).filter_by(todo_id=created.todo_id).one()
         assert row.participant_bindings_json == "[]"
+
+
+def test_todo_description_uses_mediumtext_for_mysql():
+    from sqlalchemy.dialects import mysql
+
+    description = TodoModel.__table__.c.description
+    assert str(description.type.compile(dialect=mysql.dialect())) == "MEDIUMTEXT"
