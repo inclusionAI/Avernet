@@ -21,7 +21,7 @@ from .multi_rollout_contracts import (
     StagePatch,
     AdjustmentProposal,
 )
-from .rollout_lifecycle import TERMINAL
+from .rollout_lifecycle import TERMINAL, project_stopped
 
 
 def digest(value):
@@ -194,7 +194,7 @@ def project(snapshot):
     if c is None:
         return
     if c.phase == "STOPPED":
-        snapshot.stopped = True
+        project_stopped(snapshot)
         return
     if c.phase == "SUCCEEDED":
         status = (
