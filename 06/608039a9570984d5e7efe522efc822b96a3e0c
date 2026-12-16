@@ -1,0 +1,40 @@
+src/ecb/sql/knowledge_system/ks_tables.sql
+  s_14613020d1d3cd::t_5c040319243899 234
+src/ecb/ecb/infrastructure/knowledge_system/knowledge_storage/database/zdas_store.py
+  s_14613020d1d3cd::t_92a4d86a74c291 969-977,980-981,984-988
+  s_14613020d1d3cd::t_ad5dbbfa9dfc82 1009,1011-1016,1021-1022,1024
+  s_14613020d1d3cd::t_bb44a2b663ca72 1035-1037,1051-1066,1069-1070,1094-1120
+src/ecb/sql/knowledge_system/migrate_20261211_ks_fact_idx_source.sql
+  s_14613020d1d3cd::t_d6c96f661a2409 1-9
+src/ecb/tests/knowledge_system/knowledge_storage/test_source_artifact_batch.py
+  s_14613020d1d3cd::t_0a4d4ba020de66 39,54-60
+src/ecb/tests/knowledge_system/knowledge_storage/test_zdas_knowledge_store.py
+  s_14613020d1d3cd::t_fb7790c9c760c1 10
+  s_14613020d1d3cd::t_1ba6e61c252085 643-735
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "06608039a9570984d5e7efe522efc822b96a3e0c",
+  "prompts": {},
+  "sessions": {
+    "s_14613020d1d3cd": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "93072997-f242-4298-87e9-46bd82101acc",
+        "model": "codefuse_official_channel/GLM-5.3:glink_domestic"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a4d4ba020de66": 4,
+    "t_1ba6e61c252085": 4,
+    "t_5c040319243899": 4,
+    "t_92a4d86a74c291": 4,
+    "t_ad5dbbfa9dfc82": 4,
+    "t_bb44a2b663ca72": 4,
+    "t_d6c96f661a2409": 4,
+    "t_fb7790c9c760c1": 4
+  }
+}

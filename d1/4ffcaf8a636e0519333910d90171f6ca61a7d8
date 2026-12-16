@@ -1,0 +1,14 @@
+autocoding/skills/teamclaw-simulator/SKILL.md
+  h_a129abc57ede46 30,33-35,38-40,45,47,86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d14ffcaf8a636e0519333910d90171f6ca61a7d8",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

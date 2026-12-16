@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_d4c664c87f7cc5 39
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/config.py
+  h_d4c664c87f7cc5 301-311,336
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_d4c664c87f7cc5 282
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/evolution_dispatch.py
+  h_d4c664c87f7cc5 25-27,32,145-147,156-158
+apps/backend/tests/corp/plugins/prod/test_rsi_mount_bridge.py
+  h_d4c664c87f7cc5 175-215
+  h_d4c664c87f7cc5 216-366
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_arca_dispatch.py
+  h_d4c664c87f7cc5 30-32,37,39,306,316-318,323-326,334-341,343-361,363-396
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  h_d4c664c87f7cc5 12,14,18,286-405
+apps/backend/src/agentclaw/corp/di/config_corp.py
+  h_d4c664c87f7cc5 194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0e5848e2d946824a2309851fd68a49804be9d55b",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
