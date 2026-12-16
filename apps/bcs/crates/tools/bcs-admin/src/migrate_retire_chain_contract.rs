@@ -168,14 +168,14 @@ impl Retirement<'_> {
     /// SQLite chain; MySQL stops at the selected 050 target.
     fn tail_applied(&self) -> usize {
         match self {
-            Self::Sqlite => 2,
+            Self::Sqlite => 3,
             Self::Mysql(_) => 1,
         }
     }
 
     fn history_tail(&self) -> usize {
         match self {
-            Self::Sqlite => 1,
+            Self::Sqlite => 2,
             Self::Mysql(_) => 0,
         }
     }
@@ -189,7 +189,8 @@ impl Retirement<'_> {
             }
             Self::Sqlite => {
                 let report = bcs_db_migrations::run_sqlite_migrations_with_report(db).await?;
-                assert_eq!(report.applied_versions.len(), expected_applied);
+                let expected: &[i64] = if expected_applied == 0 { &[] } else { &[48, 49, 53] };
+                assert_eq!(report.applied_versions.iter().map(|p| p.version).collect::<Vec<_>>(), expected);
                 assert!(report.pending_versions.is_empty());
             }
         }
@@ -327,8 +328,9 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
         retirement.get_string("name")?.as_deref(),
         Some("retire_legacy_friendship")
     );
-    if target.history_tail() == 1 {
-        let last = after.history.last().expect("post-retirement migration record");
+    if target.history_tail() == 2 {
+        let last = &after.history[before.history.len() + 1];
+        assert_eq!(after.history.last().unwrap().get_i64("version")?, Some(53));
         assert_eq!(last.get_i64("version")?, Some(version as i64 + 1));
         assert_eq!(
             last.get_string("name")?.as_deref(),

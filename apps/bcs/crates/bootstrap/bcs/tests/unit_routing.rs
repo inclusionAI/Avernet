@@ -67,6 +67,7 @@ async fn test_broadcast_to_all_on_no_mention() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // No @mention should broadcast to ALL participants
@@ -129,6 +130,7 @@ async fn test_mention_broadcasts_to_all_with_mentions_extracted() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // @mention should STILL broadcast to ALL participants (broadcast model)
@@ -201,6 +203,7 @@ async fn test_multiple_mentions_broadcast_to_all() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // Multiple @mentions should STILL broadcast to ALL participants
@@ -265,6 +268,7 @@ async fn test_invalid_mention_ignored_broadcasts_to_all() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // @unknown is not a valid participant, so no valid @mention
@@ -348,6 +352,7 @@ fn test_group_session_originator_defaults_to_driver() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // originator() should return driver_bot when not set
@@ -400,6 +405,7 @@ fn test_group_session_originator_can_be_set() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // originator() should return the explicitly set value
@@ -459,6 +465,7 @@ async fn test_g1_agent_mode_mention_routes_to_consultant() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // With @mention, message is STILL broadcast to all
@@ -527,6 +534,7 @@ async fn test_g2_fusion_mode_broadcast_to_all() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // In Fusion mode, broadcast to all
@@ -574,6 +582,7 @@ async fn test_g4_dynamic_member_addition() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // Initially only PM
@@ -666,6 +675,7 @@ async fn test_g5_expert_consultation_multiple_mentions() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // Multiple experts mentioned, all should receive
@@ -840,6 +850,7 @@ async fn test_all_participants_mentioned() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // @driver @consultant is equivalent to @所有人
@@ -898,6 +909,7 @@ async fn test_routing_target_is_driver_flag() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     let decision = router.route(&session, "Hello", None).await;
@@ -957,6 +969,7 @@ async fn test_routing_target_is_driver_flag() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
         // Message with code block and mention in the middle
@@ -1045,6 +1058,7 @@ async fn test_no_mention_originator_gets_send_others_inject() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // No @mention: originator (driver) should get Send, others get Inject
@@ -1119,6 +1133,7 @@ async fn test_mention_mentioned_gets_send_others_inject() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // @dba mentioned: dba gets Send, others get Inject
@@ -1183,6 +1198,7 @@ async fn test_all_mention_everyone_gets_send() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // @driver @consultant = @ALL: everyone should get Send
@@ -1242,6 +1258,7 @@ async fn test_sender_excluded_from_delivery() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // Message from driver: driver should NOT be in targets
@@ -1331,6 +1348,7 @@ async fn test_multiple_mentions_delivery_type() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // @dba @security mentioned: they get Send, driver and legal get Inject
@@ -1400,6 +1418,7 @@ async fn test_real_person_sends_message_all_bots_receive() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // Real person "user_zhangsan" sends a message (not a bot_id in participants)
@@ -1461,6 +1480,7 @@ async fn test_real_person_sends_with_mention() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // Real person mentions @dba
@@ -1529,6 +1549,7 @@ async fn test_anonymous_sender_broadcasts_to_all() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
 };
 
     // None sender = anonymous/user message

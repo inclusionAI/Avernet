@@ -246,6 +246,12 @@ pub enum CreateGroupRequest {
         context: Option<String>,
         #[serde(default)]
         opening_message: Option<OpeningMessage>,
+        /// Whether the new normal Group is configured as an A2A Agent. The
+        /// V1 normal create is fixed to private, so an explicit enable is
+        /// rejected without any Group write; omission resolves to false at
+        /// command assembly.
+        #[serde(rename = "supportA2A", default, deserialize_with = "deserialize_present_non_null")]
+        support_a2a: Option<bool>,
         driver_bot_uuid: String,
         participants: Vec<ParticipantRequest>,
         collaboration: CollaborationRequest,
@@ -276,6 +282,7 @@ impl CreateGroupRequest {
                 name,
                 context,
                 opening_message,
+                support_a2a,
                 driver_bot_uuid,
                 participants,
                 collaboration,
@@ -289,6 +296,7 @@ impl CreateGroupRequest {
                     opening_message,
                     driver_bot_uuid,
                     visibility: GroupVisibility::Private,
+                    support_a2a,
                     participants: participants
                         .into_iter()
                         .map(|participant| CreateParticipant {
@@ -346,6 +354,12 @@ pub struct UpdateGroupRequest {
     pub delivery_policy: Option<DeliveryPolicyRequest>,
     #[serde(default, deserialize_with = "deserialize_present_non_null")]
     pub human_mention_notify_mode: Option<HumanMentionNotifyMode>,
+    /// Whether the group is configured as an A2A Agent; the wire key is
+    /// exactly `supportA2A`. Omission preserves the stored switch (the
+    /// forwarded patch keeps `None`), and only the standalone `false`
+    /// request returns the withdrawal receipt.
+    #[serde(rename = "supportA2A", default, deserialize_with = "deserialize_present_non_null")]
+    pub support_a2a: Option<bool>,
 }
 
 fn deserialize_present_nullable<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
@@ -368,6 +382,7 @@ impl From<UpdateGroupRequest> for GroupPatch {
                 bot_final_delivery: policy.bot_final_delivery,
             }),
             human_mention_notify_mode: value.human_mention_notify_mode,
+            support_a2a: value.support_a2a,
         }
     }
 }

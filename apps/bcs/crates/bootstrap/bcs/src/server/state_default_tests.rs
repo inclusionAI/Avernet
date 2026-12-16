@@ -29,7 +29,7 @@ fn coverage_memory_workbench_composes_group_and_session_lifecycle_without_extern
             group_id: Some("workbench-regression".into()), caller_actor_id: Some("driver".into()), driver_bot_id: "driver".into(),
             label: Some("Regression".into()), topic: None, context: None, opening_message: None, create_initial_session: false,
             human_mention_notify_mode: HumanMentionNotifyMode::None, routing_policy: None, participants: Vec::new(),
-            member_bot_ids: vec!["worker".into()], group_kind: None, group_strategy: None, originator: None, visibility: None, provisioning: false,
+            member_bot_ids: vec!["worker".into()], group_kind: None, group_strategy: None, originator: None, visibility: None, support_a2a: false, provisioning: false,
         }).await.unwrap();
         assert_eq!(group.driver_bot_id, "driver");
         let created = state.services.session_management.create_or_reactivate(CreateOrReactivateCommand {

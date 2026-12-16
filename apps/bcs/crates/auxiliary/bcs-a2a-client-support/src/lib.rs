@@ -159,3 +159,5 @@ fn apply_header(headers: &mut HeaderMap, credential: SensitiveHeader) -> Result<
     headers.insert(name, value);
     Ok(())
 }
+
+pub mod group_client;

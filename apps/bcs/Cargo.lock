@@ -379,6 +379,7 @@ dependencies = [
  "bcs-fuse-client",
  "bcs-fusion",
  "bcs-group",
+ "bcs-group-a2a-card",
  "bcs-group-context-store",
  "bcs-group-store",
  "bcs-http",
@@ -475,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-a2a-binding-api"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "a2a-lf",
  "async-trait",
@@ -484,6 +485,7 @@ dependencies = [
  "bcs-service-api",
  "futures",
  "hex",
+ "http",
  "serde_json",
 ]
 
@@ -494,6 +496,7 @@ dependencies = [
  "async-trait",
  "bcs-a2a-binding-api",
  "bcs-a2a-client-support",
+ "bcs-group-a2a-card",
  "bcs-network-tracing",
  "bcs-route-security",
  "bcs-service-api",
@@ -512,12 +515,16 @@ dependencies = [
  "bcs-a2a-binding-api",
  "bcs-app-identity-api",
  "bcs-dist-model",
+ "bcs-group-a2a-card",
  "bcs-observability",
  "bcs-route-security",
  "bcs-service-api",
  "bcs-tracing-api",
  "chrono",
+ "futures",
  "http",
+ "percent-encoding",
+ "reqwest 0.13.5",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -567,6 +574,7 @@ dependencies = [
 name = "bcs-api-http"
 version = "0.1.4-beta.3"
 dependencies = [
+ "a2a-lf",
  "async-trait",
  "axum",
  "bcs-app-a2a-bot",
@@ -579,6 +587,7 @@ dependencies = [
  "bcs-db-api",
  "bcs-domain",
  "bcs-edge-log-context",
+ "bcs-group-a2a-card",
  "bcs-network-tracing",
  "bcs-observability",
  "bcs-service-api",
@@ -1993,6 +2002,7 @@ dependencies = [
  "async-trait",
  "bcs-config-api",
  "bcs-fuse-client",
+ "bcs-group-a2a-card",
  "bcs-service-api",
  "bcs-test-support",
  "serde_json",
@@ -2032,6 +2042,15 @@ dependencies = [
  "tokio-test",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "bcs-group-a2a-card"
+version = "0.1.4-beta.3"
+dependencies = [
+ "serde",
+ "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -2477,6 +2496,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -2633,7 +2653,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "11.1.0"
+version = "12.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",
@@ -2859,6 +2879,7 @@ dependencies = [
  "bcs-edge-permission-store",
  "bcs-fuse-client",
  "bcs-fusion",
+ "bcs-group-a2a-card",
  "bcs-human-notify-api",
  "bcs-jwt",
  "bcs-llm-api",

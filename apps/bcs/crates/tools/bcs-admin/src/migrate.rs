@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use crate::bcs_root;
 
 mod history;
+mod group_support;
 mod index;
 use history::*;
 use index::*;
@@ -268,12 +269,12 @@ async fn check_mysql_migration_state(
     let mysql_db = open_configured_mysql_db(global).await?;
     let result = async {
         let applied = load_applied_mysql_migrations(&mysql_db.plugin).await?;
-        let report = build_mysql_migration_report(
-            mysql_db.datasource_name.clone(),
+        let report = live_mysql_report(
+            &mysql_db.plugin, mysql_db.datasource_name.clone(),
             plans,
             applied,
             all_selected,
-        )?;
+        ).await?;
         Ok(format_mysql_check_report(&report))
     }
     .await;
@@ -325,12 +326,12 @@ async fn apply_mysql_migrations(
     let mysql_db = open_configured_mysql_db(global).await?;
     let result = async {
         let applied = load_applied_mysql_migrations(&mysql_db.plugin).await?;
-        let report = build_mysql_migration_report(
-            mysql_db.datasource_name.clone(),
+        let report = live_mysql_report(
+            &mysql_db.plugin, mysql_db.datasource_name.clone(),
             plans.clone(),
             applied,
             all_selected,
-        )?;
+        ).await?;
         if report.pending_versions.is_empty() {
             return Ok(format_mysql_apply_report(&report, &[]));
         }
@@ -351,12 +352,12 @@ async fn apply_mysql_migrations(
         }
 
         let applied = load_applied_mysql_migrations(&mysql_db.plugin).await?;
-        let report = build_mysql_migration_report(
-            mysql_db.datasource_name.clone(),
+        let report = live_mysql_report(
+            &mysql_db.plugin, mysql_db.datasource_name.clone(),
             plans,
             applied,
             all_selected,
-        )?;
+        ).await?;
         Ok(format_mysql_apply_report(&report, &applied_plans))
     }
     .await;
@@ -376,6 +377,9 @@ async fn apply_mysql_migration(
             migration.number,
             migration.name
         );
+    }
+    if plan.version == 56 && plan.name == "group_support_a2a" {
+        return group_support::apply_group_support(db, plan, &statements).await;
     }
     for (index, statement) in statements.into_iter().enumerate() {
         db.execute(DbStatement::new(statement))

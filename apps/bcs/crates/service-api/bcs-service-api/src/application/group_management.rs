@@ -39,6 +39,14 @@ pub struct GroupCreateCommand {
     pub originator: Option<String>,
     /// Group visibility: "public" or "private". Defaults to "private".
     pub visibility: Option<String>,
+    /// Whether the new Group is configured as an A2A Agent (group A2A
+    /// publication spec §3). The create request has no "preserve" state —
+    /// the omitted (default `false`) value is resolved at command assembly,
+    /// unlike the PATCH path. An explicit enable is only legal on a
+    /// `public` `normal` collaboration Group with a routable ASCII
+    /// `[A-Za-z0-9_-]{1,64}` Group id and is validated before any Group,
+    /// Session, or definition write.
+    pub support_a2a: bool,
     /// Keep the row hidden until Event Subscription/Event finalization.
     pub provisioning: bool,
 }
@@ -204,6 +212,12 @@ pub struct GroupDetailResult {
     pub initial_run: Option<InitialGroupRun>,
     pub originator: Option<String>,
     pub visibility: String,
+    /// Whether the Group is configured as an A2A Agent (group A2A
+    /// publication spec §3): the actual persisted value, projected from the
+    /// same authoritative Group row as the rest of the detail. Always
+    /// `false` for DM Groups.
+    #[serde(default)]
+    pub support_a2a: bool,
     /// Per-Group external-notify policy for human-mention messages; every
     /// Group reports an effective value (default `all`).
     pub human_mention_notify_mode: HumanMentionNotifyMode,

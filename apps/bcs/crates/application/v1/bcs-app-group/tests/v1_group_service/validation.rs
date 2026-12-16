@@ -60,6 +60,7 @@ async fn update_opening_message_preserves_patch_states_and_strategy_scopes() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "helper".into(),
@@ -227,6 +228,7 @@ async fn create_rejects_duplicate_participant_actor_ids() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![
                     CreateParticipant {
@@ -274,6 +276,7 @@ async fn create_rejects_roles_that_do_not_match_the_strategy_lead() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "manager".into(),
@@ -305,6 +308,7 @@ async fn create_rejects_roles_that_do_not_match_the_strategy_lead() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![
                     CreateParticipant {
@@ -470,6 +474,7 @@ async fn client_caused_group_errors_map_to_documented_4xx_classes() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Public,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "protected".into(),

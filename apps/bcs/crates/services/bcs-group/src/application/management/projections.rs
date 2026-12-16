@@ -44,6 +44,9 @@ pub(crate) fn group_to_detail_with_context(group: DomainGroup, context_injected:
         initial_run: None,
         originator: group.originator,
         visibility: group.visibility.clone(),
+        // The actual persisted A2A switch, projected from the same
+        // authoritative Group row as the rest of the detail (spec §3).
+        support_a2a: group.support_a2a,
         human_mention_notify_mode: group.human_mention_notify_mode,
     }
 }

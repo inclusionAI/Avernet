@@ -424,10 +424,14 @@ async fn mutable_patch_serializes_routing_policy_before_sql() {
     };
     let stored_policy_json =
         serde_json::to_string(&policy).expect("serialize stored routing policy");
-    let policy_row = DbRow::new(BTreeMap::from([(
-        "routing_policy_json".to_string(),
-        Value::from(stored_policy_json.as_str()),
-    )]));
+    let policy_row = DbRow::new(BTreeMap::from([
+        ("group_id".to_string(), Value::from("group-1")),
+        ("driver_bot".to_string(), Value::from("driver")),
+        ("status".to_string(), Value::from("active")),
+        ("routing_policy_json".to_string(), Value::from(stored_policy_json.as_str())),
+        ("bot_uuid".to_string(), Value::from("p1")),
+        ("role".to_string(), Value::from("driver")),
+    ]));
     let db = Arc::new(RecordingDbPlugin {
         first_execute_affected_rows: 1,
         query_rows: vec![policy_row],

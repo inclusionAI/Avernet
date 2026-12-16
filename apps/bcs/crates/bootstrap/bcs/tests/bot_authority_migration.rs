@@ -252,7 +252,7 @@ async fn bot_authority_upgrade_preserves_legacy_rows_and_extends_runtime() {
         ))
         .await
         .expect("history");
-    assert_eq!(history.len() as i64, bcs::migrations::sqlite_target_version(), "full chain recorded");
+    assert_eq!(history.len(), bcs::migrations::sqlite_migration_count(), "full chain recorded");
     let authority = history.iter()
         .find(|row| row.get("version") == Some(&DbValue::I64(37)))
         .expect("bot_authority present");
@@ -281,8 +281,9 @@ async fn bot_authority_upgrade_preserves_legacy_rows_and_extends_runtime() {
         .expect("retire_legacy_friendship present");
     assert_eq!(retirement.get("name"), Some(&DbValue::String("retire_legacy_friendship".into())));
     let tail = history.last().expect("chain tail present");
-    assert_eq!(tail.get("version"), Some(&DbValue::I64(49)));
-    assert_eq!(tail.get("name"), Some(&DbValue::String("collaboration_checkpoint_progress_version".into())));
+    assert_eq!(tail.get("version"), Some(&DbValue::I64(bcs::migrations::sqlite_target_version())));
+    assert_eq!(tail.get("name"), Some(&DbValue::String("group_support_a2a".into())));
+    assert!(history.iter().any(|row| row.get("version") == Some(&DbValue::I64(49)) && row.get("name") == Some(&DbValue::String("collaboration_checkpoint_progress_version".into()))));
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("auth_session_version".into()))), "session version migration recorded");
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("group_agent_cards".into()))), "Group Card migration recorded");
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("bot_avatar".into()))), "avatar migration recorded");

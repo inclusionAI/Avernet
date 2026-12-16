@@ -115,3 +115,5 @@ pub fn registry() -> &'static Registry { REGISTRY.get().unwrap_or(&EMPTY) }
 
 #[cfg(test)]
 mod tests;
+
+pub mod group_http;

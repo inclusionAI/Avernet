@@ -804,6 +804,8 @@ mod tests {
             permission_profiles: v1_state.permission_profiles.clone(),
             edge_grants: v1_state.edge_grants.clone(),
             admission_service: Arc::new(bcs_test_support::NoopAdmissionService),
+            #[cfg(any(test, feature = "test-utils"))]
+            memory_group_repo: None,
         })
     }
 

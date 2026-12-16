@@ -55,6 +55,7 @@ impl GroupQueryService for RecordingGroupQuery {
             latest_running_session_id: None,
             initial_run: None,
             visibility: "private".to_string(),
+            support_a2a: false,
             human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
         })
     }

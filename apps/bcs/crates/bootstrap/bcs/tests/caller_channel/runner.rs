@@ -1,4 +1,6 @@
 //! Test-only executable: real BCS composition with a synthetic channel boundary.
+mod group_requests;
+mod group_sdk;
 mod provider;
 mod cache_fixture;
 mod network_tracing;
@@ -9,6 +11,8 @@ mod app_identity;
 
 #[derive(clap::Parser)]
 struct Args {
+    #[arg(long)]
+    group_publication_sdk: bool,
     #[arg(short, long)]
     config_dir: Option<std::path::PathBuf>,
     #[arg(long)]
@@ -27,6 +31,7 @@ struct Args {
 async fn main() -> anyhow::Result<()> {
     use clap::Parser;
     let args = Args::parse();
+    if args.group_publication_sdk { group_sdk::run().await; return Ok(()); }
     if args.print_config {
         println!("{}", serde_json::to_string(&bcs::BcsConfig::default())?);
         return Ok(());

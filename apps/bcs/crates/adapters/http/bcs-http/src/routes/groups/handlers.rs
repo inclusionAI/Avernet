@@ -109,11 +109,26 @@ pub async fn patch_group(
         );
     };
 
+    let patch: GroupPatch = body.into();
+    if patch.is_a2a_withdrawal_only() {
+        // Standalone A2A withdrawal (spec §3 switch constraint 2): after the
+        // ordinary parse/auth gates this request disables the switch
+        // without requiring a StateMachine definition or a Runner, and
+        // returns the bare receipt — no detail re-read after the commit.
+        return match application
+            .disable_a2a(DisableGroupA2a { caller, group_id })
+            .await
+        {
+            Ok(receipt) => Json(receipt).into_response(),
+            Err(error) => group_application_error_response(error),
+        };
+    }
+
     match application
         .update(UpdateGroup {
             caller,
             group_id,
-            patch: body.into(),
+            patch,
         })
         .await
     {

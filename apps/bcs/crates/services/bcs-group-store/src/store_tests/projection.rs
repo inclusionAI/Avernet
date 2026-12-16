@@ -534,7 +534,8 @@ const SQLITE_GROUPS_DDL: &str = "CREATE TABLE bcs_groups ( \
      dm_pair_key TEXT, \
      group_strategy TEXT, \
      visibility TEXT, \
-     human_mention_notify_mode TEXT \
+     human_mention_notify_mode TEXT, \
+     support_a2a BOOLEAN NOT NULL DEFAULT FALSE \
  )";
 
 const SQLITE_PARTICIPANTS_DDL: &str = "CREATE TABLE bcs_group_participants ( \

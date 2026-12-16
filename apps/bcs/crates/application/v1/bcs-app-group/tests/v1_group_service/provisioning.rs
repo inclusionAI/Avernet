@@ -18,6 +18,7 @@ async fn create_uses_the_authenticated_human_as_originator() {
                 context: Some("Plan the release".into()),
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "helper".into(),
@@ -180,6 +181,7 @@ async fn bot_caller_creates_reads_updates_and_deletes_group() {
                 visibility: None,
                 delivery_policy: None,
                 human_mention_notify_mode: None,
+                support_a2a: None,
             },
         })
         .await
@@ -238,6 +240,7 @@ async fn unrelated_bot_cannot_read_update_or_delete_group() {
                 visibility: None,
                 delivery_policy: None,
                 human_mention_notify_mode: None,
+                support_a2a: None,
             },
         })
         .await;

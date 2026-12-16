@@ -689,6 +689,7 @@ fn group_detail(status: GroupStatus, group_kind: GroupKind) -> GroupDetailResult
         initial_run: None,
         originator: None,
         visibility: "private".to_string(),
+        support_a2a: false,
         human_mention_notify_mode: bcs_service_api::HumanMentionNotifyMode::All,
     }
 }
@@ -724,6 +725,7 @@ fn group_create_cmd() -> GroupCreateCommand {
         group_kind: Some(GroupKind::Normal),
         group_strategy: None,
         visibility: None,
+        support_a2a: false,
         provisioning: false,
     }
 }

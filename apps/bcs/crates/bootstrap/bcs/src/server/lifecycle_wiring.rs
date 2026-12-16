@@ -143,7 +143,13 @@ pub(super) fn register_late_lifecycles(
         guard.register("fuse_client", adapter as Arc<dyn ServiceLifecycle>);
         if let Some(queue) = card_changes {
             guard.register("fuse_card_sync", Arc::new(bcs_fusion::FuseCardSyncLifecycle::new(
-                queue, client.clone(), bots, cards, groups, crate::env::resolve_env(), config.bcsfuse.sync_retry_base_ms,
+                queue, client.clone(), bots, cards,
+                Some(bcs_fusion::GroupCatalogProjection {
+                    service: Arc::new(bcs_app_group::GroupPublicationServiceImpl::new(groups)),
+                    enabled: config.group_publication.enabled,
+                    public_base: config.group_publication.public_base_url.clone(),
+                    documentation_url: config.group_publication.documentation_url.clone(),
+                }), crate::env::resolve_env(), config.bcsfuse.sync_retry_base_ms,
             )));
         }
     }

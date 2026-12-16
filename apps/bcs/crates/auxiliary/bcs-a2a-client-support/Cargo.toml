@@ -29,5 +29,10 @@ tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
 
+bcs-group-a2a-card.workspace = true
+percent-encoding = "2"
+
 [dev-dependencies]
+futures.workspace = true
+reqwest-e2e = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls", "json", "stream"] }
 tracing-subscriber.workspace = true

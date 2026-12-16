@@ -73,3 +73,5 @@ with an installed local example binding. All registration, refresh, streaming,
 polling, recovery and cancellation enter through live HTTP/WS APIs, and only
 the remote protocol is served by a local peer. No unit-test profiles or direct
 domain calls contribute to this E2E evidence.
+
+`group_http::GroupHttpPeer` is an independent, explicitly injected group-caller transport contract. It does not extend the existing Bot `HttpDeliveryPeer` or provide any default network client.

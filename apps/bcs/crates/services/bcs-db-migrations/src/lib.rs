@@ -16,6 +16,7 @@ mod baseline;
 mod retired_bootstrap_objects;
 #[path = "migrations/schema.rs"]
 mod schema;
+mod group_support;
 use baseline::SQLITE_DDL_STATEMENTS;
 use retired_bootstrap_objects::is_retired_bootstrap_ddl;
 use schema::*;
@@ -175,6 +176,7 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
         version: 49,
         name: "collaboration_checkpoint_progress_version",
     },
+    SqliteMigration { version: 53, name: "group_support_a2a" },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -242,8 +244,11 @@ pub async fn check_sqlite_migrations(db: &dyn DbPlugin) -> DbResult<SqliteMigrat
         if schema_table_exists
             && let Some(applied) = applied_sqlite_migration(db, migration.version).await?
         {
-            validate_applied_sqlite_migration(migration, &applied)?;
-            continue;
+            if !group_support::preview_uses_dev_slot(migration, &applied) {
+                validate_applied_sqlite_migration(migration, &applied)?;
+                continue;
+            }
+            if !group_support::dev_slot_pending(db, migration.version).await? { continue; }
         }
 
         pending_versions.push(sqlite_migration_plan(migration, checksum));
@@ -298,13 +303,15 @@ pub async fn run_sqlite_versioned_migrations(db: &dyn DbPlugin) -> DbResult<()> 
 async fn apply_sqlite_migration(db: &dyn DbPlugin, migration: &SqliteMigration) -> DbResult<()> {
     let checksum = sqlite_migration_checksum(migration);
     if let Some(applied) = applied_sqlite_migration(db, migration.version).await? {
-        validate_applied_sqlite_migration(migration, &applied)?;
+        if group_support::preview_uses_dev_slot(migration, &applied) {
+            if group_support::dev_slot_pending(db, migration.version).await? { apply_sqlite_migration_body(db, migration).await?; }
+        } else {
+            validate_applied_sqlite_migration(migration, &applied)?;
+        }
         return Ok(());
     }
 
-    apply_sqlite_migration_body(db, migration).await?;
-
-    db.execute(DbStatement::with_params(
+    let record = DbStatement::with_params(
         "INSERT INTO bcs_schema_migrations (version, name, dialect, checksum) VALUES (?, ?, ?, ?)",
         vec![
             DbValue::from(migration.version),
@@ -312,8 +319,13 @@ async fn apply_sqlite_migration(db: &dyn DbPlugin, migration: &SqliteMigration) 
             DbValue::from("sqlite"),
             DbValue::from(checksum.as_str()),
         ],
-    ))
-    .await?;
+    );
+    if migration.version == 53 {
+        group_support::apply(db, record).await?;
+    } else {
+        apply_sqlite_migration_body(db, migration).await?;
+        db.execute(record).await?;
+    }
     Ok(())
 }
 
@@ -654,7 +666,8 @@ fn validate_applied_sqlite_migration(
     applied: &AppliedMigration,
 ) -> DbResult<()> {
     let checksum = sqlite_migration_checksum(migration);
-    if applied.name == migration.name && applied.dialect == "sqlite" && applied.checksum == checksum
+    if applied.name == migration.name && applied.dialect == "sqlite"
+        && (applied.checksum == checksum || group_support::is_previous_revision(migration, &checksum, &applied.checksum))
     {
         return Ok(());
     }
@@ -738,12 +751,15 @@ async fn sqlite_table_columns(db: &dyn DbPlugin, table: &str) -> DbResult<Vec<St
         .collect()
 }
 
+const GROUP_SUPPORT_SQL: &str = include_str!("../../../../migrations/sqlite/053_group_support_a2a.sql");
+
 fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     let mut hasher = Sha256::new();
     hasher.update(migration.version.to_string().as_bytes());
     hasher.update(b"\n");
     hasher.update(migration.name.as_bytes());
     hasher.update(b"\n");
+    if migration.version == 53 { hasher.update(GROUP_SUPPORT_SQL.as_bytes()); }
     if migration.version == 47 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/047_dist_immutable_objects.sql"));
     }

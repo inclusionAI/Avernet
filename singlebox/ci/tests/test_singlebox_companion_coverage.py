@@ -167,7 +167,7 @@ def test_run_only_wrappers_use_prebuilt_bins_without_touching_shared_evidence(tm
     binary.chmod(0o755)
     shared = runtime / 'bcs-shared.profraw'
     shared.write_text('shared')
-    names = (['caller_execution_story.py', 'task_cache_story.py', 'custom_binding_story.py',
+    names = (['group_publication_story.py', 'caller_execution_story.py', 'task_cache_story.py', 'custom_binding_story.py',
               'a2a_bcs_interfaces_story.py']
              if name == 'caller' else ['oauth/story.py'])
     events = tmp_path / 'events'

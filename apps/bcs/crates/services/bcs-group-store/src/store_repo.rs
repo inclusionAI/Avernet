@@ -90,6 +90,14 @@ impl GroupRepoPort for MySqlGroupStore {
         self.read_authorization_snapshot_sql(group_id).await
     }
 
+    async fn read_publication_snapshot(
+        &self,
+        group_id: &str,
+    ) -> ServiceResult<Option<bcs_service_api::types::GroupPublicationSnapshot>> {
+        // Strict master-source read; no cache fallback.
+        self.read_publication_snapshot_sql(group_id).await
+    }
+
     async fn try_get(&self, id: &str) -> ServiceResult<Option<Group>> {
         // Check cache first
         {

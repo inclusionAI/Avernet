@@ -37,6 +37,7 @@ pub(crate) fn group_detail_to_create_json(mut result: GroupDetailResult, created
         "dm_pair_key": result.dm_pair_key,
         "human_mention_notify_mode": result.human_mention_notify_mode,
         "catalog_labels":result.catalog_labels,
+        "supportA2A": result.support_a2a,
         "created": created
     });
     insert_opening_message(&mut response, opening_message);
@@ -137,6 +138,7 @@ pub(crate) fn group_to_detail_json(mut group: GroupDetailResult) -> Value {
         "visibility": group.visibility,
         "human_mention_notify_mode": group.human_mention_notify_mode,
         "catalog_labels":group.catalog_labels,
+        "supportA2A": group.support_a2a,
     });
     insert_opening_message(&mut response, opening_message);
     response

@@ -208,6 +208,7 @@ fn create_structured_test_session() -> Group {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     }
 }
 
@@ -505,6 +506,7 @@ async fn test_name_ambiguous() {
         version: 1,
         record_status: "active".to_string(),
         visibility: "private".to_string(),
+        support_a2a: false,
     };
     let registry = NoopBotRegistryCoreService;
 

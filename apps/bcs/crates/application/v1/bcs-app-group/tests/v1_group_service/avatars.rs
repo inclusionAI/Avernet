@@ -716,6 +716,7 @@ async fn shared_participant_models_carry_avatars() {
                 context: None,
                 opening_message: None,
                 visibility: GroupVisibility::Private,
+                support_a2a: None,
                 driver_bot_uuid: "participant-driver".into(),
                 participants: vec![CreateParticipant {
                     actor_id: "participant-a".into(),

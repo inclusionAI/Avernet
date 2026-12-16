@@ -624,4 +624,19 @@ pub trait GroupCoreService: Send + Sync {
             "current Group human-notify policy read is not implemented".to_string(),
         ))
     }
+
+    /// Read the Group's publication snapshot (spec §3/§6.1): identity,
+    /// lifecycle and visibility facts, the `support_a2a` switch, display
+    /// name and catalog labels, from the authoritative store in one read. `Ok(None)` means only that the
+    /// authoritative Group record is absent. Fail-closed default;
+    /// production Group Core delegates to the repository port.
+    async fn read_publication_snapshot(
+        &self,
+        _group_id: &str,
+    ) -> ServiceResult<Option<crate::types::group_publication::GroupPublicationSnapshot>>
+    {
+        Err(super::ServiceError::InternalError(
+            "Group publication snapshot reads are not configured".to_string(),
+        ))
+    }
 }

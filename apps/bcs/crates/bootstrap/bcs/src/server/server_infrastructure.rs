@@ -751,7 +751,7 @@ impl BcsServer {
             group_session_secret_access.clone(),
         )
         .await?;
-        let (mut openapi_v1, internal_bot_attributes_service) = build_openapi_v1_state(
+        let (openapi_v1, internal_bot_attributes_service) = build_openapi_v1_state(
             &config,
             card_changes.clone(),
             invite_token_secret.clone(),
@@ -784,6 +784,7 @@ impl BcsServer {
             bot_authority.core.clone(),
             edge_grant_store.clone(),
         );
+        let mut openapi_v1 = attach_group_publication(&config, openapi_v1, sessions.clone());
 
         let directed_repo = Arc::new(bcs_edge_permission_store::DbDirectedEdgeStore::new(
             db_plugin.clone(), db_flavor, bot_authority_env.clone(),
@@ -947,6 +948,8 @@ impl BcsServer {
             permission_profiles: profile_store,
             edge_grants: edge_grant_store,
             admission_service,
+            #[cfg(any(test, feature = "test-utils"))]
+            memory_group_repo: None,
         });
 
         delivery_startup_guard.0 = None;
