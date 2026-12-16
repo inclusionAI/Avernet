@@ -65,6 +65,17 @@ function EvidenceDetails({ taskId, item, number, excerpt }: Reference & { taskId
 
 type Reference = { item: Evidence; number: number }
 
+function CallStatus({ status }: { status: unknown }) {
+  switch (status) {
+    case 'succeeded':
+    case 'success': return <span className="text-xs text-success">调用成功</span>
+    case 'failed': return <span className="text-xs text-destructive">调用失败</span>
+    case 'unknown': return <span className="text-xs text-warning-foreground">调用结果未知</span>
+    case 'canceled': return <span className="text-xs text-muted-foreground">调用已取消</span>
+    default: return null
+  }
+}
+
 function HistoryRow({ taskId, event, reference }: {
   taskId: string; event?: Entry; reference?: Reference
 }) {
@@ -86,8 +97,7 @@ function HistoryRow({ taskId, event, reference }: {
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">{title}</span>
-        {item && (status === 'failed' ? <span className="text-xs text-destructive">调用失败</span>
-          : (status === 'success' || status === 'succeeded') && <span className="text-xs text-success">调用成功</span>)}
+        {source && <CallStatus status={status} />}
         {typeof data.durationMs === 'number' && <span className="text-xs text-muted-foreground">{data.durationMs} ms</span>}
         {time != null && <time className="ml-auto text-xs tabular-nums text-muted-foreground">{formatStepTime(time)}</time>}
       </div>
