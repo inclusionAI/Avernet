@@ -3,19 +3,16 @@ import { EvolveCapabilitiesProvider, useEvolveHostCapabilities } from '../featur
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fetchJson, type EvolveStep, type EvolveTask, type EvolveTaskLogArchive, type EvolveVersion } from '../api/client'
-import { insightApi } from '../api/insight'
 import { useClientUser } from '../hooks/useClientUser'
 import type { BenchDomain, DirectoryBot } from '../types'
-import type { ImprovementHandoff, ImprovementView } from '../types/insight'
-import { createRequestId } from '../utils/request-id'
 import BenchDomains from './BenchDomains'
 import BenchTemplateDetail from './BenchTemplateDetail'
 import BenchRunDetail from './BenchRunDetail'
 import EvolveRoutes from '../EvolveRoutes'
 import SingleboxTaskEntry from '../features/evolve/SingleboxTaskEntry'
 import SessionAnalysis from './SessionAnalysis'
-import Repair from './Repair'
-import { evolveTaskRegistry, isEvolveTaskType } from '../features/evolve/task-registry'
+import RuntimeRepair from './RuntimeRepair'
+import { isEvolveTaskType } from '../features/evolve/task-registry'
 import EvolveBotPicker from '../components/EvolveBotPicker'
 import { evolveBotOptionKey } from '../components/evolveBotIdentity'
 import { resolveEvolveBotPrefill } from '../components/evolveBotPrefill'
@@ -40,7 +37,7 @@ import {
 } from '../features/evolve/task-presentation'
 import { GitDiffView, TaskType } from './evolve/common'
 import { TaskList } from './evolve/TaskList'
-import { stepDuration } from './evolve/helpers'
+import { stepDuration, statusView } from './evolve/helpers'
 import { PackManagement } from './evolve/PackManagement'
 import StageSkillManagement from './StageSkillManagement'
 import StageSkillDevelopment from './StageSkillDevelopment'
@@ -168,127 +165,6 @@ function Status({ type, children }: { type: 'running' | 'waiting' | 'done' | 'sc
   return <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${style}`}>{children}</span>
 }
 
-const taskTypeText = Object.fromEntries(
-  Object.values(evolveTaskRegistry).map((definition) => [definition.type, definition.label]),
-) as Record<string, string>
-taskTypeText.session_analysis = '会话诊断'
-taskTypeText.session_export = 'Session 导出'
-type TaskCategory = 'all' | 'diagnosis' | 'optimization' | 'repair' | 'deployment' | 'full'
-const taskCategoryText: Record<TaskCategory, string> = {
-  all: '全部类型', diagnosis: '诊断', optimization: '优化', repair: '修复', deployment: '部署', full: '全流程最佳实践',
-}
-
-const taskStatusText: Record<string, string> = {
-  pending: '待运行', dispatched: '运行中', running: '运行中',
-  waiting_approval: '等待批准方案', waiting_acceptance: '等待确认结果', waiting_context: '等待补充上下文',
-  completed: '已完成', failed: '失败', canceled: '已取消',
-}
-const taskStepText: Record<string, string> = {
-  skill_init: 'Skill 初始化',
-  skill_prepare: '准备 Skill 候选',
-  stage_extension: '自定义 Stage',
-  skill_finalize: '冻结候选版本',
-  diagnose: 'Bot诊断',
-  plan: '目标规划',
-  envprep: '环境准备',
-  bench: 'Bench诊断',
-  optimize: '策略优化',
-  apply: '结果应用',
-  pack: '创建 Pack',
-  pack_restore: '应用 Pack',
-  runtime_cleanup: '任务清理',
-  session_ais: '会话诊断',
-  repair_plan: '生成修复方案',
-  repair_apply: '执行与验证',
-}
-
-function statusView(status: string): { type: 'running' | 'waiting' | 'done' | 'scheduled'; text: string } {
-  if (status === 'completed' || status === 'succeeded') return { type: 'done', text: taskStatusText[status] ?? '已完成' }
-  if (status === 'running' || status === 'accepted') return { type: 'running', text: taskStatusText[status] ?? '运行中' }
-  if (status === 'dispatched') return { type: 'running', text: '运行中' }
-  if (['waiting_approval', 'waiting_acceptance', 'waiting_context'].includes(status)) return { type: 'waiting', text: taskStatusText[status] }
-  if (status === 'failed' || status === 'canceled') return { type: 'waiting', text: taskStatusText[status] ?? (status === 'failed' ? '失败' : '已取消') }
-  return { type: 'scheduled', text: taskStatusText[status] ?? status }
-}
-
-function truncateText(value: string, maxLength: number): string {
-  return value.length > maxLength ? `${value.slice(0, maxLength)}…` : value
-}
-
-function improvementTaskName(handoff: ImprovementHandoff): string {
-  const suffix = ' · 进化'
-  return `${handoff.improvement.title.slice(0, 128 - suffix.length)}${suffix}`
-}
-
-function timestampMs(value: number | string | null | undefined): number | null {
-  if (value == null) return null
-  const timestamp = typeof value === 'number'
-    ? (value < 10_000_000_000 ? value * 1000 : value)
-    : new Date(value).getTime()
-  return Number.isFinite(timestamp) ? timestamp : null
-}
-
-function taskLifecycle(task: EvolveTask): {
-  currentStep: EvolveStep | null
-  startedAt: number | string | null
-  completedAt: number | string | null
-  duration: string
-} {
-  const steps = task.steps ?? []
-  const currentStep = [...steps].reverse().find((step) =>
-    ['created', 'pending', 'accepted', 'dispatched', 'running'].includes(step.status),
-  ) ?? steps.at(-1) ?? null
-  const starts = steps.flatMap((step) => {
-    const value = timestampMs(step.startedAt)
-    return step.startedAt != null && value != null ? [{ raw: step.startedAt, value }] : []
-  })
-  const completions = steps.flatMap((step) => {
-    const value = timestampMs(step.completedAt)
-    return step.completedAt != null && value != null ? [{ raw: step.completedAt, value }] : []
-  })
-  const start = starts.length ? starts.reduce((earliest, entry) => entry.value < earliest.value ? entry : earliest) : null
-  const terminal = ['completed', 'succeeded', 'failed', 'canceled'].includes(task.status)
-  const end = terminal && completions.length
-    ? completions.reduce((latest, entry) => entry.value > latest.value ? entry : latest)
-    : null
-  if (!start) return { currentStep, startedAt: null, completedAt: end?.raw ?? null, duration: '等待启动' }
-  const seconds = Math.max(0, Math.floor(((end?.value ?? Date.now()) - start.value) / 1000))
-  const duration = seconds < 60
-    ? `${seconds} 秒`
-    : seconds < 3600
-      ? `${Math.floor(seconds / 60)} 分钟`
-      : `${Math.floor(seconds / 3600)} 小时 ${Math.floor((seconds % 3600) / 60)} 分钟`
-  return { currentStep, startedAt: start.raw, completedAt: end?.raw ?? null, duration }
-}
-
-function taskDetailPath(task: EvolveTask): string {
-  if (task.task_type === 'repair') return `/evolve/repair-runs/${task.task_id}`
-  return task.task_type === 'session_analysis' || task.task_type === 'session_export'
-    ? `/evolve/session-runs/${task.task_id}`
-    : `/evolve/runs/${task.task_id}`
-}
-
-function improvementRemark(handoff: ImprovementHandoff): string {
-  const { improvement } = handoff
-  const prefix = `来自 Insight Center 改进项：${improvement.improvementId}\n用户判断与改进方向：`
-  const suffix = `\n失败 Task：${improvement.evidenceCount} 个`
-  const guidance = improvement.userGuidance?.trim() || '未填写，请结合冻结的失败任务证据继续诊断。'
-  const available = Math.max(0, 1000 - prefix.length - suffix.length)
-  const visibleGuidance = guidance.length > available
-    ? `${guidance.slice(0, Math.max(0, available - 1))}…`
-    : guidance
-  return `${prefix}${visibleGuidance}${suffix}`
-}
-
-function improvementStatusLabel(status: string): string {
-  switch (status.toUpperCase()) {
-    case 'IN_PROGRESS': return '处理中'
-    case 'RESOLVED': return '已完成'
-    case 'ARCHIVED': return '已驳回'
-    default: return '待处理'
-  }
-}
-
 function botProviderLabel(provider: DirectoryBot['deviceProvider']): string {
   if (provider?.toLowerCase() === 'baas') return 'BaaS Bot'
   if (provider?.toLowerCase() === 'arca') return 'ARCA Bot'
@@ -344,7 +220,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
   const navigate = useNavigate()
   const { user, authState } = useClientUser()
   const { enabled: adminMode, ownerUserId: adminOwnerUserId, setOwnerUserId: setAdminOwnerUserId } = useEvolveAdminScope()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
   const fixedSkillAssetId = searchParams.get('target') === 'skill' ? searchParams.get('assetId')?.trim() ?? '' : ''
   const [fixedSkill, setFixedSkill] = useState<{
     assetId: string; botId: string; botEnv?: string | null; name: string; userId: string; actorId: string; taskType: string
@@ -353,25 +229,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
   const [botsOwnerId, setBotsOwnerId] = useState('')
   // Preserve the requested type; unavailable local stages are handled by the entry notice.
   const initialType = searchParams.get('type')
-  const taskType = isEvolveTaskType(initialType) && initialType !== 'repair' ? initialType : null
-  const improvementSource = searchParams.get('source') === 'improvement'
-  const adminConsentToken = searchParams.get('adminConsent')?.trim() ?? ''
-  const adminAutoExecute = Boolean(adminConsentToken)
-  const rawImprovementId = improvementSource ? (searchParams.get('improvementId')?.trim() ?? '') : ''
-  const parsedImprovementId = Number(rawImprovementId)
-  const improvementId = /^\d+$/.test(rawImprovementId)
-    && Number.isSafeInteger(parsedImprovementId)
-    && parsedImprovementId > 0
-    ? parsedImprovementId
-    : null
-  const improvementRequestId = useMemo(() => createRequestId('insight-evolve'), [improvementId])
-  const [improvementOptions, setImprovementOptions] = useState<ImprovementView[]>([])
-  const [improvementsLoading, setImprovementsLoading] = useState(false)
-  const [improvementsError, setImprovementsError] = useState('')
-  const [handoff, setHandoff] = useState<ImprovementHandoff | null>(null)
-  const [handoffLoading, setHandoffLoading] = useState(false)
-  const [handoffError, setHandoffError] = useState('')
-  const [handoffReloadKey, setHandoffReloadKey] = useState(0)
+  const taskType = isEvolveTaskType(initialType) && initialType !== 'runtime_repair' ? initialType : null
   const [submitted, setSubmitted] = useState(false)
   const [createdTaskId, setCreatedTaskId] = useState('')
   const [taskName, setTaskName] = useState('')
@@ -427,10 +285,8 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
   const [customCommands, setCustomCommands] = useState(false)
   const [nodeCommandYamls, setNodeCommandYamls] = useState<Record<string, string>>({})
   const [nodeDefinitions, setNodeDefinitions] = useState<Record<string, NodeDefinition[]>>({})
-  const [insightNodeDefinitions, setInsightNodeDefinitions] = useState<NodeDefinition[]>([])
   const currentUserId = user?.userId ?? ''
   const forceMessage = false
-  const [crossBotConfirmed, setCrossBotConfirmed] = useState(false)
   const [benchDomains, setBenchDomains] = useState<BenchDomain[]>([])
   const [benchDomainId, setBenchDomainId] = useState('')
   const [trainBenchDomainId, setTrainBenchDomainId] = useState('')
@@ -441,7 +297,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
   const requestedSourceKind = searchParams.get('sourceKind')?.trim() ?? ''
   const requestedSourceRound = Number.parseInt(searchParams.get('sourceRound')?.trim() ?? '', 10)
   const requestedBotEnv = searchParams.get('botEnv')?.trim() ?? ''
-  const externalBotQuery = taskType === 'full' && !improvementSource
+  const externalBotQuery = taskType === 'full'
     && searchParams.get('target') !== 'skill' && searchParams.has('botId')
     ? new URLSearchParams(['botId', 'ownerId', 'entityId', 'botEnv'].map(key => [key, searchParams.get(key) ?? ''])).toString()
     : ''
@@ -451,19 +307,12 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
   const [restorePacksError, setRestorePacksError] = useState('')
   const [restorePackId, setRestorePackId] = useState(requestedPackId)
   const autoRestoreTaskName = useRef('')
-  const activeHandoff = improvementSource && handoff?.improvement.improvementId === improvementId ? handoff : null
-  const autoRepairAuthorization = activeHandoff?.improvement.actionType === 'DIRECT_EVOLUTION'
-  const trustedAutoRepairAuthorization = autoRepairAuthorization
-    && activeHandoff?.improvement.adminReviewStatus === 'TRUSTED'
   const fixedSkillReady = Boolean(fixedSkill && fixedSkill.assetId === fixedSkillAssetId
     && fixedSkill.actorId === currentUserId && fixedSkill.taskType === taskType)
-  const canSelectOwner = adminMode && taskType === 'full' && !improvementSource
+  const canSelectOwner = adminMode && taskType === 'full'
     && !fixedSkillAssetId && searchParams.get('target') !== 'skill'
   const evolveUserId = fixedSkillAssetId ? (fixedSkillReady ? fixedSkill!.userId : '')
     : canSelectOwner ? adminOwnerUserId.trim() : currentUserId
-  const visibleHandoffError = improvementSource && rawImprovementId !== '' && improvementId === null
-    ? '改进项 ID 必须是正整数，无法读取 Insight Center 交接信息。'
-    : handoffError
   const selectedRestorePack = restorePacks.find((pack) => pack.packId === restorePackId)
 
   useEffect(() => {
@@ -473,7 +322,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
     setBotId(''); setBotEnv(''); setBotSelectionKey(''); setBotsOwnerId('')
     setTargetSkillAssetId(fixedSkillAssetId)
     setStageExtensions({}); setEvolutionGoal(''); setFocusIssue(''); setTaskName('')
-    if ((taskType !== 'diagnose' && taskType !== 'hardening' && taskType !== 'full') || improvementSource) {
+    if ((taskType !== 'diagnose' && taskType !== 'hardening' && taskType !== 'full')) {
       setFixedSkillError('固定 Skill 仅支持诊断、加固或完整优化任务')
       return
     }
@@ -496,7 +345,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
       if (taskType === 'full' || taskType === 'hardening') setEvolutionGoal(preset.goal)
     }).catch((error) => { if (active) setFixedSkillError(error instanceof Error ? error.message : '固定 Skill 加载失败') })
     return () => { active = false }
-  }, [fixedSkillAssetId, currentUserId, taskType, improvementSource])
+  }, [fixedSkillAssetId, currentUserId, taskType])
 
   useEffect(() => {
     if (!fixedSkillReady || !fixedSkill || botsOwnerId !== fixedSkill.userId) return
@@ -516,63 +365,11 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
     api.evolve.taskDefinitions().then((result) => {
       if (!active) return
       setNodeDefinitions(Object.fromEntries(result.tasks.map((item) => [item.type, item.nodes])))
-      setInsightNodeDefinitions(result.variants.insight_improvement)
     }).catch((error) => {
       if (active) setSubmitError(error instanceof Error ? error.message : '节点命令定义加载失败')
     })
     return () => { active = false }
   }, [])
-
-  useEffect(() => {
-    if (!improvementSource || authState === 'loading' || !currentUserId) return
-    let active = true
-    queueMicrotask(() => {
-      if (!active) return
-      setImprovementsLoading(true)
-      setImprovementsError('')
-      void insightApi.improvements({ pageSize: 50 })
-        .then((result) => {
-          if (active) setImprovementOptions(result.items)
-        })
-        .catch((error) => {
-          if (!active) return
-          setImprovementOptions([])
-          setImprovementsError(error instanceof Error ? error.message : '治理项列表加载失败')
-        })
-        .finally(() => {
-          if (active) setImprovementsLoading(false)
-        })
-    })
-    return () => { active = false }
-  }, [authState, currentUserId, improvementSource])
-
-  useEffect(() => {
-    if (!improvementSource || improvementId === null) return
-    if (authState === 'loading' || !currentUserId) return
-    let active = true
-    queueMicrotask(() => {
-      if (!active) return
-      setHandoffLoading(true)
-      setHandoffError('')
-      void insightApi.improvementHandoff(improvementId)
-        .then((result) => {
-          if (!active) return
-          setHandoff(result)
-          setCrossBotConfirmed(false)
-          setTaskName(improvementTaskName(result))
-          setRemark(improvementRemark(result))
-        })
-        .catch((error) => {
-          if (!active) return
-          setHandoff(null)
-          setHandoffError(error instanceof Error ? error.message : '改进项交接信息加载失败')
-        })
-        .finally(() => {
-          if (active) setHandoffLoading(false)
-        })
-    })
-    return () => { active = false }
-  }, [authState, currentUserId, handoffReloadKey, improvementId, improvementSource])
 
   useEffect(() => {
     let active = true
@@ -587,9 +384,6 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
       })
       return () => { active = false }
     }
-    const sourceBotId = activeHandoff?.improvement.botOwnerUserId === evolveUserId
-      ? activeHandoff.improvement.botId
-      : undefined
     queueMicrotask(() => {
       if (!active) return
       setBotsLoading(true)
@@ -606,9 +400,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
           setBotsOwnerId(evolveUserId)
           const prefill = externalBotQuery ? resolveEvolveBotPrefill(externalBotQuery, availableBots) : {}
           if (prefill.error) setBotsError(prefill.error)
-          const sourceBot = sourceBotId
-            ? availableBots.find((bot) => bot.botId === sourceBotId)
-            : prefill.bot
+          const sourceBot = prefill.bot
           setBotSelectionKey(sourceBot ? evolveBotOptionKey(sourceBot) : '')
           setBotId(sourceBot?.botId ?? '')
           setBotEnv(sourceBot?.env ?? '')
@@ -626,7 +418,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
         })
     })
     return () => { active = false }
-  }, [activeHandoff?.improvement.botId, activeHandoff?.improvement.botOwnerUserId, evolveUserId, fixedSkillAssetId, currentUserId, canSelectOwner, externalBotQuery])
+  }, [evolveUserId, fixedSkillAssetId, currentUserId, canSelectOwner, externalBotQuery])
 
   useEffect(() => {
     if (taskType !== 'optimize' || !evolveUserId || !botId) return
@@ -721,7 +513,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
       ? { diagnose: false, hardening: true, plan: false, optimize: false }
       : stageSelection
   const diagnoseEnabled = taskType === 'diagnose'
-    || (taskType === 'full' && !improvementSource && effectiveStageSelection.diagnose)
+    || (taskType === 'full' && effectiveStageSelection.diagnose)
   const selectedBot = botsOwnerId === evolveUserId
     ? bots.find((bot) => bot.botId === botId && (bot.env ?? '') === botEnv)
     : undefined
@@ -733,10 +525,6 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
   const serviceRuntimeSelected = selectedBot?.botType?.toLowerCase() === 'service'
   const serviceSourceAvailable = serviceRuntimeSelected || Boolean(selectedBot?.hasServiceBot)
   const effectiveJudgeBackend = arcaSelected ? 'subagent' : judgeBackend
-  const crossBotTarget = Boolean(activeHandoff && botId && (
-    activeHandoff.improvement.botOwnerUserId !== evolveUserId
-    || activeHandoff.improvement.botId !== botId
-  ))
   const diagnoseIntent = buildDiagnoseIntent({
     lookbackDays: Number(lookbackDays),
     startDate,
@@ -748,8 +536,8 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
     focusIssue,
   })
   const isSkillEvolution = (taskType === 'full' || taskType === 'diagnose' || taskType === 'hardening')
-    && !improvementSource && searchParams.get('target') === 'skill'
-  const materialsEnabled = !improvementSource && (taskType === 'hardening' || taskType === 'full')
+    && searchParams.get('target') === 'skill'
+  const materialsEnabled = (taskType === 'hardening' || taskType === 'full')
   const referenceMaterials = useTaskReferenceMaterials(materialsEnabled)
 
   useEffect(() => {
@@ -777,19 +565,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
     )
   }
 
-  const taskCopy = improvementSource ? (autoRepairAuthorization ? {
-    eyebrow: '自动修复授权',
-    title: '确认并授权 Agent 自动修复',
-    description: trustedAutoRepairAuthorization
-      ? '首次确认后立即执行；以后同一 Bot 命中同一治理规则版本和风险范围时，将自动进入修复与验收。'
-      : '本次确认后立即执行，并保存 Owner 授权；以后授权范围完全一致的同类项经 Admin 批准后，将自动进入修复与验收，无需再次向你确认。',
-    submit: '授权本次及后续同类自动修复',
-  } : {
-    eyebrow: '治理优化',
-    title: '发起治理优化',
-    description: '选择治理项和目标 Bot，生成 Spec 并执行优化 Loop。',
-    submit: '创建治理优化任务',
-  }) : ({
+  const taskCopy = ({
     diagnose: {
       eyebrow: fixedSkillAssetId ? 'Skill 诊断' : 'Bot诊断',
       title: fixedSkillAssetId ? '发起 Skill 诊断' : '发起 Bot 诊断',
@@ -864,7 +640,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
             <SummaryRow label="任务名称" value={taskName} />
             <SummaryRow label="任务 ID" value={createdTaskId} mono />
             <SummaryRow label="任务类型" value={taskCopy.eyebrow} />
-            {taskType === 'full' && !improvementSource && <SummaryRow label="进化方式" value={fullInputMode === 'direct_goal' ? '按目标进化' : '先诊断再进化'} />}
+            {taskType === 'full' && <SummaryRow label="进化方式" value={fullInputMode === 'direct_goal' ? '按目标进化' : '先诊断再进化'} />}
             {taskType === 'full' && evolutionGoal && <SummaryRow label="优化目标" value={evolutionGoal} />}
             {taskType === 'hardening' && evolutionGoal && <SummaryRow label="加固目标" value={evolutionGoal} />}
           </div>
@@ -882,46 +658,6 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
           <div className="flex items-center gap-2 text-sm font-medium text-blue-600"><Icon name="spark" />{taskCopy.eyebrow}</div>
           <h1 className="mt-2 text-xl font-semibold text-gray-950">{taskCopy.title}</h1>
           <p className="mt-1 text-sm text-gray-500">{taskCopy.description}</p>
-          {improvementSource && <div className={`mt-4 rounded-xl border px-4 py-3 ${visibleHandoffError || improvementsError ? 'border-red-200 bg-red-50' : 'border-indigo-200 bg-indigo-50/70'}`}>
-            <label className="block">
-              <span className={`mb-1.5 block text-xs font-semibold ${visibleHandoffError || improvementsError ? 'text-red-800' : 'text-indigo-800'}`}>治理项 <span className="text-red-500">*</span></span>
-              <select
-                aria-label="治理项"
-                className={inputClass}
-                value={improvementId ?? ''}
-                disabled={improvementsLoading}
-                onChange={(event) => {
-                  const next = new URLSearchParams(searchParams)
-                  if (event.target.value) next.set('improvementId', event.target.value)
-                  else next.delete('improvementId')
-                  setHandoff(null)
-                  setHandoffError('')
-                  setTaskName('')
-                  setRemark('')
-                  setCrossBotConfirmed(false)
-                  setSearchParams(next, { replace: true })
-                }}
-              >
-                <option value="">{improvementsLoading ? '正在加载治理项…' : '请选择治理项'}</option>
-                {improvementOptions.map((item) => <option key={item.improvementId} value={item.improvementId}>#{item.improvementId} · {item.title}（{improvementStatusLabel(item.status)} · {item.evidenceCount} 条 Evidence）</option>)}
-              </select>
-            </label>
-            {improvementsError && <p className="mt-2 text-xs text-red-700">{improvementsError}</p>}
-            {!improvementsLoading && !improvementsError && improvementOptions.length === 0 && <p className="mt-2 text-xs text-amber-700">当前没有可用的治理项。</p>}
-            <div className="mt-3 flex items-start justify-between gap-3">
-              <div className="flex min-w-0 items-start gap-2.5">
-                <span className={`mt-0.5 ${visibleHandoffError ? 'text-red-600' : 'text-blue-600'}`}><Icon name="file" /></span>
-                <div className="min-w-0">
-                  <p className={`text-xs font-semibold ${visibleHandoffError ? 'text-red-800' : 'text-blue-800'}`}>治理输入</p>
-                  {handoffLoading ? <p className="mt-1 text-xs text-blue-600">正在读取冻结证据摘要与用户判断…</p>
-                    : visibleHandoffError ? <p className="mt-1 break-words text-xs text-red-700">{visibleHandoffError}</p>
-                    : activeHandoff ? <><p className="mt-1 truncate text-sm font-medium text-blue-950">{activeHandoff.improvement.title}</p><p className="mt-1 font-mono text-[10px] text-blue-600">{activeHandoff.improvement.improvementId} · {activeHandoff.improvement.evidenceCount} 个失败 Task</p><p className="mt-1 text-[11px] text-blue-700">Evidence 来源：{activeHandoff.improvement.botOwnerUserId} / {activeHandoff.improvement.botId}</p></>
-                    : <p className="mt-1 text-xs text-blue-600">选择治理项后，将读取冻结 Evidence 和用户判断。</p>}
-                </div>
-              </div>
-              {visibleHandoffError && improvementId && <button onClick={() => setHandoffReloadKey((value) => value + 1)} className="shrink-0 text-xs font-medium text-red-700 hover:text-red-900">重试</button>}
-            </div>
-          </div>}
         </div>
 
         <div className="p-6">
@@ -984,7 +720,6 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
                     setBotSelectionKey(key)
                     setBotId(bot.botId)
                     setBotEnv(bot.env ?? '')
-                    setCrossBotConfirmed(false)
                     if (bot.deviceProvider?.toLowerCase() === 'arca') {
                       setJudgeBackend('subagent')
                       setApiKey('')
@@ -1012,20 +747,6 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
             </div>}
             {selectedBot && !isOpenClawBot(selectedBot) && <p className="mt-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">当前进化流程仅支持 OpenClaw 引擎。该 Bot 的引擎为 {selectedBot.activeEngine}，可查看但暂不能发起进化。</p>}
             {arcaSelected && <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">ARCA Bot 会先通过 Message 初始化 Skill，再执行具体节点；诊断仅支持 Agent Judge，不接收 API Key。</p>}
-            {activeHandoff && botId && crossBotTarget && <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-600" checked={crossBotConfirmed} onChange={(event) => setCrossBotConfirmed(event.target.checked)} />
-              <span><span className="block text-sm font-medium text-amber-900">确认使用跨 Bot Evidence</span><span className="mt-0.5 block text-xs leading-5 text-amber-700">失败证据来自 {activeHandoff.improvement.botOwnerUserId} / {activeHandoff.improvement.botId}，实际修改将在 {evolveUserId} / {botId} 中执行。Plan 会先判断问题是否适用于当前 Workspace。</span></span>
-            </label>}
-            {autoRepairAuthorization && activeHandoff && <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
-              <div className="flex items-start gap-3">
-                <span className="mt-0.5 text-emerald-700"><Icon name="check" /></span>
-                <div>
-                  <p className="text-sm font-semibold text-emerald-950">这是一次持久授权，不是每次弹窗确认</p>
-                  <p className="mt-1 text-xs leading-5 text-emerald-800">授权范围仅限当前用户、目标 Bot、治理规则 <span className="font-mono">{activeHandoff.improvement.sourceRuleId || '—'}</span> 的当前版本、允许修改目标和风险等级。规则升级、修改范围或风险变化后会自动失效并要求重新授权；你也可以随时在 Insight Center 撤销。</p>
-                  <p className={`mt-2 text-xs font-medium ${trustedAutoRepairAuthorization ? 'text-emerald-800' : 'text-amber-800'}`}>{trustedAutoRepairAuthorization ? 'Admin 已信任这条规则：后续精确命中授权范围时会自动推进。' : 'Admin 当前仅批准本次：Owner 授权会保留；规则被 Admin 标记可信前，后续仍需 Admin 先确认。'}</p>
-                </div>
-              </div>
-            </div>}
           </section>
 
           {capabilities.skillManagement && isSkillEvolution && <SkillEvolutionFields
@@ -1063,7 +784,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
             <TaskModelFields title="执行模型" model={hardeningModel} configuredModel={localModel} onModelChange={setHardeningModel} />
           </>}
 
-          {taskType === 'full' && !improvementSource && effectiveStageSelection.plan && <FullFlowFields
+          {taskType === 'full' && effectiveStageSelection.plan && <FullFlowFields
             mode={fullInputMode}
             onModeChange={(value) => {
               setFullInputMode(value)
@@ -1077,7 +798,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
             openVersion={openVersion}
           />}
 
-          {(taskType === 'diagnose' || (taskType === 'full' && !improvementSource && fullInputMode === 'diagnose_goal')) && <DiagnoseFields
+          {(taskType === 'diagnose' || (taskType === 'full' && fullInputMode === 'diagnose_goal')) && <DiagnoseFields
             sessionSource={diagnoseSessionSource}
             serviceSourceAvailable={serviceSourceAvailable}
             onSessionSourceChange={setDiagnoseSessionSource}
@@ -1119,9 +840,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
           {taskType === 'pack_restore' && <PackRestoreFields packs={restorePacks} selectedPackId={restorePackId} onPackIdChange={setRestorePackId} loading={restorePacksLoading} error={restorePacksError} />}
           {taskType === 'runtime_cleanup' && <section className="border-t border-gray-100 pt-6"><h2 className="text-sm font-semibold text-gray-900">清理范围</h2><div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-800">{openVersion ? '开源版手动清理：不重启 Gateway，不检查运行任务。只清理所选 Bot 下带 ClawEvolve 标记的 Agent 与 Session，不清理普通业务 Session、业务 Skill、Pack、Bench 日志或进化产物。可能中断正在执行的进化任务，请确认后操作。' : '执行清理前会重启所选 Bot 草稿环境的 Gateway，当前草稿会话可能中断。仅清理带明确 ClawEvolve 任务标记的历史 Agent 与 Session；不会清理普通业务 Session、业务 Skill、Pack、Bench 日志或 clawevolve_results。若仍有进化任务运行，系统会要求再次确认后才能强制清理。'}</div></section>}
           {taskType === 'bench_optimize' && <section className="border-t border-gray-100 pt-6"><h2 className="text-sm font-semibold text-gray-900">优化目标</h2><label className="mt-3 block"><span className="mb-1.5 block text-xs font-medium text-gray-600">目标、成功标准和约束 <span className="text-red-500">*</span></span><textarea className={`${inputClass} min-h-28 resize-y`} value={benchObjective} onChange={(event) => setBenchObjective(event.target.value)} placeholder="例如：提升博客的结构完整性、事实准确性和语言表达，测试集得分不低于 0.9，不得针对测试用例硬编码。" /></label></section>}
-          {!openVersion && (taskType === 'diagnose' || taskType === 'hardening' || taskType === 'full' || taskType === 'optimize' || taskType === 'bench' || taskType === 'bench_optimize') && <NodeCommandYamlFields definitions={improvementSource && taskType === 'full'
-            ? insightNodeDefinitions
-            : (nodeDefinitions[taskType] ?? []).filter((node) => {
+          {!openVersion && (taskType === 'diagnose' || taskType === 'hardening' || taskType === 'full' || taskType === 'optimize' || taskType === 'bench' || taskType === 'bench_optimize') && <NodeCommandYamlFields definitions={(nodeDefinitions[taskType] ?? []).filter((node) => {
               if (node.key === 'diagnose') return effectiveStageSelection.diagnose
               if (node.key === 'plan') return effectiveStageSelection.plan
               if (node.key === 'optimize') return effectiveStageSelection.optimize
@@ -1135,7 +854,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
           </section> : null}
           {materialsEnabled && <TaskReferenceMaterialsField state={referenceMaterials} disabled={submitting} />}
           {!openVersion && taskType !== 'pack' && taskType !== 'pack_restore' && taskType !== 'runtime_cleanup' && <RuntimeMaintenanceOption enabled={runtimeMaintenance} onChange={setRuntimeMaintenance} />}
-          {capabilities.stageCustomization && !improvementSource && (taskType === 'diagnose' || taskType === 'hardening' || taskType === 'full') && <SkillEvolutionFields
+          {capabilities.stageCustomization && (taskType === 'diagnose' || taskType === 'hardening' || taskType === 'full') && <SkillEvolutionFields
             botId={botId}
             includeTargetSkill={false}
             assetId={targetSkillAssetId}
@@ -1154,7 +873,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
             section="extensions"
           />}
           </div>
-          <TaskFormOverview taskType={taskType} fullInputMode={fullInputMode} improvementSource={improvementSource} stageSelection={effectiveStageSelection}
+          <TaskFormOverview taskType={taskType} fullInputMode={fullInputMode} stageSelection={effectiveStageSelection}
             fixedSkillDiagnosisName={taskType === 'diagnose' && fixedSkillAssetId ? (fixedSkillReady ? fixedSkill!.name : '') : undefined} />
           </div>
         </div>
@@ -1162,7 +881,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
         <div className="flex items-center justify-end gap-2 border-t border-gray-100 bg-gray-50/60 px-6 py-4">
           {submitError && <p className="mr-auto text-xs text-red-600">{submitError}</p>}
           <button className={secondaryButton} onClick={() => navigate(createReturnTo)}>取消</button>
-          <button disabled={submitting || referenceMaterials.blocked || !fixedTargetReady || botsOwnerId !== evolveUserId || botsLoading || restorePacksLoading || !currentUserId || !evolveUserId || !botId || !isOpenClawBot(selectedBot) || (taskType === 'pack_restore' && !selectedRestorePack) || (improvementSource && !activeHandoff) || (crossBotTarget && !crossBotConfirmed)} className={`${primaryButton} disabled:opacity-50`} onClick={async () => {
+          <button disabled={submitting || referenceMaterials.blocked || !fixedTargetReady || botsOwnerId !== evolveUserId || botsLoading || restorePacksLoading || !currentUserId || !evolveUserId || !botId || !isOpenClawBot(selectedBot) || (taskType === 'pack_restore' && !selectedRestorePack)} className={`${primaryButton} disabled:opacity-50`} onClick={async () => {
             if (!taskName.trim()) { setSubmitError('请输入任务名称'); return }
             if (!currentUserId) { setSubmitError('无法识别当前用户，请重新登录'); return }
             if (!botId || botsOwnerId !== evolveUserId) { setSubmitError('请选择当前 Owner 的目标 Bot'); return }
@@ -1176,19 +895,17 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
               && !window.confirm('开源版手动清理不会重启 Gateway，也不检查运行任务。将清理所选 Bot 的 ClawEvolve Agent/Session，可能中断正在执行的进化任务。确认继续？')) return
             if (openVersion && taskType === 'pack_restore' && !window.confirm('将应用所选 Pack，覆盖该 Bot 的工作区配置物料与 Skill；原部署脚本会先备份并在失败时尝试回滚。不会恢复业务会话或运行身份。确认继续？')) return
             if (taskType === 'pack_restore' && !selectedRestorePack) { setSubmitError('请选择要应用的 Pack 版本'); return }
-            if (taskType === 'full' && !improvementSource && effectiveStageSelection.plan && !evolutionGoal.trim()) { setSubmitError('请输入一句话优化目标'); return }
+            if (taskType === 'full' && effectiveStageSelection.plan && !evolutionGoal.trim()) { setSubmitError('请输入一句话优化目标'); return }
             if (taskType === 'hardening' && !evolutionGoal.trim()) { setSubmitError('请输入加固目标'); return }
             if (isSkillEvolution && !targetSkillAssetId) { setSubmitError('请选择待进化 Skill'); return }
             if (!fixedTargetReady) {
               setSubmitError(fixedSkillError || '请等待固定的 Bot 和 Skill 加载完成'); return
             }
-            if (taskType === 'full' && !improvementSource && effectiveStageSelection.plan && fullInputMode === 'direct_goal' && !directGoalModel.trim()) { setSubmitError('请选择或输入模型'); return }
+            if (taskType === 'full' && effectiveStageSelection.plan && fullInputMode === 'direct_goal' && !directGoalModel.trim()) { setSubmitError('请选择或输入模型'); return }
             if (taskType === 'hardening' && !hardeningModel.trim()) { setSubmitError('请选择或输入执行模型'); return }
             if ((taskType === 'optimize' || taskType === 'bench' || taskType === 'bench_optimize') && !workflowModel.trim()) { setSubmitError('请选择或输入模型'); return }
             if (diagnoseEnabled && effectiveJudgeBackend === 'api' && !diagnoseModel.trim()) { setSubmitError('API Judge 需要显式选择或输入模型'); return }
             if (taskType === 'optimize' && sourceDiagnosisTaskIds.length === 0) { setSubmitError('请选择一个已完成 Plan 的诊断任务'); return }
-            if (improvementSource && !activeHandoff) { setSubmitError('请先成功加载 Insight Center 改进项'); return }
-            if (crossBotTarget && !crossBotConfirmed) { setSubmitError('请确认 Evidence 来源与实际执行目标不同'); return }
             if (diagnoseEnabled && effectiveJudgeBackend === 'api' && !apiKey.trim()) { setSubmitError('API Judge 模式请输入 API Key'); return }
             let sessionFilter: DiagnoseSessionFilter | undefined
             try {
@@ -1213,7 +930,7 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
             if (diagnoseEnabled && !focusIssue.trim()) {
               setSubmitError('请输入关注问题'); return
             }
-            if (taskType === 'full' && !improvementSource && fullInputMode === 'diagnose_goal' && !sessionFilter && (!startDate || !endDate || startDate > endDate)) {
+            if (taskType === 'full' && fullInputMode === 'diagnose_goal' && !sessionFilter && (!startDate || !endDate || startDate > endDate)) {
               setSubmitError('请选择合法的开始和结束日期'); return
             }
             const parsedMaxRounds = Number(maxRounds)
@@ -1238,36 +955,12 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
                 diagnoseIntent, maxSessions: sessionFilter?.sessionIdentifiers.length ?? parsedMaxDiagnoseSessions,
                 sessionFilter,
                 goal: taskType === 'full' || taskType === 'hardening' ? evolutionGoal.trim() : undefined,
-                ...(!sessionFilter ? { startDate: payloadStartDate, endDate: payloadEndDate } : {}), nodeCommandYamls: customCommands ? (improvementSource
-                  ? Object.fromEntries(Object.entries(nodeCommandYamls).filter(([node]) => node === 'plan' || node === 'optimize'))
-                  : nodeCommandYamls) : undefined, forceMessage, runtimeMaintenance: taskType === 'pack' || taskType === 'pack_restore' ? false : runtimeMaintenance,
-                ...(!improvementSource && (taskType === 'diagnose' || taskType === 'hardening' || taskType === 'full')
+                ...(!sessionFilter ? { startDate: payloadStartDate, endDate: payloadEndDate } : {}), nodeCommandYamls: customCommands ? nodeCommandYamls : undefined, forceMessage, runtimeMaintenance: taskType === 'pack' || taskType === 'pack_restore' ? false : runtimeMaintenance,
+                ...((taskType === 'diagnose' || taskType === 'hardening' || taskType === 'full')
                   ? { stageExtensions, stageSelection: effectiveStageSelection }
                   : {}),
               }
-              const result = activeHandoff
-                ? await api.evolve.createTask({
-                    ...taskInfo,
-                    taskType: 'full',
-                    userId: evolveUserId,
-                    botId,
-                    botEnv,
-                    input: {
-                      type: 'insight_improvement',
-                      improvementId: activeHandoff.improvement.improvementId,
-                      crossBotConfirmed,
-                      persistAutoRepairGrant: autoRepairAuthorization,
-                      adminAutoExecute: adminAutoExecute || undefined,
-                      adminConsentToken: adminConsentToken || undefined,
-                    },
-                    maxRounds: parsedMaxRounds,
-                    nodeCommandYamls: customCommands
-                      ? Object.fromEntries(Object.entries(nodeCommandYamls).filter(([node]) => node === 'plan' || node === 'optimize'))
-                      : undefined,
-                    forceMessage,
-                    runtimeMaintenance,
-                  }, improvementRequestId)
-                : taskType === 'optimize'
+              const result = taskType === 'optimize'
                 ? await api.evolve.createOptimization({ ...taskInfo, userId: evolveUserId, botId, botEnv, sourceDiagnosisTaskIds, ...(workflowModel.trim() ? { model: workflowModel.trim() } : {}), maxRounds: parsedMaxRounds, nodeCommandYamls: customCommands ? nodeCommandYamls : undefined, forceMessage, runtimeMaintenance })
                 : taskType === 'bench'
                 ? await api.evolve.createBench({ ...taskInfo, userId: evolveUserId, botId, botEnv, benchDomainId, ...(workflowModel.trim() ? { model: workflowModel.trim() } : {}), suite: 'all', scene: 'claw-evolve-bench', nodeCommandYamls: customCommands ? nodeCommandYamls : undefined, forceMessage, runtimeMaintenance })
@@ -1286,13 +979,13 @@ function StartEvolution({ version = 'internalversion', singleboxModel }: EvolveP
                       ...taskInfo, taskType: 'full', inputMode: 'direct_goal', userId: evolveUserId, botId, botEnv,
                       goal: evolutionGoal.trim(), ...(directGoalModel.trim() ? { model: directGoalModel.trim() } : {}), maxRounds: parsedMaxRounds, nodeCommandYamls: fullNodeCommandYamls,
                       forceMessage, runtimeMaintenance,
-                      ...(!improvementSource ? { stageExtensions, stageSelection: effectiveStageSelection } : {}),
+                      stageExtensions, stageSelection: effectiveStageSelection,
                       ...(isSkillEvolution ? { targetSkillAssetId } : {}),
                     })
                   : await api.evolve.createTask({
                       ...input, taskType: 'full', inputMode: 'diagnose_goal', maxRounds: parsedMaxRounds,
                       nodeCommandYamls: fullNodeCommandYamls,
-                      ...(!improvementSource ? { stageExtensions, stageSelection: effectiveStageSelection } : {}),
+                      stageExtensions, stageSelection: effectiveStageSelection,
                       ...(isSkillEvolution ? { targetSkillAssetId } : {}),
                     })
                 : taskType === 'pack'
@@ -1685,28 +1378,13 @@ function FullFlowFields({ mode, onModeChange, goal, onGoalChange, model, onModel
   )
 }
 
-function TaskFormOverview({ taskType, fullInputMode, improvementSource, stageSelection, fixedSkillDiagnosisName }: {
+function TaskFormOverview({ taskType, fullInputMode, stageSelection, fixedSkillDiagnosisName }: {
   taskType: EvolveTask['task_type']
   fullInputMode: FullInputMode
-  improvementSource: boolean
   stageSelection: StageSelectionDraft
   fixedSkillDiagnosisName?: string
 }) {
   const overview = (() => {
-    if (taskType === 'full' && improvementSource) return {
-      label: '治理优化',
-      subtitle: '基于治理 Evidence 规划并优化',
-      stages: [
-        ['目标规划', '冻结治理证据，生成 Goal、Spec 与 Bench'],
-        ['优化 Loop', '运行基线、Tune、验证与采纳'],
-      ],
-      deliverables: [
-        ['Evidence', '治理证据快照'],
-        ['Goal', '目标与成功标准'],
-        ['Spec', '优化策略与约束'],
-        ['Result', 'Diff、指标与版本'],
-      ],
-    }
     if (taskType === 'full') return fullInputMode === 'direct_goal' ? {
       label: '全流程',
       subtitle: '按目标进化',
@@ -1836,7 +1514,7 @@ function TaskFormOverview({ taskType, fullInputMode, improvementSource, stageSel
       deliverables: [['执行结果', '节点输出与运行记录']],
     }
   })()
-  if (overview && (taskType === 'full' || taskType === 'diagnose' || taskType === 'hardening') && !improvementSource) {
+  if (overview && (taskType === 'full' || taskType === 'diagnose' || taskType === 'hardening')) {
     const enabledNames = new Set([
       ...(stageSelection.diagnose ? ['Bot 诊断'] : []),
       ...(stageSelection.hardening ? ['Skill 加固'] : []),
@@ -3289,7 +2967,7 @@ function EvolveShell({ children, version }: { children: ReactNode; version: Evol
             <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} className="h-4 w-4 rounded border-gray-300 text-amber-600" />
           </label>
           {enabled && <>
-            <p className="mt-2 text-[10px] leading-4 text-amber-700">可按工号查看数据；Bot 自进化和 Repair 创建页可选择该用户的 Bot，其他操作仍按各页面权限校验。</p>
+            <p className="mt-2 text-[10px] leading-4 text-amber-700">可按工号查看数据；Bot 自进化创建页可选择该用户的 Bot，其他操作仍按各页面权限校验。</p>
             <input
               aria-label="按工号筛选"
               list="evolve-admin-owner-options"
@@ -3360,12 +3038,11 @@ function EvolvePage({ version = 'internalversion', singleboxModel, taskPresentat
   else if (location.pathname.startsWith('/evolve/packs/')) content = <PackDetail />
   else if (location.pathname === '/evolve/packs') content = <PackManagement />
   else if (location.pathname === '/evolve/tasks') content = <TaskList version={version} />
-  else if (location.pathname.startsWith('/evolve/repair-runs/')) content = <Repair view="detail" />
+  else if (location.pathname.startsWith('/evolve/repair-runs/')) content = <RuntimeRepair key={location.pathname} taskId={location.pathname.slice("/evolve/repair-runs/".length)} />
   else if (location.pathname.startsWith('/evolve/session-runs/')) content = <SessionAnalysis view="detail" />
   else if (location.pathname.startsWith('/evolve/bench/runs/')) content = <BenchRunDetail basePath="/evolve/bench" />
   else if (location.pathname.includes('/templates/')) content = <BenchTemplateDetail basePath="/evolve/bench" />
   else if (location.pathname.startsWith('/evolve/bench')) content = <BenchDomains basePath="/evolve/bench" />
-  else if (location.pathname === '/evolve/new' && new URLSearchParams(location.search).get('type') === 'repair') content = <Repair view="create" />
   else if (location.pathname === '/evolve/new' && new URLSearchParams(location.search).get('type') === 'session_analysis') content = <SessionAnalysis view="create" />
   else if (location.pathname === '/evolve/new') content = <StartEvolution version={version} singleboxModel={singleboxModel} />
   else if (location.pathname.startsWith('/evolve/runs/')) content = <TaskDetail version={version} taskPresentationExtensions={taskPresentationExtensions} />

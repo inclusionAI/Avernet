@@ -283,6 +283,7 @@ pub fn found(status: TaskStatus, payload: Value) -> QueryOutcome {
     QueryOutcome::Found {
         remote: remote(),
         status,
+        tool_observations: Vec::new(),
         snapshot: Payload::Inline(payload),
     }
 }

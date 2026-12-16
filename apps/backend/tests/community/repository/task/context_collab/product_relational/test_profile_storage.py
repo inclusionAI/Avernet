@@ -35,6 +35,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     stages_config,
     MAX_CONFIG_BYTES,
 )
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.stages_yaml import (
+    compile_stages,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
     canonical,
 )
@@ -321,6 +324,31 @@ def test_config_stores_a_readable_stage_graph_and_rejects_unsupported_forms(
     ]:
         with pytest.raises(Invalid):
             decode_config(bad)
+
+
+def test_config_preserves_stage_instruction_and_omits_empty_values(
+    business,
+):
+    h = business
+    instruction = "Read the original request before completing this stage."
+    stages = h.stages.replace(
+        "depends_on: []", f"stage_instruction: {instruction}\n    depends_on: []"
+    )
+    normalized = yaml.safe_dump(
+        {"stages": stages_config(stages)},
+        allow_unicode=True,
+        sort_keys=False,
+    )
+    stored = stages_config(stages)
+    assert stored[0]["stage_instruction"] == instruction
+    assert "stage_instruction" not in stored[1]
+
+    wire = encode_config(h.composition, stages)
+    decoded = decode_config(wire)
+    assert decoded == (h.composition, normalized)
+    assert compile_stages(decoded[1])[0].stage_instruction == instruction
+    assert compile_stages(decoded[1])[1].stage_instruction == ""
+    assert "stage_instruction" not in encode_config(h.composition, h.stages)
 
 
 def test_config_reader_accepts_legacy_string_stages(business):

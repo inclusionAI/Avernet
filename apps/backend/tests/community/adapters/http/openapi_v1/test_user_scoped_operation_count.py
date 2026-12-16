@@ -189,4 +189,5 @@ def test_the_pinned_number_of_operations_take_it():
     # Build-ignore adds one user-scoped Bot write: 382 -> 383. Friend-request
     # withdrawal adds one user-scoped account-level operation: 383 -> 384.
     # Recording a Todo notification open adds one more: 384 -> 385.
-    assert len(taking) == 385
+    # Service-Bot lifecycle scale adds one user-scoped Bot operation: 385 -> 386.
+    assert len(taking) == 386

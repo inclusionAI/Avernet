@@ -1,4 +1,4 @@
-//! Provider-name registration and named chat; Card management uses stable Bot IDs.
+//! Provider-name registration and run controls; Card management uses stable Bot IDs.
 use axum::{Json,extract::{Path,Query,State,rejection::JsonRejection},http::{HeaderMap,StatusCode},response::{IntoResponse,Response}};
 use serde::Deserialize;
 use serde_json::{json,Value};
@@ -47,37 +47,6 @@ pub async fn register(State(state):State<HttpAppState>,Path(provider_name):Path<
         Err(failure)=>error(failure),
     }
 }
-#[derive(Deserialize)]
-pub struct NamedChatRequest {
-    #[serde(flatten)]
-    chat: super::bot_chat::ChatRequest,
-}
-
-fn chat_error(status: StatusCode, message: &'static str) -> Response {
-    (status, Json(json!({"error": message}))).into_response()
-}
-
-/// Keep the established caller authentication and chat admission checks intact.
-pub async fn chat(State(state):State<HttpAppState>,Path((provider_name,provider_bot_ref)):Path<(String,String)>,
-    headers:HeaderMap,uri:axum::http::Uri,Json(body):Json<NamedChatRequest>)->Response {
-    let Some(service)=&state.services.a2a_bot_management else {return unavailable()};
-    if let Err(failure) = super::bot_chat::resolve_bot_caller(&state, &headers).await {
-        return chat_error(failure.into_response().status(), "Caller authentication required");
-    }
-    let target=match service.resolve_provider_ref_target(&provider_name,&provider_bot_ref).await {
-        Ok(target)=>target,Err(failure)=>return error(failure),
-    };
-    match super::bot_chat::submit_async_chat(state, target, headers, uri, body.chat).await {
-        Ok((status,Json(result)))=>(status,Json(json!({"provider_name":provider_name,"provider_bot_ref":provider_bot_ref,
-            "run_id":result["run_id"],"session_id":result["session_id"],"status":result["status"],
-            "expires_at_ms":result["expires_at_ms"]}))).into_response(),
-        Err(failure)=>{
-            let status=failure.into_response().status();
-            (status,Json(json!({"error":"Chat admission failed","status":status.as_u16()}))).into_response()
-        }
-    }
-}
-
 fn run_view(value:Value)->Value {
     let mut result=serde_json::Map::new();
     for key in ["run_id","session_id","state","response","created_at_ms","updated_at_ms",

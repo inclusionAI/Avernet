@@ -239,3 +239,5 @@ added in #3900. Provider administration remains Provider-admin Bearer scoped.
 Gateway identity parsing stays bypassed for these management routes, while the
 existing application performs credential and resource authorization.
 Remote AgentCard interface URLs and A2A wire bindings are unchanged.
+
+**Chat entrypoint update:** The Provider/ref chat submission described above has been retired. Registration and reference recovery are unchanged. See the [current API reference](../../bcn-a2a-api-reference.zh-CN.md) for Bot-ID chat and run controls.

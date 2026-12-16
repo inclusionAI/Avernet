@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { RecoveryTimelineEvent } from "../task-contracts.js";
 import type { AgentToolCall } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import { noRecoveryReadFacts } from "../no-recovery-evidence.js";
-import { bootstrapEvidence, reviewCoverage, trajectoryIndexReads } from "../bootstrap-evidence.js";
+import { bootstrapEvidence } from "../../common/bootstrap-evidence.js";
+import { reviewCoverage, trajectoryIndexReads } from "../bootstrap-evidence.js";
 
 function call(index: number, patch: Partial<AgentToolCall> = {}): AgentToolCall {
   return { id: index, callId: `call-${index}`, taskId: "task", stepId: "step", executionId: "execution",

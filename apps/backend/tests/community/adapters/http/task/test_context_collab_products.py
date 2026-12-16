@@ -105,6 +105,7 @@ def delivery():
     service = AsyncMock(spec=ProductProfileServiceProtocol)
     template_service = AsyncMock(spec=CollaborationTemplateAdminProtocol)
     template_service.update_record.return_value = agentclaw_template_update_result()
+    template_service.create_record.return_value = agentclaw_template_create_result()
     actors = []
 
     async def profile(name, stages, **kwargs):
@@ -260,6 +261,14 @@ def test_create_profile_rejects_old_or_ambiguous_collaboration(
     )
     assert response.status_code == 422, response.text
     delivery.service.create_product_profile.assert_not_awaited()
+
+
+def agentclaw_template_create_result():
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+        CollaborationTemplateCreateResult,
+    )
+
+    return CollaborationTemplateCreateResult(9, 1, "digest-create", True)
 
 
 def agentclaw_template_update_result():
@@ -478,7 +487,9 @@ def test_create_collet_rejects_malformed_or_conflicting_initiator_bot(delivery):
             "candidate_scope": {"kind": "allowlist", "bot_ids": ["bot-b:entity-b"]},
         },
     ):
-        response = delivery.client.post(LEGACY + "/collets", json={**body, "profile_id": 7, "content": "request"})
+        response = delivery.client.post(
+            LEGACY + "/collets", json={**body, "profile_id": 7, "content": "request"}
+        )
         assert response.status_code == 422, response.text
     delivery.service.create_product_collet.assert_not_awaited()
 
@@ -825,7 +836,9 @@ def test_rollout_query_forwards_the_view_flag(delivery, all_rollout):
         ),
     ],
 )
-def test_interactive_delegates_with_route_specific_actor(delivery, path, expected_actor):
+def test_interactive_delegates_with_route_specific_actor(
+    delivery, path, expected_actor
+):
     ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
     with actor_context_scope(ambient):
         response = delivery.client.post(
@@ -1033,6 +1046,85 @@ def test_original_product_read_routes_never_resolve_a_login(
     ]
     delivery.service.query_collet_rollout.assert_awaited_once_with(23, True)
     delivery.service.query_stage_rollout_details.assert_awaited_once_with(23, limit=50)
+
+
+def test_collaboration_template_create_has_no_login_or_permission_gate(delivery):
+    def denied():
+        raise HTTPException(401, "must not be consulted")
+
+    delivery.client.app.dependency_overrides[get_current_user] = denied
+    response = delivery.client.post(
+        BASE + "/collaboration_templates",
+        json={
+            "template_key": "custom-template",
+            "template_version": "1",
+            "owner_product_key": "todo",
+            "name": "Custom template",
+            "description": "",
+            "dsl": 'single(candidates=["bot-a"])',
+            "parameter_schema": {"parameters": {}},
+            "required_capabilities": [],
+        },
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["data"] == {
+        "template_record_id": 9,
+        "revision": 1,
+        "definition_digest": "digest-create",
+        "created": True,
+    }
+    definition = delivery.template_service.create_record.await_args.args[0]
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+        CollaborationTemplateCreate,
+    )
+
+    assert definition == CollaborationTemplateCreate(
+        template_key="custom-template",
+        template_version="1",
+        owner_product_key="todo",
+        name="Custom template",
+        description="",
+        dsl='single(candidates=["bot-a"])',
+        parameter_schema={"parameters": {}},
+        required_capabilities=(),
+    )
+
+
+def test_collaboration_template_create_replay_returns_existing_row(delivery):
+    def denied():
+        raise HTTPException(401, "must not be consulted")
+
+    delivery.client.app.dependency_overrides[get_current_user] = denied
+    from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+        CollaborationTemplateCreateResult,
+    )
+
+    # Delivery only translates the service result; repository idempotency is
+    # covered by the SQL safety test.
+    delivery.template_service.create_record.return_value = (
+        CollaborationTemplateCreateResult(9, 1, "digest-create", False)
+    )
+
+    response = delivery.client.post(
+        BASE + "/collaboration_templates",
+        json={
+            "template_key": "custom-template",
+            "template_version": "1",
+            "owner_product_key": "todo",
+            "name": "Custom template",
+            "description": "",
+            "dsl": 'single(candidates=["bot-a"])',
+            "parameter_schema": {"parameters": {}},
+            "required_capabilities": [],
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"] == {
+        "template_record_id": 9,
+        "revision": 1,
+        "definition_digest": "digest-create",
+        "created": False,
+    }
 
 
 def test_collaboration_template_update_has_no_login_or_permission_gate(delivery):

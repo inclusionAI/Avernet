@@ -1,7 +1,28 @@
 //! Shared consumer contracts for A2A configuration boundaries.
 use bcs_service_api::application::a2a_bot::{A2aBotManagementService, ConfigureA2aBotCommand};
 use bcs_service_api::core::a2a_bot::A2aBotCoreService;
-use bcs_service_api::port::{a2a_card::A2aCardPort, repo::a2a_bot::{A2aBotRecord, A2aBotRepoPort}};
+use bcs_service_api::port::{a2a_card::A2aCardPort, repo::a2a_bot::{A2aBotRecord, A2aBotRepoPort, A2aCatalogRepoPort}};
+
+/// Shared consumer contract for the read-only catalog projection. The caller
+/// prepares an absent ID, a live Bot without a Card, and a live Bot with a
+/// complete Card. This intentionally does not require management operations.
+pub async fn a2a_catalog_repo_port_contract_tests(
+    repo: &dyn A2aCatalogRepoPort,
+    missing_id: &str,
+    plain_id: &str,
+    full_id: &str,
+    plain_labels: &bcs_service_api::types::catalog_labels::CatalogLabels,
+    full_labels: &bcs_service_api::types::catalog_labels::CatalogLabels,
+    full_card: &serde_json::Value,
+) {
+    assert!(repo.catalog_snapshot(missing_id).await.unwrap().is_none());
+    let plain = repo.catalog_snapshot(plain_id).await.unwrap().expect("plain Bot must exist");
+    assert!(plain.agent_card.is_none(), "plain Bot must not be treated as an A2A management record");
+    assert_eq!(&plain.catalog_labels, plain_labels);
+    let full = repo.catalog_snapshot(full_id).await.unwrap().expect("Card Bot must exist");
+    assert_eq!(full.agent_card.as_ref(), Some(full_card));
+    assert_eq!(&full.catalog_labels, full_labels);
+}
 
 /// Caller supplies an existing active Gateway Bot without an A2A Card.
 pub async fn a2a_bot_repo_port_contract_tests(repo: &dyn A2aBotRepoPort, record: A2aBotRecord) {
@@ -19,6 +40,32 @@ pub async fn a2a_bot_repo_port_contract_tests(repo: &dyn A2aBotRepoPort, record:
     let mut invalid = record.clone(); invalid.revision += 2;
     assert!(repo.compare_and_set(&invalid, record.revision).await.is_err());
     assert_eq!(repo.get(&record.bot_uuid).await.unwrap(), Some(record));
+}
+
+/// Shared Card-only repository contract. The caller supplies a live Provider
+/// Bot, including one whose existing Card may be missing or malformed.
+/// Backend-specific raw-column preservation is checked by implementation tests.
+pub async fn generated_card_repo_port_contract_tests(
+    repo: &dyn A2aBotRepoPort, provider_id: &str, bot_uuid: &str,
+) {
+    let source=repo.generated_card_source(provider_id,bot_uuid).await.unwrap().unwrap();
+    assert_eq!(source.provider_id,provider_id);
+    assert_eq!(source.bot_uuid,bot_uuid);
+    assert!(!source.provider_bot_ref.is_empty());
+    let card=serde_json::json!({"name":"Contract-generated","description":""});
+    assert!(repo.write_generated_card(&source,&card).await.unwrap());
+    // A stale snapshot cannot overwrite the committed Card.
+    assert!(!repo.write_generated_card(&source,&card).await.unwrap());
+    let next=repo.generated_card_source(provider_id,bot_uuid).await.unwrap().unwrap();
+    assert_eq!(next.revision,source.revision+1);
+    assert_eq!(next.name,source.name);
+    assert_eq!(next.bot_info,source.bot_info);
+    assert_eq!(next.provider_bot_ref,source.provider_bot_ref);
+    assert_eq!(next.connection_mode,source.connection_mode);
+    // Equal content is still a new write with a new revision.
+    assert!(repo.write_generated_card(&next,&card).await.unwrap());
+    assert_eq!(repo.generated_card_source(provider_id,bot_uuid).await.unwrap().unwrap().revision,next.revision+1);
+    assert!(repo.generated_card_source("other-provider-contract",bot_uuid).await.unwrap().is_none());
 }
 
 /// Caller owns the listening HTTP fixture and verifies that it was hit.

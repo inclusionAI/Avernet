@@ -31,21 +31,27 @@ fn direct_terminal_reconciliation_keeps_real_changes_without_republishing_confir
             decision(actions),
             &OutputProjectionService,
         )
-        .unwrap()
     };
-    let append = || ActionIntent::Show {
+    let start = || {
+        let mut action = show("hi".into());
+        let ActionIntent::Show { completion, .. } = &mut action else { unreachable!() };
+        *completion = ArtifactCompletion::InProgress;
+        action
+    };
+    let append = |completion| ActionIntent::Show {
         tid: task().tid,
         source: CorrelationKey("source".into()),
         artifact_id: ArtifactId("answer".into()),
         class: OutputClass::Output,
+        completion,
         update: ArtifactUpdate::AppendText {
             delta: Payload::Inline(serde_json::json!("!")),
         },
     };
-    let streamed = || vec![show("hi".into()), append(), show("hi!".into())];
+    let streamed = || vec![start(), append(ArtifactCompletion::Completed), show("hi!".into())];
     let mut actions = streamed();
     actions.push(finish());
-    let result = validate(&direct, actions.clone());
+    let result = validate(&direct, actions.clone()).unwrap();
     assert_eq!(
         result.events.len(),
         2,
@@ -60,25 +66,25 @@ fn direct_terminal_reconciliation_keeps_real_changes_without_republishing_confir
         result.finish,
         Some((TerminalStatus::Completed, _))
     ));
-    assert_eq!(
-        validate(&spec(), actions).events.len(),
-        3,
-        "other modes retain their events"
-    );
-    assert_eq!(
-        validate(&direct, streamed()).events.len(),
-        3,
-        "nonterminal replacements are retained"
-    );
+    assert!(validate(&spec(), actions).is_err());
+    assert!(validate(&direct, streamed()).is_err());
+    assert!(validate(&direct, vec![start(), finish()]).is_err());
+    assert!(validate(&direct, vec![start(), append(ArtifactCompletion::Completed),
+        show("changed".into()), finish()]).is_err());
+    let closed = validate(&direct, vec![start(), show("hi".into()), finish()]).unwrap();
+    assert_eq!(closed.events.len(), 2);
+    assert!(matches!(closed.events[1], OutputBody::Artifact { completion: ArtifactCompletion::Completed, .. }));
+    let first = validate(&direct, vec![append(ArtifactCompletion::Completed), finish()]).unwrap();
+    assert!(matches!(first.events[0], OutputBody::Artifact { update: ArtifactUpdate::Upsert { .. }, .. }));
     let corrected = validate(
         &direct,
         vec![
-            show("hi".into()),
-            append(),
+            start(),
+            append(ArtifactCompletion::InProgress),
             show("corrected".into()),
             finish(),
         ],
-    );
+    ).unwrap();
     assert_eq!(corrected.events.len(), 3);
     assert_eq!(
         corrected.display.units[0].content,
@@ -100,38 +106,44 @@ fn terminal_reconciliation_never_conflates_formats_identities_or_status() {
             source: CorrelationKey("agent".into()),
             artifact_id: ArtifactId("a".into()),
             class: OutputClass::Output,
+            completion: ArtifactCompletion::InProgress,
             content_format: DisplayContentFormat::Parts,
             content: parts.clone(),
         }],
     };
-    let change = |id: &str, update| ActionIntent::Show {
+    let change = |id: &str, completion, update| ActionIntent::Show {
         tid: task().tid,
         source: CorrelationKey("agent".into()),
         artifact_id: ArtifactId(id.into()),
         class: OutputClass::Output,
+        completion,
         update,
     };
     let mut actions = vec![
         change(
             "a",
+            ArtifactCompletion::InProgress,
             ArtifactUpdate::UpsertParts {
                 content: Payload::Inline(parts.clone()),
             },
         ),
         change(
             "b",
+            ArtifactCompletion::Completed,
             ArtifactUpdate::UpsertParts {
                 content: Payload::Inline(parts.clone()),
             },
         ),
         change(
             "a",
+            ArtifactCompletion::InProgress,
             ArtifactUpdate::Upsert {
                 content: Payload::Inline(parts.clone()),
             },
         ),
         change(
             "a",
+            ArtifactCompletion::Completed,
             ArtifactUpdate::UpsertParts {
                 content: Payload::Inline(parts),
             },
@@ -157,12 +169,14 @@ fn terminal_reconciliation_never_conflates_formats_identities_or_status() {
         &OutputProjectionService,
     )
     .unwrap();
-    assert_eq!(result.events.len(), 3);
+    assert_eq!(result.events.len(), 4);
     assert!(
-        matches!(&result.events[0], OutputBody::Artifact { artifact_id, .. } if artifact_id.0 == "b")
+        matches!(&result.events[1], OutputBody::Artifact { artifact_id, .. } if artifact_id.0 == "b")
     );
     assert_eq!(result.display.units.len(), 2);
-    assert_eq!(result.display.units[0], committed.units[0]);
+    assert_eq!(result.display.units[0].content, committed.units[0].content);
+    assert_eq!(result.display.units[0].content_format, DisplayContentFormat::Parts);
+    assert_eq!(result.display.units[0].completion, ArtifactCompletion::Completed);
     assert_eq!(
         result.finish.unwrap().1,
         Payload::Inline(serde_json::json!("authoritative"))

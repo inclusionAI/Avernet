@@ -44,6 +44,14 @@ The [client contract](tests/conformance_dist_agent_client.rs) and
 [loopback tests](tests/dist_agent.rs) cover classification, continuation,
 stream recovery, cancellation and negotiated tool events.
 
+The [event mapper](src/dist_agent/events.rs) extracts negotiated tool
+observations from status messages before forwarding the actual task state.
+This applies to streamed updates, whole Tasks and `GetTask` recovery. Queries
+return the observations separately in `QueryOutcome::Found` so the Connector
+can report each `Tool` before admitting the terminal event. A marked tool
+message never supplies answer text or a second output artifact. Ordinary
+status messages and authoritative task artifacts retain their existing roles.
+
 ## Delivery guarantees
 
 A complete protocol rejection of an initial submission fails the Run. A lost response leaves the outcome uncertain. Retrying requires a negotiated idempotent submission. Query and continuation failures retain the frozen Task identity.
@@ -169,9 +177,3 @@ Initial Stream and Poll requests carry nonempty `chat.send` tags in
 including duplicates. Untagged submissions and other routes keep their existing
 parts-only digest. The [gateway tests](tests/support/chat_gateway.rs) cover
 the request, retries, recovery, cancellation and legacy compatibility.
-
-Pre-release named chat can carry a request-scoped test `user_id`. The adapter
-checks the caller, stable target, full configured HTTP or HTTPS endpoint, and
-JSON-RPC streaming binding. The outbound URL policy and redirect blocking apply
-to this request. The initial Send uses a sensitive user header and requires
-application identity on a Card without a Bearer scheme. The user ID is kept in memory for the initial submission. Follow-up Task operations use the ordinary client.

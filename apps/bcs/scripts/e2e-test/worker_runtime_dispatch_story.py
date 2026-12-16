@@ -100,6 +100,7 @@ def run(h, checks):
         matching = [event for event in delivered['items']
                     if event['body'].get('update', {}).get('delta') == {'kind': 'inline', 'value': delta}]
         assert len(matching) == 1, delivered
+        assert matching[0]['body']['completion'] == 'in_progress'
         deltas.append((cursor, matching[0]))
         cursor = delivered['next']
     h.until(lambda: h.call('snapshot', tid=tid)['snapshot_event_id'] == checkpoint(sid)['last_event_id'],
@@ -108,7 +109,7 @@ def run(h, checks):
     assert snapshot['content']['snapshot']['kind'] == 'ref'
     expected = {'format_version': 1, 'units': [
         {'source': 'answer', 'artifact_id': 'answer', 'class': 'output',
-         'content_format': 'json', 'content': 'seed' + 'a' * 33_000 + 'b' * 33_000}]}
+         'completion': 'in_progress', 'content_format': 'json', 'content': 'seed' + 'a' * 33_000 + 'b' * 33_000}]}
     assert h.call('restore', tid=tid)['view']['content']['snapshot'] == {'kind': 'inline', 'value': expected}
     # The Start batch (Working + seed) has a separate durable receipt.
     _, first_delta = deltas[0]

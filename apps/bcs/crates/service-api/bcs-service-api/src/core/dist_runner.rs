@@ -43,7 +43,14 @@ pub enum ActionIntent {
         source: CorrelationKey,
         artifact_id: ArtifactId,
         class: OutputClass,
+        completion: ArtifactCompletion,
         update: ArtifactUpdate,
+    },
+    CompleteArtifact {
+        tid: Tid,
+        source: CorrelationKey,
+        artifact_id: ArtifactId,
+        class: OutputClass,
     },
     SetStatus {
         tid: Tid,

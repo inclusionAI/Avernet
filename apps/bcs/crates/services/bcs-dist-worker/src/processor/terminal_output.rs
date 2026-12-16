@@ -1,77 +1,99 @@
-//! A completed Direct A2A result can confirm the output already streamed.
-//! Keep the authoritative result and quota accounting; do not publish a
-//! second whole-artifact event when it would make no change to the display.
+use super::decision::DecisionFailure;
 use bcs_dist_model::*;
-use bcs_service_api::core::dist_projection::{
-    OutputProjection, OutputProjectionCoreService, ProjectionError,
-};
-use std::collections::BTreeMap;
 
-fn replacement(update: &ArtifactUpdate) -> Option<(DisplayContentFormat, &serde_json::Value)> {
-    match update {
-        ArtifactUpdate::Upsert {
-            content: Payload::Inline(value),
-        } => Some((DisplayContentFormat::Json, value)),
-        ArtifactUpdate::UpsertParts {
-            content: Payload::Inline(value),
-        } => Some((DisplayContentFormat::Parts, value)),
-        _ => None,
-    }
+#[derive(Clone, Copy)]
+pub(super) enum Confirmation {
+    Forbidden,
+    Committed,
+    Final,
 }
 
-pub(super) fn project_terminal(
-    events: &mut Vec<OutputBody>,
-    changes: &[ArtifactChange],
+pub(super) fn record(
     display: &DisplaySnapshot,
-    usage: OutputUsage,
-    limits: &OutputLimits,
-    projection: &dyn OutputProjectionCoreService,
-) -> Result<OutputProjection, ProjectionError> {
-    // Only the trailing run of Output upserts is eligible. Never remove an
-    // append, tool event, status transition or the first appearance of a unit.
-    let count = events.iter().rev().take_while(|event| matches!(event,
-        OutputBody::Artifact { class: OutputClass::Output, update, .. } if replacement(update).is_some()
-    )).count();
-    if count == 0 {
-        return projection.project_candidate(display, usage, changes, limits);
+    changes: &mut Vec<ArtifactChange>,
+    events: &mut Vec<OutputBody>,
+    mut change: ArtifactChange,
+    confirmation: Confirmation,
+) -> Result<(), DecisionFailure> {
+    let pending = changes.iter().rev().find(|prior| {
+        prior.source == change.source && prior.artifact_id == change.artifact_id && prior.class == change.class
+    });
+    let previous = pending.map(|prior| prior.completion).or_else(|| {
+        display.units.iter().find(|unit| {
+            unit.source == change.source && unit.artifact_id == change.artifact_id && unit.class == change.class
+        }).map(|unit| unit.completion)
+    });
+    match previous {
+        Some(ArtifactCompletion::Completed) => {
+            let allowed = match confirmation {
+                Confirmation::Forbidden => false,
+                Confirmation::Committed => pending.is_none(),
+                Confirmation::Final => true,
+            };
+            if !allowed || change.class != OutputClass::Output
+                || change.completion != ArtifactCompletion::Completed
+                || !matches!(change.update, ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. })
+            {
+                return Err(DecisionFailure::Invalid("artifact_already_completed"));
+            }
+            changes.push(change);
+            return Ok(());
+        }
+        None => {
+            change.update = match change.update {
+                ArtifactUpdate::AppendText { delta: Payload::Inline(value) } if !value.is_string() => {
+                    return Err(DecisionFailure::Invalid("append_requires_text"));
+                }
+                ArtifactUpdate::AppendText { delta } => ArtifactUpdate::Upsert { content: delta },
+                ArtifactUpdate::AppendParts { delta } => ArtifactUpdate::UpsertParts { content: delta },
+                update => update,
+            };
+        }
+        Some(ArtifactCompletion::InProgress) => {}
     }
-    let (prefix, finals) = changes.split_at(changes.len() - count);
-    // Process each input exactly once, including a last delta in the same
-    // decision. No intermediate projection escapes if validation fails.
-    let prior = if prefix.is_empty() {
-        None
-    } else {
-        Some(projection.project_candidate(display, usage, prefix, limits)?)
+    events.push(OutputBody::Artifact {
+        source: change.source.clone(),
+        artifact_id: change.artifact_id.clone(),
+        class: change.class,
+        completion: change.completion,
+        update: change.update.clone(),
+    });
+    changes.push(change);
+    Ok(())
+}
+
+pub(super) fn complete(
+    display: &DisplaySnapshot,
+    changes: &mut Vec<ArtifactChange>,
+    events: &mut Vec<OutputBody>,
+    source: CorrelationKey,
+    artifact_id: ArtifactId,
+    class: OutputClass,
+) -> Result<(), DecisionFailure> {
+    if let Some(change) = changes.iter_mut().rev().find(|change| {
+        change.source == source && change.artifact_id == artifact_id && change.class == class
+    }) {
+        if change.completion == ArtifactCompletion::Completed {
+            return Err(DecisionFailure::Invalid("artifact_already_completed"));
+        }
+        let completion = events.iter_mut().rev().find_map(|body| match body {
+            OutputBody::Artifact { source: node, artifact_id: id, class: kind, completion, .. }
+                if *node == source && *id == artifact_id && *kind == class => Some(completion),
+            _ => None,
+        }).ok_or(DecisionFailure::Invalid("artifact_event_missing"))?;
+        change.completion = ArtifactCompletion::Completed;
+        *completion = change.completion;
+        return Ok(());
+    }
+    let unit = display.units.iter().find(|unit| {
+        unit.source == source && unit.artifact_id == artifact_id && unit.class == class
+    }).ok_or(DecisionFailure::Invalid("artifact_baseline_missing"))?;
+    let content = Payload::Inline(unit.content.clone());
+    let update = match unit.content_format {
+        DisplayContentFormat::Json => ArtifactUpdate::Upsert { content },
+        DisplayContentFormat::Parts => ArtifactUpdate::UpsertParts { content },
     };
-    let before = prior.as_ref().map_or(display, |p| &p.snapshot);
-    let mut output = projection.project_candidate(
-        before,
-        prior.as_ref().map_or(usage, |p| p.usage),
-        finals,
-        limits,
-    )?;
-    if let Some(p) = &prior {
-        output.display_events = output.display_events.saturating_add(p.display_events);
-        output.charged_bytes = output.charged_bytes.saturating_add(p.charged_bytes);
-    }
-    let mut known: BTreeMap<_, _> = before
-        .units
-        .iter()
-        .filter(|u| u.class == OutputClass::Output)
-        .map(|u| ((&u.source, &u.artifact_id), (u.content_format, &u.content)))
-        .collect();
-    let suffix = events.split_off(events.len() - count);
-    events.extend(
-        suffix
-            .into_iter()
-            .zip(finals)
-            .filter_map(|(event, change)| {
-                let Some(next) = replacement(&change.update) else {
-                    return Some(event);
-                };
-                let previous = known.insert((&change.source, &change.artifact_id), next);
-                (previous != Some(next)).then_some(event)
-            }),
-    );
-    Ok(output)
+    record(display, changes, events, ArtifactChange {
+        source, artifact_id, class, update, completion: ArtifactCompletion::Completed,
+    }, Confirmation::Forbidden)
 }

@@ -1,8 +1,9 @@
+import { groupRoute } from '../common/group-route.js';
 import { logRepairEvent } from '../common/logging.js';
 import { parseRecoveryHandbookRoutes, recoveryHandbookForTeam, type RecoveryHandbookConfigStore, SESSION_RECOVERY_HANDBOOKS_KEY } from "./handbook.js";
 import type { RecoveryStoredTask } from "./task-contracts.js";
 import type { BotDiagnosisRecoveryConfig, BotDiagnosisRecoveryConfigStore } from '../../monitoring/bot-config-contracts.js';
-import { parseBotNotifications, validBotConfiguration } from '../../monitoring/bot-config-contracts.js';
+import { isRecoveryRelease, parseBotNotifications, validBotConfiguration } from '../../monitoring/bot-config-contracts.js';
 import type { MonitoringTarget } from '../../monitoring/contracts.js';
 import { targetKey } from '../../monitoring/target.js';
 import type { RecoveryRequest } from './contracts.js';
@@ -74,7 +75,7 @@ export async function recoveryNotifications(store: BotDiagnosisRecoveryConfigSto
       const routeId = notifications.group.routeId ?? (teamKey ? (await recoveryTeam(teamKey, app)).notification_route_id : undefined);
       if (!routeId) return finish({ owner: notifications.owner, group: null }, 'route_unconfigured');
       const row = await app?.findByKey(RECOVERY_NOTIFICATION_ROUTES_KEY);
-      const group = row?.enabled === 1 ? recoveryGroupRoute(row.config_json, routeId) : null;
+      const group = row?.enabled === 1 ? groupRoute(row.config_json, routeId) : null;
       return finish({ owner: notifications.owner, group }, group ? 'resolved' : 'route_unavailable');
     }
     // In-flight legacy tasks keep their notification policy even after admission is disabled.
@@ -108,20 +109,6 @@ export async function recoveryCardConfiguration(app: RecoveryAppConfigStore, env
 }
 
 export const RECOVERY_NOTIFICATION_ROUTES_KEY = 'session_recovery_notification_routes';
-export function recoveryGroupRoute(raw: string, routeId: string): { webhook: string; timeout_seconds: number } | null {
-  try {
-    const value = JSON.parse(raw);
-    if (!value || typeof value !== 'object' || Array.isArray(value) || !value.routes || typeof value.routes !== 'object' || Array.isArray(value.routes)) return null;
-    if (!Object.hasOwn(value.routes, routeId)) return null;
-    const route = value.routes[routeId];
-    if (!route || typeof route !== 'object' || Array.isArray(route) || typeof route.webhook !== 'string'
-      || !Number.isInteger(route.timeout_seconds) || route.timeout_seconds < 1 || route.timeout_seconds > 60) return null;
-    const url = new URL(route.webhook);
-    if (url.protocol !== 'https:' || url.username || url.password) return null;
-    return { webhook: route.webhook, timeout_seconds: route.timeout_seconds };
-  } catch { return null; }
-}
-
 export const SESSION_RECOVERY_TEAMS_KEY = 'session_recovery_teams';
 type RecoveryTeam = { name?: string; high_protection?: boolean; notification_route_id?: string; llm?: { api_key_mist_key?: string } };
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -211,12 +198,17 @@ export async function recoveryExecutionConfiguration(request: RecoveryRequest, a
     source = resolved?.config ? 'new' : 'legacy';
     const policy = await teamExecutionPolicy(request.target, resolved?.config ?? null, app);
     source = policy.source;
+    // Only the exact directory target owns the release. Never inherit it from a team or legacy roster.
+    const release: unknown = resolved?.config ? JSON.parse(resolved.config.configJson).recovery_release : undefined;
+    if (release !== undefined && !isRecoveryRelease(release)) {
+      throw new SessionRecoveryError(503, 'recovery_configuration_invalid', 'Bot 自愈灰度包配置无效');
+    }
     const { teamKey, team, routes } = policy;
     const handbookTeam = teamKey && Object.hasOwn(routes, teamKey) ? teamKey : null;
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, teamKey,
       status: 'resolved', reason: team?.llm?.api_key_mist_key ? 'team_model_credentials' : 'default_model_credentials' });
-    return { handbook: recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes),
-      modelApiKeyRef: team?.llm?.api_key_mist_key ?? null, teamKey: teamKey ?? 'default', quotaPool: request.ticket?.inputDigest ? "repair" as const : policy.quotaPool };
+    return { recoveryRelease: release, handbook: recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes),
+      modelApiKeyRef: team?.llm?.api_key_mist_key ?? null, teamKey: teamKey ?? 'default', quotaPool: policy.quotaPool };
   } catch (error) {
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, status: 'unavailable', reason: 'read_or_parse_failed' });
     throw error;

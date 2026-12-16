@@ -7,6 +7,7 @@ Start with [Session Deletion](session-deletion.md). Use these existing contracts
 - [Public authentication contract](../../api-contracts/v1/authentication/contract.md)
 - [Gateway principal contract](../../api-contracts/v1/gateway-principal/contract.md)
 - [Distributed Inbox writes and replay](../../crates/services/bcs-dist-store/src/inbox/README.md#explicit-inbox-ids)
+- [Direct A2A stream and snapshot handling](../../crates/services/bcs-direct-a2a-runner/CONTEXT.md) and [Worker artifact completion](../../crates/services/bcs-dist-worker/README.md#direct-a2a-terminal-output)
 
 For cross-app flows start at the [repository flow index](../../../../docs/flows/README.md). Add app-local flow pages here only when existing documents do not cover the needed boundary.
 

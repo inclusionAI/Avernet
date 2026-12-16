@@ -2,6 +2,7 @@ import type { BotDomain } from '@/domain/botWorkshop';
 import { botEditLockService } from '@/services/botWorkshop/botEditLockService';
 import {
   buildDraftOrPrestableServiceCodingBotChatHref,
+  canEnterPersonalBotEditorAfterLock,
   isDraftOrPrestableServiceCodingBot,
 } from '@/services/botWorkshop/botPolicy';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
@@ -15,7 +16,7 @@ export function useBotWorkshopLocks(load: (options?: { silent?: boolean }) => Pr
       const toastId = toast.loading('正在获取编辑锁...');
       try {
         await botEditLockService.claim(bot);
-        const enterEditor = bot.lifecycle === 'draft';
+        const enterEditor = bot.lifecycle === 'draft' || canEnterPersonalBotEditorAfterLock(bot);
         toast.success(enterEditor ? '可以进入编辑' : '已获取编辑锁', { id: toastId });
         await load({ silent: true });
         // Published runtimes keep their own entry/readonly policy; a lock is not an edit grant.
@@ -28,7 +29,7 @@ export function useBotWorkshopLocks(load: (options?: { silent?: boolean }) => Pr
         const params = new URLSearchParams({
           type: 'edit',
           id: bot.id,
-          runtime_stage: resolveBotRuntimeStage(bot.lifecycle),
+          runtime_stage: bot.serviceMode === 'service' ? resolveBotRuntimeStage(bot.lifecycle) : 'draft',
         });
         if (bot.ownerId) params.set('owner_id', bot.ownerId);
         history.push(`/bot-workshop/detail?${params.toString()}`);

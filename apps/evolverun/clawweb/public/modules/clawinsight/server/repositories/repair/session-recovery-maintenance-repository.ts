@@ -55,8 +55,8 @@ export async function openRecoveryMaintenance(db: IDatabase, schedules: SessionR
     const key = JSON.stringify([pool, task.request.target.entity_id, task.request.target.bot_id, task.request.target.env]);
     if (!fullPools.has(pool) && !fullBots.has(key)) {
       const usage = await readRecoveryQuotaUsage(db, task.request.target, pool, route);
-      if (usage.poolUsed >= quota.config[pool === "repair" ? "normal" : pool].total) fullPools.add(pool);
-      if (usage.botUsed >= quota.config[pool === "repair" ? "normal" : pool].bot) fullBots.add(key);
+      if (usage.poolUsed >= quota.config[pool].total) fullPools.add(pool);
+      if (usage.botUsed >= quota.config[pool].bot) fullBots.add(key);
     }
     if (fullPools.has(pool) || fullBots.has(key)) await deferRecoverySchedule(db, schedules, task.taskId, task.version, route);
   };
@@ -162,7 +162,7 @@ export async function openRecoveryMaintenance(db: IDatabase, schedules: SessionR
     async occupiedEffectSlots() {
       await assertRoute();
       const rows = await db.query<{ owner_id: string; bot_id: string; target_env: 'pre' | 'prod' }>(
-        'SELECT owner_id, bot_id, target_env FROM insight_session_recovery_schedule WHERE control_plane_env = ? AND effect_slot_held = 1', [environment]);
+        "SELECT owner_id, bot_id, target_env FROM insight_session_recovery_schedule WHERE task_type = 'session_recovery' AND control_plane_env = ? AND effect_slot_held = 1", [environment]);
       return legacySlots + rows.filter(row => route && usesRecoverySchedule(route, { entity_id: row.owner_id, bot_id: row.bot_id, env: row.target_env })).length;
     },
   };

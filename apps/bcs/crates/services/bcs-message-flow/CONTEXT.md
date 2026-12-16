@@ -53,7 +53,7 @@ Hosts opt in with `[chat_a2a_gateway]`. The ordinary Bot HTTP entry and the
 [admin API](../../adapters/http/bcs-http/CONTEXT.md#chat-a2a-gray-policy)
 share one policy. Direct admission checks the target Bot UUID after authorization.
 Excluded recipients and ordinary group messages use WebSocket or Provider
-webhooks. Named A2A, Task, System and Caller entries keep their
+webhooks. Task, System and Caller entries keep their
 existing resolution. Omitting the section retains automatic Card selection.
 
 For an included recipient, [Bot core](../bcs-bot/src/core/bot_delivery.rs)

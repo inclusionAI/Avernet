@@ -45,6 +45,8 @@ pub enum AvatarChange {
 pub struct ExistingProfileUpdate {
     pub capabilities: BotCapabilities,
     pub avatar: AvatarChange,
+    /// Generated Card document to commit with the profile; None preserves Card.
+    pub agent_card: Option<serde_json::Value>,
 }
 
 /// Result of an existing-only profile write.

@@ -16,6 +16,9 @@ use bcs_service_api::{
 };
 
 use bcs_service_api::core::RetireProviderBotParams;
+use bcs_service_api::types::generated_agent_card::AgentCardTemplate;
+use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy;
+use bcs_service_api::types::bot_profile::{AvatarChange, ExistingProfileUpdate, ProfileWrite};
 
 use super::ids::{new_bot_uuid, new_provider_id, new_session_token};
 use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
@@ -38,6 +41,9 @@ pub struct ProviderCore {
     /// carry `initial_caller` — such requests fail closed with
     /// reconciliation-required rather than silently skipping the snapshot.
     caller_config: Option<Arc<dyn BotControlPlaneRepoPort>>,
+    agent_card_template: Option<AgentCardTemplate>,
+    bcs_interfaces: Arc<BcsInterfacePolicy>,
+    catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
 }
 
 impl ProviderCore {
@@ -75,7 +81,30 @@ impl ProviderCore {
             bot_providers: None,
             organizations: None,
             caller_config: None,
+            agent_card_template: None,
+            bcs_interfaces: Arc::new(BcsInterfacePolicy::disabled()),
+            catalog_changes: None,
         }
+    }
+
+    /// Configure the deployment-selected Card endpoint and native A2A normalization policy.
+    pub fn with_agent_card_template(mut self, template: AgentCardTemplate, policy: Arc<BcsInterfacePolicy>) -> Self {
+        self.agent_card_template = Some(template);
+        self.bcs_interfaces = policy;
+        self
+    }
+
+    /// Notify the catalog after ordinary Provider registration commits, even without a Card template.
+    pub fn with_catalog_changes(mut self, catalog_changes: Arc<dyn bcs_service_api::port::CatalogChangePort>) -> Self {
+        self.catalog_changes = Some(catalog_changes);
+        self
+    }
+
+    fn generated_card(&self, bot_uuid: &str, name: &str, summary: Option<&str>) -> ServiceResult<serde_json::Value> {
+        let template = self.agent_card_template.as_ref().ok_or_else(|| ServiceError::InternalError(
+            "AgentCard template is not configured".into()))?;
+        self.bcs_interfaces.normalize(bot_uuid, &template.build(bot_uuid, name, summary)?)
+            .map_err(Into::into)
     }
 
     pub fn with_caller_config_store(
@@ -94,6 +123,21 @@ impl ProviderCore {
     pub fn with_organization_repo(mut self, repo: Arc<dyn OrganizationRepoPort>) -> Self {
         self.organizations = Some(repo);
         self
+    }
+
+    async fn update_existing_generated_card(&self, bot_uuid: &str, name: &str, summary: Option<&str>) -> ServiceResult<()> {
+        let existing = self.registry.try_get(bot_uuid).await?
+            .ok_or_else(|| ServiceError::BotNotFound(bot_uuid.into()))?;
+        let mut capabilities = existing.capabilities;
+        if !name.trim().is_empty() { capabilities.name = Some(name.to_owned()); }
+        if let Some(summary) = summary { capabilities.summary = Some(summary.to_owned()); }
+        let card_name = capabilities.name.as_deref().unwrap_or(bot_uuid);
+        let card = self.generated_card(bot_uuid, card_name, capabilities.summary.as_deref())?;
+        let write = self.registry.update_profile_existing(bot_uuid, ExistingProfileUpdate {
+            capabilities, avatar: AvatarChange::Keep, agent_card: Some(card),
+        }).await?;
+        if write == ProfileWrite::Missing { return Err(ServiceError::BotNotFound(bot_uuid.into())); }
+        Ok(())
     }
 
     async fn authenticated_provider(
@@ -163,6 +207,7 @@ impl ProviderCore {
         provider_admin_token: &str,
         params: RegisterProviderBotParams,
         initial_managers: Vec<String>,
+        a2a_supported: bool,
     ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
         let RegisterProviderBotParams {
             webhook_url,
@@ -203,7 +248,7 @@ impl ProviderCore {
             },
         };
         bcs_service_api::types::bot_authority::validate_initial_managers(&initialization)?;
-        let atomic_authority = !initialization.initial_manager_user_ids.is_empty();
+        let atomic_authority = a2a_supported || !initialization.initial_manager_user_ids.is_empty();
         if atomic_authority && initial_caller.is_some() {
             return Err(ServiceError::InvalidOperation { message: "initial caller configuration requires a separate configuration write".into(), request_id: None });
         }
@@ -249,6 +294,9 @@ impl ProviderCore {
                     provider_bot_ref = %provider_bot_ref,
                     "register_provider_bot: provider bot ref already registered; returning existing binding"
                 );
+                if a2a_supported {
+                    self.update_existing_generated_card(&existing_binding.bot_uuid, &bot_name, summary.as_deref()).await?;
+                }
                 return Ok((existing_binding, None));
             }
         }
@@ -320,7 +368,7 @@ impl ProviderCore {
             return self.restore_with_initial_authority(BotProviderRecord {
                 bot_uuid, provider_id: provider.provider_id, provider_bot_ref,
                 connection_mode, webhook_url, is_deleted: false,
-            }, capabilities, provider_auth_mode, initialization).await;
+            }, capabilities, provider_auth_mode, initialization, a2a_supported).await;
         }
 
         if atomic_authority {
@@ -328,9 +376,18 @@ impl ProviderCore {
                 return self.create_with_initial_authority(BotProviderRecord {
                     bot_uuid, provider_id: provider.provider_id, provider_bot_ref,
                     connection_mode, webhook_url, is_deleted: false,
-                }, capabilities, provider_auth_mode, initialization).await;
+                }, capabilities, provider_auth_mode, initialization, a2a_supported).await;
             }
             self.require_initialized_snapshot_replay(&bot_uuid).await?;
+            if a2a_supported {
+                // Existing Plugin re-registration: keep its real token and authority.
+                // The existing affiliation/name/owner checks above have succeeded.
+                self.update_existing_generated_card(&bot_uuid,
+                    capabilities.name.as_deref().unwrap_or(&bot_uuid), capabilities.summary.as_deref()).await?;
+                let now = now_ms();
+                return Ok((ProviderBotBinding { bot_uuid, provider_id: provider.provider_id,
+                    provider_bot_ref, webhook_url, disabled: false, created_at: now, updated_at: now }, None));
+            }
         }
 
         if provider_auth_mode == ProviderAuthMode::AgentPassSubbots {

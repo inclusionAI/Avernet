@@ -65,7 +65,7 @@ pub(super) fn build_use_case_bundle(
     // consumed by the Workbench connect/send admission
     // gates (F4, spec §8.3).
     session_authorization: Arc<dyn bcs_service_api::core::SessionAuthorizationCoreService>,
-) -> UseCaseBundle {
+) -> crate::Result<UseCaseBundle> {
     let candidate_search = build_candidate_search_bindings(
         config,
         bot_registry.clone(),
@@ -153,7 +153,17 @@ pub(super) fn build_use_case_bundle(
     let group_management_v1: Arc<dyn bcs_service_api::GroupManagementService> =
         Arc::new((*group_management).clone().for_v1_openapi());
 
-    UseCaseBundle {
+    let mut bot_onboarding = bcs_bot::BotOnboarding::new(
+        bot_registry.clone(), relation.clone(), config.onboard_binding_enabled,
+        config.default_visibility.clone(),
+    ).with_profiles(profile_store);
+    if let Some(template) = config.agent_card_template_for(crate::config_loader::Environment::resolve())
+        .map_err(crate::BcsError::InvalidConfig)? {
+        bot_onboarding = bot_onboarding.with_agent_card_template(
+            template, config.a2a_card_bcs_interfaces.policy().map_err(crate::BcsError::InvalidConfig)?,
+        );
+    }
+    Ok(UseCaseBundle {
         actor_directory: Arc::new(actor_directory),
         candidate_search: candidate_search.openapi_v1,
         // Both legacy and V1 routes read/write the same edge-owned friendships
@@ -166,15 +176,7 @@ pub(super) fn build_use_case_bundle(
             bot_registry.clone(),
             relation.clone(),
         )),
-        bot_onboarding: Arc::new(
-            bcs_bot::BotOnboarding::new(
-                bot_registry,
-                relation,
-                config.onboard_binding_enabled,
-                config.default_visibility.clone(),
-            )
-            .with_profiles(profile_store),
-        ),
+        bot_onboarding: Arc::new(bot_onboarding),
         bot_query: bot_use_cases.clone(),
         bot_management: bot_use_cases.clone(),
         bot_runtime: bot_use_cases.clone(),
@@ -186,7 +188,7 @@ pub(super) fn build_use_case_bundle(
         interaction_authorization: group_management,
         group_fusion: Arc::new(BcsGroupFusion::new(group, fusion)),
         system_message,
-    }
+    })
 }
 
 #[cfg(any(test,feature="test-utils"))]

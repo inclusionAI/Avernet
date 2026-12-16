@@ -24,7 +24,10 @@ export function createWorkflowManagementDeleteRouter(db: IDatabase, permissions:
         const lock = tx.dbType === 'sqlite' ? '' : ' FOR UPDATE';
         const [draft, ...duplicates] = await tx.query<{ id: number; workflow_id: string; pack_id: string | null }>(
           `SELECT id, workflow_id, pack_id FROM workflow_specs WHERE workflow_id = ?${lock}`, [workflowId]);
-        if (!await permissions.withDatabase(tx).hasExactEditPermission(workflowId, actorId)) return 'FORBIDDEN';
+        // Platform administration is server-verified by the host; it preserves the
+        // legacy delete authorization contract and may remove an ACL-less draft.
+        // The draft/deployment safety checks below still apply to administrators.
+        if (!req.isAdmin && !await permissions.withDatabase(tx).hasExactEditPermission(workflowId, actorId)) return 'FORBIDDEN';
         if (!draft || duplicates.length || draft.workflow_id !== workflowId) return 'WORKFLOW_NOT_FOUND';
         await assertNoUnresolvedLegacyPackOperation(tx, workflowId);
         const history = await tx.query(`SELECT id FROM workflow_deploy_history WHERE workflow_id = ? LIMIT 1${lock}`, [workflowId]);

@@ -108,14 +108,16 @@ ClawWeb 在同一张单内记录原问题、已做处理、验证依据和剩余
 | --- | --- |
 | `event_id` | 必填。一次故障使用稳定的事件 ID。同控制面同事件重投返回原任务，请求内容冲突返回 409。已有诊断时沿用其事件 ID |
 | `target.bot_id`、`target.entity_id`、`target.env` | 必填。标识 Bot、当前 Owner 和目标环境。反馈人可以与 Owner 不同，CW 查询引擎 |
-| `target.runtime_identity` | 个人 Bot 省略。服务 Bot 需明确 STAGE。多实例 BaaS 与非 TeClaw Caller 需 CLIENT_ID，Caller 限 online。TeClaw 含 Caller 使用发布绑定。已有 VERSION 时校验现场版本 |
+| `target.stage` | 服务 Bot 发布阶段，取 `draft`、`verify` 或 `online`。关联诊断未提供时必填。个人 Bot 省略全部三个服务字段 |
+| `target.release_version` | 可选。故障时的发布版本，如 `V12`，非草稿阶段与当前版本不符返回 409。草稿阶段仅用于请求幂等校验 |
+| `target.instance_id` | 故障设备 ID，格式为 `DEVICE-` 加 32 位小写十六进制数。多实例 BaaS 与非 TeClaw Caller 需指定或由关联诊断补齐 |
 | `description` | 必填。说明故障及用户希望恢复的结果 |
 | `diagnosis`、`fault_at_ms` | 可选。已有初步分析和故障发生时间，时间单位为毫秒 |
 | `trace_id`、`session_id` | 可选。定位执行轮次及物理会话，无需传逻辑会话键 |
 
 同事件的诊断记录复用自愈的运行身份解析和 NAS 路径核验。存在冲突时停止。缺少逻辑会话键时，宿主按 Owner、Bot 和 Trace 或物理会话查找唯一会话。传入会话线索却无法唯一确认时返回 409。没有会话线索的环境任务不能访问会话或发送消息。创建时冻结设备和引擎，执行前重新核实。
 
-受理返回 HTTP 202 和 `{ "task_id": "SR-…", "status": "accepted" }`。使用 `GET /api/insight/v1/internal/monitoring/repairs/{task_id}` 查询进度、结果和下一步，沿用自愈任务详情的登录与访问权限。原诊断回传协议仅用于自愈。平台代码缺陷作为业务转交，结果为 `code_defect`。
+受理返回 HTTP 202 和 `{ "task_id": "RR-…", "status": "accepted" }`。使用 `GET /api/insight/v1/internal/monitoring/repairs/{task_id}` 查询进度、结果和下一步，沿用自愈任务详情的登录与访问权限。原诊断回传协议仅用于自愈。平台代码缺陷作为业务转交，结果为 `code_defect`。
 
 新任务按实际诉求记录 `goals.session` 和 `goals.runtime`，每项包含效果和回执引用。后续阶段不能丢失已声明目标，需逐项核实才能记为整体恢复。确认会话恢复需引用原会话或轨迹读取。确认运行故障恢复需另有成功的运行态检查或日志查询，读取会话历史和写入成功均不能代替运行验效。普通自愈和历史任务沿用原有结果协议。
 

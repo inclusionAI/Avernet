@@ -33,18 +33,25 @@ export class MysqlDatabase implements IDatabase {
   async transaction<T>(fn: (db: IDatabase) => Promise<T>, options?: TransactionOptions): Promise<T> {
     const started = performance.now();
     const conn = await this.pool.getConnection();
+    let began = false;
+    let discard = false;
     try {
       try { options?.onConnectionWait?.(performance.now() - started); } catch { /* Diagnostics are best effort. */ }
+      // SET TRANSACTION (without SESSION) applies only to the next transaction.
+      // Never release a connection with an unconsumed next-transaction setting.
+      if (options?.isolation) await conn.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
       await conn.beginTransaction();
+      began = true;
       const txDb = new MysqlTransactionDb(conn, this.dbType);
       const result = await fn(txDb);
       await conn.commit();
       return result;
     } catch (err) {
-      await conn.rollback();
+      if (!began && options?.isolation) discard = true;
+      try { await conn.rollback(); } catch { discard = true; }
       throw err;
     } finally {
-      conn.release();
+      if (discard) conn.destroy(); else conn.release();
     }
   }
 
@@ -81,7 +88,7 @@ class MysqlTransactionDb implements IDatabase {
   }
 
   async transaction<T>(fn: (db: IDatabase) => Promise<T>, options?: TransactionOptions): Promise<T> {
-    if (options?.onConnectionWait) throw new Error("Cannot change options inside an active transaction");
+    if (options?.onConnectionWait || options?.isolation) throw new Error("Cannot change options inside an active transaction");
     return fn(this);
   }
 

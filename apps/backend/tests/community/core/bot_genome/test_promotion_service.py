@@ -238,10 +238,11 @@ async def test_active_moving_before_the_apply_takes_the_lock_refuses_the_promoti
 @pytest.mark.asyncio
 async def test_an_automated_actor_delivers_as_the_bot_owner_and_is_recorded_as_itself(world: World) -> None:
     r1, _ = await _two_revisions(world)
+    world.bots.get_by_id_and_entity.return_value = {"owner_id": "new-owner"}
     promoted = await world.promotion.promote(
         BOT, revision=r1, ref="active", expected_revision=None, actor=RUN, reason="gate passed"
     )
-    assert world.applier.starts[0][2:] == (BOT.owner_id, RUN.audit)
+    assert world.applier.starts[0][2:] == ("new-owner", RUN.audit)
     settled = world.deliver(promoted)
     assert (settled.actor.kind, settled.actor.actor, settled.actor.run_id) == (
         ProvenanceKind.STRATEGY_RUN,

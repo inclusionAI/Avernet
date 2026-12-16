@@ -13,16 +13,15 @@ import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
-import { recoveryToolRequest } from "../tool-request.js";
+import { recoveryToolRequest } from "../../common/tool-request.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
-import { RecoverySessionReader } from "../session-reader.js";
+import { RecoverySessionReader } from "../../common/session-reader.js";
 import { createSessionRecoveryRouter } from "../../../../routes/session-recovery.js";
 import { reconcileAgentExecutions } from "../../common/agent-execution-monitor.js";
 import type { RecoveryTaskResult, RecoveryPlan, RecoveryStoredTask } from "../task-contracts.js";
 import { guardTicketWrite } from "../../../../repositories/repair/ticket-write-guard.js";
-import { registerTicketTests } from "./ticket-cases.js";
 const exec = promisify(execFile), flush = () => new Promise(resolve => setImmediate(resolve));
 const actor = { userId: "owner", isAdmin: false };
 const request = { event_id: "event-fixture", tc_fault_label: "TC.MCP.PERMISSION", delivery_key: "initial-1", diagnosis: "原 MCP 操作失败", error_location: "原会话第1行",
@@ -75,8 +74,6 @@ beforeEach(async () => {
   reporter = { report: async result => { callbacks.push(result); } };
   service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter, observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target), actionNotifier });
 });
-registerTicketTests(() => ({ service, agent, current, inspect, now, notifier, actor, runtime,
-  plan, submissions, callbacks, create, db, request, target }));
 
 it("queries private event tasks for administrators while preserving Owner and sharing filters", async () => {
   const task = await create();

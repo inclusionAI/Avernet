@@ -379,6 +379,14 @@ pub trait ProviderBotCoreService: Send + Sync {
         self.register_provider_bot_with_bot_uuid(provider_id, provider_admin_token, params).await
     }
 
+    /// Opt-in ordinary registration; implementations must commit generated Card with profile.
+    async fn register_provider_bot_with_generated_card(
+        &self, _provider_id: &str, _provider_admin_token: &str,
+        _params: RegisterProviderBotParams, _initial_managers: Vec<String>,
+    ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
+        Err(ServiceError::InternalError("atomic generated Card registration is not configured".into()))
+    }
+
     async fn list_provider_bots(
         &self,
         provider_id: &str,

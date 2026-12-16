@@ -170,15 +170,22 @@ impl ProviderBotCoreService for ProviderCore {
         provider_admin_token: &str,
         params: RegisterProviderBotParams,
     ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
-        self.register_provider_bot_internal(provider_id, provider_admin_token, params, Vec::new())
+        self.register_provider_bot_internal(provider_id, provider_admin_token, params, Vec::new(), false)
             .await
+    }
+
+    async fn register_provider_bot_with_generated_card(
+        &self, provider_id: &str, provider_admin_token: &str,
+        params: RegisterProviderBotParams, initial_managers: Vec<String>,
+    ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
+        self.register_provider_bot_internal(provider_id, provider_admin_token, params, initial_managers, true).await
     }
 
     async fn register_provider_bot_with_initial_managers(
         &self, provider_id: &str, provider_admin_token: &str,
         params: RegisterProviderBotParams, initial_managers: Vec<String>,
     ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
-        self.register_provider_bot_internal(provider_id, provider_admin_token, params, initial_managers).await
+        self.register_provider_bot_internal(provider_id, provider_admin_token, params, initial_managers, false).await
     }
 
     async fn list_provider_bots(

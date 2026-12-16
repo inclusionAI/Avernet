@@ -7,7 +7,7 @@ const render = (taskType: string | null, version: 'openversion' | 'internalversi
   renderToStaticMarkup(<SingleboxTaskEntry version={version} taskType={taskType}><button>submit-original-task</button></SingleboxTaskEntry>)
 
 describe('Singlebox task entry preserves requested intent', () => {
-  it.each(['repair', 'session_analysis'])('does not silently create diagnose for %s', (type) => {
+  it.each(['runtime_repair', 'session_analysis'])('does not silently create diagnose for %s', (type) => {
     const html = render(type)
     expect(html).toContain('当前不可提交')
     expect(html).not.toContain('submit-original-task')

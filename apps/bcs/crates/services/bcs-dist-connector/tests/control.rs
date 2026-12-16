@@ -279,6 +279,23 @@ async fn a_finished_task_whose_read_lags_is_read_a_bounded_number_of_times() {
 }
 
 #[tokio::test]
+async fn a_terminal_query_reports_its_tool_result_before_final() {
+    let rig = Rig::new().await;
+    let (_running, events) = accepted_call(&rig).await;
+    let tool = Payload::Inline(json!({"tool":{"phase":"result","toolCallId":"lookup","name":"search"}}));
+    rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Found {
+        remote: remote(),
+        status: TaskStatus::Completed,
+        tool_observations: vec![tool.clone()],
+        snapshot: Payload::Inline(json!({"state":"completed"})),
+    });
+    drop(events);
+    until("the recovered call ends", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.kinds().await, ["tool", "final"]);
+    assert_eq!(rig.inbox_events().await[0].1.payload, tool);
+}
+
+#[tokio::test]
 async fn a_canceled_task_read_with_a_stored_snapshot_ends_as_canceled() {
     let rig = Rig::new().await;
     let (_running, _events) = accepted_call(&rig).await;
@@ -287,6 +304,7 @@ async fn a_canceled_task_read_with_a_stored_snapshot_ends_as_canceled() {
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Found {
         remote: remote(),
         status: TaskStatus::Canceled,
+        tool_observations: Vec::new(),
         snapshot: Payload::Ref(BlobRef { key: "bcn/snapshot/rt-77c2".into(), digest: Digest("sha256:00".into()) }),
     });
     rig.worker.cancel().await;

@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import pytest
+
+from secbaas.community.api.bot_runtime import (
+    BotBindingInfo,
+    BotNotAvailableError,
+    HttpConnectionInfo,
+)
+from secbaas.community.core.service.a2a import BotHttpA2aTargetResolver
+from secbaas.community.core.service.bot_run._baas_service import BaasBotServiceConfig
+
+
+class _BindingResolver:
+    def __init__(self, binding: BotBindingInfo | None) -> None:
+        self._binding = binding
+
+    async def resolve_binding(self, *, bot_id: str, metadata: dict):
+        return self._binding
+
+
+class _HttpResolver:
+    def __init__(self, conn_info: HttpConnectionInfo) -> None:
+        self.conn_info = conn_info
+        self.calls: list[dict] = []
+
+    async def dispatch_bot_http_conn_info(
+        self,
+        *,
+        bot_uuid: str,
+        port: int,
+        path: str,
+        tenant: str,
+        device_affinity: str | None = None,
+        device_uuid: str | None = None,
+    ):
+        self.calls.append(
+            {
+                "bot_uuid": bot_uuid,
+                "port": port,
+                "path": path,
+                "tenant": tenant,
+                "device_affinity": device_affinity,
+            }
+        )
+        return self.conn_info
+
+
+def _binding() -> BotBindingInfo:
+    return BotBindingInfo(
+        bot_id="bot-123",
+        entity_id="",
+        device_id="device-123",
+        device_provider="baas",
+        binding_id=1,
+        engine_type="openclaw",
+    )
+
+
+@pytest.mark.asyncio
+async def test_target_resolver_uses_http_connection() -> None:
+    http_resolver = _HttpResolver(
+        HttpConnectionInfo(
+            http_url="http://example.com/",
+            token="token",
+            device_id="device-123",
+        )
+    )
+    resolver = BotHttpA2aTargetResolver(
+        binding_resolver=_BindingResolver(_binding()),
+        http_resolver=http_resolver,
+        config=BaasBotServiceConfig(),
+    )
+
+    target = await resolver.resolve(
+        "bot-123",
+        session_id="agent:main:ctx-123",
+        metadata={"tenant": "tenant-123"},
+    )
+
+    assert target.bot_id == "bot-123"
+    assert target.base_url == "http://example.com"
+    assert target.metadata["engine_type"] == "openclaw"
+    assert http_resolver.calls == [
+        {
+            "bot_uuid": "device-123",
+            "port": 20003,
+            "path": "/",
+            "tenant": "tenant-123",
+            "device_affinity": "ctx-123",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_target_resolver_requires_a_binding() -> None:
+    resolver = BotHttpA2aTargetResolver(
+        binding_resolver=_BindingResolver(None),
+        http_resolver=_HttpResolver(HttpConnectionInfo("http://example.com", "")),
+        config=BaasBotServiceConfig(),
+    )
+
+    with pytest.raises(BotNotAvailableError):
+        await resolver.resolve("bot-123")

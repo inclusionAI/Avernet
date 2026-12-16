@@ -61,6 +61,7 @@ def test_public_patch_exercises_real_cron_device_state_check(
     devices = MagicMock()
     devices.get_device.return_value = {"status": device_status}
     service = CronRelayService(
+        bot_repository=MagicMock(),
         bot_provider=bots,
         device_provider=devices,
         transport=MagicMock(),

@@ -24,7 +24,7 @@ impl BotCore {
         bot_id: &str,
         mut update: bcs_service_api::types::bot_profile::ExistingProfileUpdate,
     ) -> ServiceResult<bcs_service_api::types::bot_profile::ProfileWrite> {
-        update.capabilities = match self.protect_provider_identity(bot_id, update.capabilities).await {
+        update.capabilities = match self.protect_provider_identity_with_card(bot_id, update.capabilities, update.agent_card.as_ref()).await {
             Ok(capabilities) => capabilities,
             Err(error @ ServiceError::Unauthorized(_)) => {
                 // The shared guard rejects unavailable affiliated Bots. This

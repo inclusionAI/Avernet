@@ -13,6 +13,10 @@ from avernet_e2e.marker import e2e_case
         "POST /openapi/v1/bots/{bot_id}/skill-sets",
         "POST /openapi/v1/bots/{bot_id}/editors",
         "GET /openapi/v1/bots/{bot_id}/editors",
+        "GET /openapi/v1/bots/{bot_id}/edit-lock",
+        "POST /openapi/v1/bots/{bot_id}/edit-lock",
+        "POST /openapi/v1/bots/{bot_id}/edit-lock/steal",
+        "DELETE /openapi/v1/bots/{bot_id}/edit-lock",
         "PATCH /openapi/v1/bots/{bot_id}/editors/{editor_id}",
         "DELETE /openapi/v1/bots/{bot_id}/editors/{editor_id}",
     ],
@@ -72,7 +76,26 @@ def test_editor_grant_and_revocation(
     status, detail = other.get_bot(bot_id, owner_id=sim_api.staff_id)
     e2e_recorder.expect("editor admitted", status, 200)
     e2e_recorder.expect("shared private bot", detail["data"]["bot_id"], bot_id)
+    lock_path = bot_path + "/edit-lock"
+    query = {"user_id": other.staff_id, "owner_id": sim_api.staff_id}
+    status, stolen = other.request("POST", lock_path + "/steal", query=query)
+    e2e_recorder.expect("personal editor can steal", (status, stolen["data"]["acquired"]), (200, True))
+    lock = api("GET", lock_path)
+    e2e_recorder.expect("owner sees editor lock", lock["holder_user_id"], other.staff_id)
+    e2e_recorder.expect("owner retains standing", lock["can_edit"], True)
+    api("POST", lock_path + "/steal")
+    status, _ = attempt_edit()
+    e2e_recorder.expect("old editor cannot save after steal", status, 423)
+    api("DELETE", lock_path)
+    status, _ = attempt_edit()
+    e2e_recorder.expect("released lock still requires acquisition", status, 423)
+    status, acquired = other.request("POST", lock_path, query=query)
+    e2e_recorder.expect("editor acquires free lock", (status, acquired["data"]["acquired"]), (200, True))
+    status, released = other.request("DELETE", lock_path, query=query)
+    e2e_recorder.expect("editor releases own lock", (status, released["data"]["released"]), (200, True))
     revoke()
+    status, _ = other.request("POST", lock_path + "/steal", query=query)
+    e2e_recorder.expect("revoked editor cannot steal", status, 404)
     status, denied = attempt_edit()
     e2e_recorder.expect("revoked standing", status, 404)
     e2e_recorder.expect("no private detail", denied.get("data"), None)

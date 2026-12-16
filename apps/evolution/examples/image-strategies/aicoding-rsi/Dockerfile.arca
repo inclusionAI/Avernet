@@ -1,0 +1,6 @@
+ARG RSI_ARCA_BASE
+FROM ${RSI_ARCA_BASE}
+COPY aicoding_strategy.py strategy.json /opt/strategy/
+ENV PYTHONPATH=/opt/strategy EVOLUTION_STRATEGY_MANIFEST=/opt/strategy/strategy.json
+RUN /opt/venv/bin/python -c "import aicoding_strategy, avernet_evolution.plugins.offline_step"
+# Keep envd ENTRYPOINT/CMD. Host starts mount_v1 step asynchronously via ARCA terminal.

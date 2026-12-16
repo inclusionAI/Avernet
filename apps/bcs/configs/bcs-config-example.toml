@@ -490,8 +490,8 @@ client_secret_secret = "bcs-api-github-client-secret"
 # protocol_version = "1.0"
 
 [bcsfuse]
-# Switch registration and discovery together: v1 workers / v2 Cards.
-api_version = "v1"
+# Deployment-wide v2 Card publication and discovery; enabled v1 is rejected.
+api_version = "v2"
 enabled = false
 url = "https://bcsfuse.example.com"
 # Secret-provider key containing the same value as BCSFuse's BCSFUSE_AUTH_TOKEN.
@@ -617,3 +617,10 @@ schema_version = 1
 name = "bcsPanel"
 type = "url"
 url = "https://cdn.jsdelivr.net/npm/@avernet-assets/bcs-panel@1.3.0/dist/index.umd.js"
+
+# Optional opt-in profile AgentCard generation and Provider-scoped backfill.
+# Keep absent when this deployment does not expose a business A2A endpoint.
+# Only PRE selects pre_rpc_url; all other environments select production_rpc_url.
+# [agent_card_template]
+# pre_rpc_url = "https://pre.example.com/a2a/rpc"
+# production_rpc_url = "https://example.com/a2a/rpc"

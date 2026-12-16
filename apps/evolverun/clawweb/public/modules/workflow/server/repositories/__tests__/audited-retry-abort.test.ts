@@ -64,6 +64,15 @@ async function admit() {
   await ledger.admit(prepare);
 }
 
+it('restores outstanding decisions at audited admission and removes them on admitted abort', async () => {
+  raw.exec(`INSERT INTO approval_cards (flow_id,node_id,workflow_id,approver_ids,status,created_at,resolved_at)
+    VALUES ('flow','prior','wf','1','approved',1,2)`);
+  await admit();
+  expect(await db.query('SELECT card_id FROM approval_ready_index')).toEqual([{ card_id: 1 }]);
+  await store.abort(admitted);
+  expect(await db.query('SELECT card_id FROM approval_ready_index')).toEqual([]);
+});
+
 it('cancels an unclaimed registration without writing the previously failed parent or leaving a legacy fence', async () => {
   expect(await fence()).toBe(true);
   raw.exec(`CREATE TRIGGER never_update_parent BEFORE UPDATE ON flow_runs BEGIN SELECT RAISE(ABORT, 'no parent write'); END;`);

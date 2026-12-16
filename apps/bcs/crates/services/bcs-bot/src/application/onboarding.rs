@@ -10,6 +10,8 @@ use bcs_service_api::{
     EnsureBotResult, OnboardActorIdentity, RelationCoreService, ServiceError, ServiceResult,
 };
 use bcs_service_api::types::bot_profile::{ExistingProfileUpdate, ProfileWrite};
+use bcs_service_api::types::generated_agent_card::AgentCardTemplate;
+use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy;
 use serde_json::Value;
 
 use bcs_service_api::port::repo::PermissionProfileRepoPort;
@@ -23,6 +25,8 @@ pub struct BotOnboarding {
     /// Permission-profile repo for seeding the bot's default profile on onboard
     /// (spec §5.1.1). `None` skips the seed (tests/dev without a profile store).
     profiles: Option<Arc<dyn PermissionProfileRepoPort>>,
+    agent_card_template: Option<AgentCardTemplate>,
+    bcs_interfaces: Arc<BcsInterfacePolicy>,
 }
 
 impl BotOnboarding {
@@ -38,6 +42,8 @@ impl BotOnboarding {
             binding_enabled,
             default_visibility,
             profiles: None,
+            agent_card_template: None,
+            bcs_interfaces: Arc::new(BcsInterfacePolicy::disabled()),
         }
     }
 
@@ -45,6 +51,13 @@ impl BotOnboarding {
     /// default profile (idempotent wildcard-allow; spec §5.1.1, D12 rule 2).
     pub fn with_profiles(mut self, profiles: Arc<dyn PermissionProfileRepoPort>) -> Self {
         self.profiles = Some(profiles);
+        self
+    }
+
+    /// Inject the deployment-selected endpoint and the same interface policy as native Cards.
+    pub fn with_agent_card_template(mut self, template: AgentCardTemplate, policy: Arc<BcsInterfacePolicy>) -> Self {
+        self.agent_card_template = Some(template);
+        self.bcs_interfaces = policy;
         self
     }
 
@@ -387,7 +400,13 @@ impl BotOnboardingService for BotOnboarding {
         let existing_caps = existing_bot.capabilities;
         let first_onboard = !self.registry.has_been_onboarded(&command.bot_uuid).await;
         let effective_name = Self::merge_name(command.name, Some(&existing_caps), first_onboard)?;
-        let effective_summary = Self::merge_summary(command.summary, Some(&existing_caps));
+        // Opt-in profile updates preserve explicit description bytes, including
+        // empty/whitespace strings. Omitted values retain normal merge semantics.
+        let effective_summary = if command.a2a_supported {
+            command.summary.or_else(|| existing_caps.summary.clone())
+        } else {
+            Self::merge_summary(command.summary, Some(&existing_caps))
+        };
         let (binding_channels, binding_results, unbound) = self
             .process_binding_channels(
                 &command.bot_uuid,
@@ -413,6 +432,15 @@ impl BotOnboardingService for BotOnboarding {
         // never creates or resurrects a row. A target that slipped away
         // between the precheck and this write keeps the legacy
         // `onboarded=false` outcome and persists nothing.
+        let generated = if command.a2a_supported {
+            let template = self.agent_card_template.as_ref().ok_or_else(||
+                ServiceError::InternalError("AgentCard template is not configured".into()))?;
+            let name = effective_name.as_deref().ok_or_else(|| ServiceError::InvalidOperation {
+                message: "name is required for AgentCard".into(), request_id: None,
+            })?;
+            let card = template.build(&command.bot_uuid, name, capabilities.summary.as_deref())?;
+            Some(self.bcs_interfaces.normalize(&command.bot_uuid, &card)?)
+        } else { None };
         let profile_write = self
             .registry
             .update_profile_existing(
@@ -420,6 +448,7 @@ impl BotOnboardingService for BotOnboarding {
                 ExistingProfileUpdate {
                     capabilities: capabilities.clone(),
                     avatar: command.avatar,
+                    agent_card: generated,
                 },
             )
             .await?;

@@ -46,6 +46,7 @@ modules that import it. Built from the actual import graph.
 - `agentclaw.community.api`
 - `agentclaw.community.core.bot_config_manifest`
 - `agentclaw.community.core.bot_genome`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.expert_market`
 - `agentclaw.community.core.repository`
 - `agentclaw.community.core.service_bot`
@@ -234,6 +235,7 @@ _No dependents in the boundary-significant set._
 ## `agentclaw.community.core.evolution_bindings`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.repository`
 
 ## `agentclaw.community.core.evolution_catalog`

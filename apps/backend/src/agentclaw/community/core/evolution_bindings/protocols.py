@@ -22,4 +22,6 @@ class EvolutionBindingServiceProtocol(Protocol):
         actor: str,
         etag: str,
         entries: list[dict[str, Any]],
+        *,
+        native_image: str = "",
     ) -> dict[str, Any]: ...

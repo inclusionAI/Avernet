@@ -236,3 +236,174 @@ async fn renewal_lost_after_drain_starts_does_not_cancel_the_in_flight_claim() {
     assert_eq!(rig.phase().await, "claimed");
     assert_eq!(rig.agent.count("start"), 0, "draining must refuse the newly claimed actor");
 }
+
+/// Membership that answers `Lost` to a renewal arriving after the lease
+/// expired, and records every call.
+#[derive(Default)]
+struct ExpiringMembership {
+    expires: Mutex<Option<Instant>>,
+    renewals: AtomicUsize,
+    retired: AtomicUsize,
+    lost: AtomicUsize,
+    /// Every renewal from now on answers `Lost`.
+    lose: std::sync::atomic::AtomicBool,
+}
+#[async_trait]
+impl MembershipPort for ExpiringMembership {
+    async fn register(&self, instance: Instance, _: RuntimeRole, _: String, ttl: Duration) -> Result<MembershipLease, StoreError> {
+        *self.expires.lock().unwrap() = Some(Instant::now() + ttl);
+        Ok(MembershipLease { instance })
+    }
+    async fn renew(&self, _: &MembershipLease, ttl: Duration) -> Result<Renewal, StoreError> {
+        self.renewals.fetch_add(1, Ordering::SeqCst);
+        let mut expires = self.expires.lock().unwrap();
+        if self.lose.load(Ordering::SeqCst) || expires.is_none_or(|at| Instant::now() >= at) {
+            self.lost.fetch_add(1, Ordering::SeqCst);
+            return Ok(Renewal::Lost);
+        }
+        *expires = Some(Instant::now() + ttl);
+        Ok(Renewal::Renewed)
+    }
+    async fn set_draining(&self, _: &MembershipLease) -> Result<Renewal, StoreError> { Ok(Renewal::Renewed) }
+    async fn retire(&self, _: &MembershipLease) -> Result<(), StoreError> {
+        self.retired.fetch_add(1, Ordering::SeqCst);
+        *self.expires.lock().unwrap() = None;
+        Ok(())
+    }
+    async fn liveness(&self, _: &Instance) -> Result<Liveness, StoreError> { Ok(Liveness::Unknown) }
+    async fn members(&self, _: RuntimeRole, _: PageRequest) -> Result<Page<MemberRecord>, StoreError> {
+        Ok(Page { items: vec![], next: None })
+    }
+}
+
+/// A queue whose feed takes `open` to open (one consumer group per
+/// partition over a slow store), then opens or fails.
+struct SlowOpenQueue {
+    open: Duration,
+    fail: bool,
+    opened: tokio::sync::Notify,
+    entered: tokio::sync::Notify,
+}
+#[async_trait]
+impl DispatchQueuePort for SlowOpenQueue {
+    fn command_partitions(&self) -> u32 { 1 }
+    fn partition_of(&self, _: &Did) -> u32 { 0 }
+    async fn held_in(&self, _: &PoolId, _: u32, _: NonZeroU32) -> Result<Vec<Did>, StoreError> { Ok(vec![]) }
+    async fn claim(&self, _: DispatchClaimRequest) -> Result<ClaimOutcome, StoreError> { Ok(ClaimOutcome::NotFound) }
+    async fn resume_owned(&self, _: ResumeOwnedDispatch) -> Result<ClaimOutcome, StoreError> { Ok(ClaimOutcome::NotFound) }
+    async fn notifications(&self, _: PoolId, _: Instance) -> Result<Box<dyn CommandFeedPort>, StoreError> {
+        self.entered.notify_one();
+        tokio::time::sleep(self.open).await;
+        self.opened.notify_one();
+        if self.fail {
+            return Err(StoreError::NotApplied { code: "store_not_applied".into() });
+        }
+        Ok(Box::new(IdleFeed))
+    }
+}
+
+fn slow_open(rig: &mut rig::Rig, open: Duration, fail: bool) -> (ConnectorEngine, Arc<ExpiringMembership>, Arc<SlowOpenQueue>) {
+    rig.config.receive_timeout = Duration::from_secs(1);
+    rig.config.membership_ttl = Duration::from_secs(3);
+    rig.config.membership_renew = Duration::from_secs(1);
+    let membership = Arc::new(ExpiringMembership::default());
+    let queue = Arc::new(SlowOpenQueue {
+        open, fail, opened: tokio::sync::Notify::new(), entered: tokio::sync::Notify::new(),
+    });
+    let mut ports = rig.ports();
+    ports.membership = membership.clone();
+    ports.queue = queue.clone();
+    (ConnectorEngine::new(rig.config.clone(), ports).unwrap(), membership, queue)
+}
+
+/// Opening the feed takes longer than the registration's lifetime (128
+/// consumer groups over a cross-region store). The heartbeat must already be
+/// renewing, or the first renewal finds the registration expired and `run`
+/// ends with `membership_lost` on every restart.
+#[tokio::test(start_paused = true)]
+async fn a_feed_slower_to_open_than_the_membership_ttl_keeps_the_registration() {
+    use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
+    let mut rig = rig::Rig::new().await;
+    let (engine, membership, queue) = slow_open(&mut rig, Duration::from_secs(5), false);
+    let runner = engine.clone();
+    let run = tokio::spawn(async move { runner.run().await });
+    queue.opened.notified().await;
+    let renewed_while_opening = membership.renewals.load(Ordering::SeqCst);
+    // Well past the feed open and several lifetimes: still running and alive
+    // (with renewals starting only after the open, the first one finds the
+    // registration expired and `run` ends with `membership_lost`).
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert!(!run.is_finished(), "run ended: {:?}", run.await);
+    assert_eq!(membership.lost.load(Ordering::SeqCst), 0, "the registration never expired");
+    assert!(renewed_while_opening >= 4, "renewed while the feed opened: {renewed_while_opening}");
+    assert!(engine.snapshot().await.unwrap().ready, "ready once the feed is open");
+    run.abort();
+}
+
+/// A feed that fails to open after the heartbeat started: `run` fails and
+/// the heartbeat stops (the registration then expires on its own), with no
+/// renewal task left behind.
+#[tokio::test(start_paused = true)]
+async fn a_feed_that_fails_to_open_stops_the_heartbeat() {
+    use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
+    let mut rig = rig::Rig::new().await;
+    let (engine, membership, _queue) = slow_open(&mut rig, Duration::from_secs(5), true);
+    let result = engine.run().await;
+    assert!(matches!(&result, Err(error) if error.code == "command_feed_unavailable"), "{result:?}");
+    let renewals = membership.renewals.load(Ordering::SeqCst);
+    assert!(renewals >= 4, "renewed while the feed opened");
+    assert!(!engine.snapshot().await.unwrap().ready);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(membership.renewals.load(Ordering::SeqCst), renewals, "no renewal after run failed");
+    assert_eq!(membership.retired.load(Ordering::SeqCst), 0, "a failed start does not retire; the lease expires");
+}
+
+/// A drain arriving while the feed opens: the heartbeat keeps the
+/// registration alive until the drain retires it, `run` ends `Ok` without
+/// ever reporting ready, and nothing renews afterwards.
+#[tokio::test(start_paused = true)]
+async fn a_drain_while_the_feed_opens_retires_and_stops_the_heartbeat() {
+    use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
+    let mut rig = rig::Rig::new().await;
+    let (engine, membership, queue) = slow_open(&mut rig, Duration::from_secs(5), false);
+    let runner = engine.clone();
+    let run = tokio::spawn(async move { runner.run().await });
+    queue.entered.notified().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let drain = engine.drain(Duration::from_secs(8)).await;
+    assert!(drain.is_ok(), "{drain:?}");
+    assert!(run.await.unwrap().is_ok());
+    assert_eq!(membership.lost.load(Ordering::SeqCst), 0, "alive until retired");
+    assert_eq!(membership.retired.load(Ordering::SeqCst), 1);
+    let snapshot = engine.snapshot().await.unwrap();
+    assert!(!snapshot.ready && snapshot.draining);
+    let renewals = membership.renewals.load(Ordering::SeqCst);
+    assert!(renewals >= 4, "renewed while the drain waited for the feed");
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(membership.renewals.load(Ordering::SeqCst), renewals, "no renewal after retire");
+}
+
+/// A drain, then a lost registration, both while the feed opens: the drain
+/// wins (`run` is `Ok` after a drain), as it does inside the main loop.
+#[tokio::test(start_paused = true)]
+async fn a_registration_lost_after_a_drain_during_the_feed_open_still_ends_ok() {
+    use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
+    let mut rig = rig::Rig::new().await;
+    let (engine, membership, queue) = slow_open(&mut rig, Duration::from_secs(5), false);
+    let runner = engine.clone();
+    let run = tokio::spawn(async move { runner.run().await });
+    queue.entered.notified().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let drainer = engine.clone();
+    let drain = tokio::spawn(async move { drainer.drain(Duration::from_secs(8)).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(engine.snapshot().await.unwrap().draining);
+    membership.lose.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(membership.lost.load(Ordering::SeqCst) >= 1, "a renewal found the registration lost during the open");
+    assert!(!run.is_finished(), "the feed is still opening");
+    let result = run.await.unwrap();
+    assert!(result.is_ok(), "a drain takes precedence over a later loss: {result:?}");
+    assert!(drain.await.unwrap().is_ok());
+    assert!(!engine.snapshot().await.unwrap().ready);
+}

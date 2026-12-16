@@ -8,7 +8,7 @@
 | 策略 | 独立策略镜像读取冻结输入并提出补丁 | 通过范围和权限校验后只登记 candidate；也可以不交候选 |
 | 候选评测 | 相同评测版本、case 和 seed 读取候选输入 | 记录证据、候选分和判定，不移动 active |
 
-零模型样例见 [persona 策略](examples/image-strategies/persona-heading/) 与[标题评测](examples/image-evaluators/persona-heading/)；模型样例见 [meeting 策略](examples/image-strategies/meeting-llm/) 与[八题 IFEval](examples/image-evaluators/meeting-ifeval/)。后者完整路径是 8 次父评测、1 次策略、8 次候选评测；模型凭据留在宿主侧。
+零模型样例见 [persona 策略](examples/image-strategies/persona-heading/) 与[标题评测](examples/image-evaluators/persona-heading/)；模型样例见 [meeting 策略](examples/image-strategies/meeting-llm/) 与[八题 IFEval](examples/image-evaluators/meeting-ifeval/)。后者完整路径是 8 次父评测、1 次策略、8 次候选评测；模型凭据留在宿主侧。面向协作者的策略 SPI、`StrategyContext` 能力边界与热注册说明见[RSI 策略开发与热注册指南](docs/strategy-development-guide.md)。
 
 ## Context Boundary
 

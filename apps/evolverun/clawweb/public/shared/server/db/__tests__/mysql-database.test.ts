@@ -31,3 +31,23 @@ it('reports connection acquisition time without making diagnostics a transaction
   await expect(db.transaction(async () => 'saved', { onConnectionWait: observed })).resolves.toBe('saved');
   expect(observed).toHaveBeenCalledWith(expect.any(Number)); expect(conn.commit).toHaveBeenCalledOnce();
 });
+
+it('requests one repeatable view before BEGIN without changing the next borrower’s session default', async () => {
+  const order: string[] = [];
+  const conn = { query: vi.fn(async (sql: string) => { order.push(sql); return [[], []]; }),
+    beginTransaction: async () => { order.push('begin'); }, commit: async () => { order.push('commit'); }, rollback: vi.fn(), release: vi.fn() };
+  const db = new MysqlDatabase({ getConnection: async () => conn } as any);
+  await db.transaction(async tx => {
+    await tx.query('gate'); await tx.query('candidates');
+    await expect(tx.transaction(async () => true, { isolation: 'repeatable-read' })).rejects.toThrow();
+  }, { isolation: 'repeatable-read' });
+  await db.transaction(async () => undefined);
+  expect(order).toEqual(['SET TRANSACTION ISOLATION LEVEL REPEATABLE READ', 'begin', 'gate', 'candidates', 'commit', 'begin', 'commit']);
+});
+
+it('discards a pooled connection when BEGIN fails after selecting a snapshot policy', async () => {
+  const conn = { query: vi.fn(), beginTransaction: vi.fn().mockRejectedValue(new Error('begin failed')), rollback: vi.fn(), release: vi.fn(), destroy: vi.fn() };
+  const db = new MysqlDatabase({ getConnection: async () => conn } as any);
+  await expect(db.transaction(async () => true, { isolation: 'repeatable-read' })).rejects.toThrow('begin failed');
+  expect(conn.destroy).toHaveBeenCalledOnce(); expect(conn.release).not.toHaveBeenCalled();
+});

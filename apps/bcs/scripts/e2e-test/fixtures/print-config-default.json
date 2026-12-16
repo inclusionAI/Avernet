@@ -122,6 +122,7 @@
     "wait_timeout_ms": 600000,
     "total_timeout_ms": 1800000
   },
+  "agent_card_template": null,
   "a2a_card_bcs_interfaces": {
     "active": [],
     "previous": []
@@ -253,7 +254,7 @@
   },
   "bcsfuse": {
     "enabled": false,
-    "api_version": "v1",
+    "api_version": "v2",
     "url": "http://127.0.0.1:8765",
     "authorization_ref": null,
     "fusion_timeout_ms": 120000,

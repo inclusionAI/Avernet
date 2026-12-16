@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit, urlencode, quote
+from urllib.parse import unquote, urlsplit, urlencode
 
 from provider_scope_story import Story
 from a2a_workbench import abort_task, await_interaction, close_workbench, open_workbench
@@ -581,7 +581,7 @@ class A2aStory(Story):
         poll_card["capabilities"]["streaming"] = False
         self.request("PUT", control, {"agent_card": poll_card}, token=admin)
         self.poll_rounds(group, bot_id)
-        self.named_rounds(provider, provider_name, poll_card)
+        self.direct_run_rounds(provider, provider_name, poll_card)
         exercise_provider_config(self, provider, poll_card)
         exercise_management(self, provider, poll_card)
         self.input_rounds(provider, provider_name)
@@ -663,7 +663,7 @@ class A2aStory(Story):
                          "contextId": "peer-context"}, reply
         self.checks += 3
 
-    def named_rounds(self, provider, provider_name, card):
+    def direct_run_rounds(self, provider, provider_name, card):
         card = copy.deepcopy(card)
         card["name"] = "订单助手-" + uuid.uuid4().hex[:8]
         reference = "story-" + uuid.uuid4().hex
@@ -687,12 +687,12 @@ class A2aStory(Story):
             "expected_version": policy["version"], "policy": updated})
         self.policy_revision = applied["version"]
         token = registration["bot_runtime_token"]
-        path = "/a2a/providers/" + provider_name + "/bots/" + quote(reference, safe="") + "/chat-async"
+        path = f"/bots/{bot_id}/chat-async"
         for sequence, mode in [(17, "poll_task"), (18, "poll_wait")]:
             with self.peer.lock:
                 self.peer.mode = mode
             accepted = self.request("POST", path, {"message": "A2A question " + str(sequence)}, token=token, status=202)
-            assert accepted["provider_bot_ref"] == reference and "bot_uuid" not in accepted
+            assert accepted["bot_uuid"] == bot_id
             run_path = "/a2a/chat/runs/" + accepted["run_id"]
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
@@ -714,7 +714,7 @@ class A2aStory(Story):
                             break
                 time.sleep(0.1)
             else:
-                raise AssertionError(f"Name-based run {sequence} failed to complete/cancel: {result}; remote tasks={list(self.peer.tasks)}")
+                raise AssertionError(f"Direct run {sequence} failed to complete/cancel: {result}; remote tasks={list(self.peer.tasks)}")
         # BCN cancellation admission precedes the outbound CancelTask delivery.
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -723,7 +723,7 @@ class A2aStory(Story):
                     break
             time.sleep(0.1)
         else:
-            raise AssertionError("Named cancellation never reached the remote Task")
+            raise AssertionError("Direct run cancellation never reached the remote Task")
 
     def poll_rounds(self, group, bot_id):
         session = self.request("POST", "/groups/" + group + "/sessions", {}, status=201)["session_id"]

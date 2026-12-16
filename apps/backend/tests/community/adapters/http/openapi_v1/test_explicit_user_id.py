@@ -475,7 +475,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # File count adds one Bot-addressed operation: path 264 -> 265.
 # Failed-device retry addresses its exact Bot in the path: 265 -> 266.
 # Build-ignore adds one Bot-addressed operation: path 266 -> 267.
-_BOT_ID_PLACEMENT = {"path": 267, "query": 2, "none": 206}
+# Service-Bot lifecycle scale adds one Bot-addressed operation: path 267 -> 268.
+_BOT_ID_PLACEMENT = {"path": 268, "query": 2, "none": 206}
 
 
 def _schema() -> dict:

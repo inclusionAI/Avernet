@@ -122,19 +122,21 @@ describe.skipIf(!socketPath)('recovery quota MySQL concurrency', () => {
     expect(await db.query("SHOW TABLES LIKE 'clawweb_distributed_locks'")).toEqual([]);
   });
 
-  it('permits exactly the N-1 extra task when two process workers check the final slot together', async () => {
+  it('admits exactly one task when two process workers check the final slot together', async () => {
     const a = new SessionRecoveryAdmissionRepository(db, new RecoveryCreationQueue());
     const b = new SessionRecoveryAdmissionRepository(other, new RecoveryCreationQueue());
     const both = deferred(), release = deferred(); let checked = 0;
     const prepare = async () => { if (++checked === 2) both.resolve(); await release.promise; };
     const one = task('one'), two = task('two', false, true);
     const first = a.create(one, tx => insert(tx, one), prepare), second = b.create(two, tx => insert(tx, two), prepare);
-    await both.promise; release.resolve(); expect(await Promise.all([first, second])).toEqual([true, true]);
-    expect(await db.query('SELECT task_id FROM ce_tasks')).toHaveLength(2);
+    await both.promise; release.resolve(); const results=await Promise.allSettled([first,second]);
+    expect(results.filter(item=>item.status==='fulfilled')).toHaveLength(1);
+    expect(results.find(item=>item.status==='rejected')).toMatchObject({reason:{status:429,reason:'bot_full'}});
+    expect(await db.query('SELECT task_id FROM ce_tasks')).toHaveLength(1);
     const third = task('three'); await expect(a.create(third, tx => insert(tx, third))).rejects.toMatchObject({ status: 429, reason: 'bot_full' });
     const high = task('high', true); high.request.target.bot_id = 'high-bot';
     await expect(b.create(high, tx => insert(tx, high))).resolves.toBe(true);
-    expect(await db.query('SELECT task_id FROM ce_tasks')).toHaveLength(3);
+    expect(await db.query('SELECT task_id FROM ce_tasks')).toHaveLength(2);
   });
 
   it('does not reject normal concurrent creation when both process workers have sufficient capacity', async () => {

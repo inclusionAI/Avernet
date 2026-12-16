@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, symlink } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { RecoverySessionReader } from "../session-reader.js";
+import { RecoverySessionReader } from "../../common/session-reader.js";
 
 const id = "run-original", key = `agent:main:cron:daily:run:${id}`;
 const target = { environment: "prod" as const, ownerId: "owner", botId: "default", provider: "arca", bindingId: "1", deviceId: "device", activeEngine: "openclaw" };

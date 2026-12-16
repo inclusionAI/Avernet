@@ -3,7 +3,6 @@ import { useQuery } from '@tanstack/react-query'
 export type EvolveModelConfig = {
   defaultModel: string
   models: string[]
-  repairModels?: string[]
 }
 
 const EMPTY_MODEL_CONFIG: EvolveModelConfig = { defaultModel: '', models: [] }

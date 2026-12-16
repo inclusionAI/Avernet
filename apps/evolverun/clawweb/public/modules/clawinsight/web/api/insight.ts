@@ -225,17 +225,46 @@ export const insightApi = {
     });
   },
 
+  repairBots(ownerUserId: string): Promise<{ userId: string; bots: {
+    botId: string;
+    botName: string | null;
+    activeEngine: string | null;
+    env: string | null;
+    botType: string | null;
+    ownerId?: string | null;
+    accessType?: "owner" | "collaborator";
+  }[] }> {
+    return fetchJson(`${BASE}/repair-bots${queryString({ ownerUserId })}`);
+  },
+
+  repairCreate(
+    improvementId: number,
+    input: {
+      botId: string;
+      botEnv?: string;
+      repairDirection?: string;
+      persistAutoRepairGrant: boolean;
+      crossBotConfirmed: boolean;
+      adminConsentToken?: string;
+    },
+    idempotencyKey: string,
+  ): Promise<{ taskId: string }> {
+    return fetchJson(`${BASE}/improvements/${encodeURIComponent(improvementId)}/repair`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(input),
+    });
+  },
+
   adminExecuteOnce(
     improvementId: number,
     input: {
       reason: string;
       repairDirection?: string;
-      diagnosticMode?: "observe" | "deep";
       targetUserId?: string;
       targetBotId?: string;
       botEnv?: string;
       crossBotConfirmed?: boolean;
-      maxRounds?: number;
     },
     idempotencyKey: string,
   ): Promise<AdminExecuteOnceResult> {

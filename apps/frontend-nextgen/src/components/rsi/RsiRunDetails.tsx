@@ -2,9 +2,19 @@
 import { RsiCandidateReview } from '@/components/rsi/RsiCandidateReview';
 import { RevisionDiff } from '@/components/rsi/GenomeDiff';
 import { RsiEventTimeline } from '@/components/rsi/RsiEventTimeline';
+import { RsiStrategyOutputPanel } from '@/components/rsi/RsiStrategyOutputPanel';
 import { Button } from '@/components/ui/Button';
-import { cancelRsiRun, isRsiTerminal, type RsiCandidate, type RsiEvidence, type RsiRun } from '@/services/rsi/service';
+import {
+  cancelRsiRun,
+  getRsiStrategyOutput,
+  isRsiTerminal,
+  type RsiCandidate,
+  type RsiEvidence,
+  type RsiRun,
+  type RsiStrategyOutput,
+} from '@/services/rsi/service';
 import type { RsiScope } from '@/types/rsi';
+import { useEffect, useState } from 'react';
 
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 export function RsiRunDetails({
@@ -22,6 +32,17 @@ export function RsiRunDetails({
   act: (action: () => Promise<void>) => Promise<void>;
   busy: boolean;
 }) {
+  const [strategyOutput, setStrategyOutput] = useState<RsiStrategyOutput | null>(null);
+  useEffect(() => {
+    let active = true;
+    void getRsiStrategyOutput(scope, selected.id).then((out) => {
+      if (active) setStrategyOutput(out);
+    });
+    return () => {
+      active = false;
+    };
+  }, [scope, selected.id, selected.status]);
+
   return (
     <>
       <p className="break-all text-xs text-muted-foreground">
@@ -30,9 +51,10 @@ export function RsiRunDetails({
         结束原因：{selected.end_reason ?? '—'}
       </p>
       {selected.scores && <p className="text-sm">父版本评分：{selected.scores.parent ?? '待评测'}；候选评分：{selected.scores.candidate ?? '待评测'}。评测只生成候选，不修改 active。</p>}
+      <RsiStrategyOutputPanel output={strategyOutput} />
       {selected.summary ? (
-        <details>
-          <summary className="cursor-pointer text-xs text-muted-foreground">评测判定</summary>
+        <details open={selected.strategy.startsWith('clawevolve/bot-evolution@')}>
+          <summary className="cursor-pointer text-xs text-muted-foreground">{selected.strategy.startsWith('clawevolve/bot-evolution@') ? 'ClawEvolve 原生任务' : '评测判定'}</summary>
           <pre className="overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
             {pretty(selected.summary)}
           </pre>

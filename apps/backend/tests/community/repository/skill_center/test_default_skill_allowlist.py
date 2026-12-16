@@ -870,46 +870,45 @@ def skill_auth_rollout(rollout):
         auth,
         default_skill_allowlist=DefaultSkillAllowlistConfig(configs),
         bot_repo=BotRepository(db),
+        authorization=Mock(can_manage_bot=Mock(return_value=True)),
     )
     return service, auth
 
 
-def test_skill_auth_resolves_same_id_bots_by_entity(skill_auth_rollout):
+def test_skill_auth_resolves_bot_by_entity(skill_auth_rollout):
     service, auth = skill_auth_rollout
-
-    assert service.check_bot_permission("team_456", "bot")["mcp_details"].keys() == {
-        "mcp.gray"
-    }
-    assert service.check_bot_permission("other", "bot")["mcp_details"] == {}
-    assert service.apply_bot_permission("team_456", "bot")["apply_results"].keys() == {
-        "mcp.gray"
-    }
-    assert service.apply_bot_permission("other", "bot")["apply_results"] == {}
-    auth.apply_permission.assert_called_once()
+    assert service.check_bot_permission("team_456", "bot")["mcp_details"].keys() == {"mcp.gray"}
+    auth.check_mcp_permission_detail.assert_called_once_with("1234", "mcp.gray")
+    assert service.apply_bot_permission("1234", "bot")["apply_results"].keys() == {"mcp.gray"}
+    assert auth.apply_permission.call_args.kwargs["staff_no"] == "1234"
 
 
 @pytest.mark.parametrize("user_id", ["001234", "005678"])
 def test_skill_auth_uses_team_bot_owner_for_check_and_apply(skill_auth_rollout, user_id):
-    service, auth = skill_auth_rollout
+    from agentclaw.community.core.skill_center.errors import McpOwnerRequiredError
 
+    service, auth = skill_auth_rollout
     checked = service.check_bot_permission(user_id, "team-bot")
-    applied = service.apply_bot_permission(user_id, "team-bot")
     assert checked["mcp_details"].keys() == {"mcp.gray"}
+    auth.check_mcp_permission_detail.assert_called_once_with("001234", "mcp.gray")
+    if user_id != "001234":
+        with pytest.raises(McpOwnerRequiredError):
+            service.apply_bot_permission(user_id, "team-bot")
+        auth.apply_permission.assert_not_called()
+        return
+    applied = service.apply_bot_permission(user_id, "team-bot")
     assert applied["apply_results"].keys() == {"mcp.gray"}
-    auth.check_mcp_permission_detail.assert_called_once_with(user_id, "mcp.gray")
     auth.apply_permission.assert_called_once_with(
         staff_no=user_id, service_code="mcp.gray", tool_list=[], is_public=True, reason=""
     )
 
 
-@pytest.mark.parametrize("bot_id", ["bot", "missing-bot"])
-def test_skill_auth_omits_restricted_dependencies_when_bot_cannot_be_resolved(
-    skill_auth_rollout, bot_id
-):
+def test_skill_auth_rejects_missing_bot(skill_auth_rollout):
     service, auth = skill_auth_rollout
-
-    assert service.check_bot_permission("005678", bot_id)["mcp_details"] == {}
-    assert service.apply_bot_permission("005678", bot_id)["apply_results"] == {}
+    with pytest.raises(ValueError, match="No skill_set found for bot: missing-bot"):
+        service.check_bot_permission("005678", "missing-bot")
+    with pytest.raises(ValueError, match="No skill_set found for bot: missing-bot"):
+        service.apply_bot_permission("005678", "missing-bot")
     auth.check_mcp_permission_detail.assert_not_called()
     auth.apply_permission.assert_not_called()
 
@@ -998,3 +997,29 @@ def test_bulk_config_reads_map_mixed_case_rows_to_requested_keys(rollout):
     assert mode is True
     assert policy.revision == 3
     assert DefaultSkillAllowlistConfig(configs).load() == policy
+
+
+def test_skill_auth_isolates_two_default_bots_after_transfer(rollout, skill_auth_rollout):
+    db, *_ = rollout
+    service, auth = skill_auth_rollout
+    with db.orm_session() as session:
+        private = Skill(name="private", git_path="git://private", env="dev",
+                        mcp_dependencies='[{"code":"private"}]')
+        session.add(private)
+        for entity, owner in [("original-creator", "true-owner"), ("peer", "other-owner")]:
+            session.add(BotModel(**(BOT | {"bot_id": "default", "entity_id": entity, "owner_id": owner}),
+                                 creator_id=entity, entity_type="staff"))
+            row = SkillSet(name=entity, bolt_id="default", user_id=entity, env="dev",
+                           engine_type="openclaw", is_builtin=True, is_default=False)
+            session.add(row)
+            session.flush()
+            if entity == "original-creator":
+                set_id = str(row.id)
+                session.add(SkillSetSkill(skill_set_id=row.id, skill_id=private.id, env="dev"))
+    assert service.check_bot_permission("other-owner", "default")["mcp_details"] == {}
+    with pytest.raises(ValueError, match="ambiguous"):
+        service.check_bot_permission("collaborator", "default")
+    auth.check_mcp_permission_detail.assert_not_called()
+    assert service.check_bot_permission("true-owner", "default")["mcp_details"].keys() == {"private"}
+    assert service.check_skill_set_permission("collaborator", set_id)["mcp_summary"].keys() == {"private"}
+    assert [c.args for c in auth.check_mcp_permission_detail.call_args_list] == [("true-owner", "private")] * 2

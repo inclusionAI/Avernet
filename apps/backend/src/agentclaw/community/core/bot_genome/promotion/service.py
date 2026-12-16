@@ -36,12 +36,14 @@ from agentclaw.community.core.bot_genome.models import (
     ProvenanceKind,
     RevisionStatus,
 )
+from agentclaw.community.core.bot_genome.owner import current_owner_id
 from agentclaw.community.core.bot_genome.promotion.applier import RevisionApplier
 from agentclaw.community.core.bot_genome.promotion.promotion_service_protocol import (
     GenomePromotionServiceProtocol,
     ManualPromotionAuthorization,
 )
 from agentclaw.community.core.bot_genome.repository.models import GenomePromotionRow
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.bot.genome import (
     GenomePromotionRepositoryProtocol,
     GenomeRefRepositoryProtocol,
@@ -74,7 +76,9 @@ class GenomePromotionService(GenomePromotionServiceProtocol):
         promotions: GenomePromotionRepositoryProtocol,
         applier: RevisionApplier,
         env: Callable[[], str] = get_current_env,
+        bots: BotRepository | None = None,
     ) -> None:
+        self._bots = bots
         self._registry = registry
         self._refs = refs
         self._promotions = promotions
@@ -170,8 +174,8 @@ class GenomePromotionService(GenomePromotionServiceProtocol):
 
     def _start(self, bot: BotRef, row: GenomePromotionRow, *, actor: Provenance, now: datetime) -> Promotion:
         # An automated actor's apply runs with the bot owner as its principal; the record names the actor.
-        principal = actor.checked_as if actor.kind is ProvenanceKind.USER else bot.owner_id
         try:
+            principal = actor.checked_as if actor.kind is ProvenanceKind.USER else current_owner_id(bot, self._bots)
             apply_id = self._applier.start(
                 bot, promotion_id=row.promotion_id, principal_id=principal, audit_actor=actor.audit
             )

@@ -46,14 +46,14 @@ function signed(body?: unknown) {
   const timestamp = String(Date.now());
   return { 'X-Timestamp': timestamp, 'X-Signature': sign(null, Buffer.from(`${timestamp}.${body === undefined ? '' : JSON.stringify(body)}`), keys.privateKey).toString('base64') };
 }
-async function start(environment: 'dev' | 'pre' | 'prod', key = '') {
+async function start(environment: 'dev' | 'pre' | 'prod', key = '', options: Parameters<typeof createClawWebBootstrap>[0] = {}) {
   state.publicKeyB64 = key;
   let server: Server | undefined;
   const listen = express.application.listen;
   vi.spyOn(express.application, 'listen').mockImplementation(function (...args: Parameters<typeof listen>) {
     server = listen.apply(this, args); return server;
   });
-  lifecycle = await createClawWebBootstrap().start({ environment, profile: 'public', config: {}, configSources: [] });
+  lifecycle = await createClawWebBootstrap(options).start({ environment, profile: 'public', config: {}, configSources: [] });
   if (!server!.listening) await once(server!, 'listening');
   base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/internal`;
 }
@@ -455,4 +455,62 @@ it('keeps legacy approval callbacks in a waiting run compatible on the real shar
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+const launchInput = { workflowId: 'child-workflow', launchKey: 'message.17:tool.2', requestHash: 'a'.repeat(64) };
+it('does not infer Bot authority from a valid engine signature or an unsigned dev socket', async () => {
+  await start('dev', publicKeyB64);
+  expect((await post('/workflow-launch/prepare', launchInput)).status).toBe(401);
+  const unavailable = await post('/workflow-launch/prepare', launchInput, signed(launchInput));
+  expect(unavailable.status).toBe(503);
+  expect(unavailable.headers.get('cache-control')).toContain('no-store');
+  expect((await post('/bot-workflow-permissions/check', permission, signed(permission))).status).toBe(200);
+});
+
+it('admits the exact locked V3 instead of active V8; signed replay cannot create another task', async () => {
+  const grant = raw.prepare('SELECT CAST(id AS TEXT) AS id FROM bot_workflow_permissions WHERE bot_id=?').get('engine') as { id: string };
+  const workflowId = launchInput.workflowId;
+  const spec = { id: workflowId, title: 'Fixed', nodes: [{ id: 'done', title: 'Done', phase: 'p1', dependsOn: [], executor: { type: 'done' } }] };
+  const deploy = raw.prepare(`INSERT INTO workflow_deploy_history
+    (id,pack_id,workflow_id,deploy_number,version,tag_name,action,spec_json,is_active)
+    VALUES (?, 'sample', ?, ?, ?, ?, 'deploy', ?, ?)`);
+  for (const version of [3, 8]) deploy.run(900 + version, workflowId, version + 10, version,
+    `deploy/${workflowId}/#${version + 10}`, JSON.stringify(spec), version === 8 ? 1 : 0);
+  raw.exec(`UPDATE bot_workflow_permissions SET binding_enabled=1, version_mode='lock', primary_release_id=903, binding_revision=5`);
+  await start('dev', publicKeyB64, { resolveWorkflowLaunchHost: async () => ({
+    tenantId: 't', env: 'dev', ownerId: 'owner', botId: 'engine', authorizeReceipt: async () => true,
+    authorizeNew: async () => ({ permissionId: grant.id, generation: 'p1' }), resolveCommit: async () => 'f'.repeat(40),
+  }) });
+  const call = (op: string, body: object) => post(`/workflow-launch/${op}`, body, signed(body));
+  for (const body of [{ ...launchInput, ownerId: 'owner' }, { ...launchInput, releaseId: '908' },
+    { ...launchInput, requestHash: 'bad' }, { ...launchInput, launchKey: [] }]) {
+    expect((await call('prepare', body)).status).toBe(400);
+  }
+  const prepared = await call('prepare', launchInput);
+  expect(prepared.status).toBe(200);
+  const candidate = await prepared.json();
+  expect(candidate).toMatchObject({ kind: 'candidate', bindingRevision: '5', release: { workflowId, releaseId: '903', version: 3, deployNumber: 13 } });
+  const ordered = { id: workflowId, nodes: [{ dependsOn: [], executor: { type: 'done' }, id: 'done', phase: 'p1', title: 'Done' }], title: 'Fixed' };
+  const workflowDigest = `sha256:${createHash('sha256').update(JSON.stringify(ordered) + '\n').digest('hex')}`;
+  const digests = { workflowDigest, packDigest: `sha256:${'4'.repeat(64)}` };
+  const input = { ...launchInput, candidateHash: candidate.candidateHash, ...digests };
+  const receipt = await (await call('admit', input)).json();
+  expect(receipt).toMatchObject({ kind: 'admitted', created: true, releaseId: '903', flowId: null });
+  const flowId = 'engine-fixed';
+  const bind = { ...launchInput, admissionId: receipt.admissionId, flowId };
+  expect((await call('bind', bind)).status).toBe(409);
+  const workflowPin = { workflowId, publishedWorkflowId: workflowId, releaseId: '903', workflowVersion: 3, deployNumber: 13,
+    source: 'deploy-history', packId: 'sample', tagName: `deploy/${workflowId}/#13`, publishedCommit: 'f'.repeat(40), ...digests };
+  const stateJson = JSON.stringify({ workflowId, workflowVersion: 3, workflowSnapshot: spec, runRegistration: 'pending', workflowPin,
+    workflowAdmission: { admissionId: receipt.admissionId, releaseId: '903', bindingRevision: '5' } });
+  const run = { ...insert, flow_id: flowId, workflow_id: workflowId, status: 'pending', workflow_version: 3,
+    workflow_deploy_number: 13, state_json: stateJson };
+  expect((await post('/runs', run, signed(run))).status).toBe(201);
+  const bound = { ...receipt, created: false, flowId };
+  expect(await (await call('bind', bind)).json()).toEqual(bound);
+  raw.exec('UPDATE bot_workflow_permissions SET primary_release_id=908,binding_revision=6');
+  expect(await (await call('admit', input)).json()).toEqual(bound);
+  expect(await (await call('prepare', launchInput)).json()).toEqual(bound);
+  expect((await call('prepare', { ...launchInput, requestHash: 'b'.repeat(64) })).status).toBe(409);
+  expect((await (await call('prepare', { ...launchInput, launchKey: 'new-event' })).json()).release.version).toBe(8);
 });

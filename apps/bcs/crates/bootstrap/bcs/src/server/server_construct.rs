@@ -25,7 +25,6 @@ impl BcsServer {
         Self::new_with_outbound_url_guards(
             config,
             outbound_url_guard.clone(),
-            outbound_url_guard.clone(),
             outbound_url_guard,
             group_session_secret_access,
             local_eventing_endpoints_allowed(),
@@ -38,7 +37,6 @@ impl BcsServer {
         let group_session_secret_access = group_session_test_secret_access(&config);
         Self::new_with_outbound_url_guards(
             config,
-            OutboundUrlGuard::allowing_private_networks_for_tests(),
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             group_session_secret_access,
@@ -65,7 +63,6 @@ impl BcsServer {
             config,
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             OutboundUrlGuard::allowing_private_networks_for_tests(),
-            OutboundUrlGuard::allowing_private_networks_for_tests(),
             access,
             true,
         )
@@ -76,13 +73,11 @@ impl BcsServer {
         config: BcsConfig,
         provider_webhook_url_guard: OutboundUrlGuard,
         provider_request_url_guard: OutboundUrlGuard,
-        callback_url_guard: OutboundUrlGuard,
         group_session_secret_access: Arc<dyn SecretAccessPort>,
         allow_local_eventing_endpoints: bool,
     ) -> Self {
         expect_required_api_auth(&config);
         let invite_token_secret = resolve_invite_token_secret(&config);
-        let admin_invocation_runs = Arc::new(AdminInvocationStore::default());
         // Create service implementations (synchronous, in-memory mode)
         assert!(!config.message_delivery.flow_enabled.group,
             "managed Group delivery requires the durable async server constructor");
@@ -131,7 +126,7 @@ impl BcsServer {
         let organization_repo = memory_organization_repo();
         let (provider_core, provider_bot_core, provider_management) =
             build_provider_services_with_webhook_url_guard_and_organization(
-                config.a2a_allow_anonymous,
+                &config,
                 &provider_repos,
                 bot_registry.clone(),
                 relation_store.clone() as Arc<dyn bcs_service_api::RelationCoreService>,
@@ -141,7 +136,8 @@ impl BcsServer {
                 channel_binding_cleanup.clone(),
                 build_bot_catalog_cleanup(&config, card_changes.as_ref()),
                 Some(organization_repo.clone()),
-            );
+                card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
+            ).expect("valid in-memory provider configuration");
         let (organization_core, organization_management) = build_organization_services(
             organization_repo,
             &provider_repos,
@@ -296,16 +292,9 @@ impl BcsServer {
             session_repo.clone(),
         );
         let interaction_terminal_observer = Arc::new(InteractionTerminalObserver::default());
-        let terminal_observer: Arc<dyn BotTerminalObserverPort> =
-            Arc::new(CompositeBotTerminalObserver::new(vec![
-                interaction_terminal_observer.clone(),
-                Arc::new(AdminInvocationTerminalObserver::new(
-                    admin_invocation_runs.clone(),
-                    callback_url_guard.clone(),
-                )),
-            ]));
-        let state_machine_terminal_observer =
-            Arc::new(DeferredStateMachineTerminalObserver::new(terminal_observer));
+        let state_machine_terminal_observer = Arc::new(DeferredStateMachineTerminalObserver::new(
+            interaction_terminal_observer.clone(),
+        ));
         if config.human_notify.providers.iter().any(|provider| provider.enabled) {
             // This synchronous construction path cannot await the notifier
             // factory build; keep the configured backend from being silently
@@ -442,7 +431,7 @@ impl BcsServer {
             connect_service.clone(),
             bot_authority.hook.clone(),
             session_authorization_core.clone(),
-        );
+        ).expect("valid in-memory provider configuration");
         let (message_flow, channel_slot) =
             finalize_message_flow(message_flow_builder, use_cases.system_message.clone());
 
@@ -708,8 +697,22 @@ impl BcsServer {
         spawn_session_files_pending_sweep(services.session_files.clone());
 
         let (leader_election, lifecycle) = create_standalone_leader_lifecycle();
-        register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
-            control_plane_repo, None, sessions.clone(), &config);
+        let catalog_cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort>> =
+            card_changes.as_ref().map(|_| {
+                Arc::new(bcs_bot_store::MemoryA2aCatalogRepo::new(
+                    bot_repo.clone(),
+                    crate::env::resolve_env(),
+                )) as Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort>
+            });
+        register_late_lifecycles(
+            &lifecycle,
+            fuse_client.as_ref(),
+            card_changes.clone(),
+            control_plane_repo,
+            catalog_cards,
+            sessions.clone(),
+            &config,
+        );
         register_eventing_lifecycles(
             &lifecycle,
             eventing_runtime.lifecycle.as_ref(),
@@ -750,8 +753,6 @@ impl BcsServer {
             group_session_secret_access,
             user_identity_port,
             auth_session_identity,
-            outbound_url_guard: callback_url_guard,
-            admin_invocation_runs,
             connect_service,
             permission_profiles: memory_profile_port,
             edge_grants,

@@ -51,6 +51,9 @@ class ContextPart(StrEnum):
     AGENTS = "agents"
     EVALUATION = "evaluation"
     LEDGER = "ledger"
+    STATE = "state"
+    REPOS = "repos"
+    SUBAGENTS = "subagents"
 
 
 class CapabilityStatus(StrEnum):
@@ -149,6 +152,38 @@ CAPABILITIES: tuple[Capability, ...] = (
         always_granted=False,
         calls=(CapabilityCall("feedback"),),
         providers={Engine.OPENCLAW: "engine-adapter/openclaw-session-export"},
+    ),
+    Capability(
+        name="experience.tasks",
+        version=1,
+        context_part=ContextPart.EXPERIENCE,
+        always_granted=False,
+        calls=(CapabilityCall("list_tasks"), CapabilityCall("read_file"), CapabilityCall("task_dir")),
+        providers={AnyEngine.ANY: "platform/task-archive"},
+    ),
+    Capability(
+        name="state.kv",
+        version=1,
+        context_part=ContextPart.STATE,
+        always_granted=False,
+        calls=(CapabilityCall("get"), CapabilityCall("put")),
+        providers={AnyEngine.ANY: "platform/state-kv"},
+    ),
+    Capability(
+        name="repos.readonly",
+        version=1,
+        context_part=ContextPart.REPOS,
+        always_granted=False,
+        calls=(CapabilityCall("list_repos"), CapabilityCall("checkout")),
+        providers={AnyEngine.ANY: "platform/repo-bundles"},
+    ),
+    Capability(
+        name="agents.isolated",
+        version=1,
+        context_part=ContextPart.SUBAGENTS,
+        always_granted=False,
+        calls=(CapabilityCall("run"),),
+        providers={AnyEngine.ANY: "platform/isolated-subagents"},
     ),
     Capability(
         name="agents",

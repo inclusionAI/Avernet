@@ -151,6 +151,7 @@ def _make_service(*, bot_provider: BotInfoProvider) -> CronRelayService:
     )
 
     return CronRelayService(
+        bot_repository=MagicMock(),
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
         bot_provider=bot_provider,

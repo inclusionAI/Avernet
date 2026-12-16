@@ -1,0 +1,895 @@
+import { originalMcpOrigin } from "./session-mcp-source.js";
+import { heartbeatRecoveryExecution, verifyRecoveryExecution } from "./execution-control.js";
+import { recoveryTargetFingerprint, recoveryTargetSnapshot, messageTargetChange } from "./runtime-target.js";
+import { resolveTaskControlPlaneEnvironment, type AgentControlPlaneEnvironment } from "./task-control-plane.js";
+import { logRepairEvent, repairLogError } from "./logging.js";
+import { assertActionScope, engineActionScope, validateRecoveryAction } from "./action-scope.js";
+import { recoveryToolRequest } from "./tool-request.js";
+import { withRecoveryHttpLogging } from './http-logging.js';
+import { createHash, randomUUID } from "node:crypto";
+import type { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
+import type { AisExecutor } from "@avernet/clawevolve/server/contracts/ais-executor";
+import type { AisStatusHandler } from "@avernet/clawevolve/server/services/ais/status-handler";
+import { BotEngineOperations, BotRuntimeError, type BotSessionTrajectoryReader as RecoveryTrajectoryReader, type BotRuntime, type BotTarget, type BotTargetResolver, type ResolvedBotTarget, type EngineOperation } from "@avernet/clawweb-shared/server/services/bot-runtime";
+import { AgentToolCallRepository } from "../../../repositories/repair/agent-tool-call-repository.js";
+import { sameAgentExecutionReport, AgentExecutionService, createAgentExecutionStep, agentExecutionContract } from "./agent-execution.js";
+import { AgentToolError } from "./agent-tools/errors.js";
+import { AgentRuntimeTool } from "./agent-tools/runtime-tool.js";
+import type { AgentLogTool } from "./agent-tools/log-tool.js";
+import type { AgentToolContext, AgentRuntimeInspectInput, AgentRuntimeTargetSnapshot, AgentPlanAction } from "./agent-tools/contracts.js";
+import { redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
+import { RecoverySessionReader } from "./session-reader.js";
+import { redactSessionReadEvidence, visibleSessionEvidence } from "./session-argument-evidence.js";
+import { addSessionReadCoverage, boundedSessionReadCoverage } from "./session-read-coverage.js";
+import { cronJobId, cronRunSessionId, originalRecoverySessionId, targetsSessionHistory } from "./session-identity.js";
+import { inspectBcsSession, supportsBcsLookup, type BcsSessionLookup } from "./bcs-session.js";
+import { RuntimeTaskError } from "./runtime-error.js";
+import { ownerContinuationState } from "./delivery-receipts.js";
+import { recoveryResult, recoveryToolResult } from "./tool-result.js";
+import type { ExecutionTask, ExecutionStore, RecoveryActionNotifier, RecoveryExecutionView, RecoveryTermination } from "./execution-contracts.js";
+function fail(status: number, message: string): never { throw new RuntimeTaskError(status, "recovery_execution_conflict", message); }
+export interface RuntimeAgentDeps<T extends ExecutionTask, Check, Policy> {
+    controlPlaneEnvironment: AgentControlPlaneEnvironment;
+    tasks: ExecutionStore<T,Check,Policy>; repo: EvolveRepository; audit: AgentToolCallRepository;
+    ais: AisExecutor; runtime: BotRuntime; targets: BotTargetResolver; trajectory?: RecoveryTrajectoryReader; logs?: AgentLogTool; runtimeTool?: AgentRuntimeTool;
+    bcsSessionLookup?: BcsSessionLookup;
+    business: () => { executionFailure(taskId:string, reason:string, executionId:string, retryable:boolean, summary:undefined, code:string):Promise<void> }; publicBaseUrl: string; snapshotId: number;
+    packageId?: string; nasRoots?: readonly string[]; leaseSeconds: number; launchGraceSeconds: number; observationMs: number;
+    actionNotifier?: RecoveryActionNotifier;
+    resolveModelApiKey?: (reference: string) => Promise<string>;
+    now?: () => number;
+}
+
+export interface RuntimeProtocol<T, Policy> {
+  scope: "session-recovery" | "runtime-repair";
+  type: "session_recovery" | "runtime_repair";
+  path: string; packageId: string | ((task: T) => string); label: string; marker: string;
+  hasCustomKey?(task:T):boolean;
+  credentials?(task:T): Promise<unknown>;
+  logIssue(task:T, endMs:number): AgentToolContext["issue"];
+  allowInitialVersionChange?: boolean;
+  failUnconfirmedDispatch?: boolean;
+  expireResume?(task:T, at:number, policy:Policy|null):boolean;
+  recheckPhase?(task:T):"observe"|"verify";
+  simulationReads?: ReadonlySet<string>;
+  recheckReads?: ReadonlySet<string>;
+  bindReview?(task:T, body:Record<string,unknown>, get:(id:string)=>ReturnType<RuntimeAgent<ExecutionTask>["toolGet"]>):Promise<Record<string,unknown>>;
+  reviewProgress?(body:Record<string,unknown>):boolean;
+}
+
+// Match only definitive rejections from the existing AIS executeSnapshot adapter.
+// In particular, a successful response without a job ID is not proof of rejection.
+function rejectedDispatch(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const message = error.message;
+  if (message === "AIS token/projectName 未配置" || /^AIS executeSnapshot HTTP (400|401|403|404|422):/.test(message)) return true;
+  const prefix = "AIS executeSnapshot 失败: ";
+  if (!message.startsWith(prefix)) return false;
+  try {
+    const response = JSON.parse(message.slice(prefix.length));
+    return response?.success === false && response?.data?.jobId == null;
+  } catch { return false; }
+}
+
+const unknownDispatch = "AIS 派发结果未确认，已停止自动重试，等待核实执行状态";
+
+export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Policy = never> {
+  protected readonly executions: AgentExecutionService;
+  private readonly reader: RecoverySessionReader;
+  private readonly runtimeTool: AgentRuntimeTool;
+  protected readonly now: () => number;
+  constructor(protected readonly deps: RuntimeAgentDeps<T, Check, Policy>, private readonly protocol: RuntimeProtocol<T,Policy>) {
+    this.now = deps.now ?? (() => Date.now());
+    this.executions = new AgentExecutionService({ leaseSeconds: deps.leaseSeconds, nowSeconds: () => Math.floor(this.now() / 1000) });
+    this.reader = new RecoverySessionReader(deps.runtime); this.runtimeTool = deps.runtimeTool ?? new AgentRuntimeTool(deps.runtime);
+  }
+  async start(input: T,assertHeld?:()=>void): Promise<void> { await this.launch(input,undefined,assertHeld); }
+  protected async launch(input: T, recheck?: { requestId: string; check: Check },assertHeld?:()=>void): Promise<string | undefined> {
+    let task = await this.required(input.taskId);
+    if ((recheck ? task.version !== input.version : task.status !== "running") || resolveTaskControlPlaneEnvironment(task) !== this.deps.controlPlaneEnvironment) return;
+    // Only the lifecycle monitor may retire an expired execution; never overlap live jobs.
+    if (task.execution && task.execution.state !== "ended") return;
+    const packageId = typeof this.protocol.packageId === "string" ? this.protocol.packageId : this.protocol.packageId(task);
+    if ((task.executionRetry?.retryAt ?? 0) > this.now()) return;
+    if (this.deps.tasks.reconcileExecution && !await this.deps.tasks.reconcileExecution(task.taskId, job => this.effectResumeJobEnded(job))) return;
+    // Exit reconciliation may refresh scheduling facts, but never replaces the current business snapshot.
+    if (task.executionRetry?.retryAt) {
+      if (task.executionRetry.executionId !== task.execution?.executionId) return;
+      if (task.execution?.jobId) {
+        try {
+          const remote = await this.deps.ais.getJobStatusDetail(task.execution.jobId);
+          if (remote.status === "running" || remote.rawStatus === "notfound") return;
+        } catch (error) {
+          logRepairEvent(this.protocol.scope, this.protocol.type + "_execution", "retry_status_unavailable", { environment: this.deps.controlPlaneEnvironment,
+            taskId: task.taskId, executionId: task.execution.executionId, jobId: task.execution.jobId, ...repairLogError(error) });
+          return;
+        }
+      }
+      if (!await this.settleInterruptedTools(task)) return;
+    }
+    if ((!task.simulation && !task.runtimeTarget) || !task.current || !task.authorizationScopeDigest) fail(503, "目标快照未配置");
+    if (!Number.isSafeInteger(this.deps.snapshotId) || this.deps.snapshotId <= 0) fail(503, `${this.protocol.label} AIS Base Snapshot 未配置`);
+    const autoResume = !recheck && Boolean(task.effectResumeSlot && task.effectResumeSlot.lastExecutionNo === undefined);
+    const policy = autoResume ? await this.deps.tasks.effectResumeConfig?.(this.deps.controlPlaneEnvironment) ?? null : null;
+    const executionNo = (task.executionNo ?? 0) + 1;
+    const issued = this.executions.issue(`exec-${randomUUID()}`, task.current.stepId, this.deps.launchGraceSeconds);
+    const identity = { taskId: task.taskId, executionId: issued.execution.executionId, executionNo, handler: this.protocol.type };
+    const contract = agentExecutionContract(identity);
+    const reserve = this.deps.tasks.reserveExecution
+      ? (change: (value: T) => T) => this.deps.tasks.reserveExecution!(task, change, issued.execution.executionId, recheck?.check)
+      : (change: (value: T) => T) => this.deps.tasks.update(task.taskId, task.version, change, recheck?.check);
+    assertHeld?.();
+    const reserved = await reserve(value => ({ ...value, version: value.version + 1,
+      execution: { ...issued.execution, dispatchState: "not_sent", ...(recheck ? { effectRecheck: { requestId: recheck.requestId, phase: this.protocol.recheckPhase!(value) } } : {}) }, executionNo, aisExecution: contract,
+      ...(value.executionRetry ? { executionRetry: { ...value.executionRetry, retryAt: 0 } } : {}),
+      timeline: [...value.timeline, this.event("execution", recheck ? "启动只读效果补验" : `启动${this.protocol.label} Agent`, { execution_id: issued.execution.executionId,
+        ...(recheck ? { effect_recheck_request_id: recheck.requestId } : {}) })] }));
+    if (!reserved) return; // Another dispatcher/decision owns the current state; never launch a second job.
+    task = reserved;
+    try { if (!recheck && !this.deps.tasks.reservesExecutionStep) await createAgentExecutionStep(this.deps.repo, identity); }
+    catch (error) {
+      logRepairEvent(this.protocol.scope, this.protocol.type + "_execution", "registration_failed", { environment: this.deps.controlPlaneEnvironment,
+        taskId: task.taskId, executionId: issued.execution.executionId, stepId: contract.stepId, attempt: executionNo, ...repairLogError(error) });
+      await this.deps.business().executionFailure(task.taskId, `${this.protocol.label}执行登记失败`, issued.execution.executionId, false, undefined, "EXECUTION_REGISTRATION_FAILED");
+      throw error;
+    }
+    const beforeDispatch = await this.required(task.taskId);
+    if (recheck && (beforeDispatch.execution?.executionId !== issued.execution.executionId || beforeDispatch.execution.state === "ended")) {
+      await this.cancelEffectRecheck(task);
+      return issued.execution.executionId;
+    }
+    if (!recheck && beforeDispatch.status === "canceled") {
+      await this.stopTerminatedExecution(contract.stepId, null, task.request.target.entity_id, autoResume);
+      return;
+    }
+    if (autoResume && this.protocol.expireResume?.(beforeDispatch, this.now(), policy)) {
+      await this.release(beforeDispatch);
+      await this.deps.repo.updateStepStatus(contract.stepId, { status: "failed", retryable: false, errorCode: "EFFECT_RESUME_DISPATCH_EXPIRED",
+        expectedStep: { status: "created", output_json: null } });
+      return;
+    }
+    // Persist the dispatch boundary so a restart followed by cancellation can distinguish an unstarted Step.
+    if (autoResume && !await this.deps.tasks.claimEffectResumeDispatch?.(contract.stepId)) return;
+    if (recheck && !await this.deps.tasks.claimRecheckDispatch!(contract.stepId)) return issued.execution.executionId;
+    const envelope = { taskType: this.protocol.type, taskId: task.taskId, stepId: contract.stepId, attempt: executionNo,
+      input: { taskId: task.taskId, executionId: issued.execution.executionId,
+        ...(task.simulation ? { simulation: true } : {}), ...(recheck ? { effectRecheck: true } : {}),
+        toolsBaseUrl: `${this.deps.publicBaseUrl}/api/insight/v1/internal/monitoring/${this.protocol.path}/${encodeURIComponent(task.taskId)}/executions/${issued.execution.executionId}`,
+        credentials: { executionTicket: issued.ticket } },
+      runtime: { clawwebUrl: this.deps.publicBaseUrl, llm: { max_tokens: 16384 },
+        package: { packageId } } };
+    let jobId: string;
+    let attempted = false;
+    const dispatchStartedAt = this.now();
+    logRepairEvent(this.protocol.scope, this.protocol.type + "_execution", "dispatching", { environment: this.deps.controlPlaneEnvironment,
+      taskId: task.taskId, eventId: task.request.event_id, executionId: issued.execution.executionId,
+      stepId: contract.stepId, attempt: executionNo, phase: task.phase, packageId });
+    try {
+      Object.assign(envelope.input.credentials, await this.protocol.credentials?.(task));
+      assertHeld?.();
+      const dispatch = await this.deps.tasks.updateExecution(task.taskId, current => {
+        if (!current.execution || current.execution.executionId !== issued.execution.executionId
+          || current.execution.state === "ended" || current.execution.leaseExpiresAt <= Math.floor(this.now()/1000) || (!recheck && current.status !== "running")) return undefined;
+        return { ...current.execution, dispatchState: "unknown" };
+      });
+      if (dispatch?.execution?.executionId !== issued.execution.executionId || dispatch.execution.dispatchState !== "unknown") return;
+      assertHeld?.();
+      const params = { "${clawevolve_params}": JSON.stringify(envelope) };
+      attempted = true;
+      jobId = await this.deps.ais.execute(task.request.target.entity_id, params, this.deps.snapshotId);
+      if (!jobId?.trim()) throw new Error("AIS 未返回作业 ID");
+    } catch (error) {
+      const rejected = !attempted || (this.protocol.failUnconfirmedDispatch && rejectedDispatch(error));
+      if (rejected) {
+        await this.deps.tasks.updateExecution(task.taskId, current =>
+          current.execution?.executionId === issued.execution.executionId && current.execution.dispatchState === "unknown"
+          && !current.execution.jobId && current.execution.state !== "ended"
+            ? { ...current.execution, dispatchState: "not_sent" } : undefined);
+      }
+      const uncertain = !rejected && this.protocol.failUnconfirmedDispatch;
+      const code = uncertain ? "AIS_DISPATCH_UNKNOWN" : "AIS_DISPATCH_FAILED";
+      const reason = uncertain ? unknownDispatch : this.protocol.hasCustomKey?.(task) ? "模型凭据读取或 AIS 派发失败"
+        : redactPersistableText(error instanceof Error ? error.message : "未取得 AIS 派发回执", 1500);
+      // Provider exceptions can contain complete response bodies; retain classification here, not the message.
+      logRepairEvent(this.protocol.scope, this.protocol.type + "_execution", "dispatch_failed", { environment: this.deps.controlPlaneEnvironment,
+        taskId: task.taskId, executionId: issued.execution.executionId, stepId: contract.stepId, attempt: executionNo,
+        elapsedMs: this.now() - dispatchStartedAt, errorCode: repairLogError(error).errorCode });
+      if (recheck) await this.release(task);
+      else await this.deps.business().executionFailure(task.taskId, `${this.protocol.label} Agent 派发失败：${reason}`, issued.execution.executionId, !uncertain, undefined, code);
+      await this.deps.repo.updateStepStatus(contract.stepId, { status: "failed", errorCode: code, errorMessage: reason, retryable: !recheck && !uncertain });
+      return recheck ? issued.execution.executionId : undefined;
+    }
+    logRepairEvent(this.protocol.scope, this.protocol.type + "_execution", "dispatched", { environment: this.deps.controlPlaneEnvironment,
+      taskId: task.taskId, eventId: task.request.event_id, executionId: issued.execution.executionId,
+      stepId: contract.stepId, jobId, attempt: executionNo, phase: task.phase, elapsedMs: this.now() - dispatchStartedAt });
+    const receipt = { executionId: issued.execution.executionId, jobId, submittedBy: task.request.target.entity_id };
+    if (recheck) await this.deps.tasks.recordRecheckJob!(contract.stepId, jobId, receipt);
+    else await this.deps.repo.markExternalDispatched(contract.stepId, jobId, receipt);
+    const latest = await this.required(task.taskId);
+    if (!recheck && latest.status === "canceled") { await this.stopTerminatedExecution(contract.stepId, jobId, task.request.target.entity_id); return; }
+    if (latest.execution?.executionId !== issued.execution.executionId || latest.execution.state === "ended") {
+      if (recheck && latest.execution?.executionId !== issued.execution.executionId) {
+        await this.stopTerminatedExecution(contract.stepId, jobId, task.request.target.entity_id, true);
+      } else if (!recheck) await this.deps.ais.stopExecution(jobId, task.request.target.entity_id);
+      return recheck ? issued.execution.executionId : undefined;
+    }
+    const saved = await this.save(latest, value => ({ ...value, execution: { ...value.execution!, jobId, dispatchState: "submitted" } }), issued.execution.executionId);
+    if (!recheck && saved.status === "canceled") await this.stopTerminatedExecution(contract.stepId, jobId, task.request.target.entity_id);
+    else if (recheck && saved.execution?.executionId !== issued.execution.executionId) await this.stopTerminatedExecution(contract.stepId, jobId, task.request.target.entity_id, true);
+    else if (!recheck && (saved.execution?.executionId !== issued.execution.executionId || saved.execution.state === "ended")) await this.deps.ais.stopExecution(jobId, task.request.target.entity_id);
+    return issued.execution.executionId;
+  }
+  async cancelEffectRecheck(task: T): Promise<void> {
+    if (!task.execution?.effectRecheck || !task.aisExecution) return;
+    const step = await this.deps.repo.findStep(task.aisExecution.stepId);
+    if (!step || ["succeeded", "failed"].includes(step.status)) return;
+    await this.stopTerminatedExecution(step.step_id, step.bot_run_id, task.request.target.entity_id, true);
+  }
+  async release(input: T, requestedByAgent = false): Promise<void> {
+    const task = await this.required(input.taskId);
+    const owner = resolveTaskControlPlaneEnvironment(task);
+    if (owner && owner !== this.deps.controlPlaneEnvironment) return;
+    if (!task.execution || task.execution.state === "ended" || (input.execution && input.execution.executionId !== task.execution.executionId)) return;
+    await this.save(task, value => {
+      if (requestedByAgent) {
+        const canRelease = value.status === "waiting_owner" || (value.status === "running"
+          && (value.phase === "observe" || value.phase === "verify" || (value.phase === "assess" && value.cronWait)));
+        if (!canRelease || value.status !== input.status || value.phase !== input.phase) {
+          fail(409, "任务阶段或等待状态已变化，请刷新任务后继续");
+        }
+      }
+      return { ...value, execution: this.executions.end(value.execution!),
+        timeline: [...value.timeline, this.event("execution", "本次执行结束，已保存任务上下文", { execution_id: value.execution!.executionId })] };
+    }, task.execution.executionId);
+    // The wrapper sees ended on its next control poll and exits for Base to archive.
+    // Forced cancellation is reserved for expired leases / the outer hard timeout.
+  }
+  async effectResumeJobEnded(jobId: string): Promise<boolean> {
+    const remote = await this.deps.ais.getJobStatusDetail(jobId);
+    return remote.status !== "running" && remote.rawStatus !== "notfound";
+  }
+  async listExecutions(taskId: string): Promise<RecoveryExecutionView[]> {
+    const steps = await this.deps.repo.listSteps(taskId);
+    return steps.filter(step => step.step_type === "agent_execution").flatMap(step => {
+      const { executionId, effectRecheckRequestId } = JSON.parse(step.ext_json ?? "{}");
+      if (typeof executionId !== "string") return [];
+      const cancellation = step.error_code === "RECOVERY_TERMINATED_BEFORE_DISPATCH" ? { status: "remote_stopped" as const }
+        : JSON.parse(step.bot_response_json ?? "{}").evolve_cancel;
+      return [{ executionId, ...(typeof effectRecheckRequestId === "string" ? { effectRecheckRequestId } : {}), attempt: -step.step_no, status: step.status, jobId: step.bot_run_id,
+        jobUrl: step.bot_run_id ? this.deps.ais.jobUrl?.(step.bot_run_id) ?? null : null,
+        ...(cancellation?.status === "remote_stopped" || cancellation?.status === "remote_stop_failed"
+          ? { termination: { status: cancellation.status, aisJobId: step.bot_run_id } } : {}) }];
+    }).sort((left, right) => left.attempt - right.attempt);
+  }
+  async terminate(input: T): Promise<RecoveryTermination> {
+    let task = await this.required(input.taskId);
+    if (task.status !== "canceled" || resolveTaskControlPlaneEnvironment(task) !== this.deps.controlPlaneEnvironment) fail(409, "任务尚未停止或不属于当前环境");
+    if (task.execution && task.execution.state !== "ended") {
+      task = await this.save(task, value => ({ ...value, execution: this.executions.end(value.execution!) }), task.execution.executionId);
+    }
+    const stepId = task.aisExecution?.stepId;
+    const step = stepId ? await this.deps.repo.findStep(stepId) : null;
+    const jobId = task.execution?.jobId ?? step?.bot_run_id ?? null;
+    const slot = task.effectResumeSlot;
+    const isAutoResumeStep = Boolean(slot && step && -step.step_no >= slot.firstExecutionNo && -step.step_no <= (slot.lastExecutionNo ?? Infinity));
+    const termination = stepId ? await this.stopTerminatedExecution(stepId, jobId, task.request.target.entity_id, isAutoResumeStep)
+      : { status: "stop_pending" as const, aisJobId: null };
+    // Retain interrupted writes as unknown; cancellation never claims to roll back a dispatched operation.
+    for (;;) {
+      const calls = await this.deps.audit.listActiveToolCalls(task.taskId, 500);
+      if (!calls.length) break;
+      for (const call of calls) {
+        const result = { dispatched: call.status === "executing", recorded_at_ms: this.now(),
+          error: { code: "RECOVERY_TERMINATED_BY_USER", message: `用户停止${this.protocol.label}任务，已发出的操作需核对实际结果` } };
+        try {
+          if (call.status === "pending") await this.deps.audit.cancelPendingToolCall(call.callId, call.executionId, call.authorizationScopeDigest, result);
+          else await this.deps.audit.completeToolCall({ callId: call.callId, executionId: call.executionId,
+            authorizationScopeDigest: call.authorizationScopeDigest, leaseOwner: call.leaseOwner ?? undefined,
+            status: call.isWrite ? "unknown" : "failed", result });
+        } catch (error) {
+          const latest = await this.deps.audit.findToolCall(call.callId);
+          if (!latest || ["pending", "executing"].includes(latest.status)) throw error;
+        }
+      }
+    }
+    return termination;
+  }
+  protected async stopTerminatedExecution(stepId: string, jobId: string | null, userId: string, autoResume = false): Promise<RecoveryTermination> {
+    const step = await this.deps.repo.findStep(stepId);
+    if (step?.error_code === "RECOVERY_TERMINATED_BEFORE_DISPATCH") return { status: "remote_stopped", aisJobId: null };
+    if (step && !["succeeded", "failed", "canceled"].includes(step.status)) {
+      const beforeDispatch = autoResume && step.status === "created" && !jobId && !step.bot_run_id;
+      const canceled = await this.deps.repo.updateStepStatus(stepId, { status: "canceled", retryable: false,
+        errorCode: beforeDispatch ? "RECOVERY_TERMINATED_BEFORE_DISPATCH" : "RECOVERY_TERMINATED_BY_USER",
+        errorMessage: `用户停止本次${this.protocol.label}任务`, expectedStep: { status: step.status, output_json: step.output_json } });
+      if (canceled && beforeDispatch) return { status: "remote_stopped", aisJobId: null };
+    }
+    if (!jobId) return { status: "stop_pending", aisJobId: null };
+    let status: "remote_stopped" | "remote_stop_failed" = "remote_stopped";
+    try { await this.deps.ais.stopExecution(jobId, userId); }
+    catch {
+      status = "remote_stop_failed";
+      try {
+        const remote = await this.deps.ais.getJobStatusDetail(jobId);
+        if (remote.status !== "running" && remote.rawStatus !== "notfound") status = "remote_stopped";
+      } catch { /* Keep the failed stop visible when remote state is unavailable. */ }
+    }
+    await this.deps.repo.recordCancellationAttempt(stepId, { status,
+      ...(status === "remote_stop_failed" ? { error: "AIS stopExecution failed" } : {}) });
+    if (status === "remote_stop_failed") logRepairEvent(this.protocol.scope, this.protocol.type + "_execution", "stop_unconfirmed", {
+      environment: this.deps.controlPlaneEnvironment, taskId: step?.task_id, stepId, jobId, outcome: status });
+    return { status, aisJobId: jobId };
+  }
+  protected async settleInterruptedTools(task: T, allSettledExecutions = false): Promise<boolean> {
+    // An interrupted HTTP request may still finish. Wait for its existing lease before
+    // marking an abandoned write unknown; the next Agent must reconcile, never replay it.
+    const calls = await this.deps.audit.listActiveToolCalls(task.taskId, 500);
+    for (const call of calls) {
+      if (!allSettledExecutions && call.executionId !== task.execution?.executionId) continue;
+      if (call.status === "executing" && (call.leaseExpiresAt ?? Infinity) > Math.floor(this.now() / 1000)) return false;
+      const result = { dispatched: call.status === "executing", recorded_at_ms: this.now(),
+        error: { code: "AGENT_EXECUTION_INTERRUPTED", message: "原执行已中断，写入需读取现场后核实" } };
+      try {
+        if (call.status === "pending") await this.deps.audit.cancelPendingToolCall(call.callId, call.executionId, call.authorizationScopeDigest, result);
+        else await this.deps.audit.completeToolCall({ callId: call.callId, executionId: call.executionId,
+          authorizationScopeDigest: call.authorizationScopeDigest, leaseOwner: call.leaseOwner ?? undefined,
+          status: call.isWrite ? "unknown" : "failed", result });
+      } catch (error) {
+        // A late receipt or another reconciler may have finalized the immutable call.
+        const latest = await this.deps.audit.findToolCall(call.callId);
+        if (!latest || ["pending", "executing"].includes(latest.status)) throw error;
+      }
+    }
+    return calls.length < 500; // Continue settling a larger ledger on the next maintenance pass.
+  }
+  async verify(taskId: string, executionId: string, ticket: string, control = false, forBootstrap = false): Promise<T> {
+    const task = await this.required(taskId, forBootstrap);
+    verifyRecoveryExecution(task, executionId, ticket, this.executions, control);
+    return task;
+  }
+  async heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string) {
+    return heartbeatRecoveryExecution(this.deps.tasks, this.executions, taskId, executionId, ticket, sessionId);
+  }
+  async sessionRead(task: T, body: Record<string, unknown>) {
+    if (task.request.target.engine === "TE") throw new RuntimeTaskError(422, "unsupported_session_read", "TE 通过 trajectory_read 读取 AIVision，不提供会话 API 读取");
+    return this.tool(task, body, "session_read", false, async () => {
+      const output = body.nas_evidence ? this.nasEvidence(task, body.nas_evidence) : await this.reader.read({ marker:this.protocol.marker,target: task.simulation ? await this.historicalSessionTarget(task) : task.runtimeTarget!.target, sessionKey: task.request.session_key,
+        ...(task.simulation ? { cutoff: { messageId: task.simulation.cutoffNode.messageId!, atMs: task.simulation.cutoffAtMs } } : {}),
+        deliveryKey: this.latestDeliveryKey(task), expectedSessionId: this.originalSessionId(task),
+        ...(body.from_line === undefined ? {} : { fromLine: body.from_line as number }), ...(body.offset === undefined ? {} : { offset: body.offset as number }), ...(body.limit === undefined ? {} : { limit: body.limit as number }) });
+      if (!task.simulation && !task.execution?.effectRecheck && task.requiresFreshObservation) {
+        const latest = await this.required(task.taskId);
+        await this.save(latest, value => ({ ...value, requiresFreshObservation: false, observationDeadlineAt: this.now() + this.deps.observationMs }), task.execution!.executionId);
+      }
+      return { ...output, delivery_key: this.latestDeliveryKey(task),
+        session_read_coverage: boundedSessionReadCoverage(addSessionReadCoverage(task.sessionReadCoverage ?? [], output)) };
+    });
+  }
+  private nasEvidence(task: T, value: unknown): Record<string, unknown> {
+    const evidence = value as Record<string, unknown>, target = task.runtimeTarget?.target ?? {
+      ...this.logicalTarget(task), entityId: task.request.target.entity_id, entityType: "staff",
+      activeEngine: { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine],
+    };
+    const storage = [target.environment, target.entityType || "staff", target.entityId || target.ownerId, target.activeEngine, target.botId].join("_");
+    if (task.request.target.engine === "TE" || !evidence || typeof evidence.source !== "string" || !Array.isArray(evidence.messages)
+      || evidence.messages.length > 500 || JSON.stringify(evidence).length > 100000 || evidence.source.includes("..")
+      || !(this.deps.nasRoots ?? []).some(root => String(evidence.source).startsWith(`${root}/${target.environment}/${storage}/`))) fail(422, "NAS 证据不属于本任务的只读会话范围");
+    if (task.simulation) {
+      if (task.request.target.runtime_identity) fail(422, "服务实例 NAS 读取需要原始权威定位，不能推断个人目录");
+      const boundary = evidence.historical_boundary as Record<string, unknown> | undefined;
+      if (!boundary || boundary.message_id !== task.simulation.cutoffNode.messageId || boundary.cutoff_at_ms !== task.simulation.cutoffAtMs
+        || !Number.isSafeInteger(boundary.end_line) || Number(boundary.end_line) < 1
+        || evidence.next_line != null && (!Number.isSafeInteger(evidence.next_line) || Number(evidence.next_line) > Number(boundary.end_line))
+        || evidence.messages.some((item: { line_no?: number; record?: { timestamp?: unknown } }) => !Number.isSafeInteger(item.line_no)
+          || Number(item.line_no) < 1 || Number(item.line_no) > Number(boundary.end_line)
+          || this.recordAfterCutoff(item.record?.timestamp ?? (item.record as { message?: { timestamp?: unknown } })?.message?.timestamp, task.simulation!.cutoffAtMs))
+        || Array.isArray(evidence.failure_context) && evidence.failure_context.length) fail(422, "NAS 证据超出任务历史边界");
+    }
+    const originalId = this.originalSessionId(task);
+    if (originalId && originalId !== evidence.session_id) fail(409, "原会话已变化");
+    const key = this.latestDeliveryKey(task);
+    if (evidence.delivery_key !== key) fail(409, "NAS 读取不对应当前投递，请刷新任务后重读");
+    const marker = `[${this.protocol.marker}：${key}]\n`;
+    const records = [...(Array.isArray(evidence.failure_context) ? evidence.failure_context : []), ...evidence.messages];
+    const matches = records.flatMap(item => {
+      const record = item?.record, message = record?.message;
+      if (!record || (message?.role ?? record.type) !== "user") return [];
+      const content = typeof message?.content === "string" ? message.content : Array.isArray(message?.content)
+        ? message.content.filter((part: { type?: string; text?: string }) => part?.type === "text" && typeof part.text === "string").map((part: { text: string }) => part.text).join("\n") : "";
+      return content.includes(marker) ? [{ message_id: record.id ?? record.uuid ?? null, line_no: item.line_no, text: content }] : [];
+    });
+    return redactSessionReadEvidence({ ...evidence, delivery: matches[0] ?? null, delivery_confirmed: matches.length > 0, delivery_matches: matches }, task.request.target.engine === "CC");
+  }
+  async trajectoryRead(task: T, body: Record<string, unknown>) {
+    if (!this.deps.trajectory) fail(503, "轨迹读取未配置");
+    if (task.simulation && !this.deps.trajectory.supportsHistoricalBoundary) fail(503, "轨迹读取器未声明历史边界能力");
+    const offset = body.offset ?? 0, limit = body.limit ?? 20;
+    if (!Number.isSafeInteger(offset) || Number(offset) < 0 || !Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > 100
+      || body.trace_id !== undefined && (typeof body.trace_id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(body.trace_id))
+      || body.observation_id !== undefined && (typeof body.observation_id !== "string" || !/^[A-Za-z0-9_.:-]{1,255}$/.test(body.observation_id))
+      || body.field !== undefined && (typeof body.field !== "string" || !["input", "output"].includes(body.field) || !body.trace_id)
+      || body.observation_id !== undefined && !body.field
+      || body.content_offset !== undefined && (!Number.isSafeInteger(body.content_offset) || Number(body.content_offset) < 0 || !body.field)
+      || body.content_limit !== undefined && (!Number.isSafeInteger(body.content_limit) || Number(body.content_limit) < 1 || Number(body.content_limit) > 12000 || !body.field)) fail(422, "轨迹范围无效");
+    return this.tool(task, body, "trajectory_read", false, async () => {
+      const deliveryKey = this.latestDeliveryKey(task);
+      const sent = [...task.timeline].reverse().find(event => event.kind === "operation"
+        && (event.payload.result as Record<string, unknown>)?.delivery_key === deliveryKey
+        && typeof (event.payload.result as Record<string, unknown>)?.initial_message === "boolean");
+      const call = sent ? await this.deps.audit.findToolCall(String(sent.payload.tool_call_id)) : null;
+      const receipt = call?.taskId === task.taskId && call.toolName === "retry_message" ? call.result as Record<string, unknown> : undefined;
+      const startedAt = receipt?.dry_run !== true && typeof receipt?.started_at_ms === "number" ? receipt.started_at_ms : undefined;
+      const sentMessage = task.request.target.engine === "TE" && typeof receipt?.message === "string" ? receipt.message : undefined;
+      const diagnosisTraceId = task.simulation ? undefined : task.request.trace_id;
+      const diagnosisTaskCreatedAtMs = diagnosisTraceId ? task.timeline.find(event => event.kind === "created")?.at_ms : undefined;
+      const notBeforeMs = startedAt ?? diagnosisTaskCreatedAtMs;
+      const ocAssessmentEvidence = !task.simulation && task.phase === "assess"
+        && task.request.target.engine === "OC" && startedAt === undefined;
+      const originalTeTrace = task.request.target.engine === "TE" && diagnosisTraceId !== undefined
+        && body.trace_id === diagnosisTraceId;
+      const faultAtMs = originalTeTrace ? task.request.fault_at_ms ?? diagnosisTaskCreatedAtMs
+        : ocAssessmentEvidence && body.trace_id === undefined ? task.request.fault_at_ms : undefined;
+      const result = await this.deps.trajectory!.read({ target: task.runtimeTarget?.target ?? this.logicalTarget(task),
+        sessionKey: task.request.session_key, offset: Number(offset), limit: Number(limit), traceId: body.trace_id as string | undefined, maxBytes: 128 * 1024,
+        observationId: body.observation_id as string | undefined, field: body.field as "input" | "output" | undefined,
+        contentOffset: body.content_offset as number | undefined, contentLimit: body.content_limit as number | undefined,
+        ...(ocAssessmentEvidence ? { ocAssessmentEvidence } : {}),
+        ...(faultAtMs === undefined ? {} : { faultAtMs }),
+        ...(task.simulation ? { until: { atMs: task.simulation.cutoffAtMs, traceId: task.simulation.cutoffNode.traceId,
+          observationId: task.simulation.cutoffNode.observationId, sessionId: this.originalSessionId(task) } } : {}),
+        ...(!task.simulation && startedAt !== undefined ? {
+          messageMarker: `[${this.protocol.marker}：${deliveryKey}]\n`, ...(sentMessage !== undefined ? { sentMessage } : {}),
+        } : {}),
+        ...(!task.simulation && notBeforeMs !== undefined ? { notBeforeMs } : {}) });
+      if (Buffer.byteLength(JSON.stringify(result), "utf8") > 128 * 1024) {
+        throw new RuntimeTaskError(422, "recovery_trajectory_page_too_large", "轨迹页过大，请缩小读取范围；正文使用 field 和 content_offset 分段读取");
+      }
+      if (!task.simulation && !task.execution?.effectRecheck && task.requiresFreshObservation) {
+        const latest = await this.required(task.taskId);
+        await this.save(latest, value => ({ ...value, requiresFreshObservation: false, observationDeadlineAt: this.now() + this.deps.observationMs }), task.execution!.executionId);
+      }
+      return { ...result, delivery_key: this.latestDeliveryKey(task), ...(diagnosisTraceId ? { diagnosis_trace_id: diagnosisTraceId } : {}) };
+    });
+  }
+  async inspect(task: T, body: Record<string, unknown>) {
+    if (body.operation === "trajectory_read") {
+      if (body.sessionKey !== task.request.session_key) fail(403, "轨迹必须属于原会话");
+      return this.trajectoryRead(task, { clientRequestId: body.clientRequestId, purpose: body.purpose,
+        offset: body.offset, limit: body.limit, trace_id: body.traceId });
+    }
+    if (body.operation === "mcp_list_tools" && (this.protocol.type !== "runtime_repair" || task.request.target.engine === "TE")) {
+      fail(403, "当前任务不支持读取 MCP 工具目录");
+    }
+    if (body.operation === "shell_exec") fail(403, "调查阶段只开放结构化读取；环境命令经方案操作入口执行");
+    if (task.execution?.effectRecheck && body.operation === "http_get") fail(403, "离线补验仅允许声明的受控读取");
+    if (task.simulation || !task.request.session_key) {
+      if (body.operation === "http_get" || targetsSessionHistory(body)) {
+        fail(403, "历史会话和轨迹须通过专用受控工具读取，环境接口使用已声明的结构化只读操作");
+      }
+    }
+    return this.tool(task, body, "runtime_inspect", false, async (_, sessionReads) => {
+      if (body.operation === "bcs_session") {
+        return inspectBcsSession(body, sessionReads, this.logicalTarget(task),
+          supportsBcsLookup(task) ? this.deps.bcsSessionLookup : undefined);
+      }
+      if (task.request.target.engine === "TE" && body.operation === "engine_read") {
+        const request = body.request as EngineOperation | undefined;
+        const cronAlias = /^agent:[^:]+:cron:(c_[A-Za-z0-9_-]+)(?=:|$)/u.exec(task.request.session_key)?.[1];
+        if (cronAlias && request?.method === "GET") {
+          const detailPath = `/api/v1/bot/cron/${cronAlias}`;
+          if (request.path === detailPath || request.path === detailPath + "/runs") {
+            throw new RuntimeTaskError(422, "invalid_teclaw_cron_task_id", "TeClaw 会话键中的 Cron 标识不能用作任务 ID。先用 GET /api/v1/bot/cron 查询列表（不带参数），确认任务 ID 后再查详情或执行历史。");
+          }
+        }
+      }
+      const context = this.context(task, task.simulation ? await this.currentTarget(task) : task.runtimeTarget!.target);
+      let mcpOrigin;
+      let request = body as AgentRuntimeInspectInput;
+      if (request.operation === "mcp_list_tools" && task.request.session_key) {
+        mcpOrigin = originalMcpOrigin(sessionReads, request.serverName);
+        if (!mcpOrigin) return { status: "failed", error: "mcp_original_config_unresolved", readCoverage: { complete: false },
+          message: "请用 session_read(from_line=1) 读取原会话首行及 mcporter 命令和配对回执，换新 clientRequestId 重试。无法确定原配置时保留未知。" };
+      }
+      if (request.operation === "mcp_schema" && task.request.target.engine !== "TE") {
+        if (typeof request.path === "string" && /^\/api\/mcp(?:\/|$)/u.test(request.path)) {
+          fail(422, "这是接口地址，请省略 path 并引用原调用的配置上下文");
+        }
+        mcpOrigin = originalMcpOrigin(sessionReads, request.serverName, request.toolName);
+        if (!mcpOrigin || request.path !== undefined && request.path !== (mcpOrigin.explicit ?? mcpOrigin.source)) {
+          return { status: "failed", error: "mcp_original_config_unresolved", readCoverage: { complete: false },
+            message: "读取原 mcporter 调用和对应工具回执，核实工作目录或配置来源后用新 clientRequestId 重试；缺证时保留未知。" };
+        }
+        request = { ...request, path: mcpOrigin.explicit };
+      }
+      const result = await this.runtimeTool.inspect(context, request, { allowSessionHistory: !task.simulation && !!task.request.session_key, mcpOrigin });
+      return task.simulation ? { ...result, temporal_context: "current_environment", observed_at_ms: this.now() } : result;
+    });
+  }
+  async logs(task: T, body: Record<string, unknown>) {
+    if (!this.deps.logs) fail(503, "日志工具未配置");
+    const end = task.simulation?.cutoffAtMs ?? this.now();
+    const context = { taskId: task.taskId, target: this.logicalTarget(task),
+      issue: this.protocol.logIssue(task,end),
+      ...(task.simulation ? { notAfterMs: task.simulation.cutoffAtMs } : {}) };
+    return this.tool(task, body, "logs_search", false, () => this.deps.logs!.search(context, body));
+  }
+  async apply(task: T, body: Record<string, unknown>) {
+    this.requireLiveTask(task);
+    if (task.status !== "running" || task.phase !== "apply" || !task.plan?.approvedAt || task.level === "debug") fail(403, "环境修改需要有效的完整方案授权");
+    const action = task.plan.actions.find(item => item.actionId === body.actionId);
+    if (!action) fail(422, "操作不属于获批方案");
+    validateRecoveryAction(action);
+    const command = body.command;
+    const engineOperation = body.engineOperation;
+    if (command !== undefined && engineOperation !== undefined) fail(422, "一次调用只能提交一种实际执行操作");
+    const actualCommand = engineOperation === undefined ? (command !== undefined ? command : action.command) : undefined;
+    const actualEngine = command === undefined ? (engineOperation !== undefined ? engineOperation : action.engineOperation) : undefined;
+    if (actualCommand === undefined && actualEngine === undefined) fail(422, "请提交落实获批动作的实际命令或 Engine 请求");
+    let actualAction: AgentPlanAction;
+    let actualRequest: Record<string, unknown>;
+    if (actualEngine !== undefined) {
+      if (!actualEngine || typeof actualEngine !== "object" || Array.isArray(actualEngine)
+        || Object.keys(actualEngine).some(key => !["method", "path", "body", "upload", "query"].includes(key))) fail(422, "Engine 请求只能包含 method、path、body、upload 或受支持的 query");
+      const request = actualEngine as EngineOperation;
+      actualAction = { ...action, type: "engine_operation", command: undefined, operation: undefined, engineOperation: request };
+      actualRequest = { ...body, engineOperation: request };
+    } else {
+      if (task.request.target.engine === "TE") fail(422, "TE 不提供 Shell，请使用声明的 Engine 接口");
+      if (typeof actualCommand !== "string" || !actualCommand.trim() || actualCommand.length > 16384 || actualCommand.includes("\0")) fail(422, "命令格式无效");
+      const shellAction = { ...action, type: "container_command" as const, operationScope: action.operationScope ?? (action.engineOperation ? engineActionScope(action.engineOperation) : undefined), engineOperation: undefined, operation: undefined, command: actualCommand };
+      validateRecoveryAction(shellAction);
+      actualAction = shellAction;
+      actualRequest = { ...body, command: actualCommand };
+    }
+    const current = await this.deps.targets.resolve({ environment: task.request.target.env, ownerId: task.request.target.entity_id, botId: task.request.target.bot_id, ...(task.request.target.runtime_identity ? { runtimeIdentity: task.request.target.runtime_identity } : {}) });
+    if (recoveryTargetSnapshot(current).fingerprint !== task.runtimeTarget!.fingerprint) fail(409, "目标现场已变化，需上报方案不再适用");
+    // Approval identifies the business action; actual transport details are audited, not equality-fenced.
+    return this.tool(task, actualRequest, "apply_action", true, markDispatched => {
+      markDispatched(); return this.runtimeTool.applyApprovedAction(this.context(task), actualAction);
+    }, {
+      approvedScope: action.operationScope ?? (action.engineOperation && engineActionScope(action.engineOperation)) ?? null,
+      validateNewWrite: () => {
+        if (!actualAction.engineOperation) return;
+        BotEngineOperations.validate(task.runtimeTarget!.target.activeEngine, actualAction.engineOperation, true);
+        assertActionScope(action, actualAction.engineOperation);
+      },
+    });
+  }
+  async retryMessage(task: T, body: Record<string, unknown>) {
+    this.requireLiveTask(task);
+    const ownerRequest = task.ownerRequest?.status === "confirmed" && task.phase === "assess" ? task.ownerRequest : undefined;
+    if (ownerRequest) {
+      if (task.requiresFreshObservation) fail(409, "Owner 反馈后先读取原会话最新进展并核验条件，再决定是否续接");
+      body = { ...body, owner_request_id: ownerRequest.requestId };
+    }
+    const prior = task.timeline.find(event => event.kind === "operation" && (event.payload.request as Record<string, unknown>)?.clientRequestId === body.clientRequestId
+      && (event.payload.result as Record<string, unknown>)?.initial_message === true);
+    const initial = !ownerRequest && (task.phase === "assess" || !!prior);
+    if (!prior && (task.status !== "running" || (!ownerRequest && (initial ? !!task.plan : task.phase !== "apply" || !task.plan?.approvedAt)))) fail(409, "消息只能在初始判断、Owner 反馈核验或获批方案执行阶段由 Agent 决定");
+    if (typeof body.message !== "string" || !body.message.trim() || body.message.length > 8000) fail(422, "重试消息格式无效");
+    // Keep the same provider delivery identity across separate audited attempts.
+    const deliveryId = ownerRequest ? `owner-${ownerRequest.requestId}` : String(body.clientRequestId);
+    const key = initial ? task.request.delivery_key : `retry-${createHash("sha256").update(`${task.taskId}:${deliveryId}`).digest("hex").slice(0, 48)}`;
+    return this.tool(task, body, "retry_message", task.level !== "debug", async markDispatched => {
+      if (task.level === "debug") return { status: "not_intervened", dry_run: true, delivery_key: key, message: body.message, initial_message: initial };
+      const currentTarget = await this.deps.targets.resolve({ environment: task.request.target.env, ownerId: task.request.target.entity_id, botId: task.request.target.bot_id, ...(task.request.target.runtime_identity ? { runtimeIdentity: task.request.target.runtime_identity } : {}) });
+      const frozen = task.runtimeTarget!;
+      let deliveryTarget: ResolvedBotTarget = frozen.target;
+      if (recoveryTargetFingerprint(currentTarget) !== frozen.fingerprint) {
+        const versionChanged = currentTarget.runtimeIdentity?.version !== frozen.target.runtimeIdentity?.version;
+        if (!this.protocol.allowInitialVersionChange || !initial || task.phase !== "assess" || task.request.target.runtime_identity?.version || !versionChanged
+          || recoveryTargetFingerprint(currentTarget, true) !== recoveryTargetFingerprint(frozen.target, true)) {
+          fail(409, messageTargetChange(frozen.target, currentTarget));
+        }
+        deliveryTarget = { ...frozen.target, runtimeIdentity: currentTarget.runtimeIdentity };
+      }
+      const cronId = task.request.target.engine === "OC" ? cronJobId(task.request.session_key) : undefined;
+      if (cronId) {
+        const state = await new BotEngineOperations(this.deps.runtime).execute(task.runtimeTarget!.target, { method: "GET", path: "/api/cron/running" }, false)
+          .catch((error: unknown) => {
+            if (error instanceof BotRuntimeError && error.code === "target_unavailable") throw new RuntimeTaskError(410, error.code, "目标运行环境已不可用，消息未发送");
+            throw new RuntimeTaskError(503, "cron_state_unavailable", "无法核实 Cron 运行状态，消息未发送；保留未知，不将读取失败解释为任务结束");
+          });
+        const running = (state.body as { data?: { running?: Array<{ id?: string; running_at_ms?: number }> } } | undefined)?.data?.running;
+        if (state.status !== "success" || !Array.isArray(running) || running.some(job => !job || typeof job.id !== "string")) throw new RuntimeTaskError(503, "cron_state_unavailable", "无法核实 Cron 运行状态，消息未发送；保留未知，不将读取失败解释为任务结束");
+        const active = running.find(job => job.id === cronId);
+        if (active) {
+          const faultAt = task.request.fault_at_ms;
+          const later = typeof faultAt === "number" && Number.isSafeInteger(faultAt) && faultAt > 0
+            && typeof active.running_at_ms === "number" && Number.isSafeInteger(active.running_at_ms) && active.running_at_ms > faultAt;
+          throw new RuntimeTaskError(409, "cron_run_running", later
+            ? "同一 Cron 的后续轮次正在运行，消息未发送。不能据此 wait_cron；请核实原故障轮次的剩余步骤及可投递性。"
+            : "同一 Cron 正在运行，消息未发送。先核对原轮次身份；仅在确认原故障轮次仍运行时按 Skill 做有界观察。");
+        }
+      }
+      const originalId = this.originalSessionId(task);
+      let deliverySessionKey = task.request.session_key;
+      if (originalId && task.request.target.engine !== "TE") {
+        const original = await this.reader.read({ marker:this.protocol.marker,target: task.runtimeTarget!.target, sessionKey: task.request.session_key,
+          deliveryKey: this.latestDeliveryKey(task), expectedSessionId: originalId, requireIndex: true, limit: 1 });
+        if (typeof original.session_key === "string") deliverySessionKey = original.session_key;
+      }
+      const marker = `[${this.protocol.marker}：${key}]`;
+      const startedAt = this.now();
+      const message = `${marker}\n${body.message}`;
+      const deliveryContext = { environment: this.deps.controlPlaneEnvironment, targetEnvironment: task.request.target.env,
+        taskId: task.taskId, executionId: task.execution?.executionId, botId: task.request.target.bot_id,
+        ownerId: task.request.target.entity_id, deliveryKey: key, phase: task.phase };
+      logRepairEvent(this.protocol.scope, this.protocol.type + "_message", "sending", deliveryContext);
+      markDispatched();
+      const receipt = await this.deps.runtime.sendMessage({ target: deliveryTarget, expectedEngine: { OC: "openclaw", CC: "claude_code", TE: "teclaw" }[task.request.target.engine] as "openclaw" | "claude_code" | "teclaw", sessionKey: deliverySessionKey,
+        deliveryKey: key, messageMarker: marker, message }).catch(error => {
+        const causeCode = error && typeof error === "object" ? error.cause?.code : undefined;
+        const transportCode = typeof causeCode === "string" && /^[A-Z0-9_]{1,64}$/.test(causeCode) ? causeCode : undefined;
+        logRepairEvent(this.protocol.scope, this.protocol.type + "_message", "send_failed", { ...deliveryContext,
+          outcome: "failed", status: "unknown", dispatched: true, errorCode: repairLogError(error).errorCode, transportCode });
+        return { status: "unknown" as const };
+      });
+      logRepairEvent(this.protocol.scope, this.protocol.type + "_message", "send_result", { ...deliveryContext,
+        status: receipt.status, outcome: receipt.status, dispatched: true, elapsedMs: this.now() - startedAt });
+      return { ...receipt, session_key: deliverySessionKey, delivery_key: key, message, initial_message: initial,
+        started_at_ms: startedAt, finished_at_ms: this.now() };
+    });
+  }
+  async toolGet(task: T, id: string) {
+    const call = await this.deps.audit.findToolCall(id);
+    if (!call || call.taskId !== task.taskId) fail(404, "操作记录不存在");
+    if (call.toolName === "session_read") {
+      const { nas_evidence: _nas, ...request } = call.request as Record<string, unknown>;
+      return { ...call, toolCallId: call.callId, result: call.result ? visibleSessionEvidence(call.result as Record<string, unknown>) : call.result,
+        request };
+    }
+    return { ...call, toolCallId: call.callId };
+  }
+  async reconcileWrite(task: T, body: Record<string, unknown>) {
+    this.requireLiveTask(task);
+    const source = await this.toolGet(task, String(body.sourceToolCallId));
+    if (!source.isWrite || source.status !== "unknown" || source.stepId !== task.current!.stepId) fail(409, "只能核实当前步骤的未知写入结果");
+    if (!["applied", "not_applied"].includes(String(body.outcome)) || typeof body.summary !== "string" || !body.summary.trim()
+      || !Array.isArray(body.evidenceToolCallIds) || !body.evidenceToolCallIds.length) fail(422, "核实需要明确结果、依据和后续读取证据");
+    for (const id of body.evidenceToolCallIds) {
+      const evidence = await this.toolGet(task, String(id));
+      if (evidence.isWrite || evidence.status !== "succeeded" || evidence.id <= source.id
+        || evidence.executionId !== task.execution!.executionId
+        || !["session_read", "trajectory_read", "runtime_inspect", "logs_search"].includes(evidence.toolName)) fail(422, "必须引用本次执行中、未知操作之后的成功读取证据");
+    }
+    return this.tool(task, body, "reconcile_write", false, async () => ({ sourceToolCallId: source.callId,
+      outcome: body.outcome, summary: body.summary, evidenceToolCallIds: body.evidenceToolCallIds }));
+  }
+  async conclusion(task: T, body: Record<string, unknown>) {
+    if (task.execution?.effectRecheck) fail(403, "离线补验只接受验效回报");
+    const source = await this.toolGet(task, String(body.sourceToolCallId));
+    if (source.executionId !== task.execution!.executionId || !["succeeded", "failed", "unknown"].includes(source.status)) fail(409, "只能总结当前执行的终态来源");
+    if (typeof body.conclusionZh !== "string" || !body.conclusionZh.trim() || body.conclusionZh.length > 1000
+      || !Array.isArray(body.evidenceToolCallIds) || !body.evidenceToolCallIds.includes(source.callId)) fail(422, "结论需要来源、证据与文字判断");
+    for (const id of body.evidenceToolCallIds) await this.toolGet(task, String(id));
+    const current = await this.required(task.taskId);
+    if (body.assessmentReview !== undefined && this.protocol.bindReview) body = await this.protocol.bindReview(current, body, id => this.toolGet(current, id));
+    const existing = current.timeline.find(event => event.kind === "observation" && event.payload.sourceToolCallId === source.callId
+      && event.payload.reviewWatermark === body.reviewWatermark && this.protocol.reviewProgress?.(event.payload) === this.protocol.reviewProgress?.(body));
+    if (existing) { if (JSON.stringify(existing.payload) !== JSON.stringify(body)) fail(409, "结论不能被不同内容覆盖"); return { ok: true, reviewId: existing.event_id }; }
+    const reviewId = randomUUID();
+    await this.save(current, value => ({ ...value, timeline: [...value.timeline, { event_id: reviewId, at_ms: this.now(), kind: "observation", actor: "agent", summary: body.conclusionZh as string, payload: body }] }));
+    return { ok: true, reviewId };
+  }
+  readonly handleAisStatus: AisStatusHandler = async ({ task: row, step, report }) => {
+    const task = await this.required(row.task_id);
+    const owner = resolveTaskControlPlaneEnvironment(task);
+    if (owner && owner !== this.deps.controlPlaneEnvironment) return { applied: false };
+    if (step.step_type !== "agent_execution" || step.task_id !== task.taskId) return { applied: false };
+    const recheck = typeof JSON.parse(step.ext_json ?? "{}").effectRecheckRequestId === "string";
+    if ((task.status === "canceled" && !recheck) || step.status === "canceled") return { applied: false };
+    const currentExecution = task.execution?.state !== "ended" && task.aisExecution?.stepId === step.step_id && task.aisExecution.aisBase.executionId === task.execution?.executionId;
+    if (["succeeded", "failed"].includes(step.status)) {
+      const identical = sameAgentExecutionReport(step, report);
+      return { applied: identical, duplicate: identical };
+    }
+    if (currentExecution && report.status !== "running") {
+      // Covers a crash after recording dispatch intent but before receiving a job ID.
+      if (this.protocol.failUnconfirmedDispatch && task.execution?.dispatchState === "unknown" && !task.execution.jobId && !step.bot_run_id) {
+        report = { ...report, status: "failed", retryable: false, errorCode: "AIS_DISPATCH_UNKNOWN", errorMessage: unknownDispatch };
+      }
+      if (recheck) {
+        if (report.errorCode === "AGENT_LEASE_EXPIRED" && task.execution?.jobId && !await this.effectResumeJobEnded(task.execution.jobId)) return { applied: false };
+        await this.release(task);
+      } else if (task.status === "running") {
+        if (report.errorCode === "AGENT_LEASE_EXPIRED" && task.execution!.jobId) {
+          const remote = await this.deps.ais.getJobStatusDetail(task.execution!.jobId);
+          if (remote.status === "running" || remote.rawStatus === "notfound") return { applied: false };
+        }
+        const detail = redactPersistableText(report.errorMessage ?? report.summary ?? "未取得有效运行回报", 1500);
+        const reason = redactPersistableText(`${this.protocol.label} AIS 执行中断${task.execution!.jobId ? `（作业 ${task.execution!.jobId}）` : ""}${report.errorCode ? ` [${report.errorCode}]` : ""}：${detail}`, 2000);
+        const failureCode = typeof report.errorCode === "string" && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(report.errorCode)
+          ? report.errorCode : "AIS_EXECUTION_FAILED";
+        await this.deps.business().executionFailure(task.taskId, reason, task.execution!.executionId, report.retryable !== false, undefined, failureCode);
+      }
+      else await this.release(task);
+    }
+    return { applied: await this.deps.repo.updateStepStatus(step.step_id, { ...report, expectedStep: { status: step.status, output_json: step.output_json } }) };
+  };
+  private async tool(task: T, body: Record<string, unknown>, name: string, write: boolean, run: (markDispatched: () => void, sessionReads: unknown[]) => Promise<unknown>,
+    apply?: { approvedScope: unknown; validateNewWrite: () => void }) {
+    if (!task.request.session_key && (["session_read", "trajectory_read", "retry_message"].includes(name)
+      || body.operation === "trajectory_read" || body.operation === "bcs_session")) fail(403, "未绑定原会话的派单不能读取或发送会话消息");
+    if (task.execution?.effectRecheck && (write || !this.protocol.recheckReads?.has(name))) fail(403, "离线补验只允许读取现场");
+    if (task.simulation && (write || !this.protocol.simulationReads?.has(name))) fail(403, "仿真只允许受控只读调查，不允许真实干预");
+    if (typeof body.clientRequestId !== "string" || !body.clientRequestId.trim() || body.clientRequestId.length > 128
+      || typeof body.purpose !== "string" || !body.purpose.trim()) fail(422, "工具调用需要稳定 clientRequestId 与 purpose");
+    const scope = task.authorizationScopeDigest!, execution = task.execution!;
+    const ownerRequestId = name === "retry_message" && typeof body.owner_request_id === "string" ? body.owner_request_id : undefined;
+    const clientRequestId = execution.effectRecheck ? `recheck-${createHash("sha256").update(JSON.stringify([execution.executionId, body.clientRequestId])).digest("hex")}` : ownerRequestId
+      ? `owner-attempt-${createHash("sha256").update(JSON.stringify([ownerRequestId, execution.executionId, body.clientRequestId])).digest("hex")}`
+      : body.clientRequestId;
+    let sessionReads: unknown[] = [];
+    const { call, created } = await this.deps.audit.createToolCall({ callId: `tc-${randomUUID()}`, taskId: task.taskId, stepId: task.current!.stepId,
+      executionId: execution.executionId, authorizationScopeDigest: scope, clientRequestId,
+      toolName: name, operation: String(body.operation ?? name), actionId: typeof body.actionId === "string" ? body.actionId : null,
+      request: recoveryToolRequest(body, name, apply?.approvedScope), isWrite: write, toolCallLedgerGuard: (calls, locked) => {
+        if (name === "runtime_inspect" && (body.operation === "mcp_schema" || body.operation === "mcp_list_tools" || body.operation === "bcs_session")) {
+          const sessionId = this.originalSessionId(task);
+          sessionReads = calls.filter(prior => prior.toolName === "session_read" && prior.status === "succeeded"
+            && prior.executionId === execution.executionId && sessionId
+            && (prior.result as Record<string, unknown> | null)?.session_id === sessionId).map(prior => prior.result);
+        }
+        const config = locked.taskConfig as T | undefined;
+        if (config?.simulation && (write || !this.protocol.simulationReads?.has(name))) fail(403, "仿真只允许受控只读调查，不允许真实干预");
+        if (config?.execution?.effectRecheck && (write || !this.protocol.recheckReads?.has(name))) fail(403, "离线补验只允许读取现场");
+        if (!config || (config.status === "canceled" && !config.execution?.effectRecheck) || config.execution?.executionId !== execution.executionId || config.execution.state === "ended"
+          || config.execution.leaseExpiresAt <= Math.floor(this.now() / 1000)) fail(409, "执行授权已变化");
+        if (name === "reconcile_write" && calls.some(item => item.toolName === "reconcile_write" && item.status === "succeeded"
+          && (item.result as Record<string, unknown>)?.sourceToolCallId === body.sourceToolCallId
+          && (item.result as Record<string, unknown>)?.outcome !== body.outcome)) fail(409, "已核实的写入结果不能被相反结论覆盖");
+        if (write && (config.level === "debug" || config.status !== "running")) fail(403, "当前不能执行实际干预");
+        const ownerResume = ownerRequestId !== undefined && config.phase === "assess"
+          && config.ownerRequest?.status === "confirmed" && config.ownerRequest.requestId === ownerRequestId;
+        if (ownerRequestId !== undefined && !ownerResume) fail(409, "Owner 处理事项已变化，不能继续旧指引");
+        if (name === "retry_message" && config.phase === "assess") {
+          if (ownerResume) {
+            if (config.requiresFreshObservation) fail(409, "Owner 反馈后需先核验最新原会话");
+            const prior = calls.find(item => item.toolName === "retry_message" && ownerContinuationState(ownerRequestId, item));
+            if (prior) return prior;
+          } else if (config.ownerRequest?.status === "confirmed") {
+            fail(409, "Owner 处理事项已变化，不能继续旧指引");
+          } else if (config.plan || calls.some(item => item.toolName === "retry_message"
+            && item.status !== "canceled" && !(item.status === "failed" && (item.result as Record<string, unknown>)?.dispatched === false)
+            && !calls.some(check => check.toolName === "reconcile_write" && check.status === "succeeded"
+              && (check.result as Record<string, unknown>)?.sourceToolCallId === item.callId
+              && (check.result as Record<string, unknown>)?.outcome === "not_applied"))) fail(409, "初始消息已领取，不能再次发送");
+        } else if (write && (config.phase !== "apply" || !config.plan?.approvedAt)) fail(403, "当前没有方案操作授权");
+        if (write && name === "apply_action" && (config.plan?.digest !== task.plan?.digest
+          || !config.plan?.actions.some(action => action.actionId === body.actionId))) fail(403, "当前操作不属于有效获批方案");
+        // Exact retries already returned their original receipt. Validate new writes before insertion.
+        apply?.validateNewWrite();
+        if (write && calls.some(item => item.isWrite && item.status === "unknown"
+          && !calls.some(check => check.toolName === "reconcile_write" && check.status === "succeeded"
+            && (check.result as Record<string, unknown>)?.sourceToolCallId === item.callId))) fail(409, "已有写操作结果未知，不能盲目重放");
+      } });
+    if (!created) {
+      const evidenceId = ["succeeded", "failed", "unknown"].includes(call.status)
+        ? await this.recordToolEvidence(task.taskId, call.callId, name, body, call.status, call.result) : undefined;
+      return { toolCallId: call.callId, status: call.status, result: call.result, evidenceId };
+    }
+    const leaseOwner = `worker-${randomUUID()}`;
+    const claimed = await this.deps.audit.claimToolCall({ callId: call.callId, executionId: execution.executionId,
+      authorizationScopeDigest: scope, leaseOwner, leaseExpiresAt: Math.floor(this.now() / 1000) + 180 });
+    if (!claimed) fail(409, "工具调用已被领取");
+    let dispatched = false;
+    let result: unknown, status: "succeeded" | "failed" | "unknown" = "succeeded";
+    let failure: ReturnType<typeof repairLogError> | undefined;
+    try {
+      const current = await this.required(task.taskId);
+      if ((current.status === "canceled" && !current.execution?.effectRecheck) || current.execution?.executionId !== execution.executionId || current.execution.state === "ended") fail(409, "执行授权已变化");
+      result = recoveryToolResult(name, await withRecoveryHttpLogging(task, this.deps.controlPlaneEnvironment, call.callId,
+        () => run(() => { dispatched = true; }, sessionReads), this.protocol.scope));
+      if ((result as Record<string, unknown>)?.status === "failed") status = "failed";
+      else if ((result as Record<string, unknown>)?.status === "unknown") status = "unknown";
+    } catch (error) {
+      failure = repairLogError(error);
+      status = write && dispatched ? "unknown" : "failed";
+      result = { dispatched, error: error instanceof RuntimeTaskError || error instanceof BotRuntimeError || error instanceof AgentToolError ? { code: error.code, message: redactPersistableText(error.message, 1000) }
+        : { code: "controlled_operation_unconfirmed", message: "受控操作未确认，需核对现场与审计" } };
+    }
+    // This server-generated ID links the receipt to the confirmed Owner request.
+    result = { ...result as Record<string, unknown>, ...(ownerRequestId ? { owner_request_id: ownerRequestId } : {}), recorded_at_ms: this.now() };
+    try {
+      await this.deps.audit.completeToolCall({ callId: call.callId, executionId: execution.executionId, authorizationScopeDigest: scope,
+        status, leaseOwner, result });
+    } catch (error) {
+      logRepairEvent(this.protocol.scope, this.protocol.type + "_tool", "receipt_failed", { environment: this.deps.controlPlaneEnvironment,
+        taskId: task.taskId, executionId: execution.executionId, toolCallId: call.callId, operation: name, outcome: status,
+        ...repairLogError(error) });
+      const current = await this.required(task.taskId), settled = await this.deps.audit.findToolCall(call.callId);
+      if (current.status !== "canceled" || !settled || ["pending", "executing"].includes(settled.status)) throw error;
+      return { toolCallId: settled.callId, status: settled.status, result: settled.result };
+    }
+    if (write || status !== "succeeded") logRepairEvent(this.protocol.scope, this.protocol.type + "_tool", "tool_settled", {
+      environment: this.deps.controlPlaneEnvironment, taskId: task.taskId, executionId: execution.executionId,
+      toolCallId: call.callId, operation: name, phase: task.phase, outcome: status, ...failure });
+    if (name === "reconcile_write" && status === "succeeded") {
+      const reconciled = result as { sourceToolCallId: string; outcome: string };
+      logRepairEvent(this.protocol.scope, this.protocol.type + "_tool", "write_reconciled", {
+        environment: this.deps.controlPlaneEnvironment, taskId: task.taskId, executionId: task.execution?.executionId,
+        toolCallId: reconciled.sourceToolCallId, requestId: call.callId, operation: name, outcome: reconciled.outcome });
+    }
+    const evidenceId = await this.recordToolEvidence(task.taskId, call.callId, name, body, status, result);
+    if (name === "runtime_inspect" && status === "succeeded" && !task.request.session_key && task.requiresFreshObservation && !execution.effectRecheck)
+      await this.save(await this.required(task.taskId), value => ({ ...value, requiresFreshObservation: false, observationDeadlineAt: this.now() + this.deps.observationMs }), execution.executionId);
+    return { toolCallId: call.callId, status, result, evidenceId };
+  }
+  private async recordToolEvidence(taskId: string, callId: string, name: string, body: Record<string, unknown>, status: string, result: unknown) {
+    const current = await this.required(taskId), evidenceId = `evidence-${callId}`;
+    const receipt = result as Record<string, unknown>;
+    const initialDelivery = name === "retry_message" && receipt.initial_message === true && receipt.dry_run !== true
+      ? recoveryResult(current.request, receipt as unknown as Parameters<typeof recoveryResult>[1], Number(receipt.started_at_ms), Number(receipt.finished_at_ms)) : undefined;
+    // Tool requests, results and evidence are projected from the existing audit ledger.
+    const latestInitial = [...current.timeline].reverse().find(event => event.kind === "operation" && (event.payload.result as Record<string, unknown>)?.initial_message === true);
+    if (initialDelivery && latestInitial?.payload.tool_call_id === callId && JSON.stringify(initialDelivery) !== JSON.stringify(current.delivery)) await this.save(current, value => ({ ...value,
+      delivery: initialDelivery, observationDeadlineAt: initialDelivery.delivery.finished_at_ms + this.deps.observationMs }));
+    if (name === "retry_message" && receipt.dry_run !== true) {
+      try { this.deps.actionNotifier?.after({ taskId, eventId: callId, kind: "message" }); }
+      catch (error) {
+        logRepairEvent(this.protocol.scope, this.protocol.type + "_notification", "hook_failed", { environment: this.deps.controlPlaneEnvironment,
+          taskId, toolCallId: callId, operation: "message", ...repairLogError(error) });
+      }
+    }
+    return evidenceId;
+  }
+  private context(task: T, target = task.runtimeTarget!.target): AgentToolContext {
+    return { taskId: task.taskId,
+      issue: { traceId: null, relatedTaskId: null, errorText: null,
+        timeRange: { from: Math.floor(this.now() / 1000) - 86400, to: Math.floor(this.now() / 1000) } },
+      target };
+  }
+  private requireLiveTask(task: T): void {
+    if (task.execution?.effectRecheck) fail(403, "离线补验只允许读取现场");
+    if (task.simulation) fail(403, "仿真不允许实际干预或核实真实写入");
+  }
+  private logicalTarget(task: T): BotTarget {
+    return { environment: task.request.target.env, ownerId: task.request.target.entity_id, botId: task.request.target.bot_id,
+      ...(task.request.target.runtime_identity ? { runtimeIdentity: task.request.target.runtime_identity } : {}) };
+  }
+  protected async currentTarget(task: T) {
+    return recoveryTargetSnapshot(await this.deps.targets.resolve(this.logicalTarget(task))).target;
+  }
+  private async historicalSessionTarget(task: T) {
+    const target = await this.currentTarget(task);
+    const engine = { OC: 'openclaw', CC: 'claude_code', TE: 'teclaw' }[task.request.target.engine];
+    if (target.activeEngine !== engine) fail(409, '当前引擎已变化，不能用于读取原会话');
+    return target;
+  }
+  private recordAfterCutoff(timestamp: unknown, cutoffAtMs: number): boolean {
+    const at = typeof timestamp === "number" ? timestamp : typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
+    return Number.isFinite(at) && at > cutoffAtMs;
+  }
+  protected validateDeliveryResponse(task: T, delivery: unknown, response: unknown): void {
+    if (!["confirmed", "unconfirmed"].includes(delivery as string) || !["acted", "replied", "none", "unknown"].includes(response as string)) fail(422, "效果回报格式无效");
+    if (delivery === "confirmed" && !task.timeline.some(event => event.kind === "operation" && (event.payload.result as Record<string, unknown>)?.delivery_confirmed === true && (event.payload.result as Record<string, unknown>)?.delivery_key === this.latestDeliveryKey(task))) fail(422, "触达确认必须来自受控会话或轨迹读取核实的本次实际用户消息");
+    if (["acted", "replied"].includes(response as string) && delivery !== "confirmed") fail(422, "响应指 Bot 对本次消息的回复或采纳，acted/replied 需要先核实本次触达。本次未发消息时用 response=none；关联证据不足时用 unknown。Bot 自行执行或回应用户不等于响应干预指引，effect 仍按实际业务证据判断，不重复发送消息。");
+  }
+  protected latestDeliveryKey(task: T): string {
+    const event = [...task.timeline].reverse().find(item => item.kind === "operation" && typeof (item.payload.result as Record<string, unknown>)?.delivery_key === "string");
+    return event ? String((event.payload.result as Record<string, unknown>).delivery_key) : task.request.delivery_key;
+  }
+  private originalSessionId(task: T): string | undefined {
+    return originalRecoverySessionId(task);
+  }
+  protected async required(id: string, forBootstrap = false) {
+    const task = await this.deps.tasks.find(id, { forBootstrap });
+    if (!task) fail(404, `${this.protocol.label}任务不存在`); return task;
+  }
+  private async save(task: T, change: (value: T) => T, executionId?: string) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (executionId && task.execution?.executionId !== executionId) return task;
+      const saved = await this.deps.tasks.update(task.taskId, task.version, value => {
+        if (executionId && value.execution?.executionId !== executionId) fail(409, "旧执行不能更新新执行");
+        return { ...change(value), version: value.version + 1 };
+      });
+      if (saved) return saved;
+      task = await this.required(task.taskId);
+    }
+    fail(409, "任务并发更新，请重试");
+  }
+  protected event(kind: "operation" | "execution", summary: string, payload: Record<string, unknown>) {
+    return { event_id: randomUUID(), at_ms: this.now(), kind, actor: "service" as const, summary, payload };
+  }
+}

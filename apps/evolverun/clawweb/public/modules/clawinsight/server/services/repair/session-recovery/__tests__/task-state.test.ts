@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decideRecoveryPlan, observeRecovery, recoveryTaskResult, resumeRecoveryObservation, submitRecoveryPlan, terminateRecoveryTask } from "../task-state.js";
 import type { RecoveryPlan, RecoveryTaskState } from "../task-contracts.js";
-import { assertActionScope, engineActionScope } from "../action-scope.js";
+import { assertActionScope, engineActionScope } from "../../common/action-scope.js";
 
 function state(): RecoveryTaskState {
   return { schemaVersion: "session-recovery-task/v1", taskId: "SR-1", level: "approval", status: "running",

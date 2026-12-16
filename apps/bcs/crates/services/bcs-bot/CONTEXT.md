@@ -291,3 +291,14 @@ undo a committed notification. The call site emits an allowlisted
 `agent_card.catalog_change_requested` observation (Bot/Provider/ref/revision and
 existing request ID). The port and queue still carry only resource identities;
 no tracing or transport context is required by Core.
+
+## Generated Card identity on ordinary profile writes
+
+The shared profile identity guard reads Card content through the bounded
+`A2aBotRepoPort::cards_for_bots` contract (one ID/one keyed query), not the
+native Provider-management `get` record. Generated Cards on unaffiliated Bots
+and binding-only legacy Bots therefore remain readable by ordinary onboarding
+and capability/profile updates. These writes preserve the stored Card/revision
+and nullable affiliation. Card-name and Provider-parent identity protections
+remain enforced; malformed Cards and database failures still propagate. Native
+Provider Card management admission is unchanged.
