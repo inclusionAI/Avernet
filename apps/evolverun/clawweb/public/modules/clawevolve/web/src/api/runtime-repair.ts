@@ -25,6 +25,7 @@ export type RepairPlan = {
 export type RuntimeRepairTask = {
   taskId: string
   canOperate: boolean
+  sessionUrl?: string
   status: 'running' | 'waiting_owner' | 'waiting_effect' | 'completed' | 'failed' | 'canceled'
   phase: 'assess' | 'observe' | 'plan' | 'apply' | 'verify'
   request: {

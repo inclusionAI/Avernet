@@ -155,6 +155,25 @@ it('keeps runtime-only results free of session details even when the request inc
   expect(screen.queryByText(/context-only|会话|对话修复|交付|回复/)).toBeNull()
 })
 
+it('shows a direct original conversation link even when only the environment was repaired', async () => {
+  const sessionUrl = 'https://chat.example.invalid/workspace/chat?section=managed&session=original'
+  show({ ...task, canOperate: false, status: 'completed', sessionUrl, request: { ...task.request, session_key: 'original' },
+    judgment: { summary: '环境恢复', goals: { runtime: { effect: 'recovered', evidence_ids: ['ev'] } } } })
+  const link = await screen.findByRole('link', { name: '查看原会话' })
+  expect(link.getAttribute('href')).toBe(sessionUrl)
+  expect(link.getAttribute('target')).toBe('_blank')
+  expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+  expect(link.closest('details')).toBeNull()
+  expect(screen.queryByText('对话修复')).toBeNull()
+})
+
+it.each([['', 'https://chat.example.invalid/'], ['original', 'javascript:alert(1)']])(
+  'does not expose an unusable session link for %s', async (session_key, sessionUrl) => {
+    show({ ...task, sessionUrl, request: { ...task.request, session_key } })
+    await screen.findByText('任务没有完成')
+    expect(screen.queryByRole('link', { name: '查看原会话' })).toBeNull()
+  })
+
 it('retains session context and both goals when session repair was requested', async () => {
   const goal = { effect: 'recovered', evidence_ids: ['ev'] }
   show({ ...task, status: 'completed', request: { ...task.request, session_key: 'original' },

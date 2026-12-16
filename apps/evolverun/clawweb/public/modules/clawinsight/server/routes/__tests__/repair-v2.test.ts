@@ -63,7 +63,7 @@ it("uses the trusted monitoring locator and checks identity, stage and version",
   await expect(resolveRepair(stale, { resolve }, { repairIncident }, lookup)).rejects.toMatchObject({ status: 409 });
 });
 
-async function listen() {
+async function listen(resolveSessionUrl?: () => string) {
   const parsed = parseRepair(input, "pre");
   const { request } = await resolveRepair(parsed, targets, monitoring, vi.fn());
   const taskId = repairTaskId(parsed.key);
@@ -78,7 +78,7 @@ async function listen() {
   const agent = { verify: vi.fn().mockResolvedValue(stored), bootstrap: vi.fn().mockResolvedValue({ taskId }),
     report: vi.fn().mockResolvedValue({ ok: true }) };
   const app = express().use("/api/insight/v1", createRepairRouter({
-    plane: "pre", publicBaseUrl: "https://example.invalid", tasks, agent,
+    plane: "pre", publicBaseUrl: "https://example.invalid", tasks, agent, resolveSessionUrl,
   } as unknown as Parameters<typeof createRepairRouter>[0], resolveActor));
   const server = app.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -92,6 +92,27 @@ async function listen() {
   };
   return { tasks, agent, actor, resolveActor, stored, taskId, post, url, close };
 }
+
+it("resolves the original session only for an authorized detail with a bound conversation", async () => {
+  const sessionUrl = "https://chat.example.invalid/workspace/chat?session=original";
+  const resolve = vi.fn(() => sessionUrl);
+  const { stored, taskId, tasks, url, close } = await listen(resolve);
+  try {
+    const detail = url.replace("/internal/monitoring", "") + "/" + taskId;
+    expect(await (await fetch(detail)).json()).not.toHaveProperty("sessionUrl");
+    stored.request.session_key = "agent:main:session:original:user:other";
+    tasks.detail.mockRejectedValueOnce(new RuntimeTaskError(403, "repair_forbidden", "无权查看"));
+    expect((await fetch(detail)).status).toBe(403);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await (await fetch(detail)).json()).toHaveProperty("sessionUrl", sessionUrl);
+    expect(resolve).toHaveBeenCalledWith({
+      botId: "bot", ownerId: "owner", sessionKey: stored.request.session_key, env: "prod",
+    });
+    expect(await (await fetch(url + "/" + taskId)).json()).not.toHaveProperty("sessionUrl");
+  } finally {
+    close();
+  }
+});
 
 it("submits the unmodified assignment and returns only the owner's repair status view", async () => {
   const { tasks, actor, taskId, post, url, close } = await listen();
