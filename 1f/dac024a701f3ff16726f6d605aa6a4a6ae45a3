@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/clawevolve.py
+  h_7a798d84ef6599 13,49-50
+apps/backend/src/agentclaw/corp/plugins/prod/clawevolve_dispatch.py
+  h_7a798d84ef6599 16-22,24-38,50-51
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_7a798d84ef6599 707,709-710,716,720-721,771-772,775-776
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1fdac024a701f3ff16726f6d605aa6a4a6ae45a3",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
