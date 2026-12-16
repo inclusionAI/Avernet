@@ -281,4 +281,25 @@ describe("Bot-restricted run visibility across knowledge endpoints", () => {
     expect(other.status).toBe(403);
     expect(await other.json()).toMatchObject({ error: "Forbidden" });
   });
+
+  it("scopes /group-repairs group reads to readable runs for restricted editors", async () => {
+    // Edit-only Bot grant: the editor gate passes, run visibility stays Bot-scoped.
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_view, can_edit, can_execute)
+      VALUES ('bot-1', 'bot-owner-b', 'wf', 0, 1, 0)`);
+    await seedAnalysis("flow-own", originOf("bot-1", "bot-owner-b"), "timeout");
+    await seedAnalysis("flow-other", originOf("bot-2", "owner-c"), "quota");
+    await startHost({ listBots: async () => [collaboratingBot] });
+    // Their own Bot's group is found with its scoped digest; the other Bot's
+    // exclusive group is dropped entirely, so its digest stays null.
+    const own = await (await knowledgeGet("/group-repairs?workflowId=wf&signature=timeout", "collab-user")).json() as { inputDigest: string | null };
+    expect(own.inputDigest).not.toBeNull();
+    const other = await (await knowledgeGet("/group-repairs?workflowId=wf&signature=quota", "collab-user")).json() as { inputDigest: string | null; candidates: unknown[] };
+    expect(other.inputDigest).toBeNull();
+    expect(other.candidates).toEqual([]);
+    // A workflow-level editor still sees the whole-workflow picture.
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_view, can_edit, can_execute)
+      VALUES (NULL, 'workflow-editor', 'wf', 0, 1, 0)`);
+    const editor = await (await knowledgeGet("/group-repairs?workflowId=wf&signature=quota", "workflow-editor")).json() as { inputDigest: string | null };
+    expect(editor.inputDigest).not.toBeNull();
+  });
 });
