@@ -17,6 +17,31 @@ use crate::state::HttpAppState;
 
 use super::session_error_to_response;
 
+/// HTTP status for a `handle_group_chat` failure on the session chat ingress.
+///
+/// This is intentionally narrower than `HttpAdapterError::status()`: on this
+/// path a bot or provider that cannot be resolved/connected/delivered to is a
+/// failed upstream dependency, so it is reported as 502/503 instead of the
+/// generic adapter's 404/409. Storage/serialization failures remain 500.
+fn session_chat_service_error_status(error: &bcs_service_api::ServiceError) -> StatusCode {
+    use bcs_service_api::ServiceError;
+    match error {
+        ServiceError::GroupNotFound(_) | ServiceError::SessionNotFound(_) => StatusCode::NOT_FOUND,
+        ServiceError::Unauthorized(_) => StatusCode::FORBIDDEN,
+        ServiceError::Forbidden(_) | ServiceError::BotHidden(_) => StatusCode::FORBIDDEN,
+        ServiceError::InvalidOperation { .. } => StatusCode::BAD_REQUEST,
+        ServiceError::MessageLimitReached(_) => StatusCode::TOO_MANY_REQUESTS,
+        ServiceError::Conflict(_) => StatusCode::CONFLICT,
+        ServiceError::BotNotFound(_) | ServiceError::BotNotRegistered(_) => StatusCode::BAD_GATEWAY,
+        ServiceError::BotNotConnected(_) => StatusCode::SERVICE_UNAVAILABLE,
+        ServiceError::BotMethodUnsupported { .. }
+        | ServiceError::DeliveryNotSent { .. }
+        | ServiceError::ProviderNotFound(_)
+        | ServiceError::ProviderNotReadyForDownlink { .. } => StatusCode::BAD_GATEWAY,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
 // ---------------------------------------------------------------
 // POST /sessions/{sid}/chat
 // ---------------------------------------------------------------
@@ -207,35 +232,38 @@ pub async fn session_chat(
         }))
         .into_response(),
         Err(e) => {
-            let (code, msg) = match &e {
+            let status = session_chat_service_error_status(&e);
+            let error_kind = e.as_ref();
+            let msg = match &e {
                 bcs_service_api::ServiceError::GroupNotFound(gid) => {
-                    (StatusCode::NOT_FOUND, format!("group not found: {gid}"))
+                    format!("group not found: {gid}")
                 }
-                bcs_service_api::ServiceError::Unauthorized(m) => {
-                    (StatusCode::FORBIDDEN, m.clone())
-                }
-                bcs_service_api::ServiceError::Forbidden(m) => (StatusCode::FORBIDDEN, m.clone()),
-                bcs_service_api::ServiceError::InvalidOperation { .. } => {
-                    (StatusCode::BAD_REQUEST, e.to_string())
-                }
-                bcs_service_api::ServiceError::SessionNotFound(_) => {
-                    (StatusCode::NOT_FOUND, e.to_string())
-                }
-                _ => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+                bcs_service_api::ServiceError::Unauthorized(m) => m.clone(),
+                bcs_service_api::ServiceError::Forbidden(m) => m.clone(),
+                _ => e.to_string(),
             };
-            if code.is_server_error() {
+            if status.is_server_error() {
                 tracing::error!(
                     target: "bcs_http::routes::sessions",
                     request_id = %bcs_observability::CurrentRequestId,
                     route = "/sessions/{sid}/chat",
+                    caller_id = %caller_id,
                     session_id = %sid,
                     group_id = %sess.group_id,
-                    error_kind = e.as_ref(),
+                    error_kind = error_kind,
                     error = %e,
                     "session_chat failed"
                 );
             }
-            (code, Json(serde_json::json!({"error": msg}))).into_response()
+            (
+                status,
+                Json(serde_json::json!({
+                    "error": msg,
+                    "code": error_kind,
+                    "message": msg,
+                })),
+            )
+                .into_response()
         }
     }
 }

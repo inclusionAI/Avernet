@@ -292,6 +292,91 @@ async fn session_chat_keeps_internal_error_as_server_error() {
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(json["error"], "Internal error: database unavailable");
+    assert_eq!(json["code"], "internal_error");
+}
+
+#[tokio::test]
+async fn session_chat_maps_bot_not_found_to_bad_gateway() {
+    let (status, json) =
+        post_session_chat_with_flow_error(ServiceError::BotNotFound("missing-bot".to_string()))
+            .await;
+
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(json["code"], "bot_not_found");
+    assert_eq!(json["error"], "Bot 'missing-bot' not found");
+    assert_eq!(json["message"], json["error"]);
+}
+
+#[tokio::test]
+async fn session_chat_maps_bot_not_connected_to_service_unavailable() {
+    let (status, json) =
+        post_session_chat_with_flow_error(ServiceError::BotNotConnected("offline-bot".to_string()))
+            .await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(json["code"], "bot_not_connected");
+    assert_eq!(json["error"], "Bot 'offline-bot' is not connected");
+}
+
+#[tokio::test]
+async fn session_chat_maps_message_limit_to_too_many_requests() {
+    let (status, json) = post_session_chat_with_flow_error(ServiceError::MessageLimitReached(
+        "group limit reached".to_string(),
+    ))
+    .await;
+
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(json["code"], "message_limit_reached");
+}
+
+#[tokio::test]
+async fn session_chat_maps_delivery_not_sent_to_bad_gateway() {
+    let (status, json) = post_session_chat_with_flow_error(ServiceError::DeliveryNotSent {
+        code: "provider_request_invalid",
+        retryable: false,
+    })
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(json["code"], "delivery_not_sent");
+}
+
+#[tokio::test]
+async fn session_chat_maps_provider_errors_to_bad_gateway() {
+    let (status, json) = post_session_chat_with_flow_error(ServiceError::ProviderNotFound(
+        "missing-provider".to_string(),
+    ))
+    .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(json["code"], "provider_not_found");
+
+    let (status, json) =
+        post_session_chat_with_flow_error(ServiceError::ProviderNotReadyForDownlink {
+            provider_id: "provider-1".to_string(),
+            reason: "missing downlink credential".to_string(),
+        })
+        .await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(json["code"], "provider_not_ready_for_downlink");
+}
+
+#[tokio::test]
+async fn session_chat_maps_conflict_to_conflict() {
+    let (status, json) =
+        post_session_chat_with_flow_error(ServiceError::Conflict("concurrent update".to_string()))
+            .await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(json["code"], "conflict");
+}
+
+#[tokio::test]
+async fn session_chat_maps_bot_hidden_to_forbidden() {
+    let (status, json) =
+        post_session_chat_with_flow_error(ServiceError::BotHidden("hidden-bot".to_string())).await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(json["code"], "bot_hidden");
 }
 #[tokio::test]
 async fn persistent_send_missing_group_preserves_legacy_404_before_auth() {
