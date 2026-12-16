@@ -16,8 +16,10 @@ from agentclaw.community.core.agentswarm.repository.decode import (
 )
 from agentclaw.community.core.agentswarm.repository.types import _dumps, _loads, _now_ms
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.utils.tx_retry import retry_repository
 
 
+@retry_repository
 class AgentRepository(AgentRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:

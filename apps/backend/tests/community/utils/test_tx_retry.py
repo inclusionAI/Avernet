@@ -14,6 +14,7 @@ from agentclaw.community.utils.tx_retry import (
     DEFAULT_ATTEMPTS,
     is_transient_conflict,
     retry_on_conflict,
+    retry_repository,
 )
 
 
@@ -107,24 +108,106 @@ class TestRetry:
         assert 1 < DEFAULT_ATTEMPTS <= 10
 
 
-class TestRepositoryWiring:
-    """The writes that collided in the simulator must carry the decorator."""
+class TestRepositoryDecorator:
+    def test_wraps_public_methods_and_retries_them(self):
+        @retry_repository
+        class Repo:
+            def __init__(self):
+                self.calls = 0
 
-    def test_run_repository_writes_are_guarded(self):
+            def write(self):
+                self.calls += 1
+                if self.calls < 2:
+                    raise _dbapi_error(1020)
+                return "written"
+
+        repo = Repo()
+        assert repo.write() == "written"
+        assert repo.calls == 2
+
+    def test_leaves_private_helpers_and_properties_alone(self):
+        @retry_repository
+        class Repo:
+            def _helper(self):
+                return "h"
+
+            @property
+            def label(self):
+                return "l"
+
+            def public(self):
+                return "p"
+
+        assert not hasattr(Repo._helper, "__wrapped__")
+        assert Repo().label == "l"
+        assert hasattr(Repo.public, "__wrapped__")
+
+
+class TestRepositoryWiring:
+    """Every swarm repository must carry the guard, not just the first two."""
+
+    def test_every_repository_method_is_guarded(self):
+        from agentclaw.community.core.agentswarm.repository.agent.impl import (
+            AgentRepository,
+        )
+        from agentclaw.community.core.agentswarm.repository.agent_attempt.impl import (
+            AgentAttemptRepository,
+        )
+        from agentclaw.community.core.agentswarm.repository.agent_definition.impl import (
+            AgentDefinitionRepository,
+        )
+        from agentclaw.community.core.agentswarm.repository.agent_result.impl import (
+            AgentResultRepository,
+        )
+        from agentclaw.community.core.agentswarm.repository.audit.impl import (
+            AgentSwarmAuditWriter,
+        )
+        from agentclaw.community.core.agentswarm.repository.guard.impl import (
+            GuardEventRepository,
+        )
+        from agentclaw.community.core.agentswarm.repository.message.impl import (
+            MessageRepository,
+        )
+        from agentclaw.community.core.agentswarm.repository.round.impl import (
+            RoundRepository,
+        )
         from agentclaw.community.core.agentswarm.repository.run.impl import (
             RunRepository,
         )
-
-        for name in ("create", "update_status", "fail_unclaimed"):
-            assert hasattr(getattr(RunRepository, name), "__wrapped__"), (
-                f"RunRepository.{name} lost its retry guard")
-
-    def test_dispatch_repository_writes_are_guarded(self):
+        from agentclaw.community.core.agentswarm.repository.run_agent_ref.impl import (
+            RunAgentRefRepository,
+        )
         from agentclaw.community.core.agentswarm.repository.run_dispatch.impl import (
             RunDispatchRepository,
         )
 
-        for name in ("enqueue", "claim_batch", "reclaim_batch", "renew_lease",
-                     "reschedule", "complete", "fail"):
-            assert hasattr(getattr(RunDispatchRepository, name), "__wrapped__"), (
-                f"RunDispatchRepository.{name} lost its retry guard")
+        unguarded = []
+        for repo in (AgentRepository, AgentAttemptRepository,
+                     AgentDefinitionRepository, AgentResultRepository,
+                     AgentSwarmAuditWriter, GuardEventRepository,
+                     MessageRepository, RoundRepository, RunRepository,
+                     RunAgentRefRepository, RunDispatchRepository):
+            for name, attr in vars(repo).items():
+                if name.startswith("_") or not callable(attr):
+                    continue
+                if not hasattr(attr, "__wrapped__"):
+                    unguarded.append(f"{repo.__name__}.{name}")
+        assert unguarded == [], f"unguarded repository methods: {unguarded}"
+
+    def test_private_helpers_are_not_wrapped(self):
+        """Retrying inside an already-retried body would just nest."""
+        from agentclaw.community.core.agentswarm.repository.run.impl import (
+            RunRepository,
+        )
+
+        for name, attr in vars(RunRepository).items():
+            if not name.startswith("_"):
+                continue
+            # A staticmethod keeps its own descriptor; the decorator skips
+            # those, so the underlying function is the one defined in the class
+            # body rather than a retry wrapper around it.
+            target = attr.__func__ if isinstance(attr, staticmethod) else attr
+            if not callable(target):
+                continue
+            assert target.__qualname__.startswith("RunRepository."), (
+                f"{name} looks wrapped: {target!r}")

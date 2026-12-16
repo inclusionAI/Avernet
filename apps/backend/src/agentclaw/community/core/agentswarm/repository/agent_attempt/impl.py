@@ -25,6 +25,7 @@ from agentclaw.community.core.agentswarm.repository.agent_attempt.protocol impor
 )
 from agentclaw.community.core.agentswarm.repository.types import _now_ms
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.utils.tx_retry import retry_repository
 
 BINDING_STATE_SPAWNED = "SPAWNED"
 BINDING_STATE_BOUND = "BOUND"
@@ -69,6 +70,7 @@ def _is_transient_lock_error(exc: Exception) -> bool:
     return any(marker in text for marker in _TRANSIENT_LOCK_MARKERS)
 
 
+@retry_repository
 class AgentAttemptRepository(AgentAttemptRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:

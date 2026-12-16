@@ -18,7 +18,7 @@ from agentclaw.community.core.agentswarm.repository.run_dispatch.protocol import
 from agentclaw.community.core.agentswarm.repository.agent_result import model as om_result
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.env_utils import get_current_env
-from agentclaw.community.utils.tx_retry import retry_on_conflict
+from agentclaw.community.utils.tx_retry import retry_repository
 
 DispatchStatus = dm.DispatchStatus
 
@@ -64,12 +64,12 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
+@retry_repository
 class RunDispatchRepository(RunDispatchRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:
         self._db = db
 
-    @retry_on_conflict()
     def enqueue(self, run_id: dm.RunId, tenant: dm.TenantId,
                 deadline_seconds: int, ready_at: datetime | None = None) -> None:
         # No return (D19): orm_session commits with expire_on_commit=True, so
@@ -96,7 +96,6 @@ class RunDispatchRepository(RunDispatchRepositoryProtocol):
             )
         return result.rowcount
 
-    @retry_on_conflict()
     def claim_batch(self, worker_id: str, tenant_filter: list[dm.TenantId] | None,
                     limit: int, lease_seconds: int) -> list[dict]:
         """claim predicate: env + READY + ready_at due.
@@ -168,7 +167,6 @@ class RunDispatchRepository(RunDispatchRepositoryProtocol):
                 })
             return claimed
 
-    @retry_on_conflict()
     def reclaim_batch(self, worker_id: str, limit: int, lease_seconds: int) -> list[dict]:
         """Re-claim LEASED dispatches whose lease expired (crashed pod / lost worker).
 
@@ -250,7 +248,6 @@ class RunDispatchRepository(RunDispatchRepositoryProtocol):
                 })
             return reclaimed
 
-    @retry_on_conflict()
     def renew_lease(self, run_id: dm.RunId, tenant: dm.TenantId,
                     worker_id: str, lease_seconds: int, claim_epoch: int) -> bool:
         with self._db.orm_session() as session:
@@ -265,7 +262,6 @@ class RunDispatchRepository(RunDispatchRepositoryProtocol):
             )
         return result.rowcount > 0
 
-    @retry_on_conflict()
     def reschedule(self, run_id: dm.RunId, tenant: dm.TenantId, worker_id: str,
                    delay_seconds: float, error: str | None, claim_epoch: int) -> bool:
         with self._db.orm_session() as session:
@@ -307,7 +303,6 @@ class RunDispatchRepository(RunDispatchRepositoryProtocol):
                 )
             ).scalar_one()
 
-    @retry_on_conflict()
     def complete(self, run_id: dm.RunId, tenant: dm.TenantId,
                  worker_id: str, claim_epoch: int) -> bool:
         with self._db.orm_session() as session:
@@ -321,7 +316,6 @@ class RunDispatchRepository(RunDispatchRepositoryProtocol):
             )
         return result.rowcount > 0
 
-    @retry_on_conflict()
     def fail(self, run_id: dm.RunId, tenant: dm.TenantId, error: str,
              worker_id: str, claim_epoch: int) -> bool:
         with self._db.orm_session() as session:

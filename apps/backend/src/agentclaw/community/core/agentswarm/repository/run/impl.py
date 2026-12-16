@@ -21,7 +21,7 @@ from agentclaw.community.core.agentswarm.repository.types import (
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.env_utils import get_current_env
-from agentclaw.community.utils.tx_retry import retry_on_conflict
+from agentclaw.community.utils.tx_retry import retry_repository
 
 
 def _dumps_valid_json(value: Any) -> str | None:
@@ -30,12 +30,12 @@ def _dumps_valid_json(value: Any) -> str | None:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+@retry_repository
 class RunRepository(RunRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:
         self._db = db
 
-    @retry_on_conflict()
     def create(self, run: dm.Run) -> dm.Run:
         try:
             with self._db.orm_session() as session:
@@ -113,7 +113,6 @@ class RunRepository(RunRepositoryProtocol):
         dm.RunStatus.TIMED_OUT, dm.RunStatus.STUCK, dm.RunStatus.GUARD_KILLED,
     }
 
-    @retry_on_conflict()
     def update_status(self, run_id: dm.RunId, tenant: dm.TenantId, status: dm.RunStatus,
                       termination_reason: dm.TerminationReason | None = None,
                       final_answer: Any = None, error: str | None = None,
@@ -153,7 +152,6 @@ class RunRepository(RunRepositoryProtocol):
             )
         return result.rowcount > 0
 
-    @retry_on_conflict()
     def fail_unclaimed(self, run_id: dm.RunId, tenant: dm.TenantId,
                        error: str) -> bool:
         """Submit-plane compensation for a failed enqueue.

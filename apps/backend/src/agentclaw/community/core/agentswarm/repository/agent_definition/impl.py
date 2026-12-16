@@ -20,12 +20,14 @@ from agentclaw.community.core.agentswarm.repository.agent_definition.protocol im
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.env_utils import get_current_env
+from agentclaw.community.utils.tx_retry import retry_repository
 
 
 class DefinitionConflictError(RuntimeError):
     """A live-row unique slot was taken: another editor got there first."""
 
 
+@retry_repository
 class AgentDefinitionRepository(AgentDefinitionRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:

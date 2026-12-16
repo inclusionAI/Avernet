@@ -11,8 +11,10 @@ from agentclaw.community.core.agentswarm.repository.guard.protocol import (
 from agentclaw.community.core.agentswarm.repository.decode import _decode_guard_kind
 from agentclaw.community.core.agentswarm.repository.types import _dumps, _loads
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.utils.tx_retry import retry_repository
 
 
+@retry_repository
 class GuardEventRepository(GuardEventRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:

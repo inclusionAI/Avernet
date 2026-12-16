@@ -32,6 +32,7 @@ from agentclaw.community.core.agentswarm.repository.audit.model import (
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.env_utils import get_current_env
+from agentclaw.community.utils.tx_retry import retry_repository
 
 log = get_logger("agentswarm")
 
@@ -60,6 +61,7 @@ class AuditAction(StrEnum):
     DEFINITION_MANIFEST_REJECTED = "definition_manifest_rejected"
 
 
+@retry_repository
 class AgentSwarmAuditWriter:
     """Best-effort append-only audit writer for ``ac_agent_swarm_audit``.
 

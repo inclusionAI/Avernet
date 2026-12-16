@@ -103,8 +103,33 @@ def retry_on_conflict(
     return decorate
 
 
+def retry_repository(cls: type) -> type:
+    """Apply :func:`retry_on_conflict` to every public repository method.
+
+    Guarding methods one at a time does not hold up: the conflict follows the
+    TABLE, not the statement. The first pass decorated the run and dispatch
+    repositories, the run conflict disappeared, and the next run failed on
+    ``ac_agent_swarm_agent`` instead. Every swarm repository reads and writes
+    rows its siblings also touch, so each one needs the guard — including the
+    ones written later.
+
+    Private methods are left alone: they are the helpers public methods call
+    inside an already-retried body, and retrying there would just nest.
+    """
+    for name, attr in list(vars(cls).items()):
+        if name.startswith("_") or not callable(attr):
+            continue
+        # Skip classmethod/staticmethod/property: their accessors are not the
+        # thing being retried, and re-wrapping them changes binding behaviour.
+        if isinstance(attr, (classmethod, staticmethod, property)):
+            continue
+        setattr(cls, name, retry_on_conflict()(attr))
+    return cls
+
+
 __all__ = [
     "DEFAULT_ATTEMPTS",
     "is_transient_conflict",
     "retry_on_conflict",
+    "retry_repository",
 ]
