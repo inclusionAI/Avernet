@@ -1,7 +1,54 @@
+apps/bcs/crates/services/bcs-db-migrations/src/group_support.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 1-151
+apps/bcs/crates/bootstrap/bcs/tests/sqlite_bot_provider_migrations.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 3,55
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests/fixed_loop.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 38
+apps/bcs/crates/tools/bcs-admin/src/migrate.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 19,381-382
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests/bot_provider_storage.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 9
+apps/bcs/crates/tools/bcs-admin/src/migrate/history.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 116-130,149-151
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 280,756
+apps/bcs/migrations/mysql/056_group_support_a2a.sql
+  s_fa209cc98a1921::t_73e20a0aa1662e 1-2
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests/group_human_mention_notify_mode.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 66
+apps/bcs/crates/tools/bcs-admin/src/migrate/group_support.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 1-46
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 75,77,81,221,223-225,301-304,347-363
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/auth_session_version_migration_tests.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 95
+apps/bcs/crates/tools/bcs-admin/src/migrate_human_input_index_tests.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 40
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/catalog_labels_tests.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 26
+apps/bcs/crates/services/bcs-db-migrations/src/lib.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 19,179,307,315-321,746-747,754
+apps/bcs/crates/tools/bcs-admin/src/migrate_retire_chain_contract.rs
+  s_fa209cc98a1921::t_73e20a0aa1662e 192-193
+apps/bcs/migrations/sqlite/053_group_support_a2a.sql
+  s_fa209cc98a1921::t_73e20a0aa1662e 1-2
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.7.8",
   "base_commit_sha": "7ca4c2e437aaf4a1a565541bccaba6d5536ba8c2",
-  "prompts": {}
+  "prompts": {},
+  "sessions": {
+    "s_fa209cc98a1921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fe2-de76-78c2-9356-b1ef1b14640c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhangwu.zh <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_73e20a0aa1662e": 10
+  }
 }
