@@ -28,6 +28,9 @@ impl A2aBotManagement {
         if provider.disabled {
             return Err(ManagementError::new(Code::PermissionDenied, "", "PROVIDER_DISABLED").into());
         }
+        if provider.provider_id != command.provider_id {
+            return Err(ManagementError::new(Code::PermissionDenied, "provider_id", "PROVIDER_MISMATCH").into());
+        }
         if command.bot_ids.is_empty() || command.bot_ids.len() > 1000
             || command.bot_ids.iter().any(|id| id.is_empty() || id != id.trim() || id.chars().any(char::is_control)) {
             return Err(invalid_list());

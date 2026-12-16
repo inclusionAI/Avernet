@@ -8,6 +8,10 @@ import agentcard_generation_story as story  # noqa: E402
 
 
 class AgentCardStoryHelpersTest(unittest.TestCase):
+    def test_backfill_path_is_a_provider_bot_action(self):
+        self.assertEqual(story.BACKFILL_PATH.format(provider_id="provider-a"),
+            "/providers/provider-a/bots:backfill")
+
     def test_template_fixture_is_the_full_public_contract(self):
         card = story.expected_template_card("tenant:39464", "Bot", "", "http://127.0.0.1:9/a2a/prod/rpc")
         self.assertEqual(card["description"], "")

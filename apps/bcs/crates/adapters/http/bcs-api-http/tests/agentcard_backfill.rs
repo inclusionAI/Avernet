@@ -15,7 +15,8 @@ use serde_json::{json,Value};
 use tower::ServiceExt;
 mod register_support;
 
-const PATH: &str="/api/v1/collaboration/a2a/agents/agent-card:backfill";
+const PATH: &str="/providers/provider-a/bots:backfill";
+const OLD_PATH: &str="/api/v1/collaboration/a2a/agents/agent-card:backfill";
 struct NoFetch;
 #[async_trait]
 impl A2aCardPort for NoFetch {
@@ -23,7 +24,10 @@ impl A2aCardPort for NoFetch {
     async fn fetch(&self, _: &str, _:bool)->ServiceResult<ValidatedA2aCard>{panic!("backfill must not fetch a remote Card")}
 }
 async fn call(app:&axum::Router,method:&str,body:Value,token:Option<&str>,accept:&str)->(StatusCode,Value) {
-    let mut request=Request::builder().method(method).uri(PATH)
+    call_path(app, PATH, method, body, token, accept).await
+}
+async fn call_path(app:&axum::Router,path:&str,method:&str,body:Value,token:Option<&str>,accept:&str)->(StatusCode,Value) {
+    let mut request=Request::builder().method(method).uri(path)
         .header("content-type","application/json").header("accept",accept)
         .header("x-request-id","backfill-contract-req");
     if let Some(token)=token {request=request.header("authorization",format!("Bearer {token}"));}
@@ -67,6 +71,16 @@ async fn batch_http_commits_sqlite_card_then_publishes_complete_card_to_fuse_v2(
     let server=tokio::spawn(async move {axum::serve(listener,fuse).await.unwrap()});
     let worker=fuse_card_sync_worker(&chain,stack.queue,stack.cards,addr.to_string());
     worker.initialize().await.unwrap();
+    // The token is valid and the Bot belongs to it, but a different path
+    // Provider must reject the entire batch before any Card write/publication.
+    let (status,denied)=call_path(&app,"/providers/provider-b/bots:backfill","POST",
+        json!({"bot_ids":["legacy"]}),Some("admin-backfill"),"application/json").await;
+    assert_eq!(status,StatusCode::FORBIDDEN,"{denied}");
+    assert_eq!(denied["data"]["error_code"],"PERMISSION_DENIED");
+    let before=chain.db.query(DbStatement::new("SELECT agent_card,agent_card_revision FROM bcs_bots WHERE bot_uuid='legacy'")).await.unwrap();
+    assert!(before[0].get_string("agent_card").unwrap().is_none());
+    assert_eq!(before[0].get_i64("agent_card_revision").unwrap(),Some(0));
+    assert!(rx.try_recv().is_err(),"denied backfill must not publish to Fuse");
     let (status,response)=call(&app,"POST",json!({"bot_ids":["legacy"]}),Some("admin-backfill"),"application/json").await;
     assert_eq!(status,StatusCode::OK,"{response}");
     assert_eq!(response["code"],20000);
@@ -115,4 +129,13 @@ async fn http_rejects_invalid_protocol_and_auth_before_storage_access() {
         assert!(response["data"]["error_code"].is_string(),"{response}");
         assert_eq!(response["code"],u32::from(status.as_u16())*100,"{response}");
     }
+}
+
+#[tokio::test]
+async fn old_agentcard_management_backfill_path_is_not_registered() {
+    let chain=registration_chain().await;
+    let app=bcs_api_http::router(register_support::test_state(chain.register_service.clone()));
+    let response=app.oneshot(Request::post(OLD_PATH).header("content-type","application/json")
+        .body(Body::from(r#"{"bot_ids":["legacy"]}"#)).unwrap()).await.unwrap();
+    assert_eq!(response.status(),StatusCode::NOT_FOUND);
 }

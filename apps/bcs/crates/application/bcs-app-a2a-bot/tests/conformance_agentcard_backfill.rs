@@ -11,6 +11,7 @@ use support::{TOKEN, fixture};
 
 fn command(ids: &[&str], token: &str) -> BackfillAgentCardsCommand {
     BackfillAgentCardsCommand {
+        provider_id: "provider-a".into(),
         provider_admin_token: token.into(),
         bot_ids: ids.iter().map(|id| (*id).into()).collect(),
     }
@@ -176,6 +177,7 @@ async fn batch_validation_and_admin_token_precede_any_sql_writes() {
         assert!(
             f.api()
                 .backfill(BackfillAgentCardsCommand {
+                    provider_id: "provider-a".into(),
                     provider_admin_token: TOKEN.into(),
                     bot_ids: ids.into_iter().map(str::to_owned).collect()
                 })
@@ -209,6 +211,25 @@ async fn batch_validation_and_admin_token_precede_any_sql_writes() {
     assert_eq!(f.field("eligible", "agent_card").await, None);
 }
 
+#[tokio::test]
+async fn path_provider_must_match_admin_token_before_loading_any_bot() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let (f, counter) = support::fixture_with_counter(true).await;
+    let counter = counter.unwrap();
+    f.seed("eligible", "provider-a", Some("{}")).await;
+    for provider_id in ["provider-b", "", " provider-a"] {
+        let mut request = command(&["eligible"], TOKEN);
+        request.provider_id = provider_id.into();
+        assert!(f.api().backfill(request).await.is_err());
+    }
+    assert_eq!(counter.reads.load(SeqCst), 0, "mismatched scope must not load Bot snapshots");
+    assert_eq!(counter.writes.load(SeqCst), 0);
+    assert_eq!(counter.transactions.load(SeqCst), 0);
+    assert_eq!(f.revision("eligible").await, 0);
+    assert_eq!(f.field("eligible", "agent_card").await, None);
+    assert_eq!(f.api().backfill(command(&["eligible"], TOKEN)).await.unwrap().succeeded, 1);
+}
+
 #[tokio::test(start_paused = true)]
 async fn app_backfill_is_serial_and_sleeps_after_every_tenth_attempt_including_failures() {
     use bcs_service_api::application::a2a_bot::A2aBotManagementService;
@@ -228,6 +249,7 @@ async fn app_backfill_is_serial_and_sleeps_after_every_tenth_attempt_including_f
         let start = tokio::time::Instant::now();
         let result = service
             .backfill_agent_cards(BackfillAgentCardsCommand {
+                provider_id: "provider-a".into(),
                 provider_admin_token: TOKEN.into(),
                 bot_ids: ids.clone(),
             })
@@ -278,6 +300,7 @@ async fn max_batch_real_sqlite_card_store_counts_success_and_failure_without_ret
     let success = f
         .api()
         .backfill(BackfillAgentCardsCommand {
+            provider_id: "provider-a".into(),
             provider_admin_token: TOKEN.into(),
             bot_ids: ids.clone(),
         })
@@ -323,6 +346,7 @@ async fn max_batch_real_sqlite_card_store_counts_success_and_failure_without_ret
     let failed = f
         .api()
         .backfill(BackfillAgentCardsCommand {
+            provider_id: "provider-a".into(),
             provider_admin_token: TOKEN.into(),
             bot_ids: missing.clone(),
         })
@@ -502,7 +526,7 @@ async fn cancel_during_throttle_preserves_committed_prefix_and_retry_rewrites_it
     let (start, ready) = tokio::sync::oneshot::channel::<()>();
     let task = tokio::spawn(async move {
         ready.await.unwrap();
-        api.backfill(BackfillAgentCardsCommand { provider_admin_token: TOKEN.into(), bot_ids: request_ids }).await
+        api.backfill(BackfillAgentCardsCommand { provider_id: "provider-a".into(), provider_admin_token: TOKEN.into(), bot_ids: request_ids }).await
     });
     // Abort synchronously at the tenth post-commit notification. The next
     // await is the existing 500ms throttle; there is no wall-clock race.
@@ -518,7 +542,7 @@ async fn cancel_during_throttle_preserves_committed_prefix_and_retry_rewrites_it
     assert_eq!(f.revision(&ids[10]).await, 0);
     assert_eq!(f.field(&ids[10], "agent_card").await, None);
     let (retry_api, retry_observed) = support::observed_api(&f, Some(counter.clone()));
-    let retry = retry_api.backfill(BackfillAgentCardsCommand { provider_admin_token: TOKEN.into(), bot_ids: ids.clone() }).await.unwrap();
+    let retry = retry_api.backfill(BackfillAgentCardsCommand { provider_id: "provider-a".into(), provider_admin_token: TOKEN.into(), bot_ids: ids.clone() }).await.unwrap();
     assert_eq!((retry.total, retry.succeeded, retry.failed), (11, 11, 0));
     assert_eq!(retry_observed.events(), ids);
     for id in &ids[..10] { assert_eq!(f.revision(id).await, 2); }

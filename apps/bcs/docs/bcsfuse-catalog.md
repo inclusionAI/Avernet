@@ -91,10 +91,14 @@ a replacement Card.
 
 ## Provider-scoped historical backfill
 
-`POST /api/v1/collaboration/a2a/agents/agent-card:backfill` uses Provider-admin
+`POST /providers/{provider_id}/bots:backfill` is a Provider Bot profile operation,
+separate from explicit AgentCard registration/update. It uses Provider-admin
 Bearer authentication and the existing V1 response envelope. Its JSON body is
-`{"bot_ids":["default:39464"]}`: 1–1000 complete BCS UUIDs. Provider scope comes
-from the authenticated token, not request data. Each target must be a live Bot
+`{"bot_ids":["default:39464"]}`: 1–1000 complete BCS UUIDs. The authenticated token
+must belong to the path's `provider_id`; a mismatch returns HTTP 403 before any
+Bot is read or written. The former
+`/api/v1/collaboration/a2a/agents/agent-card:backfill` path is not registered.
+Each target must be a live Bot
 belonging to that Provider in the server environment. A nonempty
 `bcs_bots.provider_id` remains authoritative. If it is SQL NULL, empty or
 whitespace-only, an active `bcs_provider_bot_bindings` row for the same Bot and

@@ -83,6 +83,8 @@ pub struct UpdateAgentCardMetadataCommand {
 /// Explicit template-generation request; Provider scope comes only from the token.
 #[derive(Clone)]
 pub struct BackfillAgentCardsCommand {
+    /// Explicit Provider scope; must match the authenticated Provider-admin token.
+    pub provider_id: String,
     pub provider_admin_token: String,
     pub bot_ids: Vec<String>,
 }

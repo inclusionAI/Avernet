@@ -34,7 +34,7 @@ from local_principal_env import isolated_principal_env  # noqa: E402
 
 
 BACKFILL_LIMIT = 1000
-BACKFILL_PATH = "/api/v1/collaboration/a2a/agents/agent-card:backfill"
+BACKFILL_PATH = "/providers/{provider_id}/bots:backfill"
 MANAGEMENT_PREFIX = "/api/v1/collaboration/a2a/agents"
 PRE_RPC_PATH = "/a2a/pre/rpc"
 PRODUCTION_RPC_PATH = "/a2a/prod/rpc"
@@ -275,7 +275,7 @@ class Story:
         return remote_card
 
     def backfill(self, bot_ids, *, bearer=None, status=200):
-        return self.request("POST", BACKFILL_PATH, backfill_body(bot_ids),
+        return self.request("POST", BACKFILL_PATH.format(provider_id=self.provider["provider_id"]), backfill_body(bot_ids),
             bearer=bearer or self.admin_token, status=status)
 
     def assert_no_gateway_binding(self, bot, operation):
@@ -466,8 +466,17 @@ class Story:
         self.checks += 1
 
         # Provider-admin token is mandatory; reject an invalid bearer credential.
-        self.request("POST", BACKFILL_PATH, backfill_body([omitted]),
+        self.request("POST", BACKFILL_PATH.format(provider_id=self.provider["provider_id"]), backfill_body([omitted]),
             bearer=uuid.uuid4().hex, status=401)
+
+        # A valid admin token cannot select a different Provider via the path.
+        before = self.revision(omitted)
+        denied = self.request("POST", BACKFILL_PATH.format(provider_id="foreign-" + uuid.uuid4().hex),
+            backfill_body([omitted]), bearer=self.admin_token, status=403)
+        assert envelope_error_code(denied) == "PERMISSION_DENIED"
+        assert self.revision(omitted) == before, "Provider mismatch must reject before writes"
+        self.request("POST", "/api/v1/collaboration/a2a/agents/agent-card:backfill",
+            backfill_body([omitted]), bearer=self.admin_token, status=404)
 
         # Backfill is Provider-admin only and commits visible public state.
         self.backfill([omitted], status=200)
@@ -486,7 +495,7 @@ class Story:
         self.checks += 1
 
         invalid_ids = [omitted] + [f"oversize-{index}" for index in range(BACKFILL_LIMIT)]
-        invalid = self.request("POST", BACKFILL_PATH, {"bot_ids": invalid_ids},
+        invalid = self.request("POST", BACKFILL_PATH.format(provider_id=self.provider["provider_id"]), {"bot_ids": invalid_ids},
             bearer=self.admin_token, status=400)
         assert envelope_error_code(invalid) == "INVALID_REQUEST"
         assert self.revision(omitted) == second_revision, "oversize batch must reject before writes"

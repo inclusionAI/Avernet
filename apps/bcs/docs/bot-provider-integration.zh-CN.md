@@ -110,6 +110,18 @@ A2A 重复 Provider/ref 返回 409，不重发旧凭据或覆盖 Card。已有 B
 两种来源都未提供/null 时保持原注册逻辑，仍要求名称；两种来源同时提供或空 URL 明确拒绝。inline Card 没有刷新 URL，仅显式更新。
 详细契约见仓库根 `docs/specs/a2a/provider-admin-registration-v1.md`。
 
+## 从 Bot 资料批量生成 AgentCard
+
+使用 Provider Admin Bearer 调用 `POST /providers/{provider_id}/bots:backfill`，
+请求体为 `{"bot_ids":["default:39464"]}`。路径 Provider 必须与 token 对应的
+Provider 一致，否则在读取或写入 Bot 前返回 403。
+
+这是基于已有 Bot 资料和部署模板生成 Card 的操作，不接收外部 `agent_card` 或
+`agent_card_url`。每批 1–1000 个完整 BCS Bot ID，逐条处理，每十条暂停 500 ms。
+只重写 `agent_card`（允许 revision 自增和自动更新时间戳）；归属检查兼容历史
+binding。响应使用 V1 envelope，`data.items` 报告逐条 DB 结果，Fuse 异步同步。
+详细的字段保留、归属及失败规则见 [历史回刷契约](bcsfuse-catalog.md#provider-scoped-historical-backfill)。
+
 ## 每个 Bot 使用独立 webhook
 
 由 Provider 接入程序直接向 BCS 注册 Bot。Poolab 可以使用一个 Provider 身份，为每个 Bot 配置创建后基本固定的地址；这条接入链路不需要改造 Backend。
