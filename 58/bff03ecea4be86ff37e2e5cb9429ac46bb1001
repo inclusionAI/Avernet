@@ -24,6 +24,9 @@ apps/frontend-nextgen/package.json
     },
     "h_b601d8706f5d44": {
       "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
     }
   }
 }
