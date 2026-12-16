@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from unittest.mock import MagicMock, PropertyMock
+from unittest.mock import MagicMock
 
 import requests
 from injector import Injector, InstanceProvider, singleton

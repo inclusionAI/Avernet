@@ -240,7 +240,7 @@ class WorkspaceHostingClient:
         Args:
             staff_id: 用户工号
             workspace_name: 空间名称
-            department_id: 部门 ID，默认 F4858
+            department_id: 部门 ID，默认 52146
             workspace_desc: 空间描述
             template_id: 空间模板 ID
             public_level: 公开级别 ALL/TEAM/PRIVATE
