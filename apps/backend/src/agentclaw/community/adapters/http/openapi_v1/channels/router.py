@@ -177,10 +177,10 @@ def _safe_config(raw: dict[str, Any]) -> DingTalkChannelConfig:
         enable_streaming_cards=bool(raw.get("enable_streaming_cards", False)),
         dm_policy=str(raw.get("dm_policy") or "open"),
         allowlist=allowlist,
-        reply_to_message=bool(raw.get("reply_to_message", True)),
+        reply_to_message=raw.get("reply_to_message") is not False,
         robot_code=str(raw.get("robot_code") or ""),
-        aix_enable=bool(raw.get("aix_enable", True)),
-        include_sender_name=bool(raw.get("include_sender_name", True)),
+        aix_enable=raw.get("aix_enable") is not False,
+        include_sender_name=raw.get("include_sender_name") is not False,
         group_chat_scope=raw.get("group_chat_scope"),
         outbound_visibility=raw.get("outbound_visibility"),
         forward_sender_identity=(
