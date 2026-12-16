@@ -320,7 +320,7 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
     std::fs::write(directory.path().join("catalog-labels.toml"), "[labels]\n").unwrap();
     for environment in ["local", "dev", "pre", "prod", "gray"] {
         std::fs::write(directory.path().join(format!("agent-card-template-{environment}.toml")),
-            "bcn_url='https://runtime.example.org'\nrpc_url='https://selected.example.org/a2a/rpc'\n").unwrap();
+            "bcn_url='https://runtime.example.org'\nbaas_url='https://selected.example.org/a2a/rpc'\n").unwrap();
     }
     let mut config = BcsConfig::from_file(&config_path).unwrap();
     config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());

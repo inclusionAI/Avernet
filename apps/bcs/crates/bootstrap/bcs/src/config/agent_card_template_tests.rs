@@ -5,14 +5,14 @@ use std::path::Path;
 const ENVIRONMENTS: [Environment; 5] = [
     Environment::Local, Environment::Dev, Environment::Pre, Environment::Prod, Environment::Gray,
 ];
-const DISABLED: &str = "bcn_url=''\nrpc_url=''\n";
+const DISABLED: &str = "bcn_url=''\nbaas_url=''\n";
 
 fn write(dir: &Path, environment: Environment, content: &str) {
     std::fs::write(dir.join(format!("agent-card-template{}.toml", environment.config_suffix())), content).unwrap();
 }
 
 fn endpoints(name: &str) -> String {
-    format!("bcn_url='https://runtime-{name}.example.test'\nrpc_url='https://rpc-{name}.example.test/a2a/rpc'")
+    format!("bcn_url='https://runtime-{name}.example.test'\nbaas_url='https://rpc-{name}.example.test/a2a/rpc'")
 }
 
 #[test]
@@ -50,10 +50,10 @@ fn missing_and_explicitly_empty_disable_generation_without_fallback() {
 fn malformed_partial_unknown_invalid_and_unreadable_files_are_errors() {
     let dir = tempfile::tempdir().unwrap();
     for content in ["bad toml", "", "baas_url=42", "baas_url='https://rpc.example.test'",
-        "bcn_url='https://runtime.example.test'", "bcn_url=''\nrpc_url='https://rpc.example.test'",
-        "bcn_url='https://runtime.example.test'\nrpc_url=''", "bcn_url=''\nrpc_url=''\nunknown=true",
-        "bcn_url='https://runtime.example.test/path'\nrpc_url='https://rpc.example.test'",
-        "bcn_url='https://runtime.example.test'\nrpc_url='invalid'", "bcn_url='  '\nrpc_url=' '"] {
+        "bcn_url='https://runtime.example.test'", "bcn_url=''\nbaas_url='https://rpc.example.test'",
+        "bcn_url='https://runtime.example.test'\nbaas_url=''", "bcn_url=''\nbaas_url=''\nunknown=true",
+        "bcn_url='https://runtime.example.test/path'\nbaas_url='https://rpc.example.test'",
+        "bcn_url='https://runtime.example.test'\nbaas_url='invalid'", "bcn_url='  '\nbaas_url=' '"] {
         write(dir.path(), Environment::Local, content);
         let error = load(dir.path(), Environment::Local).unwrap_err();
         assert!(error.contains("agent-card-template-local.toml"), "{error}");

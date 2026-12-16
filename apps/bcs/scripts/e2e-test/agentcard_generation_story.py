@@ -585,7 +585,7 @@ def bcs_process(binary, root, config, peer, principal_key):
     (root / "catalog-labels.toml").write_bytes(
         (Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
     (root / "agent-card-template-local.toml").write_text(
-        f'bcn_url = "{peer.bcn_url}"\nrpc_url = "{peer.baas_url}"\n')
+        f'bcn_url = "{peer.bcn_url}"\nbaas_url = "{peer.baas_url}"\n')
     path.write_text(json.dumps(config))
     env = {key: value for key, value in os.environ.items()
            if key.lower() not in {"http_proxy", "https_proxy", "all_proxy"}
