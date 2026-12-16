@@ -765,6 +765,8 @@ it.each(["local", "import"])("binds Schema inspection to the original %s source 
     await agent.sessionRead((await tasks.find(ack.task_id))!, { clientRequestId: "read-" + line, purpose: "读取原调用和最新现场", from_line: line });
   }
   const task = (await tasks.find(ack.task_id))!;
+  await expect(agent.inspect(task, { clientRequestId: "list", purpose: "核实目录", operation: "mcp_list_tools", serverName: "demo" }))
+    .rejects.toMatchObject({ status: 403 });
   const query = { clientRequestId: "schema", purpose: "检查原工具的完整定义", operation: "mcp_schema", serverName: "demo", toolName: "read" };
   expect(await agent.inspect(task, { ...query, clientRequestId: "other", path: "/another/config.json" }))
     .toMatchObject({ status: "failed", result: { readCoverage: { complete: false } } });

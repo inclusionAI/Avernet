@@ -13,12 +13,12 @@ function path(value: unknown): value is string {
 
 // Interpret a recorded command as data. Compound commands and environment
 // overrides do not establish the plain mcporter invocation's context.
-function invocation(source: unknown, server: string, tool: string) {
+function invocation(source: unknown, server: string, tool?: string) {
   if (typeof source !== "string") return;
   // Unsupported shell syntax can disqualify another candidate, but a text
   // match must never establish where a tool actually ran.
   const uncertain = source.includes("mcporter") && source.includes(server)
-    && (source.includes(tool) || source.includes("list")) ? "unresolved" as const : undefined;
+    && (tool === undefined || source.includes(tool) || source.includes("list")) ? "unresolved" as const : undefined;
   if (source.length > 32_768) return uncertain;
   try {
     const script = parse(source);
@@ -27,10 +27,13 @@ function invocation(source: unknown, server: string, tool: string) {
       || cmd.name?.value !== "mcporter") return uncertain;
     const args = cmd.suffix.map(arg => arg.type === "Word" ? literalShellWord(arg) : undefined);
     if (args.includes(undefined)) return uncertain;
-    const list = args[0] === "list" && args[1] === server && args.includes("--json");
-    const call = args[0] === "call" && (args[1] === server + "." + tool
+    const list = args[0] === "list" && args[1] === server && (tool === undefined || args.includes("--json"));
+    const positionalTool = tool === undefined
+      ? args[1]?.startsWith(server + ".") && /^[A-Za-z0-9_:-]+$/.test(args[1].slice(server.length + 1))
+      : args[1] === server + "." + tool;
+    const call = args[0] === "call" && (positionalTool
       || args.includes("--server") && args[args.indexOf("--server") + 1] === server
-      && args.includes("--tool") && args[args.indexOf("--tool") + 1] === tool);
+      && args.includes("--tool") && (tool === undefined ? !!args[args.indexOf("--tool") + 1] : args[args.indexOf("--tool") + 1] === tool));
     if (!list && !call) {
       // A literal, unambiguous target for another tool cannot invalidate this one.
       const positional = args[1] && !args[1].startsWith("--");
@@ -45,7 +48,7 @@ function invocation(source: unknown, server: string, tool: string) {
       return uncertain;
     }
     if (cmd.prefix.length || ["--server", "--tool"].some(flag => args.indexOf(flag) !== args.lastIndexOf(flag))) return "unresolved";
-    if (call && args[1] === server + "." + tool && (args.includes("--server") || args.includes("--tool"))) return "unresolved";
+    if (call && positionalTool && (args.includes("--server") || args.includes("--tool"))) return "unresolved";
     // Accept only flags that cannot replace the server transport or config context.
     const flags = args.filter(arg => arg?.startsWith("--"));
     if (flags.some(flag => !["--schema", "--json", "--config", "--server", "--tool", "--args", "--output", "--timeout"].includes(flag!))) return "unresolved";
@@ -76,7 +79,7 @@ function catalogPath(content: unknown, server: string): string | null | undefine
 }
 
 // Join calls to their own tool results across pages of the same original session.
-export function originalMcpOrigin(receipts: readonly unknown[], server: string, tool: string): McpSchemaOrigin | undefined {
+export function originalMcpOrigin(receipts: readonly unknown[], server: string, tool?: string): McpSchemaOrigin | undefined {
   const messages = receipts.flatMap(receipt => [row(receipt).messages, row(receipt).failure_context])
     .flatMap(items => Array.isArray(items) ? items.map(item => row(row(item).record)) : []);
   const calls = new Map<string, { list: boolean; explicit?: string; cwd?: string }>();
