@@ -25,3 +25,15 @@ export async function output(args, env, opts) {
   assert.equal(result.err, '');
   return result.out;
 }
+
+export async function scan(args, env, { code = 0, interrupt } = {}) {
+  const result = await invoke(args, env, { interrupt });
+  assert.equal(result.code, code, JSON.stringify(result));
+  assert.equal(result.err, '');
+  const lines = result.out.trim().split('\n').map(line => JSON.parse(line));
+  const summary = lines.at(-1);
+  assert.equal(summary.command, args[0]);
+  assert.equal(summary.done, !interrupt);
+  if (interrupt) assert.equal(summary.interrupted, true);
+  return summary;
+}

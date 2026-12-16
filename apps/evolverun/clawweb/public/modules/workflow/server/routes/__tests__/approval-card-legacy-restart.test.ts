@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Server } from "node:http";
 import Database from "better-sqlite3";
 import express from "express";
+import { sqliteApprovalReadyDdl } from "@avernet/clawweb-shared/server/schema-approval-consumption";
 import { SqliteDatabase } from "@avernet/clawweb-shared/server/db";
 import { ApprovalCardRepository } from "../../repositories/approval-card-repository.js";
 import { createInternalApprovalCardsRouter, invalidateResolvedCache } from "../internal/approval-cards.js";
@@ -52,6 +53,7 @@ async function seed(decision: string) {
   directories.push(directory);
   const file = join(directory, "approvals.sqlite");
   const instance = await openServer(file);
+  instance.raw.exec(sqliteApprovalReadyDdl);
   instance.raw.exec(`
     CREATE TABLE approval_cards (
       id INTEGER PRIMARY KEY, flow_id TEXT NOT NULL, node_id TEXT DEFAULT 'review',

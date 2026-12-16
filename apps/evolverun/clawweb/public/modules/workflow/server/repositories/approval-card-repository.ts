@@ -17,6 +17,7 @@ import { hasAuditedRetryOwner } from "./legacy-retry-write-fence.js";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import { APPROVAL_CARD_LEGACY_COLUMNS, approvalCardLegacyProjection } from './approval-ready-sql.js';
 export { APPROVAL_CARD_LEGACY_COLUMNS, approvalCardLegacyProjection } from './approval-ready-sql.js';
+import { reconcileReadyCards, removeReadyCard } from './approval-ready-write.js';
 import { createReadyPoller } from '../services/approval-ready-polling.js';
 import { captureApprovalInputSnapshot } from "@avernet/clawweb-shared/server/approval-input-snapshot";
 
@@ -357,6 +358,11 @@ export class ApprovalCardRepository {
     comment?: string,
     retryAttempt = 0,
   ): Promise<ApprovalActionResult> {
+    // The approval API accepts numeric keys, not rounded BIGINTs. Reject an
+    // unsafe key before either the decision or its projection can be written.
+    if (!Number.isSafeInteger(cardId) || cardId <= 0) {
+      return { ok: false, status: 'pending', approvedBy: [], rejectedBy: [], error: '无效的审批 ID' };
+    }
     const initial = await this.findById(cardId);
     const unavailable = () => ({ ok: false, status: "pending" as const, approvedBy: [], rejectedBy: [], error: "该审批已过期或未绑定当前重试" });
     if (!initial) return { ...unavailable(), error: "审批记录未找到" };
@@ -483,6 +489,12 @@ export class ApprovalCardRepository {
     if (update.affectedRows === 0) {
       return { ok: false, status: "pending", approvedBy: [], rejectedBy: [], error: "审批状态已变更，请刷新后重试" };
     }
+    // The reader switch never disables writes: a later OFF -> ON transition
+    // must see decisions made while serving the legacy query.
+    // Let the database apply its own delivery_mode comparison, as in the reader.
+    if (newStatus !== 'pending' && !auditedScope) {
+      await reconcileReadyCards(this.db, [String(cardId)], true);
+    }
     if (decision && auditedScope && resolvedAtMs !== null) {
       if (update.affectedRows !== 1) throw new Error('Audited approval did not update exactly one card');
       await recordAuditedApprovalVote(this.db, auditedScope, decision, resolvedAtMs);
@@ -593,21 +605,24 @@ export class ApprovalCardRepository {
       );
       return rows.length > 0;
     }
-    const result = await this.db.exec(
-      `UPDATE approval_cards SET processed_at = COALESCE(processed_at, ?)
-       WHERE id = ? AND status IN ('approved', 'rejected') AND delivery_mode = 'card-web'`,
-      [Math.floor(Date.now() / 1000), cardId],
-    );
-    if (result.affectedRows > 0) return true;
-
-    // MySQL can report zero changed rows for an already acknowledged card.
-    // Verify persisted eligibility rather than mistaking any no-op for success.
-    const rows = await this.db.query<{ id: number }>(
-      `SELECT id FROM approval_cards
-       WHERE id = ? AND status IN ('approved', 'rejected') AND delivery_mode = 'card-web'
-         AND processed_at IS NOT NULL`,
-      [cardId],
-    );
-    return rows.length > 0;
+    return this.db.transaction(async tx => {
+      const result = await tx.exec(
+        `UPDATE approval_cards SET processed_at = COALESCE(processed_at, ?)
+         WHERE id = ? AND status IN ('approved', 'rejected') AND delivery_mode = 'card-web'`,
+        [Math.floor(Date.now() / 1000), cardId],
+      );
+      if (result.affectedRows === 0) {
+        // MySQL may report no change for a repeated ACK. Verify the first ACK.
+        const rows = await tx.query<{ id: number }>(
+          `SELECT id FROM approval_cards
+           WHERE id = ? AND status IN ('approved', 'rejected') AND delivery_mode = 'card-web'
+             AND processed_at IS NOT NULL${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`,
+          [cardId],
+        );
+        if (!rows.length) return false;
+      }
+      await removeReadyCard(tx, cardId);
+      return true;
+    });
   }
 }

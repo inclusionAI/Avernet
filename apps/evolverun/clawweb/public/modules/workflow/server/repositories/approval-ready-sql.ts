@@ -1,3 +1,5 @@
+import type { IDatabase } from '@avernet/clawweb-shared/server/db'
+
 /** Explicit legacy wire shape; adding storage columns must not widen public/poller reads. */
 export const APPROVAL_CARD_LEGACY_COLUMNS = [
   "id", "flow_id", "node_id", "workflow_id", "workflow_title", "approval_type",
@@ -10,8 +12,8 @@ export function approvalCardLegacyProjection(alias?: string): string {
   return APPROVAL_CARD_LEGACY_COLUMNS.map(column => alias ? `${alias}.${column}` : column).join(", ");
 }
 
-/** SQL shared by the baseline, the ready reader and the capture/backfill writers.
- * Only pass trusted table aliases (including OLD/NEW), never request values.
+/** Shared eligibility for the baseline, reader, application writes and repair.
+ * Only pass trusted table aliases, never request values.
  * The flow predicate must match an *existing* parent, not a NULL-extended row.
  */
 export function approvalReadyCardSql(alias: string): string {
@@ -34,3 +36,8 @@ export function approvalReadyBotScope(alias: string, botId?: string): { sql: str
     params: [bot, `${bot.replace(/[!%_]/g, "!$&")}:%`],
   };
 }
+
+// Preserve signed BIGINT precision across drivers; never cast an indexed key in a filter.
+export const readyKeyParam = (tx: IDatabase) => tx.dialect.driver === 'mysql2' ? 'CAST(? AS SIGNED)' : 'CAST(? AS INTEGER)'
+export const readyKeyText = (tx: IDatabase, column: string) => `CAST(${column} AS ${tx.dialect.driver === 'mysql2' ? 'CHAR' : 'TEXT'})`
+export const readyParams = (keys: readonly unknown[], token: string) => keys.map(() => token).join(', ')

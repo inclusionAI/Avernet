@@ -90,15 +90,15 @@ describe('approval todo admin repository', () => {
     expect(raw.prepare('SELECT card_id FROM approval_ready_index ORDER BY card_id').all()).toEqual([{card_id: 6}, {card_id: 7}, {card_id: 8}])
   })
 
-  it('rechecks after preview, retaining newly restored parents and leaving orphan ready rows untouched', async () => {
+  it('rechecks after preview, retaining newly restored parents and removing only the deleted card from the index', async () => {
     card(1, 'pending'); card(2); card(3); flow(3, null, null)
-    raw.exec("INSERT INTO approval_ready_index VALUES (2, 'old', 2, 88, 99)")
+    raw.exec("INSERT INTO approval_ready_index VALUES (2, 'old', 2, 88, 99), (3, 'live', 3, 77, 98)")
     expect(cardIds(await store.preview('orphan', [1, 2, 3]))).toEqual([2, 1])
     flow(1, null, null)
     const results = await Promise.all([store.apply('orphan', [1, 2]), store.apply('orphan', [2, 3])])
     expect(cardIds(results.flat().filter(r => r.outcome === 'applied'))).toEqual([2])
     expect(raw.prepare('SELECT id FROM approval_cards ORDER BY id').all()).toEqual([{id: 1}, {id: 3}])
-    expect(raw.prepare('SELECT * FROM approval_ready_index').get()).toEqual({card_id: 2, origin_bot_id: 'old', resolved_at: 2, gmt_create: 88, gmt_modify: 99})
+    expect(raw.prepare('SELECT * FROM approval_ready_index').all()).toEqual([{card_id: 3, origin_bot_id: 'live', resolved_at: 3, gmt_create: 77, gmt_modify: 98}])
   })
 
   it('rechecks card, parent and ready status after preview and never updates or replaces an existing entry', async () => {

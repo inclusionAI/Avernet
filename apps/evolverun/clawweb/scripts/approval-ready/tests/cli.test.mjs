@@ -2,41 +2,35 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import Database from 'better-sqlite3';
 import { mysqlOptions } from '../connection.mjs';
-import { invoke, output } from './helpers.mjs';
+import { invoke, output, scan } from './helpers.mjs';
 
-test('startup, argument redaction, and offline SQL with a fresh generation per installation', async () => {
+test('help and argument validation need no database and never echo input', async () => {
   const help = await output(['--help']);
-  assert.match(help, /print-ddl/); assert.match(help, /turn off the global approval polling switch/);
+  assert.match(help, /backfill/); assert.match(help, /check/); assert.match(help, /default 50/);
   const sentinel = randomUUID();
   for (const [args, diagnostic] of [
-    [['status', sentinel], /Invalid command or arguments/],
-    [['backfill', '--password', sentinel], /Invalid backfill options/],
-    [['backfill', '--password=example'], /Invalid backfill options/],
+    [['print-ddl', 'mysql'], /Invalid command/], [['print-seed'], /Invalid command/],
+    [['invalidate'], /Invalid command/], [['status'], /Invalid command/],
+    [['install'], /Invalid command/], [['drop'], /Invalid command/],
+    [[sentinel], /Invalid command/], [['check', sentinel], /Invalid options/],
+    [['backfill', '--password', sentinel], /Invalid options/],
+    [['check', '--password=dummy'], /Invalid options/],
+    [['check', '--apply'], /Invalid options/],
     [['backfill', '--batch-size', sentinel], /Batch size must be/],
-    [['backfill', '--delay-ms', '0'], /Delay must be/],
-    [['install'], /Invalid command or arguments/],
-    [['drop'], /Invalid command or arguments/],
+    [['check', '--batch-size', '0'], /Batch size must be/],
+    [['backfill', '--batch-size', '201'], /Batch size must be/],
+    [['backfill', '--delay-ms', '24'], /Delay must be/],
+    [['check', '--delay-ms', '60001'], /Delay must be/],
+    [['check'], /Explicit DATABASE_MODE/],
   ]) {
     const result = await invoke(args);
     assert.equal(result.code, 1); assert.equal(result.out, '');
     assert.match(result.err, diagnostic);
-    assert.ok(!result.err.includes('--password') && !result.err.includes('example'));
-    assert.ok(!result.err.includes(sentinel), 'stderr must not echo argument values');
-  }
-  for (const mode of ['sqlite', 'mysql', 'zdas']) {
-    const ddl = await output(['print-ddl', mode]);
-    assert.equal((ddl.match(/CREATE TRIGGER/g) ?? []).length, 6);
-    assert.doesNotMatch(ddl, /CREATE TABLE|DROP TRIGGER|INSERT INTO schema_version/i);
-    assert.equal(ddl.includes('DELIMITER $$'), mode !== 'sqlite');
-    assert.equal((ddl.match(/SQL SECURITY DEFINER/g) ?? []).length, mode === 'sqlite' ? 0 : 2);
-    assert.doesNotMatch(ddl, /\b(?:PREPARE|GRANT)\b/i);
-    const stamps = ddl.match(/approval-ready\/v1:[0-9a-f]{32}/g);
-    assert.equal(stamps?.length, 6); assert.equal(new Set(stamps).size, 1);
-    assert.ok(!(await output(['print-ddl', mode])).includes(stamps[0]));
+    assert.ok(!result.err.includes('--password') && !result.err.includes('dummy') && !result.err.includes(sentinel));
   }
 });
 
@@ -45,52 +39,111 @@ test('TCP always verifies TLS chain, hostname and version; socket cannot silentl
   const opts = mysqlOptions(config);
   assert.equal(opts.password, config.ZDAS_PASSWORD);
   assert.deepEqual(opts.ssl, { minVersion: 'TLSv1.2', rejectUnauthorized: true, verifyIdentity: true });
+  assert.equal(opts.multipleStatements, false);
   for (const patch of [{ ZDAS_HOST: '127.0.0.1' }, { ZDAS_HOST: '::1' }, { ZDAS_HOST: '' }, { ZDAS_PORT: '1xyz' },
-    { ZDAS_PORT: '0' }, { ZDAS_PORT: '65536' }, { ZDAS_SOCKET: '/a/socket' }]) assert.throws(() => mysqlOptions({ ...config, ...patch }));
-  assert.equal(mysqlOptions({ ZDAS_USER: 'test', ZDAS_DATABASE: 'test', ZDAS_SOCKET: '/a/socket' }).socketPath, '/a/socket');
+    { ZDAS_PORT: '0' }, { ZDAS_PORT: '65536' }, { ZDAS_SOCKET: '/a/socket' }, { ZDAS_USER: '' }, { ZDAS_DATABASE: '' }]) {
+    assert.throws(() => mysqlOptions({ ...config, ...patch }));
+  }
+  const local = { ZDAS_USER: 'test', ZDAS_DATABASE: 'test' };
+  assert.throws(() => mysqlOptions({ ...local, ZDAS_SOCKET: 'relative' }));
+  assert.equal(mysqlOptions({ ...local, ZDAS_SOCKET: '/a/socket' }).socketPath, '/a/socket');
 });
 
-test('SQLite: no database creation or migration, DBA-only installation and seed, restart from committed progress', async t => {
+function sqliteEnv(t) {
   const root = mkdtempSync(join(tmpdir(), 'ready-cli-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const sentinel = randomUUID();
-  const file = join(root, `${sentinel}.sqlite`);
-  const env = { DATABASE_MODE: 'sqlite', SQLITE_PATH: file };
-  const missing = await invoke(['status'], env);
-  assert.equal(missing.code, 1); assert.equal(missing.out, '');
-  assert.match(missing.err, /Approval-ready command failed/);
-  assert.ok(!missing.err.includes(sentinel), 'stderr must not echo the SQLite filename');
-  assert.ok(!existsSync(file));
-  const db = new Database(file); t.after(() => db.close());
-  assert.equal((await invoke(['backfill'], env)).code, 1);
-  assert.deepEqual(db.prepare('SELECT name FROM sqlite_master').all(), []);
-  db.exec(`CREATE TABLE schema_version(id INTEGER PRIMARY KEY, version INTEGER, description TEXT);
-    INSERT INTO schema_version VALUES (55, 55, 'unrelated migration');
-    CREATE TABLE approval_ready_index(card_id INTEGER PRIMARY KEY, origin_bot_id TEXT, resolved_at INTEGER) STRICT;
-    CREATE TABLE flow_runs(flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
-    CREATE TABLE approval_cards(id INTEGER PRIMARY KEY, flow_id TEXT, status TEXT, delivery_mode TEXT, resolved_at INTEGER, processed_at INTEGER) STRICT;
-    INSERT INTO flow_runs VALUES ('run', 'a', NULL, NULL);
-    INSERT INTO approval_cards VALUES (1,'run','approved','card-web',1,NULL),(2,'run','rejected','card-web',3,NULL),
-      (3,'run','pending','card-web',NULL,NULL); INSERT INTO approval_ready_index VALUES (9,'stale',9);`);
-  const status = () => output(['status'], env).then(JSON.parse);
-  assert.deepEqual(await status(), { captureVerified: false, caughtUp: false });
-  assert.equal((await invoke(['print-seed'], env)).code, 1);
-  const ddl = await output(['print-ddl', 'sqlite']); db.exec(ddl);
-  const seed = await output(['print-seed'], env);
-  assert.equal((await invoke(['backfill'], env)).code, 1); // print-seed did not apply itself.
-  db.exec(seed);
-  const partial = await invoke(['backfill', '--batch-size', '1', '--delay-ms', '60000'], env, { interrupt: 'SIGINT' });
-  assert.equal(partial.code, 130, JSON.stringify(partial));
-  assert.match(partial.out, /"interrupted":true/);
-  assert.deepEqual(await status(), { captureVerified: true, caughtUp: false });
-  const progress = (await output(['backfill', '--batch-size', '1', '--delay-ms', '25'], env)).trim().split('\n').map(s => JSON.parse(s));
-  assert.equal(progress.reduce((n, x) => n + x.examined, 0), 3); // first batch removed stale id 9.
-  assert.equal(progress.at(-1).caughtUp, true);
-  assert.deepEqual(await status(), { captureVerified: true, caughtUp: true });
-  assert.deepEqual(db.prepare('SELECT card_id FROM approval_ready_index ORDER BY card_id').all(), [{ card_id: 1 }, { card_id: 2 }]);
-  assert.equal(JSON.parse(await output(['backfill'], env)).examined, 0);
-  await output(['invalidate'], env); await output(['invalidate'], env);
-  assert.deepEqual(await status(), { captureVerified: true, caughtUp: false });
-  assert.deepEqual(db.prepare('SELECT id FROM schema_version').all(), [{ id: 55 }]);
-  assert.equal(db.prepare("SELECT COUNT(*) n FROM sqlite_master WHERE type='trigger'").get().n, 6);
+  return { DATABASE_MODE: 'sqlite', SQLITE_PATH: join(root, `${randomUUID()}.sqlite`) };
+}
+
+test('SQLite: neither command creates a database or tables, or reveals a path on failure', async t => {
+  const env = sqliteEnv(t);
+  for (const command of ['check', 'backfill']) {
+    const missing = await invoke([command], env);
+    assert.equal(missing.code, 1); assert.equal(missing.out, '');
+    assert.match(missing.err, /Approval-ready command failed/);
+    assert.ok(!missing.err.includes(basename(env.SQLITE_PATH, '.sqlite')));
+    assert.ok(!existsSync(env.SQLITE_PATH));
+  }
+  const db = new Database(env.SQLITE_PATH); t.after(() => db.close());
+  for (const command of ['check', 'backfill']) {
+    assert.equal((await invoke([command], env)).code, 1);
+    assert.deepEqual(db.prepare('SELECT name FROM sqlite_master').all(), []);
+  }
+});
+
+function fixture(t) {
+  const env = sqliteEnv(t);
+  const db = new Database(env.SQLITE_PATH); t.after(() => db.close());
+  db.exec(`CREATE TABLE flow_runs(flow_id TEXT COLLATE NOCASE PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
+    CREATE TABLE approval_cards(id INTEGER PRIMARY KEY, flow_id TEXT COLLATE NOCASE, status TEXT, delivery_mode TEXT, resolved_at INTEGER, processed_at INTEGER);
+    CREATE TABLE approval_ready_index(card_id INTEGER PRIMARY KEY, origin_bot_id TEXT, resolved_at INTEGER);
+    INSERT INTO flow_runs VALUES ('run', 'private-owner', 'running', NULL);`);
+  return { db, env };
+}
+
+test('SQLite: an empty scan succeeds but incompatible owner collations fail before the first repair', async t => {
+  const { db, env } = fixture(t);
+  assert.deepEqual(await scan(['check'], env), {
+    command: 'check', batches: 1, examined: 0, missing: 0, stale: 0, changed: 0, done: true,
+  });
+  db.exec(`DROP TABLE approval_ready_index;
+    CREATE TABLE approval_ready_index(card_id INTEGER PRIMARY KEY, origin_bot_id TEXT COLLATE NOCASE, resolved_at INTEGER);
+    INSERT INTO approval_ready_index VALUES (9,'orphan',9);`);
+  for (const command of ['check', 'backfill']) {
+    const failure = await invoke([command], env);
+    assert.equal(failure.code, 1); assert.equal(failure.out, '');
+    assert.deepEqual(db.prepare('SELECT card_id FROM approval_ready_index').all(), [{ card_id: 9 }]);
+  }
+});
+
+test('SQLite: check reports all differences without writing; interrupted repair restarts at the head', async t => {
+  const { db, env } = fixture(t);
+  // Adjacent keys beyond Number.MAX_SAFE_INTEGER must survive the page boundary.
+  db.exec(`INSERT INTO approval_cards VALUES
+    (9007199254740993,'RUN','approved','card-web',1,NULL), (9007199254740992,'run','rejected','card-web',NULL,NULL),
+    (3,'run','approved','card-web',2,10), (2,'run','rejected','card-web',3,NULL), (1,'run','pending','card-web',NULL,NULL);
+    INSERT INTO approval_ready_index VALUES (9,'orphan',9), (3,'private-owner',2), (2,'wrong',42);`);
+  const index = () => db.prepare('SELECT CAST(card_id AS TEXT), origin_bot_id, resolved_at FROM approval_ready_index ORDER BY card_id').raw().all();
+  const initial = index();
+  const source = () => db.prepare('SELECT * FROM approval_cards ORDER BY id').safeIntegers().all();
+  const original = source();
+  const options = ['--batch-size', '1', '--delay-ms', '25'];
+  const dirty = await invoke(['check', ...options], env);
+  assert.equal(dirty.code, 2); assert.equal(dirty.err, '');
+  assert.deepEqual(dirty.out.trim().split('\n').map(line => JSON.parse(line)), [
+    [1, 0, 0], [2, 0, 0], [2, 1, 0], [2, 2, 0], [2, 2, 1], [2, 2, 1],
+  ].map(([missing, stale, changed], i) => ({
+    command: 'check', batches: i + 1, examined: i + 1, missing, stale, changed, done: i === 5,
+  })));
+  assert.deepEqual(index(), initial);
+  const partial = await scan(['backfill', '--batch-size', '1', '--delay-ms', '60000'], env, { interrupt: 'SIGINT', code: 130 });
+  assert.deepEqual(partial, { command: 'backfill', batches: 1, examined: 1, missing: 1, stale: 0, changed: 0, done: false, interrupted: true });
+  assert.deepEqual(index(), [...initial, ['9007199254740993', 'private-owner', 1]]);
+  assert.deepEqual(await scan(['backfill', ...options], env), {
+    command: 'backfill', batches: 6, examined: 6, missing: 1, stale: 2, changed: 1, done: true,
+  });
+  const repaired = [['2', 'private-owner', 3], ['9007199254740992', 'private-owner', null], ['9007199254740993', 'private-owner', 1]];
+  for (const command of ['backfill', 'check']) {
+    assert.deepEqual(await scan([command], env), { command, batches: 1, examined: 5, missing: 0, stale: 0, changed: 0, done: true });
+    assert.deepEqual(index(), repaired);
+  }
+  assert.deepEqual(source(), original);
+});
+
+test('SQLite: default 50, interruptible check and nonzero exit for each kind of drift alone', async t => {
+  const { db, env } = fixture(t);
+  db.exec(`WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<51)
+    INSERT INTO approval_cards SELECT n,'run','pending','card-web',NULL,NULL FROM ids;
+    UPDATE approval_cards SET status='approved' WHERE id=51;`);
+  const cut = await scan(['check', '--delay-ms', '60000'], env, { interrupt: 'SIGTERM', code: 143 });
+  assert.equal(cut.examined, 50); assert.equal(cut.batches, 1);
+  for (const [difference, sql] of [
+    ['missing', ''],
+    ['changed', "INSERT INTO approval_ready_index VALUES (51,'private-owner',1)"],
+    ['stale', "UPDATE approval_cards SET status='pending' WHERE id=51"],
+  ]) {
+    if (sql) db.exec(sql);
+    const summary = await scan(['check', '--delay-ms', '25'], env, { code: 2 });
+    assert.deepEqual(summary, { command: 'check', batches: 2, examined: 51, missing: 0, stale: 0, changed: 0, [difference]: 1, done: true });
+  }
 });

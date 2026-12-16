@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sqliteApprovalReadyDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption'
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
@@ -15,6 +16,7 @@ afterEach(async () => { vi.restoreAllMocks(); await Promise.all(databases.splice
 
 function fixture() {
   const raw = new Database(':memory:'); const db = new SqliteDatabase(raw); databases.push(db);
+  raw.exec(sqliteApprovalReadyDdl);
   for (const ddl of migrations.find(m => m.version === 15)!.sql) raw.exec(db.dialect.renderDdl(ddl));
   raw.exec(db.dialect.renderDdl(approvalConsumptionColumnDdl));
   for (const ddl of approvalInputSnapshotDdl) raw.exec(db.dialect.renderDdl(ddl));

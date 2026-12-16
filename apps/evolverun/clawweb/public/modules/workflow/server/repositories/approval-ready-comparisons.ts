@@ -1,20 +1,18 @@
-import { createHash } from 'node:crypto'
 import type { IDatabase } from '@avernet/clawweb-shared/server/db'
 
 // Both owner columns drive =, = '' and LIKE ... ESCAPE '!'. A narrower index
 // predicate silently drops candidates before any authoritative parent recheck.
-// The parent key is also compared to a child column (capture/baseline) and to
+// The parent key is also compared to a child column (projection/baseline) and to
 // a bound string (ready reader). Keep the database's semantics, not JS folding.
 const comparisons = [
   ['flow_runs', 'origin_bot_id'], ['approval_ready_index', 'origin_bot_id'],
   ['flow_runs', 'flow_id'], ['approval_cards', 'flow_id'],
 ] as const
 
-// STRICT storage, not INTEGER affinity alone, proves values already stored and
-// future writes sort as signed 64-bit integers (or NULL). Never scan user rows
-// or certify a loose legacy table based on today's sample of values.
+// The normal SQLite schema uses INTEGER affinity. The offline PK walk also
+// checks stored values; neither check belongs on a Bot's polling path.
 function sqliteOrdering(table: 'approval_cards' | 'approval_ready_index', id: 'id' | 'card_id') {
-  return `EXISTS (SELECT 1 FROM pragma_table_list WHERE schema='main' AND name='${table}' AND type='table' AND strict=1)
+  return `EXISTS (SELECT 1 FROM pragma_table_list WHERE schema='main' AND name='${table}' AND type='table')
     AND (SELECT COUNT(*)=2 AND SUM(name='${id}' AND pk=1)=1 AND SUM(name='resolved_at' AND pk=0 AND [notnull]=0)=1
       FROM pragma_table_xinfo('${table}', 'main') WHERE name IN ('${id}','resolved_at') AND type='INTEGER' AND hidden=0)
     AND NOT EXISTS (SELECT 1 FROM pragma_table_xinfo('${table}', 'main') WHERE pk>1)`
@@ -31,7 +29,7 @@ async function sqliteComparisons(tx: IDatabase) {
     `EXPLAIN ${sql}`, comparisons.map(() => ''))
   const branch = ['OpenRead', 'Rewind', 'Column', 'Ne', 'Integer', 'ResultRow', 'Next']
   const shape = ['Init', ...comparisons.flatMap(() => branch), 'Halt', 'Transaction', ...comparisons.map(() => 'Variable'), 'Goto']
-  if (plan.length !== shape.length || !plan.every((op, i) => op.opcode === shape[i])) return null
+  if (plan.length !== shape.length || !plan.every((op, i) => op.opcode === shape[i])) return false
   const collations = comparisons.map((_, i) => {
     const start = 1 + i * branch.length
     const cmp = plan[start + 3]
@@ -39,21 +37,22 @@ async function sqliteComparisons(tx: IDatabase) {
     // affinity + JUMPIFNULL; P4 names the resolved comparator and encoding.
     return plan[start].p3 === 0 && cmp.p5 === 0x52 && /^(BINARY|NOCASE|RTRIM)-8$/.test(cmp.p4 ?? '') ? cmp.p4 : null
   })
-  if (collations.some(c => !c) || collations[0] !== collations[1]) return null
-  // Both flow keys have TEXT affinity. SQLite always takes the *left*
-  // parent's collation here, even if the child declares a different one.
+  if (collations.some(c => !c) || collations[0] !== collations[1] || collations[2] !== collations[3]) return false
+  // Flow writes use the child key to enumerate cards, whereas eligibility
+  // uses the parent key. Both must have identical comparison rules.
   // LIKE is connection-wide and both sides use the identical escaped pattern.
   // A unique index may itself override the column collation! Multiple parents
   // under the baseline's equality cannot be represented by one indexed owner.
-  const version = await tx.query<{ schema_version: number }>(`SELECT schema_version FROM main.pragma_schema_version
+  const compatible = await tx.query(`SELECT 1
     WHERE NOT EXISTS (SELECT 1 FROM temp.sqlite_schema WHERE type IN ('table','view')
-      AND name COLLATE NOCASE IN ('flow_runs','approval_cards','approval_ready_index','schema_version'))
+      AND name COLLATE NOCASE IN ('flow_runs','approval_cards','approval_ready_index'))
     AND ${sqliteOrdering('approval_cards', 'id')} AND ${sqliteOrdering('approval_ready_index', 'card_id')}
+    AND (SELECT [notnull] FROM pragma_table_xinfo('flow_runs', 'main') WHERE name='origin_bot_id')
+      >= (SELECT [notnull] FROM pragma_table_xinfo('approval_ready_index', 'main') WHERE name='origin_bot_id' AND hidden=0)
     AND EXISTS (SELECT 1 FROM pragma_index_list('flow_runs', 'main') AS idx WHERE idx.[unique]=1 AND idx.partial=0
       AND (SELECT COUNT(*)=1 AND MAX(name='flow_id' AND coll=? COLLATE NOCASE)
         FROM pragma_index_xinfo(idx.name, 'main') WHERE [key]=1))`, [collations[2].slice(0, -2)])
-  if (version.length !== 1 || !Number.isSafeInteger(version[0].schema_version)) return null
-  return ['sqlite-strict-int64-v1', version[0].schema_version, ...collations]
+  return compatible.length === 1
 }
 
 async function mysqlComparisons(tx: IDatabase) {
@@ -79,31 +78,29 @@ async function mysqlComparisons(tx: IDatabase) {
       (TABLE_NAME = 'approval_cards' AND COLUMN_NAME IN ('flow_id','status','delivery_mode','id','resolved_at')) OR
       (TABLE_NAME = 'approval_ready_index' AND COLUMN_NAME IN ('origin_bot_id','card_id','resolved_at')))
     AND ${unique('flow_runs', 'flow_id')} AND ${unique('approval_cards', 'id')} AND ${unique('approval_ready_index', 'card_id')}`)
-  if (rows.length !== columns.length + numeric.length) return null
+  if (rows.length !== columns.length + numeric.length) return false
   const lookup = ([t,c]: string[]) => rows.find(r => r.tbl === t && r.col === c)
   const fields = columns.map(lookup), ordering = numeric.map(lookup)
   if (!fields.every(r => r && r.kind === 'varchar' && r.extra === '' && (r.nullable === 'YES' || r.nullable === 'NO')
     && typeof r.charset === 'string' && !!r.charset
     && typeof r.coll === 'string' && r.coll.startsWith(`${r.charset}_`) && r.coll.length > r.charset.length + 1
-    && Number.isSafeInteger(r.size) && r.size > 0)) return null
+    && Number.isSafeInteger(r.size) && r.size > 0)) return false
   // CAST(? AS SIGNED) and the exact decimal cursor only model signed BIGINT.
   // Reject unsigned/zerofill, non-integers, generated values and a target
   // auto_increment that could silently remap the source's explicit zero ID.
   if (!ordering.every((r,i) => r && r.kind === 'bigint' && /^bigint(?:\(\d+\))?$/.test(r.declaration)
-    && r.nullable === (i < 2 ? 'NO' : 'YES') && (r.extra === '' || (i === 0 && r.extra === 'auto_increment')))) return null
+    && r.nullable === (i < 2 ? 'NO' : 'YES') && (r.extra === '' || (i === 0 && r.extra === 'auto_increment')))) return false
   const [owner, index, parent, child] = fields
   // Equal coercibility between two columns can select a binary collation or
   // force charset conversion; column vs parameter does not follow that rule.
   if (owner.charset !== index.charset || owner.coll !== index.coll || index.size < owner.size || (owner.nullable === 'YES' && index.nullable !== 'YES')
-    || parent.charset !== child.charset || parent.coll !== child.coll) return null
-  return ['mysql-signed-int64-v1', ...fields.map(r => [r.charset, r.coll, r.size, r.nullable]), ...ordering.map(r => [r.declaration, r.nullable, r.extra])]
+    || parent.charset !== child.charset || parent.coll !== child.coll) return false
+  return true
 }
 
-/** Uncached, in the transaction that consumes or advances the checkpoint.
- * Bind progress to the comparison rules that created it: checking only that
- * two columns match *today* does not cover a coordinated collation change. */
-export async function readyComparisonSignature(tx: IDatabase): Promise<string | null> {
-  const metadata = tx.dbType === 'sqlite' && tx.dialect.driver === 'better-sqlite3' ? await sqliteComparisons(tx)
-    : (tx.dbType === 'mysql' || tx.dbType === 'zdas') && tx.dialect.driver === 'mysql2' ? await mysqlComparisons(tx) : null
-  return metadata && createHash('sha256').update(JSON.stringify(metadata)).digest('hex')
+/** Offline preflight only. Never store a marker or inspect metadata during polling. */
+export async function assertReadyComparisons(tx: IDatabase): Promise<void> {
+  const compatible = tx.dbType === 'sqlite' && tx.dialect.driver === 'better-sqlite3' ? await sqliteComparisons(tx)
+    : (tx.dbType === 'mysql' || tx.dbType === 'zdas') && tx.dialect.driver === 'mysql2' && await mysqlComparisons(tx)
+  if (!compatible) throw new Error('Incompatible approval comparison or key storage; check column types, uniqueness and collations')
 }

@@ -2,6 +2,8 @@ import type { IDatabase } from '@avernet/clawweb-shared/server/db'
 import { normalizeTodoId, TODO_BATCH_LIMIT, TodoIndexUnavailable } from '../../shared/approval-todo-admin.js'
 import type { TodoId, TodoMode, TodoSearch, TodoItem, TodoPage, TodoChange, TodoStore } from '../../shared/approval-todo-admin.js'
 import { APPROVAL_READY_POLLING_KEY, resolveReadyPollPolicy } from '../config/approval-ready-polling.js'
+import { isMissingLegacyTable } from './legacy-retry-write-fence.js'
+import { removeReadyCard } from './approval-ready-write.js'
 import { AppConfigRepository } from './app-config-repository.js'
 
 // Only cast the parameter (never the indexed key). Drivers otherwise round BIGINT
@@ -154,7 +156,16 @@ async function apply(db: IDatabase, mode: TodoMode, ids: TodoId[]): Promise<Todo
       const changed = mode === 'orphan'
         ? await tx.exec(`DELETE FROM approval_cards WHERE id = ${idParam(tx)} AND flow_id = ? AND ${missingFlow}`, [cardId, row.flow_id])
         : await insertMissing(tx, cardId, row.flow_id)
-      if (changed.affectedRows === 1) applied.add(cardId)
+      if (changed.affectedRows === 1) {
+        if (mode === 'orphan') {
+          try { await removeReadyCard(tx, cardId) }
+          catch (error) {
+            // Orphan cleanup also supports older installations with no ready table.
+            if (!isMissingLegacyTable(tx, error, 'approval_ready_index')) throw error
+          }
+        }
+        applied.add(cardId)
+      }
       else if (changed.affectedRows !== 0) throw new Error('Unexpected approval maintenance write count')
     }
     return ids.map(cardId => applied.has(cardId)

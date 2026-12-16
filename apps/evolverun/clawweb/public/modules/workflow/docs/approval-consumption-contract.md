@@ -76,9 +76,10 @@ with both switch settings, send one decimal integer from 1 through 200.
   source. It requires a matching run with `completed_at` null and a nonterminal
   status (`succeeded`, `failed`, `cancelled`, `canceled`, and `completed` are
   terminal, after trimming and case normalization). It orders by descending
-  `resolved_at`, breaking ties by descending card ID. If readiness cannot be
-  confirmed or an index read fails, the poll returns retryable HTTP 503, never
-  the legacy query or a successful empty list.
+  `resolved_at`, breaking ties by descending card ID. The application switch directly selects
+  this reader without checking a migration marker or inspecting database objects.
+  An empty index is a successful empty response. A failed index read returns
+  retryable HTTP 503, never the legacy query or an invented empty list.
 
 Both readers select unconsumed (`processed_at` null) `card-web` approvals whose
 status is `approved` or `rejected`. With `botId`, both match the exact Bot ID or
@@ -94,8 +95,22 @@ Only an enabled row containing the direct YAML boolean `true` selects ON.
 A missing, disabled, invalid, or false row is OFF once successfully read.
 Until its first successful config read, the instance returns retryable 503
 without using either reader. Later failures preserve the last confirmed
-setting. See [configuration, readiness, pre-production verification and
+setting. See [configuration, reconciliation, pre-production verification and
 rollback](approval-ready-rollout.md).
+
+## Application-maintained ready index
+
+The switch selects a **reader**, not a writer. Both settings require the same
+transactional `approval_ready_index` table for ClawWeb writes. The final vote
+and index update share a transaction. A run registration, settlement, removal,
+reopening or owner transfer reconciles eligible outstanding cards for that run.
+The vote API rejects IDs that are not positive safe integers before writing;
+offline reconciliation uses exact decimal strings for signed BIGINT keys.
+Only the card key, parent owner and resolution time are projected. Polling never
+repairs history. The read path checks candidate details and active parents by
+key; it cannot detect an eligible card missing from the index. Retire old or
+bypassing writers, repair history and compare with the ON eligibility rules
+before switching. An independent direct-DB deployment is outside this contract.
 
 ## Acknowledgement
 
@@ -150,7 +165,8 @@ assertion; it cannot prove those client-side conditions from the ACK alone.
 
 A Bot can receive a card before the run disappears and acknowledge it afterwards. ACK eligibility is checked against the existing card, not the current parent: a late `{}` does not write, and a late authenticated `{ "consumed": true }` records the already completed work. Neither response recreates the run or makes an orphan eligible for another poll.
 
-The first successful explicit ACK persists `processed_at` as Unix seconds.
+The first successful explicit ACK persists `processed_at` as Unix seconds and
+removes the indexed card in the same transaction. Failure rolls back both.
 Repeated explicit ACKs succeed without changing that first timestamp, including
 when a MySQL update reports zero changed rows. Approval status, reviewers,
 comment, resolution timestamp, and delivery mode remain available for audit and
@@ -166,6 +182,11 @@ redelivery; this change does not add a distributed callback claim or an
 exactly-once side effect guarantee.
 
 ## Schema and rollout
+
+For self-managed SQLite, ClawWeb provisions the index during initialization,
+without a version marker. External schemas must supply the table and write
+permissions **before deployment**, even when polling is OFF. See the
+[rollout procedure](approval-ready-rollout.md) for prerequisites and rollback.
 
 Migration **159** adds nullable `approval_cards.processed_at` and a polling index.
 Existing cards default to null. Do not backfill consumption from `gmt_modified`,

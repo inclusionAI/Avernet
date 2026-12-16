@@ -1,14 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { ApprovalCardRow } from '../repositories/approval-card-repository.js';
-import { isReadyBackfilled } from '../repositories/approval-ready-backfill.js';
 import { readApprovalBaseline, readApprovalReady } from '../repositories/approval-ready-read.js';
 
 export class ApprovalPollUnavailable extends Error {}
-type Signal = 'notReady' | 'indexed' | 'empty' | 'error' | 'fallback' | 'busy' | 'shadowMatch' | 'shadowMismatch' | 'shadowSkipped';
+type Signal = 'indexed' | 'empty' | 'error' | 'fallback' | 'busy' | 'shadowMatch' | 'shadowMismatch' | 'shadowSkipped';
 type Reader = (tx: IDatabase, limit: number, bot?: string) => Promise<ApprovalCardRow[]>;
-const operations = { gate: isReadyBackfilled, baseline: readApprovalBaseline, ready: readApprovalReady };
-type Operations = { gate: (tx: IDatabase) => Promise<boolean>; baseline: Reader; ready: Reader };
+const operations = { baseline: readApprovalBaseline, ready: readApprovalReady };
+type Operations = { baseline: Reader; ready: Reader };
 
 const MAX_SHADOW_COMPARISONS = 2;
 const MAX_FALLBACK_READS = 2;
@@ -51,21 +50,17 @@ export function createReadyPoller(db: IDatabase, mode: 'shadow' | 'ready', ops: 
   }
   return async (limit, bot) => {
     try {
-      const result = await db.transaction(async tx => {
-        // No local “once ready, always ready” bit: all instances check the shared fence.
-        if (!await ops.gate(tx)) { observe('notReady'); return null; }
+      return await db.transaction(async tx => {
         if (mode === 'shadow') return shadow(tx, limit, bot);
         const indexed = await ops.ready(tx, limit, bot);
         observe(indexed.length ? 'indexed' : 'empty');
         return indexed;
       }, { isolation: 'repeatable-read' });
-      if (result !== null) return result;
     } catch (error) {
       if (error instanceof ApprovalPollUnavailable) throw error; // Do not retry a failed shadow baseline.
       observe('error');
+      if (mode === 'ready') throw new ApprovalPollUnavailable('Ready index unavailable');
     }
-    // In ready mode only a verified index read can deliver rows or a real empty result.
-    if (mode === 'ready') throw new ApprovalPollUnavailable('Ready index unavailable');
 
     // Diagnostic shadow still serves the baseline when it cannot compare a snapshot.
     observe('fallback');

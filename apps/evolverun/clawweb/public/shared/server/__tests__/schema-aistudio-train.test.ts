@@ -8,7 +8,7 @@ import { seedLegacyRetryTables } from './legacy-retry-audit-fixture.js';
 import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { distributedLockMigrations } from '../schema-distributed-lock.js';
-import { approvalConsumptionMigrations } from '../schema-approval-consumption.js';
+import { approvalConsumptionMigrations, sqliteApprovalReadyDdl } from '../schema-approval-consumption.js';
 import { approvalInputSnapshotDdl } from '../schema-approval-input-snapshot.js';
 import { runRecoveryBatchMigrations, runRecoveryLaunchOriginDdl } from '../schema-run-recovery-batch.js';
 import { aistudioTrainMigrations } from '../schema-aistudio-train.js';
@@ -52,6 +52,7 @@ describe('AIStudio schema migration', () => {
       await retryAuditProducerMigrations[0].migrate!(db);
       await auditedRetryNodeMigrations[0].migrate!(db);
       await approvalConsumptionMigrations[0].migrate!(db);
+      raw.exec(sqliteApprovalReadyDdl);
       for (const ddl of approvalInputSnapshotDdl) await db.exec(db.dialect.renderDdl(ddl));
       await runRecoveryBatchMigrations[0].migrate!(db);
       await db.exec(db.dialect.renderDdl(runRecoveryLaunchOriginDdl));
@@ -94,6 +95,7 @@ describe('AIStudio schema migration', () => {
       await retryAuditProducerMigrations[0].migrate!(db);
       await auditedRetryNodeMigrations[0].migrate!(db);
       await approvalConsumptionMigrations[0].migrate!(db);
+      raw.exec(sqliteApprovalReadyDdl);
       for (const ddl of approvalInputSnapshotDdl) await db.exec(db.dialect.renderDdl(ddl));
       await runRecoveryBatchMigrations[0].migrate!(db);
       await db.exec(db.dialect.renderDdl(runRecoveryLaunchOriginDdl));

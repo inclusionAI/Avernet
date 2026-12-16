@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sqliteApprovalReadyDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption'
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -56,6 +57,7 @@ describe("file-backed approval consumption survives restarts", () => {
     directories.push(directory);
     const file = join(directory, "approvals.sqlite");
     const writer = openDatabase(file);
+    writer.raw.exec(sqliteApprovalReadyDdl);
     writer.raw.exec(`
       CREATE TABLE approval_cards (
         id INTEGER PRIMARY KEY, flow_id TEXT NOT NULL, node_id TEXT DEFAULT 'review',

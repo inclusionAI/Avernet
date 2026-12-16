@@ -1,4 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { syncReadyForFlow } from './approval-ready-write.js';
 import { withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 
 export type CompletionOutcome = 'updated' | 'duplicate' | 'rejected';
@@ -131,7 +132,10 @@ export async function writeRunSettlement(
     const update = patch();
     const result = await db.exec(`UPDATE flow_runs SET ${update.sets.join(', ')} WHERE ${fence.sql}`,
       [...update.values, ...fence.params]);
-    if (result.affectedRows > 0) return 'updated';
+    if (result.affectedRows > 0) {
+      await syncReadyForFlow(db, flowId);
+      return 'updated';
+    }
     if (!acknowledgeDuplicate) return 'rejected';
     const current = await readRunSnapshot(db, flowId, epoch);
     return current ? duplicate(current) : 'rejected';

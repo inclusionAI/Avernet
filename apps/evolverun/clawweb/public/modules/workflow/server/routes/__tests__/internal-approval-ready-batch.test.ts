@@ -5,9 +5,8 @@ import Database from 'better-sqlite3';
 import express, { type NextFunction } from 'express';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
+import { sqliteApprovalReadyDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption';
 import { ApprovalCardRepository } from '../../repositories/approval-card-repository.js';
-import { advanceReadyBackfill, READY_BACKFILL_SEED_SQL, readyBackfillSeedDescription } from '../../repositories/approval-ready-backfill.js';
-import { generateReadyCaptureDDL } from '../../repositories/approval-ready-capture.js';
 import { createInternalApprovalCardsRouter } from '../internal/approval-cards.js';
 
 async function fixture(groupSize: number) {
@@ -15,21 +14,17 @@ async function fixture(groupSize: number) {
   const raw = new Database(':memory:', { verbose: sql => trace.push(sql) });
   const db = new SqliteDatabase(raw);
   onTestFinished(() => db.close());
-  raw.exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY, version INTEGER, description TEXT);
-    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
+  raw.exec(sqliteApprovalReadyDdl);
+  raw.exec(`CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
     CREATE TABLE approval_cards (id INTEGER PRIMARY KEY, flow_id TEXT, status TEXT DEFAULT 'approved',
       delivery_mode TEXT DEFAULT 'card-web', processed_at INTEGER, resolved_at INTEGER, node_id TEXT,
       workflow_id TEXT, workflow_title TEXT, approval_type TEXT, message TEXT, card_fields_json TEXT,
       approver_ids TEXT, approver_names TEXT, approval_policy TEXT, approved_by TEXT, rejected_by TEXT,
       created_at INTEGER, comment TEXT, gmt_create INTEGER, gmt_modified INTEGER) STRICT;
-    CREATE TABLE approval_ready_index (card_id INTEGER PRIMARY KEY, origin_bot_id TEXT, resolved_at INTEGER,
-      gmt_create INTEGER, gmt_modify INTEGER) STRICT;`);
-  const generation = 'b65c7f2a1b8e4e42b2e77e84a316d421';
-  for (const ddl of generateReadyCaptureDDL('sqlite', generation)) raw.exec(ddl);
-  raw.prepare(READY_BACKFILL_SEED_SQL).run(readyBackfillSeedDescription(generation));
-  expect((await advanceReadyBackfill(db)).caughtUp).toBe(true);
-  raw.exec(`INSERT INTO flow_runs (flow_id, origin_bot_id) VALUES ('a', 'bot-a'), ('b', 'bot-b');
-    INSERT INTO approval_cards (id, flow_id, resolved_at) VALUES (1, 'a', 1), (2, 'a', 2), (3, 'b', 3);`);
+    INSERT INTO flow_runs (flow_id, origin_bot_id) VALUES ('a', 'bot-a'), ('b', 'bot-b');
+    INSERT INTO approval_cards (id, flow_id, resolved_at) VALUES (1, 'a', 1), (2, 'a', 2), (3, 'b', 3);
+    INSERT INTO approval_ready_index (card_id, origin_bot_id, resolved_at) VALUES
+      (1, 'bot-a', 1), (2, 'bot-a', 2), (3, 'bot-b', 3);`);
   trace.length = 0;
 
   const app = express();
@@ -56,7 +51,7 @@ async function fixture(groupSize: number) {
     expect(response.status).toBe(200);
     return (await response.json()).data.map((card: { id: number }) => card.id);
   };
-  return { raw, get, ids, transactions: () => trace.filter(sql => sql.startsWith('BEGIN')).length,
+  return { raw, trace, get, ids, transactions: () => trace.filter(sql => sql.startsWith('BEGIN')).length,
     pages: () => trace.filter(sql => sql.includes('FROM approval_ready_index i WHERE')).length,
     legacyReads: () => trace.filter(sql => sql.includes('FROM approval_cards ac') && sql.includes('LEFT JOIN flow_runs fr')).length,
     comparisonReads: () => trace.filter(sql => sql.includes('FROM approval_cards ac') && sql.includes('AND EXISTS')).length };
@@ -65,11 +60,30 @@ async function fixture(groupSize: number) {
 const scoped = '/resolved?botId=bot-a&limit=1';
 
 describe('mounted ready poll batches', () => {
-  it('serves two concurrent matching requests with one SQLite snapshot and page query; the next sees consumption', async () => {
-    const { ids, raw, transactions, pages, legacyReads, comparisonReads } = await fixture(2);
+  it.each([scoped, '/resolved'])('returns 200 and an empty list with just one index query per empty batch (%s)', async path => {
+    const { raw, trace, get } = await fixture(2);
+    raw.exec('DELETE FROM approval_ready_index'); // Eligible source rows must not cause a fallback.
+    trace.length = 0;
+    for (const response of await Promise.all([get('/r' + path), get('/r' + path)])) {
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ success: true, data: [] });
+    }
+    expect(trace).toEqual([
+      expect.stringMatching(/^BEGIN/), expect.stringContaining('FROM approval_ready_index i WHERE'), 'COMMIT',
+    ]);
+  });
+
+  it('shares one index page and two keyed lookups per matching batch; the next sees consumption', async () => {
+    const { ids, raw, trace, transactions, pages, legacyReads, comparisonReads } = await fixture(2);
     const path = '/r' + scoped;
     expect(await Promise.all([ids(path), ids(path)])).toEqual([[2], [2]]);
-    expect([transactions(), pages()]).toEqual([1, 1]);
+    expect(trace).toEqual([
+      expect.stringMatching(/^BEGIN/),
+      expect.stringContaining('FROM approval_ready_index i WHERE'),
+      expect.stringContaining('FROM approval_cards ac WHERE ac.id IN ('),
+      expect.stringContaining('FROM flow_runs fr WHERE fr.flow_id = '),
+      'COMMIT',
+    ]);
     raw.exec('UPDATE approval_cards SET processed_at=10 WHERE id=2');
     expect(await ids(path)).toEqual([1]);
     expect([transactions(), pages(), legacyReads(), comparisonReads()]).toEqual([2, 2, 0, 0]);
@@ -80,7 +94,7 @@ describe('mounted ready poll batches', () => {
     const paths = ['/r' + scoped, '/r/resolved?botId=bot-b&limit=1', '/r/resolved?limit=1',
       '/r/resolved?botId=bot-a&limit=2', '/s' + scoped];
     expect(await Promise.all(paths.map(ids))).toEqual([[2], [3], [3], [2, 1], [2]]);
-    expect(await ids('/r/resolved?botId=other')).toEqual([]); // A verified empty result is still success.
+    expect(await ids('/r/resolved?botId=other')).toEqual([]);
     expect([transactions(), pages(), legacyReads(), comparisonReads()]).toEqual([6, 6, 0, 0]);
   });
 
@@ -98,7 +112,9 @@ describe('mounted ready poll batches', () => {
     raw.exec(`INSERT INTO flow_runs (flow_id, origin_bot_id, status, completed_at)
       VALUES ('stamped', 'bot-a', 'waiting', 0), ('not-normalized', 'bot-a', ' SUCCEEDED ', NULL);
       INSERT INTO approval_cards (id, flow_id, resolved_at) VALUES
-        (4, 'missing', 4), (5, 'stamped', 5), (6, 'not-normalized', 6);`);
+        (4, 'missing', 4), (5, 'stamped', 5), (6, 'not-normalized', 6);
+      INSERT INTO approval_ready_index (card_id, origin_bot_id, resolved_at) VALUES
+        (4, 'bot-a', 4), (5, 'bot-a', 5), (6, 'bot-a', 6);`);
     const byBot = '/resolved?botId=bot-a';
     expect(await ids('/off' + byBot)).toEqual([6, 5, 4, 2, 1]);
     expect(await ids('/off/resolved')).toEqual([6, 5, 4, 3, 2, 1]);
@@ -108,9 +124,8 @@ describe('mounted ready poll batches', () => {
   });
 
   it.each([
-    ['unverified readiness', 'DELETE FROM schema_version', 0],
-    ['readiness check failure', 'DROP TABLE schema_version', 0],
-    ['index read failure', 'UPDATE approval_ready_index SET resolved_at = resolved_at + 100', 2],
+    ['missing index table', 'DROP TABLE approval_ready_index', 0],
+    ['stale ordering key', 'UPDATE approval_ready_index SET resolved_at = resolved_at + 100', 2],
   ] as const)('returns retryable 503 for scoped and global ready polls on %s; off still reads legacy', async (_failure, sql, expectedPages) => {
     const { raw, get, ids, transactions, pages, legacyReads, comparisonReads } = await fixture(2);
     raw.exec(sql);
