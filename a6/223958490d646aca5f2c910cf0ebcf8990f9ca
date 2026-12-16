@@ -1,13 +1,9 @@
 apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/README.md
-  h_45bbed694cc8b0 20,23-24,27-28
+  s_86020bb2dbe435::t_5a155aa1b68261 20,23-24,27-28
 apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/bcn.rs
-  h_45bbed694cc8b0 23,50-69,115,131,153,158-169,174-177,182,187-191,214,220-234,242,283-300,324,349-362,375,396-397,408-414,426,436-437,445-456,461-462,471,474-475,508-510,522,533,549,552-565,571,579
-apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/triple.rs
-  h_45bbed694cc8b0 15,33,64
+  s_86020bb2dbe435::t_bc21ea02a7cc07 23,50-69,115,131,153,158-169,174-177,182,187-191,214,220-234,242,283-300,324,349-362,375,396-397,408-414,426,436-437,445-456,461-462,471,474-475,508-510,522,533,549,552-565,571,579
 apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
-  h_45bbed694cc8b0 283
-apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/triple_wire.rs
-  h_45bbed694cc8b0 92,111,173,215,233-253
+  s_86020bb2dbe435::t_e1be0f731b85c2 283
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -17,6 +13,16 @@ apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/triple_wire.rs
   "humans": {
     "h_45bbed694cc8b0": {
       "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_86020bb2dbe435": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279f1-d237-7d01-8180-336815fdfc38",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
     }
   }
 }
