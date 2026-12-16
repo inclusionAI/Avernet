@@ -1,11 +1,23 @@
 """Product Service API HTTP delivery with trusted product runtime ingress."""
 
 from dataclasses import asdict
+import os
 from typing import AsyncIterator, Literal
 from fastapi import APIRouter, Depends, Request, Query
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
+from agentclaw.community.adapters.http.task.commission_a2a_auth import (
+    require_commission_bot,
+)
+from agentclaw.community.core.errors import Forbidden
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.task_recruitment import (
+    TaskRecruitmentPolicy,
+    task_admission_scope,
+    validate_selector,
+)
 from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
 from agentclaw.community.adapters.http.openapi_v1.response_envelope import trace_id
 from agentclaw.community.adapters.http.openapi_v1.responses import (
@@ -34,6 +46,7 @@ from agentclaw.community.core.task.context_collab.collaboration import (
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
     INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+    TASK_BUSINESS_CANDIDATE_HOOK,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfileStatus,
@@ -222,6 +235,8 @@ class ProfileCreate(ProductRequest):
         if self.collaboration is None and not self.stages:
             raise ValueError("legacy stages cannot be empty")
         if self.collaboration is not None:
+            if "target_bot" in self.collaboration.parameters:
+                raise ValueError("target_bot cannot be stored in a Profile")
             try:
                 collaboration_options(self.collaboration)
             except Exception as exc:
@@ -288,8 +303,39 @@ class CandidateScopeInput(ProductRequest):
         return self
 
 
+class ColletSelection(CollaborationSelection):
+    """A per-call declaration, never part of a reusable Profile definition."""
+
+    scenario: Literal["task"] | None = None
+
+    @model_validator(mode="after")
+    def validate_scenario(self):
+        if self.scenario is None:
+            if "scenario" in self.model_fields_set or "target_bot" in self.parameters:
+                raise ValueError("task scenario is required")
+            return self
+        width = self.parameters.get("max_rollout_num", 1)
+        if (
+            self.mode != "CollabModeHandOff"
+            or self.product_key not in (None, "agent_collaboration")
+            or self.bindings not in (None, {})
+            or not self.request_id
+            or type(width) is not int
+            or width != 1
+        ):
+            raise ValueError(
+                "task requires an explicit single-root HandOff and request_id"
+            )
+        if "target_bot" in self.parameters:
+            try:
+                validate_selector(self.parameters["target_bot"])
+            except ContextCollabValidationError as exc:
+                raise ValueError("invalid task target") from exc
+        return self
+
+
 class ColletCreate(ProductRequest):
-    collaboration: CollaborationSelection | None = Field(
+    collaboration: ColletSelection | None = Field(
         default=None,
         description="Optional per-instance standard-mode or custom-DSL override.",
     )
@@ -317,6 +363,9 @@ class ColletCreate(ProductRequest):
 
     @model_validator(mode="after")
     def require_profile_or_mode(self):
+        if self.collaboration and self.collaboration.scenario == "task":
+            if self.profile_id is not None or self.initiator_bot_uuid is None:
+                raise ValueError("task requires a profile-free request and initiator")
         if self.profile_id is None and (
             self.collaboration is None or self.collaboration.mode is None
         ):
@@ -410,9 +459,7 @@ async def update_profile(
     )
 
 
-def _trusted_initiator_binding(body: ColletCreate):
-    if body.initiator_bot_uuid is None:
-        return {}
+def _require_product_ingress():
     actor = current_actor_context()
     if (
         actor.source != "product_create"
@@ -422,6 +469,12 @@ def _trusted_initiator_binding(body: ColletCreate):
         raise ContextCollabValidationError(
             "initiator_bot_uuid requires trusted Collet creation ingress"
         )
+
+
+def _trusted_initiator_binding(body: ColletCreate):
+    if body.initiator_bot_uuid is None:
+        return {}
+    _require_product_ingress()
     return {
         "candidate_scope_binding": CandidateScopeBinding(
             INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
@@ -449,6 +502,45 @@ async def create_collet(
         private_body.profile_id,
         _payload_size(private_body.content),
     )
+    selection = private_body.collaboration
+    if selection is not None and selection.scenario == "task":
+        # This handler is shared with the browser alias. Never turn its user
+        # actor into a trusted deployment actor, even with a signed Bot header.
+        _require_product_ingress()
+        policy = TaskRecruitmentPolicy.from_deployment(
+            os.environ.get("AGENTCLAW_TASK_RECRUITMENT")
+        )
+        if not policy.enabled:
+            raise Forbidden("task recruitment is disabled")
+        bot = await require_commission_bot(request)
+        if bot.tenant != get_current_avernet_tenant():
+            raise Forbidden("task recruitment is not authorized")
+        parameters = dict(selection.parameters)
+        initiator = private_body.initiator_bot_uuid
+        if initiator is None:
+            raise ContextCollabValidationError("task initiator is required")
+        admission = policy.admit(
+            tenant=bot.tenant,
+            env=get_current_env(),
+            app_id=bot.app_id,
+            agent_code=bot.agent_code,
+            bot_uuid=bot.bot_uuid,
+            initiator=initiator,
+            selector=parameters.pop("target_bot", None),
+        )
+        options = collaboration_options(
+            selection.model_copy(update={"parameters": parameters})
+        )
+        with task_admission_scope(admission):
+            result = await service.create_product_collet(
+                None,
+                private_body.content,
+                collaboration=options,
+                candidate_scope_binding=CandidateScopeBinding(
+                    TASK_BUSINESS_CANDIDATE_HOOK, admission.initiator
+                ),
+            )
+        return envelope(asdict(result), request)
     result = await service.create_product_collet(
         private_body.profile_id,
         private_body.content,

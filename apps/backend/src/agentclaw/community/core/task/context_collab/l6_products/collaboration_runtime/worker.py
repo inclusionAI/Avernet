@@ -508,6 +508,10 @@ class CollaborationWorker:
                     <= op["payload"]["max_participants"]
                 ):
                     raise Invalid("recruitment count violates frozen constraints")
+                elif "target_bot" in op["payload"] and participants != [
+                    op["payload"]["target_bot"]
+                ]:
+                    raise Invalid("recruitment result violates frozen target")
                 record["participants"] = participants
             elif op["kind"] == "plan":
                 append_plan(

@@ -211,9 +211,21 @@ class ProductionCollaborationHost:
                 raise CollaborationHostNotReady(
                     "candidate preparation is unavailable"
                 ) from error
-            # Deterministically rotate scoped candidates across independent roots.
-            offset = int(digest(operation_id)[:8], 16) % len(eligible)
-            eligible = eligible[offset:] + eligible[:offset]
+            if kind == "recruit" and "target_bot" in payload:
+                target = payload["target_bot"]
+                if (
+                    payload["min_participants"] != 1
+                    or payload["max_participants"] != 1
+                    or target not in eligible
+                ):
+                    raise CollaborationHostNotReady(
+                        "target Bot is not eligible for recruitment"
+                    )
+                eligible = [target]
+            else:
+                # Deterministically rotate scoped candidates across independent roots.
+                offset = int(digest(operation_id)[:8], 16) % len(eligible)
+                eligible = eligible[offset:] + eligible[:offset]
             if kind == "plan":
                 modes = payload["stage_mode"]
                 data = {

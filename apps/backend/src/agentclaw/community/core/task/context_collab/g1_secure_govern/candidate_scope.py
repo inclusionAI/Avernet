@@ -116,10 +116,13 @@ class CandidateScopedCollaborationHost:
             ):
                 raise Invalid("collaboration selection requires Bot identifiers")
             roster.extend(value)
-        if "bot" in payload:
-            if type(payload["bot"]) is not str or not payload["bot"].strip():
+        for field in ("bot", "target_bot"):
+            if field not in payload:
+                continue
+            value = payload[field]
+            if type(value) is not str or not value.strip():
                 raise Invalid("collaboration dispatch requires a Bot identifier")
-            roster.append(payload["bot"])
+            roster.append(value)
         if scope.kind == "allowlist" and not set(roster) <= set(scope.bot_ids):
             runtime_failure(
                 "dsl.candidate_scope.rejected",

@@ -76,6 +76,7 @@ from ..persistence.product_relational_models import (
 )
 from ..persistence.runtime_relational_codec import audit_identity
 from ..product_profile_service.profile_config_yaml import decode_config
+from .task_admission import freeze_task, task_creation
 from ..product_profile_service.stages_yaml import compile_stages
 from .settings import CollaborationSettings
 from .templates import TemplateRepository
@@ -400,8 +401,10 @@ class DslProductRuntime:
         )
         if type(binding) is not CandidateScopeBinding:
             raise Invalid("invalid candidate scope binding")
+        admission = task_creation(binding, options, profile_id, _pending)
         fingerprint = digest(
             [profile_id, content, asdict(options) if options else None]
+            + (["task", admission.caller, admission.selector] if admission else [])
             + (
                 [binding.to_dict(), candidate_scope.to_dict()]
                 if candidate_scope is not None
@@ -588,8 +591,18 @@ class DslProductRuntime:
         with runtime_span(
             "dsl.collet.preflight", collet_id=_pending[0] if _pending else None
         ):
+            recruitment = (
+                await asyncio.to_thread(freeze_task, admission, scoped_host)
+                if admission
+                else None
+            )
+            target = recruitment.get("initial_target_uuid") if recruitment else None
             await asyncio.to_thread(
-                scoped_host.require, program.capabilities, skills, [], actor
+                scoped_host.require,
+                program.capabilities,
+                skills,
+                [target] if target else [],
+                actor,
             )
         body = program.node()
         width = rollout_width(body) if body["method"] == "multi_rollout" else 1
@@ -622,6 +635,8 @@ class DslProductRuntime:
             "limits": deepcopy(settings.limits),
             "deadline": int(time.time()) + settings.timeout_seconds,
         }
+        if recruitment:
+            snapshot["task_recruitment"] = recruitment
         snapshot["snapshot_digest"] = digest(snapshot)
 
         def create():

@@ -104,6 +104,9 @@ def tick(state: RuntimeState):
             "rollout_id": rollout["id"],
             "relay": False,
         }
+        recruitment = state.snapshot.get("task_recruitment", {})
+        if "initial_target_uuid" in recruitment and rollout["id"] == frame["root_id"]:
+            frame["initial_target_uuid"] = recruitment["initial_target_uuid"]
         record = invocation(
             state, f"{rollout['id']}:root", state.snapshot["body"], frame
         )
@@ -145,6 +148,11 @@ def composite(state, key, record):
     elif method == "map":
         children = children * len(params["items"])
     results, child_frame, terminal = [], deepcopy(frame), True
+    # Only the original HandOff sequence's leading open receives this grant.
+    # Never copy it into the swarm frame used to build successor proposals.
+    if "initial_target_uuid" in child_frame:
+        if method != "sequence" or not children or children[0]["method"] != "open":
+            raise Invalid("targeted recruitment requires a leading open")
     active = 0
     for index, child in enumerate(children):
         child_key = key + f"/{index}"
@@ -161,6 +169,7 @@ def composite(state, key, record):
                 terminal = False
                 continue
         current = invocation(state, child_key, child, child_frame)
+        child_frame.pop("initial_target_uuid", None)
         evaluate(state, child_key, current)
         if current["status"] == "FAILED":
             record["status"] = "FAILED"
@@ -186,15 +195,15 @@ def recruit(state, key, record):
     if "participants" in record:
         completed(record, [])
     else:
-        enqueue(
-            record,
-            "recruit",
-            {
-                **record["node"]["params"],
-                "objective": record["frame"]["objective"],
-                "namespace": key,
-            },
-        )
+        frame = record["frame"]
+        payload = {
+            **record["node"]["params"],
+            "objective": frame["objective"],
+            "namespace": key,
+        }
+        if "initial_target_uuid" in frame:
+            payload["target_bot"] = frame["initial_target_uuid"]
+        enqueue(record, "recruit", payload)
 
 
 def stage_method(state, key, record):
