@@ -1,4 +1,5 @@
 import type { BotCapabilitySet } from '@/domain/botEditor';
+import { bumpBotCapabilityVersion } from '@/stores/botCapabilityVersionStore';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import type { BotEditorService } from '@/services/botWorkshop/editorReadonlyGate';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
@@ -43,6 +44,9 @@ export function useSkillSetActivation(
         setSkillSets((current) =>
           current.map((item) => (item.id === result.id ? { ...item, active: result.active } : item)),
         );
+        // 停用/启用即失效对话输入框命令菜单缓存(openspec link-capability-disable-to-chat-composer):
+        // 信号只发成功分支——失败未改变 desired state,不得让菜单无谓重拉。
+        bumpBotCapabilityVersion(botId);
         if (result.active === active) toast.success(active ? '能力集已启用' : '能力集已停用');
         else toast.warning('能力集状态与操作目标不一致，请刷新后确认');
       } catch (error) {
