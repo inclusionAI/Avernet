@@ -31,7 +31,7 @@ impl HttpDeliveryPeer for StreamProbePeer {
         );
         for index in 0..deltas {
             let chunk = &text[index * text.len() / deltas..(index + 1) * text.len() / deltas];
-            events.push(json!({"artifactUpdate":{"taskId":tid,"contextId":context,"artifact":{"artifactId":"out","parts":[{"text":chunk}]},"append":index>0}}));
+            events.push(json!({"artifactUpdate":{"taskId":tid,"contextId":context,"artifact":{"artifactId":"out","parts":[{"text":chunk}]},"append":index>0,"lastChunk":index+1==deltas}}));
         }
         events.push(json!({"statusUpdate":{"taskId":tid,"contextId":context,"status":{"state":"TASK_STATE_COMPLETED","message":{"role":"ROLE_AGENT","messageId":"reply","parts":[{"text":text}]}}}}));
         let items: Vec<Result<a2a::StreamResponse, a2a::A2AError>> = events

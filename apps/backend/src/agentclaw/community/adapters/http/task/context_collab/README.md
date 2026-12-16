@@ -320,15 +320,62 @@ cover the exception, metadata preservation, ordinary-scope isolation and rollbac
 
 ## Permission-free collaboration-template maintenance
 
-`PATCH /api/v1/collaboration/task/context_collab/collaboration_templates/{template_record_id}`
-updates one record in `ac_context_collab_collaboration_template`. It deliberately
-has **neither login nor caller/tenant/environment authorization**. The route must
-be restricted to trusted maintenance callers at deployment ingress; an internal URL
-prefix is not network protection. It does not verify super-admin membership, row
-ownership, the current Profile owner or ordinary runtime permissions.
+These routes maintain one record at a time in
+`ac_context_collab_collaboration_template`. Both deliberately have **neither
+login nor caller/tenant/environment authorization**. They must be restricted to
+trusted maintenance callers at deployment ingress; an internal URL prefix is not
+network protection. Neither route verifies super-admin membership, row ownership,
+the current Profile owner or ordinary runtime permissions.
 
-The path identifies the positive template record ID. The strict body always needs
-the current row revision and at least one mutable field:
+`POST /api/v1/collaboration/task/context_collab/collaboration_templates` creates
+only a `product_custom` template row in `DRAFT` status. `origin` is implied and
+cannot be supplied; system templates still require the explicit
+`install_system` operation. The strict body is the complete definition:
+
+```json
+{
+  "template_key": "custom-api",
+  "template_version": "1",
+  "owner_product_key": "todo",
+  "name": "Custom API",
+  "description": "Created by the internal maintenance route.",
+  "dsl": "single(candidates=[\"bot-a\"])",
+  "parameter_schema": {"parameters": {}},
+  "required_capabilities": []
+}
+```
+
+`template_key` must match `^[a-z][a-z0-9_.-]{0,127}$`; `template_version` is the
+exact immutable version and `"latest"` is rejected; `owner_product_key` is
+required and nonempty. The service validates the complete template, performs a
+representative expansion with empty invocation bindings, and only then writes the
+current tenant/environment row. This create contract therefore accepts complete
+binding-independent DSL; binding-dependent workflow definitions remain system
+templates installed by their explicit path. A new row starts with `revision=1`
+and HTTP 201. Replaying the exact same definition returns the existing
+`template_record_id`, `revision` and `definition_digest` without rewriting the
+row, with `created=false` and HTTP 200. Supplying the same product/key/version
+with a different digest returns 409.
+
+The create response data contains:
+
+```json
+{
+  "template_record_id": 5,
+  "revision": 1,
+  "definition_digest": "definition digest",
+  "created": true
+}
+```
+
+The synthetic creator and modifier is `system:collaboration-template-api`. The
+new row is not automatically published; use the maintenance PATCH below or the
+existing register/publish operations after validating the intended use.
+
+`PATCH /api/v1/collaboration/task/context_collab/collaboration_templates/{template_record_id}`
+updates an existing record. The path identifies the positive template record ID.
+The strict body always needs the current row revision and at least one mutable
+field:
 
 ```json
 {

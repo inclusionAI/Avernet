@@ -340,6 +340,7 @@ describe('todoController', () => {
           approvalRequired: true,
           completionGate: '代码已提交并通过验证',
           gateFailureAction: 'automated_replan',
+          stageInstruction: '执行前先阅读需求文档。',
         },
       ],
     });
@@ -359,6 +360,7 @@ describe('todoController', () => {
             approval_required: true,
             completion_gate: '代码已提交并通过验证',
             gate_failure_action: 'automated_replan',
+            stage_instruction: '执行前先阅读需求文档。',
           },
         ],
       },

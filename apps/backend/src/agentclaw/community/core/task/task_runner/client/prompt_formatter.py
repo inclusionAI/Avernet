@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 import html
 import json
 import re
@@ -46,6 +47,7 @@ def format_task_node_business_instruction(
     relay_blackboard: dict[str, Any] | None = None,
     relay_token: str | None = None,
     allowed_run_modes: list[str] | None = None,
+    task_loop_candidate_paths: Sequence[str] | None = None,
 ) -> str:
     """Build the single per-node protocol used by runner delivery.
 
@@ -73,6 +75,7 @@ def format_task_node_business_instruction(
             instruction=instruction,
             acceptances=acceptances,
             allowed_run_modes=allowed_run_modes,
+            task_loop_candidate_paths=task_loop_candidate_paths,
         )
 
 
@@ -220,6 +223,9 @@ class PromptFormatterImpl(PromptFormatter):
             relay_token=node.run_info.extend_props.get("relay_token"),
             allowed_run_modes=list(
                 TaskRuntimeProfile.run_modes_from_graph(node.node_run_graph)
+            ),
+            task_loop_candidate_paths=node.run_info.extend_props.get(
+                "task_loop_candidate_paths"
             ),
         )
 

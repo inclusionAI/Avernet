@@ -381,7 +381,7 @@ class DirectActivationService(DirectActivationServiceProtocol):
     ) -> dict[str, Any]:
         bot = self._bot(bot_id=bot_id, owner_id=owner_id, actor_id=actor_id)
         platform_default_codes = self._platform_default_codes(bot, server_code)
-        self._require_mcp_permission(actor_id=actor_id, server_code=server_code)
+        self._require_mcp_permission(owner_id=str(bot["owner_id"]), server_code=server_code)
         result = await self._flow.apply(
             bot=bot,
             bot_id=bot_id,
@@ -417,7 +417,7 @@ class DirectActivationService(DirectActivationServiceProtocol):
         platform_default_codes = self._platform_codes_for_existing_direct(
             bot, server_code
         )
-        self._require_mcp_permission(actor_id=actor_id, server_code=server_code)
+        self._require_mcp_permission(owner_id=str(bot["owner_id"]), server_code=server_code)
         result = await self._flow.apply(
             bot=bot,
             bot_id=bot_id,
@@ -459,7 +459,7 @@ class DirectActivationService(DirectActivationServiceProtocol):
         if manifest:
             resolve_mcp_catalog_detail(self._mcp_center, server_code)
         else:
-            self._require_mcp_permission(actor_id=actor_id, server_code=server_code)
+            self._require_mcp_permission(owner_id=str(bot["owner_id"]), server_code=server_code)
         mutation_result = None
         delivered_mcp_codes = frozenset()
 
@@ -695,8 +695,8 @@ class DirectActivationService(DirectActivationServiceProtocol):
             raise SkillSetAccessDeniedError()
         return bot
 
-    def _require_mcp_permission(self, *, actor_id: str, server_code: str) -> None:
-        result = self._mcp_center.check_mcp_permission_detail(actor_id, server_code)
+    def _require_mcp_permission(self, *, owner_id: str, server_code: str) -> None:
+        result = self._mcp_center.check_mcp_permission_detail(owner_id, server_code)
         # The catalogue endpoint deliberately reports fail-open during an
         # upstream outage.  Desired-state writes cannot use that advisory
         # answer: an empty access level is its documented outage sentinel, so

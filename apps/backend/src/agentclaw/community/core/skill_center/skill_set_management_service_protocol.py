@@ -122,6 +122,12 @@ class SkillSetManagementServiceProtocol(Protocol):
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
     ) -> list[dict[str, Any]]: ...
 
+    def mcp_install_owner(
+        self, *, bot_id: str, entity_id: str | None, actor_id: str,
+    ) -> str:
+        """Return the current owner only after management ACL admission."""
+        ...
+
     def list_mcp_permissions(
         self, *, bot_id: str, owner_id: str, user_id: str, set_id: str
     ) -> list[dict[str, Any]]: ...

@@ -51,6 +51,14 @@ from business rows and append-only `collaboration_dsl.*` control events.
   finish is consumed before the exhausted-stage check. Historical frozen @2
   snapshots retain their previous implicit limit and grant shape. Overall finish
   always requires recorded artifact evidence.
+- A `stop` interaction may carry a bounded `settle_routeless` list. Each entry must
+  name the exact dispatch attempt, member and original operation and may settle
+  only a `CANCEL_PENDING` member whose delivery is still `UNKNOWN` with no route.
+  The operation is audited as `routeless_stop_settled`, marks that member
+  `CANCELLED`/`HUMAN_SETTLED`, and completes the dispatch when every member is
+  cancelled. It performs no provider call and never repairs a routed delivery;
+  operators must first establish externally that the original operation is absent,
+  terminal or otherwise safe to abandon.
 - Rollout intervention creates one successor on the targeted root. Precise Stage
   intervention creates a Task revision, invalidates consumed downstream evidence
   and defers static dependents. Dynamic subsequent plans are discarded and must

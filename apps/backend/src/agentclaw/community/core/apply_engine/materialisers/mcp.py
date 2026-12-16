@@ -105,7 +105,7 @@ class McpMaterialiser(Materialiser):
                 continue
             normalized_config = entry.override.as_config() if entry.override is not None else None
             verdict = self._mcp_config.validate_bot_override(
-                user_id=ctx.owner_id,
+                user_id=ctx.mcp_owner_id,
                 server_code=server_code,
                 config=normalized_config,
                 engine_type=ctx.engine_type,
@@ -137,7 +137,7 @@ class McpMaterialiser(Materialiser):
         """
         try:
             result = self._mcp_auth.check_mcp_permission_detail(
-                ctx.actor_id, server_code
+                ctx.mcp_owner_id, server_code
             )
         except Exception:  # noqa: BLE001 - an unreachable check is not a yes
             return False

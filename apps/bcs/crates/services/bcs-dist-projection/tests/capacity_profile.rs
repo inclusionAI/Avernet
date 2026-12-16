@@ -32,6 +32,7 @@ fn escaped_artifact_identity_is_charged_by_its_json_encoding() {
         source: CorrelationKey("\0".repeat(256)),
         artifact_id: ArtifactId("a".into()),
         class: OutputClass::Output,
+        completion: ArtifactCompletion::InProgress,
         update: ArtifactUpdate::Upsert {
             content: Payload::Inline(serde_json::Value::Null),
         },

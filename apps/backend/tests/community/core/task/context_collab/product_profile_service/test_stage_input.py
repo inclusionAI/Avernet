@@ -61,6 +61,27 @@ def assert_report_stage_id(message, stage_id):
     ) in message
 
 
+def test_nonempty_stage_instruction_is_prepended_to_task_description():
+    stage = StageRollout("实现", 14, S.CREATE, "", "", "", "", [], [], "")
+    predecessor = replace(stage, name="设计", stage_rollout_id=13)
+    spec = CompiledStage(
+        "实现",
+        (),
+        ("设计",),
+        ("代码可运行",),
+        stage_instruction="Read the original request first.",
+    )
+
+    result = render_stage_task_input("完成实现", stage, spec, (predecessor,))
+
+    assert result.startswith(
+        "你的任务描述：\nRead the original request first.\n完成实现\n当前节点：实现\n"
+    )
+    empty_spec = replace(spec, stage_instruction="")
+    empty = render_stage_task_input("完成实现", stage, empty_spec, (predecessor,))
+    assert empty.startswith("你的任务描述：\n完成实现\n当前节点：实现\n")
+
+
 def test_predecessors_keep_all_artifact_content_shapes_and_dependency_order():
     stage = StageRollout("实现", 14, S.CREATE, "", "", "", "", [], [], "")
     predecessor = replace(

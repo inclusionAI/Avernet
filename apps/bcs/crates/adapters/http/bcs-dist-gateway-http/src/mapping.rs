@@ -3,7 +3,8 @@
 use crate::content;
 use a2a::{StreamResponse, Task, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent};
 use bcs_dist_model::*;
-use bcs_service_api::application::dist_gateway::{FormattedOutputBody, FormattedOutputEvent};
+use bcs_service_api::application::dist_gateway::{FormattedOutputBody, FormattedOutputEvent, GatewayError};
+use serde::Deserialize;
 
 pub(crate) fn state(status: TaskStatus) -> TaskState {
     match status {
@@ -108,23 +109,21 @@ fn status_update(sid: &Sid, tid: &Tid, state: TaskState, interactions: &[Interac
     })
 }
 
-/// The A2A event of one output event; `None` when it carries nothing a client
-/// can read (its position is still advanced by later events).
-pub(crate) fn event(sid: &Sid, event: &FormattedOutputEvent) -> Option<StreamResponse> {
+pub(crate) fn event(sid: &Sid, event: &FormattedOutputEvent) -> Result<StreamResponse, GatewayError> {
     match &event.body {
-        FormattedOutputBody::Status { status, interactions } => Some(status_update(sid, &event.tid, state(*status), interactions)),
-        FormattedOutputBody::Terminal { status, .. } => Some(status_update(sid, &event.tid, terminal(*status), &[])),
+        FormattedOutputBody::Status { status, interactions } => Ok(status_update(sid, &event.tid, state(*status), interactions)),
+        FormattedOutputBody::Terminal { status, .. } => Ok(status_update(sid, &event.tid, terminal(*status), &[])),
         FormattedOutputBody::Artifact { content } => {
-            let Some(update) = content::artifact_update(content) else {
-                tracing::warn!(id = ?event.id, "skipping artifact event without readable content");
-                return None;
-            };
-            Some(StreamResponse::ArtifactUpdate(TaskArtifactUpdateEvent {
+            let update = content::ArtifactUpdate::deserialize(content).map_err(|_| {
+                tracing::warn!(id = ?event.id, "invalid formatted artifact update");
+                GatewayError::Unavailable { code: "invalid_artifact_update".into() }
+            })?;
+            Ok(StreamResponse::ArtifactUpdate(TaskArtifactUpdateEvent {
                 task_id: event.tid.0.clone(),
                 context_id: sid.0.clone(),
                 artifact: update.artifact,
-                append: update.append,
-                last_chunk: update.last_chunk,
+                append: Some(update.append),
+                last_chunk: Some(update.last_chunk),
                 metadata: update.metadata,
             }))
         }

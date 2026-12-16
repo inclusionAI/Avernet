@@ -339,6 +339,13 @@ DDL, HTTP body or response-field change is required. See the
   result returns `ProductShutdownResult`; other results are rejected by the
   caller. Todo cancellation queues this method and retries it without exposing
   an intermediate Product state.
+
+  DSL stop may also supply `settle_routeless` in the typed JSON command. It is
+  not a retry or replacement for reconciliation: the caller must supply the exact
+  dispatch attempt, member and original operation for a still-`UNKNOWN`, routeless
+  `CANCEL_PENDING` delivery after establishing the external side-effect fact. The
+  runtime journals the settlement and can terminalize cancellation without
+  inventing a provider route or issuing another provider call.
 - `approve_stage_review(stage_rollout_id, review_id)` is the only explicit
   transition out of a review-gated stage. It validates that the frozen Stage
   spec has `review_required: true`, the Stage is currently `REVIEWING`, and the
@@ -382,6 +389,31 @@ On the original `/products` surface, `POST /collets`, both read routes
 `human:product-runtime-ingress/product_interactive`, respectively. Profile
 management remains authenticated. These aliases and route-specific identity
 bindings do not change service bindings, storage or worker scheduling.
+
+### Stage execution instruction
+
+Each Stage in the `stages` YAML accepts an optional `stage_instruction`. It is
+text limited to 4,000 characters and defaults to an empty string. It is execution
+guidance, not `completion_gate`/acceptance and not a review gate. For example:
+
+```yaml
+stages:
+  - name: requirement_analysis
+    candidates: [{type: bot, uuid: worker}]
+    depends_on: []
+    stage_instruction: |
+      Read the original request first and record unresolved questions.
+    acceptance: {condition: requirement understanding is complete}
+```
+
+The compiler keeps the field in `CompiledStage`. A nonempty value is stored in
+the readable `product-profile/config@2` stage graph and in each frozen runtime
+snapshot; an empty value is omitted to preserve the old wire shape. Old
+config/snapshot rows without the field decode as an empty instruction, so no SQL
+migration is required. New Stage dispatches prepend a nonempty instruction to the
+readable task description before the original Collet text; existing frozen
+unknown-delivery inputs are not rewritten. The instruction is still not completion
+reporting, acceptance verification or the candidate prerequisite-skill message.
 
 ### Stage-level manual review
 

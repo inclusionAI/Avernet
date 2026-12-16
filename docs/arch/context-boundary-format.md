@@ -45,7 +45,7 @@ Cross-cutting consequences? One paragraph is plenty.
 | Key                     | Type        | Notes                                                          |
 | ----------------------- | ----------- | -------------------------------------------------------------- |
 | `purpose`               | `str`       | One sentence. Non-empty.                                       |
-| `provides`              | `list[str]` | Public surface — names only on day 1.                          |
+| `provides`              | `list[str]` | Public surface. An entry that is exactly one bare identifier is resolved by the arch test; multi-symbol and descriptive entries are not. |
 | `consumes`              | `list[str]` | Informational. External Protocols this module depends on.      |
 | `internal_dependencies` | `list[str]` | Authoritative whitelist of allowed `agentclaw.*` imports.      |
 
@@ -59,6 +59,18 @@ Cross-cutting consequences? One paragraph is plenty.
   that captures intent.
 - **Declared-but-unused is OK**: stale entries don't fail. Clean them
   up opportunistically.
+- **`provides` resolution**: an entry that is exactly one bare identifier (for
+  example `BotPublishService`) must be bound at module level in some `.py` file
+  under the module directory. Definitions and imports count, including imports
+  inside top-level `if`/`try` guards and names re-exported through a local
+  `import *`; bindings that exist only under `if TYPE_CHECKING:` do not count.
+  The check catches removed or renamed symbols; it does not prove
+  that a package `__init__.py` re-exports the name. Entries joined with `/`,
+  commas, spaces or parentheses are not resolved, so prefer one name per entry.
+  External distributions that cannot be seen by an AST walk need a small,
+  module-keyed allowlist in the arch test (currently only
+  `bot_genome.GenomeError`); the test fails if an allowlisted name disappears
+  from the README.
 - **`consumes` is informational**: not machine-checked today. Documents
   *intent* (which Plugin Protocols / Service APIs the module relies on)
   rather than imports.
@@ -75,6 +87,9 @@ Cross-cutting consequences? One paragraph is plenty.
   `agentclaw.community.utils` once as a broad prefix.
 - Writing `change_impact` as a list of files. The point is *who notices
   the change*, not what the change touches.
+- Listing a single-identifier symbol in `provides` that the module neither
+  defines nor imports. The arch test resolves those entries, so stale names
+  fail. Joining several names with `/` or commas hides them from the check.
 
 ## Example (`agentclaw.community.core.auth`)
 
@@ -84,7 +99,7 @@ Cross-cutting consequences? One paragraph is plenty.
 ```yaml
 purpose: Authentication models and user identity types.
 provides:
-  - BuserviceUser
+  - AuthenticatedIdentity
 consumes:
   - AuthPlugin          # consumed through composition-root DI
 internal_dependencies:
@@ -93,7 +108,7 @@ internal_dependencies:
 
 ### Change impact
 
-Adding fields to `BuserviceUser` ripples through every endpoint that
+Adding fields to `AuthenticatedIdentity` ripples through every endpoint that
 injects `get_current_user`. Renaming or removing a field is a breaking
 change for HTTP delivery routes and any background job that operates on
 authenticated requests.

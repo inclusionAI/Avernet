@@ -65,12 +65,12 @@ tests/
 ```
 integration/
 ├── core/
-│   ├── repository/          # Repository 集成测试（36 个测试文件）
-│   │   ├── conftest.py      # 动态生成 17 个 Protocol 类型 repository fixture
+│   ├── repository/          # Repository 集成测试
+│   │   ├── conftest.py      # 动态生成 Protocol 类型 repository fixture
 │   │   ├── test_bot_repository.py
 │   │   ├── test_bot_sqlite.py
 │   │   └── ...
-│   └── service/             # Service 集成测试（22 个测试文件）
+│   └── service/             # Service 集成测试
 │       ├── conftest.py      # 实体追踪 + 会话级清理
 │       └── ...
 ├── bootstrap/               # 容器初始化与插件选择器测试
@@ -315,10 +315,10 @@ python3 tests/e2e/cli.py sync-map && python3 tests/e2e/cli.py check-map         
 uv run pytest tests/unit/core/service/bot_manage/ -v
 
 # 运行特定测试类或函数
-uv run pytest tests/unit/core/service/bot_manage/test_bot_crud_service.py::TestBotCrudService::test_create_bot -v
+uv run pytest tests/unit/core/service/bot_manage/test_bot_management_service.py::TestMergeDeployConfig::test_merge_current_none_returns_override_only -v
 
 # E2E 测试特定场景
-uv run pytest tests/e2e/crud/test_bot_api.py -v -m e2e
+uv run pytest tests/e2e/contracts/test_auth.py::test_api_key_policy_and_revocation -v
 ```
 
 ---

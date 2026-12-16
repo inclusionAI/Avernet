@@ -41,6 +41,11 @@ def stages_config(stages: str) -> list[dict]:
                     {"condition": condition} for condition in spec.conditions
                 ],
                 "review_required": spec.review_required,
+                **(
+                    {"stage_instruction": spec.stage_instruction}
+                    if spec.stage_instruction
+                    else {}
+                ),
             }
         )
     return results

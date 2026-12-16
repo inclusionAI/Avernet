@@ -565,17 +565,19 @@ impl DistAgentClientPort for A2aDistAgentClient {
             RemoteQuery::ByRequest(_) => return QueryOutcome::Unsupported,
             RemoteQuery::ByTask(remote) => remote,
         };
-        let (client, _, mode, _) = match self.client_and_mode(target).await {
+        let (client, tools, mode, _) = match self.client_and_mode(target).await {
             Ok(resolved) => resolved,
             Err(code) => return QueryOutcome::Unavailable { code },
         };
         let context = self.outbound(target, None, mode);
         match context.scope(self.task(&client, &remote.task_id)).await {
-            Ok(task) => {
+            Ok(mut task) => {
+                let tool_observations = Mapper::new(tools.0, tools.1).take_tools(&mut task.status.message);
                 let (_, snapshot) = events::task_event(&task);
                 QueryOutcome::Found {
                     remote: events::remote_of(&task.id, &task.context_id),
                     status: events::status_of(&task.status.state),
+                    tool_observations,
                     // The payload of the event this state stands for.
                     snapshot: Payload::Inline(snapshot),
                 }

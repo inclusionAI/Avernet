@@ -10,13 +10,14 @@ fn change(class: OutputClass, update: ArtifactUpdate) -> ArtifactChange {
         source: CorrelationKey("n1".into()),
         artifact_id: ArtifactId("answer".into()),
         class,
+        completion: ArtifactCompletion::Completed,
         update,
     }
 }
 
 fn snapshot(content: Value) -> Value {
     json!({ "format_version": 1, "units": [
-        { "source": "n1", "artifact_id": "answer", "class": "output", "content_format": "json", "content": content }
+        { "source": "n1", "artifact_id": "answer", "class": "output", "completion": "completed", "content_format": "json", "content": content }
     ] })
 }
 
@@ -30,6 +31,7 @@ fn full_view_and_upsert_use_the_same_stable_artifact_identity() {
     assert_eq!(full["artifacts"][0], upsert["artifact"]);
     assert_eq!(upsert["artifact"]["parts"], json!([{ "text": "hello" }]));
     assert_eq!(upsert["append"], false);
+    assert_eq!(upsert["last_chunk"], true);
     assert!(full.get("history").is_none());
     assert!(full.get("status_message").is_none());
 }
@@ -44,7 +46,7 @@ fn append_text_is_a_delta_for_the_same_artifact() {
     assert_eq!(append["artifact"]["artifactId"], full["artifacts"][0]["artifactId"]);
     assert_eq!(append["artifact"]["parts"], json!([{ "text": " world" }]));
     assert_eq!(append["append"], true);
-    assert!(append.get("last_chunk").is_none());
+    assert_eq!(append["last_chunk"], true);
 }
 
 #[test]

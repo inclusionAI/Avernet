@@ -324,6 +324,7 @@ from agentclaw.community.core.skill_center.errors import (  # noqa: E402
     McpEndpointUnavailableError,
     McpPermissionDeniedError,
     LocalSkillNotReadyError,
+    McpOwnerRequiredError,
     SkillSetAccessDeniedError,
     SkillRuntimeNameConflictError,
     SkillSetControlPlaneConflictError,
@@ -353,13 +354,10 @@ _DOMAIN_ERROR_STATUS_MAP: dict[type[DomainError], int] = {
     CallerCliSyncError: 500,
     CallerCallTypeInvalidError: 500,
     # ── SkillSet control plane ────────────────────────────────────────────
-    # The legacy /api/skillsets routes used to translate these themselves, in a
-    # router-level helper that returned a hand-built HTTPException. That put the
-    # status decision inside the route and replaced the raised exception with a
-    # fresh one, so the ``__cause__`` chain never reached a log. Mapping them
-    # here instead means the route raises the situation and this layer alone
-    # decides the wire, exactly as every other domain error already works.
+    # Translate domain failures here so /api/skillsets keeps the original
+    # exception chain for logging and the router stays free of status policy.
     SkillSetControlPlaneNotFoundError: 404,
+    McpOwnerRequiredError: 403,
     SkillSetAccessDeniedError: 403,
     McpEndpointUnavailableError: 422,
     McpPermissionDeniedError: 403,
@@ -486,6 +484,8 @@ async def _domain_error_handler(request: Request, exc: DomainError) -> JSONRespo
             exc_info=exc,
         )
     if _uses_envelope_contract(request):
+        if isinstance(exc, McpOwnerRequiredError):
+            return _public_mapped_error(request, exc) or _public_error_envelope(status, request)
         return _public_error_envelope(status, request)
     return JSONResponse(
         status_code=status,

@@ -53,7 +53,15 @@ over `PromotionSettler` (`promotion/settle.py`), which in one transaction moves
 status: `applied`, `applied_partial` (the refs move and `active` is labelled
 `partial`), or `apply_failed` (nothing moves; also when `active` moved while
 the apply ran). An automated actor's apply runs with the bot owner as its
-principal; the row records the actor. A revision, like an apply, speaks only
+principal and the row records the actor. After a transfer, capture and
+promotion use the stable Bot entity for workspace files and resource rows.
+The registry, device reader and automated promotion resolve the current owner
+through `BotRepository.get_by_id_and_entity` using the bot and entity IDs.
+If the repository or owner is absent, they fall back to `BotRef.owner_id`.
+MCP checks and personal configuration follow the current owner, while
+`revision.bot.owner_id` retains the address supplied to the registry.
+
+A revision, like an apply, speaks only
 for the bot's Direct skills and MCP servers: capture leaves out what the bot's
 skill sets supply (the platform's default MCP servers included), and the apply
 neither counts nor removes it. A Center skill is delivered by name and a

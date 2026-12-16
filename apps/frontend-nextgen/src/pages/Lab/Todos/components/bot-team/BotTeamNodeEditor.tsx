@@ -169,6 +169,20 @@ export function BotTeamNodeEditor({
               待办助手会根据门禁反馈调整方案并创建新一轮执行。
             </span>
           </label>
+          <label className="block space-y-1.5 text-xs font-medium text-foreground">
+            <span>附加指令</span>
+            <Textarea
+              aria-label="附加指令"
+              value={node.stageInstruction}
+              disabled={!editable}
+              rows={4}
+              placeholder="例如：执行本节点前先阅读需求文档；涉及协议变更时不要默认采纳字段语义"
+              onChange={(event) => onUpdate({ stageInstruction: event.target.value })}
+            />
+            <span className="block text-[11px] font-normal text-muted-foreground">
+              任务下发给该节点执行 Bot 时附带的自定义指令；将随小队版本一起保存。
+            </span>
+          </label>
         </div>
       ) : (
         <div className="py-8 text-center text-sm text-muted-foreground">暂无可配置节点</div>

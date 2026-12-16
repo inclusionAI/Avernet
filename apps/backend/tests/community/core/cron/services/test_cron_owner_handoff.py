@@ -43,7 +43,7 @@ def make_service(owner, provider, *, validating=False):
     transport = MagicMock()
     transport.invoke = AsyncMock(side_effect=lambda *args, **kwargs: {"success": True, "data": [{"id": "daily"}]})
     service = CronRelayService(bots, devices, transport, resolver, MagicMock(), publishes,
-                               MagicMock(), MagicMock())
+                               MagicMock(), MagicMock(), MagicMock())
     return service, publishes, transport, resolver
 
 
