@@ -1,0 +1,22 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 1270-1273,1277-1278
+simulator/docs/lifecycle.md
+  h_a129abc57ede46 131-138
+simulator/scripts/down.sh
+  h_a129abc57ede46 120-121,123-128,131,146,151,155,161,188,191,195,202,226
+simulator/scripts/help.sh
+  h_a129abc57ede46 321-330
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 4089-4109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f9f07628ab4ca43787edf7cd21a2104430eb9d80",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
