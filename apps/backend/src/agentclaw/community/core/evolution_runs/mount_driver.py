@@ -181,20 +181,27 @@ class MountRunDriver:
     def _freeze_repos(self, spec: MountRunSpec) -> dict[str, dict[str, str]]:
         latest_rel = f"{spec.shared_remote_dir.strip('/')}/repos/latest.json"
         raw = self._store.read_bytes(latest_rel)
-        if raw is None:
-            return {}
-        data = json.loads(raw.decode("utf-8"))
         frozen: dict[str, dict[str, str]] = {}
-        for repo_name, entry in data.items():
-            if (
-                isinstance(entry, dict)
-                and isinstance(entry.get("sha"), str)
-                and isinstance(entry.get("bundle"), str)
-            ):
-                bundle_rel = entry["bundle"].lstrip("/")
-                if not bundle_rel.startswith("repos/"):
-                    bundle_rel = f"repos/{bundle_rel}"
-                frozen[str(repo_name)] = {"sha": entry["sha"], "bundle": bundle_rel}
+        if raw is not None:
+            data = json.loads(raw.decode("utf-8"))
+            for repo_name, entry in data.items():
+                if (
+                    isinstance(entry, dict)
+                    and isinstance(entry.get("sha"), str)
+                    and isinstance(entry.get("bundle"), str)
+                ):
+                    bundle_rel = entry["bundle"].lstrip("/")
+                    if not bundle_rel.startswith("repos/"):
+                        bundle_rel = f"repos/{bundle_rel}"
+                    frozen[str(repo_name)] = {"sha": entry["sha"], "bundle": bundle_rel}
+        for pin in spec.repo_pins:
+            repo_name, sep, sha = str(pin).partition("=")
+            repo_name, sha = repo_name.strip(), sha.strip()
+            if sep and repo_name and sha:
+                frozen[repo_name] = {
+                    "sha": sha,
+                    "bundle": f"repos/{repo_name}/{sha}.bundle",
+                }
         return frozen
 
     def start_strategy(
