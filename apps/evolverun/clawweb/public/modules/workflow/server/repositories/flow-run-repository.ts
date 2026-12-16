@@ -59,6 +59,17 @@ function isDuplicateFlowRunInsert(error: unknown, dbType: IDatabase['dbType']): 
   return code === 'ER_DUP_ENTRY' || errno === 1062;
 }
 
+/** Marker for the only error classified as a duplicate registration: the raw
+ * flow_runs INSERT hit its flow_id key. Unique violations raised by later
+ * transaction steps (launch evidence, snapshot association) propagate as the
+ * original failure, so the replay lookup never misclassifies them. */
+class FlowRunInsertDuplicateError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'FlowRunInsertDuplicateError';
+  }
+}
+
 /** Internal selection for execution-record guards; state is never part of the callback DTO. */
 export type ExecutionRecordSnapshot = ExecutionRecordFlowRun & {
   state_json: string | null;
@@ -501,9 +512,19 @@ export class FlowRunRepository {
   /** Trusted-engine root launches must tolerate at-least-once delivery, matching
    * the registration transaction's documented idempotence: a duplicate native
    * flow reconciles the existing row; a competing root identity is rejected;
-   * only a genuine write failure reports itself as failed. The origin routing
-   * tuple is part of that identity: launch evidence must never be claimable by
-   * replaying a flow id from another session. */
+   * only a genuine write failure reports itself as failed.
+   *
+   * Replay identity is the immutable registration identity — workflow and the
+   * parent/root lineage — never the mutable origin routing tuple: chat delivery
+   * rewrites origin_bot_id / origin_session_id / origin_session_key after the
+   * first registration (updateSessionInfo), so a re-delivered original message
+   * with the original tuple is a legitimate replay and must reconcile instead
+   * of conflicting. Rows registered before this rule keep reconciling under it
+   * because the identity columns are written by the original INSERT and never
+   * change; there is no separate persisted-identity migration to backfill. An
+   * origin drift is a diagnostic, not part of the verdict: launch evidence is
+   * still captured only by the first INSERT and can never be rewritten by a
+   * replay. */
   async insertEngineLaunch(run: FlowRunInsert): Promise<'created' | 'existing' | 'conflict' | 'failed'> {
     const outcome = await this.insertWithOutcome(run, { engineLaunch: true });
     if (outcome.status !== 'duplicate') return outcome.status;
@@ -515,10 +536,15 @@ export class FlowRunRepository {
     }>('SELECT workflow_id, parent_flow_id, root_flow_id, origin_bot_id, origin_session_id, origin_session_key FROM flow_runs WHERE flow_id = ?', [run.flowId]))[0];
     if (!row) return 'failed';
     const lineage = normalizeFlowRunLineage(run);
-    return row.workflow_id === run.workflowId && row.parent_flow_id === lineage.parent_flow_id
-      && row.root_flow_id === lineage.root_flow_id
-      && row.origin_bot_id === (run.originBotId ?? null) && row.origin_session_id === (run.originSessionId ?? null)
-      && row.origin_session_key === (run.originSessionKey ?? null) ? 'existing' : 'conflict';
+    if (row.workflow_id !== run.workflowId || row.parent_flow_id !== lineage.parent_flow_id
+      || row.root_flow_id !== lineage.root_flow_id) return 'conflict';
+    if (row.origin_bot_id !== (run.originBotId ?? null) || row.origin_session_id !== (run.originSessionId ?? null)
+      || row.origin_session_key !== (run.originSessionKey ?? null)) {
+      // Expected after updateSessionInfo rewrote the routing columns: reconcile
+      // the row as it exists now and surface the drift for diagnosis.
+      console.warn(`[db] FlowRunRepository.insertEngineLaunch origin drift on replay: flow_id=${run.flowId} workflow_id=${run.workflowId}`);
+    }
+    return 'existing';
   }
 
   private async insertWithOutcome(run: FlowRunInsert, options?: { engineLaunch: true }):
@@ -537,6 +563,7 @@ export class FlowRunRepository {
         ? captureRecoveryLaunchOrigin(run) : null;
       // The run must not survive a failed snapshot read/write. Transaction-bound
       // repositories reuse their caller's transaction for purpose registration.
+      const dbType = this.db.dbType;
       return await this.db.transaction(async tx => {
         const now = tx.dialect.now();
         const insert = (origin: string | null) => tx.exec(
@@ -574,14 +601,21 @@ export class FlowRunRepository {
           ],
         );
         const columnOrigin = columnMode ? launchOrigin : null;
+        // Only the raw flow_runs INSERT can answer "already registered": classify
+        // its unique-key violations at this exact statement so foreign unique
+        // errors from the evidence write or snapshot association keep their own
+        // failure classification and diagnostics.
+        const classified = (error: unknown): unknown =>
+          isDuplicateFlowRunInsert(error, dbType) ? new FlowRunInsertDuplicateError(error) : error;
         let inserted;
         try { inserted = await insert(columnOrigin); }
         catch (error) {
-          if (columnOrigin === null || !isMissingLaunchOriginColumn(error)) throw error;
+          if (columnOrigin === null || !isMissingLaunchOriginColumn(error)) throw classified(error);
           // An unprovisioned managed DB must not interrupt ordinary launches.
           // Do not manufacture evidence later from the changeable routing columns.
           console.warn('[db] Run recovery launch origin unavailable: apply the flow_runs migration');
-          inserted = await insert(null);
+          try { inserted = await insert(null); }
+          catch (retryError) { throw classified(retryError); }
         }
         if (inserted.affectedRows !== 1) throw new Error('Expected to insert exactly one flow run');
         if (!columnMode && launchOrigin !== null) {
@@ -597,9 +631,9 @@ export class FlowRunRepository {
         return { status: 'created' as const };
       });
     } catch (error) {
+      if (error instanceof FlowRunInsertDuplicateError) return { status: 'duplicate' };
       if (error instanceof ReadySyncFailure) throw error.cause;
       const msg = error instanceof Error ? error.message : String(error);
-      if (isDuplicateFlowRunInsert(error, this.db.dbType)) return { status: 'duplicate' };
       console.warn(`[db] FlowRunRepository.insert failed: ${msg}`);
       return { status: 'failed' };
     }

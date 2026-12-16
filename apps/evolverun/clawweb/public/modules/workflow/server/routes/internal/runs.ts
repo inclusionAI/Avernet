@@ -288,7 +288,9 @@ export function createInternalRunsRouter(
       // Only the trusted engine's direct root registration can capture launch origin.
       // The repository derives it from the same routing fields as the insert.
       // Idempotence is owned by the raw INSERT: a replayed native run reconciles
-      // the existing row; a competing root identity is rejected as a conflict.
+      // the existing row on the immutable identity (workflow and lineage; origin
+      // drift after a session rewrite is a diagnostic), a competing root identity
+      // is rejected as a conflict.
       const launch = registered === 'created' || registered === 'existing' ? registered
         : await flowRunRepo.insertEngineLaunch(run);
       if (launch === 'failed') {
@@ -302,6 +304,15 @@ export function createInternalRunsRouter(
         return;
       }
       const row = await flowRunRepo.findFullByFlowId(flow_id);
+      if (!row) {
+        // The registration committed but the read-back is uncertain (transient
+        // read failure or the row vanished mid-flight). The registration
+        // transaction is idempotent, so the caller retries: never confirm with a
+        // 200 that carries no data. Mirrors the parent-relation read-back rule.
+        apiLog("WRITE", "/runs", { status: 503, error: "Registered flow run could not be read back", flow_id, workflow_id }, undefined, res);
+        res.status(503).json({ success: false, error: "Service Unavailable", message: "Registered flow run could not be read back" });
+        return;
+      }
       apiLog("WRITE", "/runs", { status: launch === 'existing' ? 200 : 201, flow_id, workflow_id, status_field: status });
       res.status(launch === 'existing' ? 200 : 201).json({ success: true, data: row });
     } catch (error) {
