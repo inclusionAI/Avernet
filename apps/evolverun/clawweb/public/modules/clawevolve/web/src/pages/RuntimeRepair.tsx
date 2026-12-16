@@ -183,10 +183,10 @@ export default function RuntimeRepair({ taskId }: { taskId: string }) {
   const goals = task.judgment?.goals
   const sessionKey = task.request.session_key?.trim()
   const sessionUrl = sessionKey && task.sessionUrl && /^https?:\/\//i.test(task.sessionUrl) ? task.sessionUrl : undefined
-  const handoff = task.timeline.findLast(event => event.payload.handoff)?.payload.handoff
+  const handoff = task.timeline.slice().reverse().find(event => event.payload.handoff)?.payload.handoff
   const fields = [
     ['Bot ID', target.bot_id], ['Owner ID', target.entity_id],
-    ['创建时间', formatStepTime(task.timeline[0]?.at_ms)], ['最近更新', formatStepTime(task.timeline.at(-1)?.at_ms)],
+    ['创建时间', formatStepTime(task.timeline[0]?.at_ms)], ['最近更新', formatStepTime(task.timeline[task.timeline.length - 1]?.at_ms)],
   ]
   const evidenceNumbers = new Map(task.evidence.map((item, index) => [item.evidence_id, index + 1]))
   return <main className="mx-auto max-w-5xl space-y-5 px-3 py-5 text-sm leading-6 text-foreground [overflow-wrap:anywhere] sm:px-6">

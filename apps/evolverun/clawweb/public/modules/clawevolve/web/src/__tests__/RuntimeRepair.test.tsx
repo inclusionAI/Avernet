@@ -203,6 +203,14 @@ it('shows one linked history entry per check and keeps truncated output off the 
   expect(fetchJson).toHaveBeenCalledTimes(1)
 })
 
+it.each([['unknown', '调用结果未知'], ['canceled', '调用已取消']])('shows the recorded %s tool status', async (status, label) => {
+  show({ ...task, evidence: [{ ...task.evidence[0], excerpt: '{"status":"success"}' }],
+    timeline: [{ kind: 'operation', event_id: 'call', at_ms: Date.now(), summary: '检查配置',
+      payload: { status, evidence_id: 'ev', tool_name: 'runtime_inspect' } }] })
+  await screen.findByText(label)
+  expect(screen.queryByText('调用成功')).toBeNull()
+})
+
 it('keeps orphan evidence accessible and selects the pending permission instead of the plan', async () => {
   show({ ...task, canOperate: false, ownerRequest: { requestId: 'p1', status: 'pending', summary: '需要授权', instructions: '启用服务' },
     evidence: [{ ...task.evidence[0], source: 'runtime_inspect',
