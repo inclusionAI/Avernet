@@ -53,7 +53,7 @@ pub use application::message_delivery::{
     DeliveryResolution, ResolveMessageDeliveryCommand,
     DeliveryStatusQuery, DeliveryStatusView, DeliveryTransitionCommand,
     ManagedDeliveryError, ManagedDeliveryPreparationService, ManagedMessageDeliveryService,
-    PreparedManagedDelivery,
+    PreparedManagedDelivery, AdmissionLifecycle, AdmissionPhase,
 };
 pub use application::message_delivery::CallerDispatchContext;
 pub use application::v1::{

@@ -505,145 +505,197 @@ impl ManagedMessageDeliveryService for ManagedMessageDelivery {
         &self,
         command: AdmitMessageDeliveries,
     ) -> Result<DeliveryAdmissionResult, ManagedDeliveryError> {
-        self.admit_batch(vec![command]).await?.pop().ok_or(ManagedDeliveryError::Conflict)
+        self.admit_with_phase(command, None).await
     }
-    async fn admit_batch(&self, mut commands: Vec<AdmitMessageDeliveries>) -> Result<Vec<DeliveryAdmissionResult>, ManagedDeliveryError> {
+    async fn admit_with_phase(
+        &self,
+        command: AdmitMessageDeliveries,
+        phase: Option<&Arc<AdmissionPhase>>,
+
+    ) -> Result<DeliveryAdmissionResult, ManagedDeliveryError> {
+        self.admit_batch_with_phase(vec![command], phase).await?.pop().ok_or(ManagedDeliveryError::Conflict)
+    }
+    async fn admit_batch(&self, commands: Vec<AdmitMessageDeliveries>) -> Result<Vec<DeliveryAdmissionResult>, ManagedDeliveryError> {
+        self.admit_batch_with_phase(commands, None).await
+    }
+    async fn admit_batch_with_phase(
+        &self,
+        commands: Vec<AdmitMessageDeliveries>,
+        phase: Option<&Arc<AdmissionPhase>>,
+
+    ) -> Result<Vec<DeliveryAdmissionResult>, ManagedDeliveryError> {
         let _slot = self
             .admission_slots
             .try_acquire()
             .map_err(|_| ManagedDeliveryError::Conflict)?;
+        // R1 (§9.1 admission ordering, review round 6): the Bot mutation
+        // guards are acquired once and held for the WHOLE bounded retry
+        // cycle. Re-acquiring per attempt would open a backoff window in
+        // which a same-lane Send commits BEFORE the rolled-back predecessor
+        // — exactly the "先提交后序 send 再补写前序 inject" the congestion
+        // contract forbids. Holding them is bounded by
+        // MAX_ADMISSION_RETRIES × backoff (≤ 100+200+400 ms plus SQL
+        // latency), so a stuck lane cannot be pinned indefinitely.
         let bots: Vec<String> = commands.iter().flat_map(|c| c.targets.iter().map(|t| t.target_bot_id.clone())).collect();
-        let mut _guards = self.mutations.acquire(bots.clone()).await;
-        let policy = match &self.policy { Some(live) => Some(live.snapshot.read().await), None => None };
-        if let Some(policy) = &policy {
-          for command in &mut commands {
-            if !matches!(command.flow_kind, bcs_domain::message_delivery::DeliveryFlowKind::Group | bcs_domain::message_delivery::DeliveryFlowKind::System | bcs_domain::message_delivery::DeliveryFlowKind::Task | bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a) { return Err(ManagedDeliveryError::Conflict); }
-            for target in &mut command.targets {
-                let drain = target.kind == DeliveryType::Send && target.semantic_projection_json.get("drain_context").and_then(|v| v.as_bool()) == Some(true)
-                    && !self.repo.lookup(DeliveryLookup::LanePendingContextCarrier { bot: target.target_bot_id.clone(), session: command.message.session_id.clone(), now_ms: command.now_ms }).await?.is_empty();
-                let enabled = match command.flow_kind {
-                    bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a => policy.policy.manages_direct_a2a(&target.target_bot_id),
-                    bcs_domain::message_delivery::DeliveryFlowKind::System => policy.policy.manages_system(&target.target_bot_id),
-                    bcs_domain::message_delivery::DeliveryFlowKind::Task => policy.policy.manages_task(&target.target_bot_id),
-                    _ => policy.policy.manages_group(&target.target_bot_id),
-                };
-                // Task-control notices are server-produced outcomes, not ordinary
-                // chat/system admission. They must work with task-only policy and
-                // a Manager whose own task queue is off; the scheduler still owns
-                // their durable Send and enforces lane ordering/capacity.
-                let task_notice = command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::System
-                    && command.message.sender_id == "system" && command.message.sender_type == bcs_domain::SenderType::System
-                    && command.message.client_msg_id.as_deref().is_some_and(|key| key.starts_with("task-rejected:") || key.starts_with("task-dispatch-unknown:") || key.starts_with("task-unknown:") || key.starts_with("task-timeout-unknown:"))
-                    && target.semantic_projection_json.get("task_control_notice").and_then(|v| v.as_bool()) == Some(true);
-                // Forced caller admission (spec §7.5.1, 2026-11-11 prod
-                // incident): a caller_required projection is injected ONLY
-                // by the trusted caller_admission producer for a
-                // caller-enabled target, and such a target has no inline
-                // transport alternative — CallerConfigurationDeliveryGate
-                // refuses it closed there. The policy gate must not refuse
-                // what the gate itself made the only route; every other
-                // check (drain, policy_version drift) still applies.
-                let caller_required = target.semantic_projection_json.get("caller_required").and_then(|v| v.as_bool()) == Some(true);
-                if (!enabled && !drain && !task_notice && !caller_required)
-                    || (drain && target.semantic_projection_json.get("policy_version").and_then(|v| v.as_u64()) != Some(policy.version))
-                    || target.semantic_projection_json.get("policy_version").and_then(|v| v.as_u64()).is_some_and(|version| version != policy.version) {
-                    return Err(ManagedDeliveryError::Conflict);
-                }
-                target.max_queued = policy.policy.bot(&target.target_bot_id).max_queued;
-            }
-            // §15.98: the policy expiry CAPS the admission's own TTL instead of
-            // replacing it (the old overwrite silently deleted a carried
-            // expiry whenever queue_ttl_ms was unset); with no source at
-            // all the fail-safe floor keeps rows mortal. The floor is
-            // anchored to the SERVER clock, never command.now_ms — the
-            // caller-provided clock may be arbitrary and must not decide
-            // the effective protection window.
-            let policy_expiry = policy.policy.queue_ttl_ms.map(|ttl| command.now_ms.saturating_add(ttl as i64));
-            let admission_expiry = command.expire_at_ms;
-            let fallback_needed = policy_expiry.is_none()
-                && admission_expiry.is_none()
-                && command.targets.iter().any(|t| t.semantic_projection_json.get("caller_required").is_some());
-            if fallback_needed
-                && !QUEUE_TTL_FALLBACK_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
-            {
-                tracing::warn!(
-                    "delivery policy sets no queue_ttl_ms and this caller admission carries no expiry: \
-                     applying the {}h fail-safe floor — configure queue_ttl_ms to take control",
-                    QUEUE_TTL_FALLBACK_MS / 3_600_000,
-                );
-            }
-            let cap = |expiry: i64| {
-                let mut capped = expiry;
-                if let Some(policy_expiry) = policy_expiry {
-                    capped = capped.min(policy_expiry);
-                }
-                if let Some(admission_expiry) = admission_expiry {
-                    capped = capped.min(admission_expiry);
-                }
-                capped
-            };
-            command.expire_at_ms = if command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a {
-                let deadline = command.targets.first().and_then(|t| t.semantic_projection_json.get("expires_at_ms")).and_then(|v| v.as_i64()).ok_or(ManagedDeliveryError::Conflict)?;
-                Some(cap(deadline))
-            } else {
-                Some(match (admission_expiry, policy_expiry) {
-                    (Some(admission), Some(policy)) => admission.min(policy),
-                    (Some(admission), None) => admission,
-                    (None, Some(policy)) => policy,
-                    (None, None) => (bcs_protocol::now_ms() as i64).saturating_add(QUEUE_TTL_FALLBACK_MS),
-                })
-            };
-          }
-        }
-        // The policy snapshot is fully applied to the commands above; release
-        // the read lock before persistence/backoff so policy updates are not
-        // blocked for the whole retry window.
-        drop(policy);
-        if !self
-            .admission_available
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
-            return Err(ManagedDeliveryError::Conflict);
-        }
-        // A concurrent writer can win the Session sequence CAS; that admission
-        // is retried against fresh state, while a semantic Conflict/Invalid is
-        // returned at once and a Storage error is never replayed (it may hide a
-        // committed admission). The retry is bounded so one caller cannot pin
-        // its admission slot indefinitely.
-        const MAX_ADMISSION_RETRIES: u32 = 3;
-        let commands_before_persist = commands.clone();
-        let bots_before_retry = bots.clone();
+        let guards = self.mutations.acquire(bots).await;
+        // Every attempt re-plans from the pristine caller input: policy
+        // decisions (R2), drain-context lookups (R3) and the context
+        // expiry clock (R4) are never inherited from a stale attempt.
+        let pristine = commands;
+        let guards_cell = std::sync::Mutex::new(Some(guards));
         let repo = self.repo.clone();
-        let mutation_locks = &self.mutations;
+        let policy_live = self.policy.clone();
         let admission_available = &self.admission_available;
         let shutdown = self
             .output_cleanup
             .get()
             .and_then(|weak| weak.upgrade())
             .and_then(|flow| crate::storage_retry::shutdown(&flow));
-        let mut held_guards = Some(_guards);
-        let (results, _guards) = crate::storage_retry::retry_bounded(
+        // A concurrent writer can win the Session sequence CAS; that admission
+        // is retried against fresh state, while a semantic Conflict/Invalid is
+        // returned at once and a Storage error is never replayed (it may hide a
+        // committed admission). The retry is bounded so one caller cannot pin
+        // its admission slot indefinitely.
+        const MAX_ADMISSION_RETRIES: u32 = 3;
+        let mut attempt_index = 0u32;
+        let results = crate::storage_retry::retry_bounded(
             shutdown,
             "managed_admit",
             MAX_ADMISSION_RETRIES,
             crate::storage_retry::retryable_admission,
             || {
                 let repo = repo.clone();
-                let cmds = commands_before_persist.clone();
-                let attempt_bots = bots_before_retry.clone();
-                let guards = held_guards.take();
+                let phase = phase.cloned();
+                attempt_index += 1;
+                let attempt_no = attempt_index;
+                let guards_cell = &guards_cell;
+                let pristine = &pristine;
+                let policy_live = &policy_live;
                 async move {
-                    // The first attempt keeps the guards acquired before the
-                    // policy check; retries re-acquire them because
-                    // persist_with_guards releases them on error.
-                    let guards = match guards {
-                        Some(guards) => guards,
-                        None => mutation_locks.acquire(attempt_bots).await,
-                    };
+                    let mut commands = pristine.clone();
+                    // R4 (context expiry clock): the FIRST attempt plans with
+                    // the caller-provided now_ms exactly as before; every
+                    // RETRY re-plans with the current SERVER clock so an
+                    // inherited timestamp cannot admit or bind context that
+                    // already expired during the backoff window. Absolute
+                    // caller deadlines (expire_at_ms) are re-derived from the
+                    // pristine command and never extended by the retry.
+                    if attempt_no > 1 {
+                        let server_now_ms = bcs_protocol::now_ms() as i64;
+                        for command in &mut commands {
+                            command.now_ms = server_now_ms;
+                        }
+                    }
+                    // R2/R3 (policy and lane re-checks): every attempt
+                    // re-reads the live policy under its read lock and
+                    // re-derives the enabled/drain/policy-version verdicts,
+                    // max_queued and the expiry caps from CURRENT state, so a
+                    // policy edit or a lane mutation landing in any window
+                    // cannot admit a retry under decisions captured before
+                    // its rollback. The read lock covers this attempt's
+                    // persistence and drops before the next backoff.
+                    let policy = match policy_live { Some(live) => Some(live.snapshot.read().await), None => None };
+                    if let Some(policy) = &policy {
+                      for command in &mut commands {
+                        if !matches!(command.flow_kind, bcs_domain::message_delivery::DeliveryFlowKind::Group | bcs_domain::message_delivery::DeliveryFlowKind::System | bcs_domain::message_delivery::DeliveryFlowKind::Task | bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a) { return Err(ManagedDeliveryError::Conflict); }
+                        for target in &mut command.targets {
+                            let drain = target.kind == DeliveryType::Send && target.semantic_projection_json.get("drain_context").and_then(|v| v.as_bool()) == Some(true)
+                                && !repo.lookup(DeliveryLookup::LanePendingContextCarrier { bot: target.target_bot_id.clone(), session: command.message.session_id.clone(), now_ms: command.now_ms }).await?.is_empty();
+                            let enabled = match command.flow_kind {
+                                bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a => policy.policy.manages_direct_a2a(&target.target_bot_id),
+                                bcs_domain::message_delivery::DeliveryFlowKind::System => policy.policy.manages_system(&target.target_bot_id),
+                                bcs_domain::message_delivery::DeliveryFlowKind::Task => policy.policy.manages_task(&target.target_bot_id),
+                                _ => policy.policy.manages_group(&target.target_bot_id),
+                            };
+                            // Task-control notices are server-produced outcomes, not ordinary
+                            // chat/system admission. They must work with task-only policy and
+                            // a Manager whose own task queue is off; the scheduler still owns
+                            // their durable Send and enforces lane ordering/capacity.
+                            let task_notice = command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::System
+                                && command.message.sender_id == "system" && command.message.sender_type == bcs_domain::SenderType::System
+                                && command.message.client_msg_id.as_deref().is_some_and(|key| key.starts_with("task-rejected:") || key.starts_with("task-dispatch-unknown:") || key.starts_with("task-unknown:") || key.starts_with("task-timeout-unknown:"))
+                                && target.semantic_projection_json.get("task_control_notice").and_then(|v| v.as_bool()) == Some(true);
+                            // Forced caller admission (spec §7.5.1, 2026-11-11 prod
+                            // incident): a caller_required projection is injected ONLY
+                            // by the trusted caller_admission producer for a
+                            // caller-enabled target, and such a target has no inline
+                            // transport alternative — CallerConfigurationDeliveryGate
+                            // refuses it closed there. The policy gate must not refuse
+                            // what the gate itself made the only route; every other
+                            // check (drain, policy_version drift) still applies.
+                            let caller_required = target.semantic_projection_json.get("caller_required").and_then(|v| v.as_bool()) == Some(true);
+                            if (!enabled && !drain && !task_notice && !caller_required)
+                                || (drain && target.semantic_projection_json.get("policy_version").and_then(|v| v.as_u64()) != Some(policy.version))
+                                || target.semantic_projection_json.get("policy_version").and_then(|v| v.as_u64()).is_some_and(|version| version != policy.version) {
+                                return Err(ManagedDeliveryError::Conflict);
+                            }
+                            target.max_queued = policy.policy.bot(&target.target_bot_id).max_queued;
+                        }
+                        // §15.98: the policy expiry CAPS the admission's own TTL instead of
+                        // replacing it (the old overwrite silently deleted a carried
+                        // expiry whenever queue_ttl_ms was unset); with no source at
+                        // all the fail-safe floor keeps rows mortal. The floor is
+                        // anchored to the SERVER clock, never command.now_ms — the
+                        // caller-provided clock may be arbitrary and must not decide
+                        // the effective protection window.
+                        let policy_expiry = policy.policy.queue_ttl_ms.map(|ttl| command.now_ms.saturating_add(ttl as i64));
+                        let admission_expiry = command.expire_at_ms;
+                        let fallback_needed = policy_expiry.is_none()
+                            && admission_expiry.is_none()
+                            && command.targets.iter().any(|t| t.semantic_projection_json.get("caller_required").is_some());
+                        if fallback_needed
+                            && !QUEUE_TTL_FALLBACK_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+                        {
+                            tracing::warn!(
+                                "delivery policy sets no queue_ttl_ms and this caller admission carries no expiry: \
+                                 applying the {}h fail-safe floor — configure queue_ttl_ms to take control",
+                                QUEUE_TTL_FALLBACK_MS / 3_600_000,
+                            );
+                        }
+                        let cap = |expiry: i64| {
+                            let mut capped = expiry;
+                            if let Some(policy_expiry) = policy_expiry {
+                                capped = capped.min(policy_expiry);
+                            }
+                            if let Some(admission_expiry) = admission_expiry {
+                                capped = capped.min(admission_expiry);
+                            }
+                            capped
+                        };
+                        command.expire_at_ms = if command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a {
+                            let deadline = command.targets.first().and_then(|t| t.semantic_projection_json.get("expires_at_ms")).and_then(|v| v.as_i64()).ok_or(ManagedDeliveryError::Conflict)?;
+                            Some(cap(deadline))
+                        } else {
+                            Some(match (admission_expiry, policy_expiry) {
+                                (Some(admission), Some(policy)) => admission.min(policy),
+                                (Some(admission), None) => admission,
+                                (None, Some(policy)) => policy,
+                                (None, None) => (bcs_protocol::now_ms() as i64).saturating_add(QUEUE_TTL_FALLBACK_MS),
+                            })
+                        };
+                      }
+                    }
                     if !admission_available.load(std::sync::atomic::Ordering::SeqCst) {
                         return Err(ManagedDeliveryError::Conflict);
                     }
-                    persist_with_guards(guards, async move { repo.admit_batch(cmds).await }).await
+                    // Same guards as the cycle start (persist_retaining_guards
+                    // hands them back on both outcomes — see R1 note above).
+                    let guards = guards_cell.lock().unwrap().take().expect("guards retained across the bounded admission cycle");
+                    let attempt = persist_retaining_guards(
+                        guards,
+                        async move { repo.admit_batch(commands).await },
+                        phase,
+                    ).await;
+                    match attempt {
+                        Ok((rows, guards)) => {
+                            *guards_cell.lock().unwrap() = Some(guards);
+                            Ok(rows)
+                        }
+                        Err((error, guards)) => {
+                            *guards_cell.lock().unwrap() = Some(guards);
+                            Err(error.into())
+                        }
+                    }
                 }
             },
         )

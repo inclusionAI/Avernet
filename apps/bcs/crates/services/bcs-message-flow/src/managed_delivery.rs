@@ -9,7 +9,8 @@ use bcs_service_api::core::message_delivery::{
 };
 use bcs_service_api::port::repo::message_delivery::*;
 use bcs_service_api::{
-    DeliveryTransitionCommand, ManagedDeliveryError, ManagedMessageDeliveryService,
+    AdmissionLifecycle, AdmissionPhase, DeliveryTransitionCommand, ManagedDeliveryError,
+    ManagedMessageDeliveryService,
 };
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
@@ -57,16 +58,57 @@ async fn persist_with_guards<T: Send + 'static>(
     guards: Vec<tokio::sync::OwnedMutexGuard<()>>,
     work: impl Future<Output = Result<T, MessageDeliveryRepoError>> + Send + 'static,
 ) -> Result<(T, Vec<tokio::sync::OwnedMutexGuard<()>>), ManagedDeliveryError> {
-    let (result, guards) = tokio::spawn(async move {
+    persist_retaining_guards(guards, work, None).await.map_err(|(error, _)| error.into())
+}
+
+/// Retention variant of [`persist_with_guards`] for admission cycles whose
+/// Bot mutation guards must stay held across the bounded retries (§9.1 lane
+/// ordering, review R1): the guards are handed back on BOTH outcomes so the
+/// next attempt reuses the very same guards instead of re-acquiring, which
+/// would open a window where a same-lane Send commits between a rolled-back
+/// predecessor's attempts. The detached task keeps the commit-vs-rollback
+/// property of [`persist_with_guards`]: a dropped caller never cancels a
+/// driver mid-commit, and guards only release when the attempt settles.
+/// When `phase` is supplied, the attempt's outcome is published from the
+/// detached task (review R5) so a caller dropped mid-admission can still
+/// distinguish a settled rollback (safe to release Run identities) from an
+/// ambiguous or committed outcome (identities retained).
+async fn persist_retaining_guards<T: Send + 'static>(
+    guards: Vec<tokio::sync::OwnedMutexGuard<()>>,
+    work: impl Future<Output = Result<T, MessageDeliveryRepoError>> + Send + 'static,
+    phase: Option<Arc<AdmissionPhase>>,
+) -> Result<(T, Vec<tokio::sync::OwnedMutexGuard<()>>), (MessageDeliveryRepoError, Vec<tokio::sync::OwnedMutexGuard<()>>)> {
+    if let Some(phase) = &phase {
+        phase.store(AdmissionLifecycle::WriteInFlight);
+    }
+    let joined = tokio::spawn(async move {
         let result = work.await;
+        if let Some(phase) = &phase {
+            let settled = match &result {
+                Ok(_) => AdmissionLifecycle::Committed,
+                Err(MessageDeliveryRepoError::Storage(_)) => AdmissionLifecycle::Ambiguous,
+                Err(_) => AdmissionLifecycle::DefinitelyRolledBack,
+            };
+            phase.store(settled);
+        }
         (result, guards)
-    }.in_current_span()).await.map_err(|err| if err.is_panic() {
-        // A panic repeats on every attempt; never classify it as retryable.
-        MessageDeliveryRepoError::Invalid("delivery persistence task panicked".into())
-    } else {
-        MessageDeliveryRepoError::Storage(format!("delivery persistence task: {err}"))
-    })?;
-    Ok((result?, guards))
+    }.in_current_span()).await;
+    match joined {
+        Ok((result, guards)) => match result {
+            Ok(value) => Ok((value, guards)),
+            Err(error) => Err((error, guards)),
+        },
+        Err(join_error) => {
+            // The detached task is gone; its guards were dropped inside it.
+            let error = if join_error.is_panic() {
+                // A panic repeats on every attempt; never classify it as retryable.
+                MessageDeliveryRepoError::Invalid("delivery persistence task panicked".into())
+            } else {
+                MessageDeliveryRepoError::Storage(format!("delivery persistence task: {join_error}"))
+            };
+            Err((error, Vec::new()))
+        }
+    }
 }
 
 /// One live lock per Bot. The directory mutex is never held across lock waits

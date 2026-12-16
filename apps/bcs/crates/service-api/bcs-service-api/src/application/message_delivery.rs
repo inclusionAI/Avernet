@@ -410,6 +410,111 @@ pub enum ManagedDeliveryError {
     Conflict,
 }
 
+/// Terminal states of the publish side of [`AdmissionPhase`] — the states a
+/// dropped-request cleanup must decide on.
+/// The non-terminal states are ordered below; only their kind matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdmissionLifecycle {
+    /// No admission write has been attempted yet (no side effect possible).
+    Idle,
+    /// A single admission transaction is in flight; its outcome is unknown
+    /// until the detached persistence task publishes a terminal state.
+    WriteInFlight,
+    /// The batch committed; queued rows may already be claimed by a worker.
+    Committed,
+    /// Settled with NO commit (rolled-back CAS race, definite rejection or
+    /// exhausted bounded retries): registered identities can be released.
+    DefinitelyRolledBack,
+    /// The write outcome stays unknown (lost COMMIT acknowledgement or
+    /// detached-task failure): registered identities must be retained.
+    Ambiguous,
+}
+
+impl AdmissionLifecycle {
+    fn as_byte(self) -> u8 {
+        match self {
+            Self::Idle => 0,
+            Self::WriteInFlight => 1,
+            Self::Committed => 2,
+            Self::DefinitelyRolledBack => 3,
+            Self::Ambiguous => 4,
+        }
+    }
+    fn from_byte(byte: u8) -> Self {
+        match byte {
+            2 => Self::Committed,
+            3 => Self::DefinitelyRolledBack,
+            4 => Self::Ambiguous,
+            1 => Self::WriteInFlight,
+            _ => Self::Idle,
+        }
+    }
+    /// A state a dropped-caller cleanup can decide on. `Idle` is decidable
+    /// ONLY under the phase contract: the state machine is strictly
+    /// sequential, and a caller drop cancels the whole non-detached part of
+    /// the cycle, so once a cleanup observer exists an `Idle` phase means the
+    /// machine stopped BEFORE any write was attempted.
+    pub fn is_settled(self) -> bool {
+        matches!(
+            self,
+            Self::Committed | Self::DefinitelyRolledBack | Self::Ambiguous | Self::Idle
+        )
+    }
+}
+
+/// Shared lifecycle visibility for one admission call (review R5). The
+/// orchestrating service publishes transitions — including the terminal
+/// outcome of the ONLY code that survives a caller drop (the detached
+/// persistence task) — so a caller whose request future is dropped
+/// mid-admission can still observe how the write settled and release or
+/// retain its pre-registered Run identities accordingly. The publisher is
+/// a strictly sequential machine (Idle → WriteInFlight → one terminal per
+/// attempt); an observer exists only after a caller drop, which also
+/// freezes the machine, so the latest published state is authoritative.
+#[derive(Debug, Default)]
+pub struct AdmissionPhase {
+    state: std::sync::atomic::AtomicU8,
+    published: tokio::sync::watch::Sender<u8>,
+}
+
+impl AdmissionPhase {
+    pub fn new() -> Self {
+        let (published, _) = tokio::sync::watch::channel(AdmissionLifecycle::Idle.as_byte());
+        Self {
+            state: std::sync::atomic::AtomicU8::new(AdmissionLifecycle::Idle.as_byte()),
+            published,
+        }
+    }
+
+    /// Current published lifecycle. Read-side only; never blocks.
+    pub fn current(&self) -> AdmissionLifecycle {
+        AdmissionLifecycle::from_byte(self.state.load(std::sync::atomic::Ordering::Acquire))
+    }
+
+    /// Publish the latest state of the sequential admission machine.
+    pub fn store(&self, lifecycle: AdmissionLifecycle) {
+        self.state.store(lifecycle.as_byte(), std::sync::atomic::Ordering::Release);
+        let _ = self.published.send(lifecycle.as_byte());
+    }
+
+    /// Wait for a decidable state (see [`AdmissionLifecycle::is_settled`]);
+    /// the caller owns the outer budget. On budget expiry, returns the
+    /// current observation so the caller applies its conservative default.
+    pub async fn wait_settled(self: &std::sync::Arc<Self>, budget: std::time::Duration) -> AdmissionLifecycle {
+        let mut receiver = self.published.subscribe();
+        loop {
+            let current = self.current();
+            if current.is_settled() {
+                return current;
+            }
+            let _ = tokio::time::timeout(budget, receiver.changed()).await;
+            if self.current().is_settled() {
+                return self.current();
+            }
+        }
+    }
+}
+
 #[async_trait]
 pub trait ManagedMessageDeliveryService: Send + Sync {
     /// Best-effort post-commit observations; status callers must re-read on lag.
@@ -431,6 +536,19 @@ pub trait ManagedMessageDeliveryService: Send + Sync {
 
     async fn admit_batch(&self, _commands: Vec<AdmitMessageDeliveries>) -> Result<Vec<DeliveryAdmissionResult>, ManagedDeliveryError> {
         Err(ManagedDeliveryError::Conflict)
+    }
+    /// Batch form of [`Self::admit_with_phase`]: the shared [`AdmissionPhase`]
+    /// makes this admission's lifecycle observable to a request whose own
+    /// future may be dropped before the cycle settles. Default delegates to
+    /// [`Self::admit_batch`] for service doubles that have no observable
+    /// persistence cycle.
+    async fn admit_batch_with_phase(
+        &self,
+        commands: Vec<AdmitMessageDeliveries>,
+        phase: Option<&std::sync::Arc<AdmissionPhase>>,
+    ) -> Result<Vec<DeliveryAdmissionResult>, ManagedDeliveryError> {
+        let _ = phase;
+        self.admit_batch(commands).await
     }
     async fn bounded_contexts(&self, carrier: &str, limit: usize) -> Result<crate::port::repo::message_delivery::BoundDeliveryContexts, ManagedDeliveryError>;
     /// Fixed operation names only; implementations must not record identities
@@ -519,6 +637,23 @@ pub trait ManagedMessageDeliveryService: Send + Sync {
         &self,
         command: AdmitMessageDeliveries,
     ) -> Result<DeliveryAdmissionResult, ManagedDeliveryError>;
+    /// Admission with caller-observable lifecycle (review R5). Callers that
+    /// pre-register Run identities/output permits before the durable commit
+    /// pass a shared [`AdmissionPhase`] here; when the request future is
+    /// DROPPED mid-admission (client disconnect, server shutdown), a Drop
+    /// guard waiting on the phase can still distinguish a settled no-commit
+    /// (identities safely released) from an ambiguous or committed outcome
+    /// (identities retained for the queue worker / recovery). Implementations
+    /// without an observable cycle keep the default, which behaves exactly
+    /// like [`Self::admit`].
+    async fn admit_with_phase(
+        &self,
+        command: AdmitMessageDeliveries,
+        phase: Option<&std::sync::Arc<AdmissionPhase>>,
+    ) -> Result<DeliveryAdmissionResult, ManagedDeliveryError> {
+        let _ = phase;
+        self.admit(command).await
+    }
     async fn snapshot(
         &self,
         session_id: Option<&str>,

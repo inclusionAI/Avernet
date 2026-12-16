@@ -5,6 +5,8 @@ mod session_support;
 
 #[path = "cases/conformance_delivery_scheduling.rs"]
 mod conformance_delivery_scheduling;
+#[path = "cases/admission_contention_cycle.rs"]
+mod admission_contention_cycle;
 #[path = "cases/conformance_managed_delivery.rs"]
 mod conformance_managed_delivery;
 #[path = "cases/conformance_message_delivery.rs"]

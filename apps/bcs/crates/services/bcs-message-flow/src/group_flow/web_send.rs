@@ -773,12 +773,30 @@ pub(super) async fn handle_web_send_with_result(
     let admission = match prepared_command {
         Some(command) => match caller_deps {
             None => {
+            // R5 (review round 6): the request future can be dropped at ANY
+            // await while the admission link runs (client disconnect,
+            // shutdown), and the registering code above would be skipped
+            // with it. The phase link observes the detached persistence
+            // task's settled outcome; the cancel guard turns a DEFINITE
+            // rollback into the same release the explicit error branch
+            // performs, while a committed or ambiguous (lost ACK) outcome
+            // retains the identities — recovery or the queue worker now
+            // owns them and only explicit release may evict live permits.
+            let phase = Arc::new(AdmissionPhase::new());
+            let mut cancel_guard = AdmissionCancelGuard::arm(
+                flow.message_tracker.clone(),
+                flow.output_admission.clone(),
+                operation_id.clone(),
+                operation_run_ids.clone(),
+                phase.clone(),
+            );
             let admitted = flow
                 .managed_deliveries
                 .as_ref()
                 .ok_or_else(|| ServiceError::InternalError("queue service unavailable".into()))?
-                .admit(command)
+                .admit_with_phase(command, Some(&phase))
                 .await;
+            cancel_guard.disarm();
             match admitted {
                 Ok(result) => Some(result),
                 Err(error) => {
@@ -1419,4 +1437,93 @@ fn command_targets_first_bot(decision: &RoutingDecision) -> &str {
         .first()
         .map(|t| t.bot_uuid.as_str())
         .unwrap_or_default()
+}
+
+/// R5 (review round 6): a dropped request must not leak the Run identities
+/// and output permits registered before the durable commit. The HTTP
+/// handler's future can be dropped at ANY await while the admission link
+/// is in flight; when that happens the explicit error release below is
+/// unreachable, so this guard performs it instead. The only facts about the
+/// write are the [`bcs_service_api::AdmissionPhase`] termini published by
+/// the detached persistence task: a DEFINITE no-commit releases exactly
+/// the set the explicit branch releases; a committed, ambiguous (lost
+/// COMMIT acknowledgement) or never-settling outcome retains them —
+/// recovery or the queue worker now owns the identities, and duplicated
+/// release could evict a live permit for a row that DID commit.
+struct AdmissionCancelGuard {
+    tracker: Arc<crate::message_tracker::MessageTracker>,
+    output_admission: Option<Arc<dyn bcs_service_api::OutputAdmissionPort>>,
+    operation_id: String,
+    run_ids: Vec<String>,
+    phase: Arc<AdmissionPhase>,
+    armed: bool,
+}
+
+impl AdmissionCancelGuard {
+    fn arm(
+        tracker: Arc<crate::message_tracker::MessageTracker>,
+        output_admission: Option<Arc<dyn bcs_service_api::OutputAdmissionPort>>,
+        operation_id: String,
+        run_ids: Vec<String>,
+        phase: Arc<AdmissionPhase>,
+    ) -> Self {
+        Self { tracker, output_admission, operation_id, run_ids, phase, armed: true }
+    }
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for AdmissionCancelGuard {
+    fn drop(&mut self) {
+        if !self.armed || self.run_ids.is_empty() {
+            return;
+        }
+        let tracker = self.tracker.clone();
+        let output_admission = self.output_admission.clone();
+        let operation_id = std::mem::take(&mut self.operation_id);
+        let run_ids = std::mem::take(&mut self.run_ids);
+        let phase = self.phase.clone();
+        let cleanup = async move {
+            // Wait for the detached persistence task to settle the cycle
+            // (bounded retries + driver latency fit comfortably inside a
+            // minute); on expiry the conservative verdict is "retain".
+            // Idle is decidable under the phase contract: an observer exists
+            // only after the caller's drop froze the sequential machine, so
+            // Idle means no write was ever attempted.
+            let settled = phase.wait_settled(std::time::Duration::from_secs(60)).await;
+            if !matches!(settled, AdmissionLifecycle::DefinitelyRolledBack | AdmissionLifecycle::Idle) {
+                tracing::warn!(
+                    %operation_id, lifecycle = ?settled,
+                    "dropped queue admission keeps its pre-registered runs: no proven no-commit"
+                );
+                return;
+            }
+            tracing::warn!(
+                %operation_id,
+                "dropped queue admission settled rolled back; releasing its pre-registered runs"
+            );
+            // Same release path as flow.release_output_runs for this
+            // operation's registered set (the explicit Contention branch).
+            for run_id in &run_ids {
+                tracker.cleanup_output_run(run_id).await;
+            }
+            if let Some(output_admission) = &output_admission {
+                let _ = output_admission
+                    .release_operation_runs(&operation_id, run_ids)
+                    .await;
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) => {
+                handle.spawn(cleanup);
+            }
+            Err(_outside_runtime) => {
+                // Never on the HTTP path; retaining is the conservative verb.
+                tracing::warn!(
+                    "admission cancel cleanup skipped outside a runtime; runs retained"
+                );
+            }
+        }
+    }
 }
