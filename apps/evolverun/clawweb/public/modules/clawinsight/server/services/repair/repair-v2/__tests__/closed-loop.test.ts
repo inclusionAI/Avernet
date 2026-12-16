@@ -193,9 +193,11 @@ function fixture() {
     target,
   };
 }
-it("requires a new successful runtime check after permission confirmation without a session", async () => {
+it.each([undefined, request.session_key])("checks runtime after permission confirmation (%s)", async (sessionKey) => {
   const { service, agent, current, actor, now, request } = fixture();
-  const repair = assignment({ ticketId: "permission", target: request.target, description: "启动故障", occurredAt: now });
+  const repair = assignment({
+    ticketId: "permission", sessionKey, target: request.target, description: "启动故障", occurredAt: now,
+  });
   const { task_id: id } = await service.submit(repair, new AbortController().signal);
   await vi.waitFor(async () => expect((await current(id)).execution?.jobId).toBeTruthy());
   const probe = { operation: "process_list", purpose: "核实启动状态", clientRequestId: "before" };
@@ -210,7 +212,25 @@ it("requires a new successful runtime check after permission confirmation withou
   await service.confirmOwner(id, (await current(id)).ownerRequest!.requestId, actor);
   expect((await current(id)).requiresFreshObservation).toBe(true);
   const check = await agent.inspect(await current(id), { ...probe, clientRequestId: "after" });
-  expect((await current(id)).requiresFreshObservation).toBe(false);
+  if (sessionKey) {
+    const assessment = {
+      phase: "assess",
+      kind: "assessment",
+      decision: "observe",
+      summary: "核实权限",
+      goals: { runtime: { effect: "unknown", evidence_ids: [] } },
+    };
+    await expect(agent.report(await current(id), { ...assessment, evidence_ids: [first.evidenceId] })).rejects.toMatchObject({
+      status: 409,
+    });
+    await expect(
+      agent.report(await current(id), {
+        ...assessment,
+        evidence_ids: [check.evidenceId],
+        goals: { ...assessment.goals, session: { effect: "unknown", evidence_ids: [] } },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  } else expect((await current(id)).requiresFreshObservation).toBe(false);
   await agent.report(await current(id), {
     phase: "assess",
     kind: "assessment",
@@ -219,7 +239,7 @@ it("requires a new successful runtime check after permission confirmation withou
     evidence_ids: [check.evidenceId],
     goals: { runtime: { effect: "unknown", evidence_ids: [] } },
   });
-  expect((await current(id)).phase).toBe("observe");
+  expect(await current(id)).toMatchObject({ phase: "observe", requiresFreshObservation: false });
 });
 
 it("runs a sessionless V2 environment repair with real storage and the existing approval and action gates", async () => {
@@ -654,9 +674,9 @@ it("blocks duplicate V2 intervention for an active diagnosis on the exact runtim
   expect(runtime.sendMessage).not.toHaveBeenCalled();
 });
 
-async function active(id: string) {
+async function active(id: string, sessionKey?: string) {
   const { task_id } = await host.tasks.submit(
-    assignment({ ticketId: id, description: "启动失败", occurredAt: now, target: request.target }),
+    assignment({ ticketId: id, sessionKey, description: "启动失败", occurredAt: now, target: request.target }),
     new AbortController().signal,
   );
   await host.dispose();
@@ -757,8 +777,8 @@ it.each(["materials", "transfer", "failure", "permission"])("notifies only for a
     expect(notifier.updateCard).toHaveBeenCalledTimes(1);
   }
 });
-it("resumes an unknown result independently and only resolves after new evidence", async () => {
-  const { task, id, ids } = await active("verify");
+it.each([undefined, request.session_key])("resumes an unknown result with runtime evidence (%s)", async (sessionKey) => {
+  const { task, id, ids } = await active("verify", sessionKey);
   await host.agent.report(task, {
     phase: "assess",
     kind: "assessment",

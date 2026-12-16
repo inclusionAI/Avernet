@@ -10,7 +10,7 @@ import {
   validatePlan,
   validatePlanTransport,
 } from "../common/report-validation.js";
-import { validateRepairGoals, type RepairGoals } from "./outcomes.js";
+import { freshRuntimeReport, validateRepairGoals, type RepairGoals } from "./outcomes.js";
 import type { RepairTask, RepairJudgment } from "./contracts.js";
 
 export const ownerWaitMs = 24 * 60 * 60 * 1000;
@@ -56,8 +56,12 @@ export function transition(
 
 export function repairReport(task: RepairTask, body: Record<string, unknown>, observationMs: number) {
   if (task.status !== "running" || body.phase !== task.phase) conflict("请读取当前修复进度后回报");
-  if (task.requiresFreshObservation && body.kind !== "blocked") conflict("先核验最新现场");
   const now = Date.now();
+  if (task.requiresFreshObservation && body.kind !== "blocked") {
+    const report = body.kind === "assessment" ? body : body.kind === "observation" ? body.judgment : undefined;
+    if (!freshRuntimeReport(task, report as Record<string, unknown> | undefined)) conflict("先核验最新现场");
+    task = { ...task, requiresFreshObservation: false, observationDeadlineAt: now + observationMs };
+  }
   if (body.kind === "assessment") {
     if (task.phase !== "assess") conflict("当前不能提交初评");
     const summary = text(body.summary),
