@@ -237,7 +237,7 @@ def test_scale_logs_inbound_and_outbound_boundaries_without_leaking_credentials(
     secret_headers = {
         "Authorization": "Bearer tok-auth-placeholder",
         "Cookie": "sid=cook-placeholder-val",
-        "x-iam-token": "iam-tok-placeholder",
+        "x-iam-token": "<dummy-iam-token>",
     }
     seed_scale_bot(world)
     with TestClient(app_with_testing_modules) as client:
@@ -264,7 +264,7 @@ def test_scale_logs_inbound_and_outbound_boundaries_without_leaking_credentials(
     for forbidden in (
         "tok-auth-placeholder",
         "cook-placeholder-val",
-        "iam-tok-placeholder",
+        "<dummy-iam-token>",
         _HEADERS[next(iter(_HEADERS))],
     ):
         assert forbidden not in logs

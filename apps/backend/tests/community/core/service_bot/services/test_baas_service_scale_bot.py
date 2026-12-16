@@ -183,12 +183,12 @@ class TestBaasServiceScaleBot:
                     "request_id": "req-log-1",
                     "status": "SCALING",
                     "devices": [{"device_uuid": "DEV-1"}, {"device_uuid": "DEV-2"}],
-                    "access_token": "tok-resp-secret-val",
+                    "access_token": "<dummy-access-token>",
                     "authorization": "Bearer auth-resp-val",
                     "cookie": "sid=cook-resp-val",
-                    "password": "pwd-resp-val",
-                    "credential": "cred-resp-val",
-                    "session_token": "stok-resp-val",
+                    "password": "<dummy-password>",
+                    "credential": "<dummy-credential>",
+                    "session_token": "<dummy-session-token>",
                     "bot": {
                         "bot_uuid": "BOT-1",
                         "extra_config": {
@@ -242,13 +242,13 @@ class TestBaasServiceScaleBot:
                         "session_id": "sess-id-plain-3",
                         "config_key": "deploy-cfg-key-plain",
                         "idempotency_key": "idem-key-plain-5",
-                        "api_secret": "sec-cfg-secret-val",
-                        "api_key": "akey-cfg-secret-val",
+                        "api_secret": "<dummy-api-secret>",
+                        "api_key": "<dummy-api-key>",
                         "outbound_rules": {
                             "header_rules": [
                                 {
                                     "header_name": "Authorization",
-                                    "value": "Bearer cfg-outbound-placeholder",
+                                    "value": "Bearer dummy-outbound",
                                 }
                             ]
                         },
@@ -285,15 +285,15 @@ class TestBaasServiceScaleBot:
             "bGFuZ2Z1c2UtcGxhY2Vob2xkZXI=",
             "aix-internal-placeholder",
             "header-cookie-placeholder",
-            "cfg-outbound-placeholder",
-            "tok-resp-secret-val",
+            "dummy-outbound",
+            "<dummy-access-token>",
             "auth-resp-val",
             "cook-resp-val",
-            "pwd-resp-val",
-            "cred-resp-val",
-            "stok-resp-val",
-            "sec-cfg-secret-val",
-            "akey-cfg-secret-val",
+            "<dummy-password>",
+            "<dummy-credential>",
+            "<dummy-session-token>",
+            "<dummy-api-secret>",
+            "<dummy-api-key>",
         ):
             assert forbidden not in caplog.text
 
