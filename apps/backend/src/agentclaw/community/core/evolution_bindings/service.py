@@ -1,6 +1,5 @@
 """Resolve immutable plugin versions for an entire Bot configuration before its CAS."""
 
-from dataclasses import asdict
 from typing import Any
 
 from agentclaw.community.core.evolution_catalog.protocols import (
@@ -58,11 +57,9 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
         for entry in bindings:
             ident = entry["id"]
             if not clawevolve.reserved(entry):
-                pins[ident] = asdict(
-                    self.catalog.resolve_pair(
-                        tenant, entry["strategy"], entry["evaluator"]
-                    )
-                )
+                pins[ident] = self.catalog.resolve_pair(
+                    tenant, entry["strategy"], entry["evaluator"]
+                ).to_pin_dict()
                 continue
             previous = self.repo.get(get_current_env(), tenant, entity, bot)
             if previous and entry in previous["bindings"] and ident in previous["pins"]:
@@ -74,7 +71,7 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
             ):
                 raise ValueError("ClawEvolve unavailable")
             clawevolve.validate_native(entry)
-            pins[ident] = asdict(clawevolve.selection(native_image))
+            pins[ident] = clawevolve.selection(native_image).to_pin_dict()
         revision = self.repo.replace(
             get_current_env(),
             tenant,

@@ -1,0 +1,34 @@
+{
+  "sdk": 1,
+  "id": "examples/aicoding-rsi",
+  "version": "1.0.0",
+  "entrypoint": "aicoding_strategy:Strategy",
+  "needs": {
+    "candidates@1": {},
+    "models@1": {},
+    "state.kv@1": {},
+    "experience.tasks@1": {},
+    "repos.readonly@1": {},
+    "agents.isolated@1": {}
+  },
+  "params_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "dima_ids": {
+        "type": ["array", "null"],
+        "items": { "type": "string", "minLength": 1 }
+      },
+      "benchmark_mode": {
+        "type": "string",
+        "enum": ["after_only", "baseline_bootstrap", "paired", "analysis_only"]
+      },
+      "max_themes": { "type": "integer", "minimum": 1, "maximum": 5 },
+      "analysis_only": { "type": "boolean" },
+      "target_repos": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

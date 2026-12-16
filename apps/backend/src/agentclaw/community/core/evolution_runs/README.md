@@ -14,6 +14,42 @@ provides:
   - EvolutionRunServiceProtocol
   - EvolutionRunModel
   - RunJournal
+  - EvolutionTaskIndexModel
+  - EvolutionTaskIndexRepositoryProtocol
+  - TaskIndexRecord
+  - EvolutionBaselineModel
+  - EvolutionBaselineRepositoryProtocol
+  - BaselineRecord
+  - RepoPRDeliveryProtocol
+  - PRDeliveryRequest
+  - PRDeliveryReceipt
+  - verify_and_apply_repo_patch
+  - MountRunCoordinator
+  - MountRunDriver
+  - MountRunSpec
+  - MountRunState
+  - MountRunSubmission
+  - MountRunLoopService
+  - BotExperienceSnapshotSpec
+  - ExperienceExporterProtocol
+  - DefaultBotExperienceExporter
+  - ObjectStoreBridgeProtocol
+  - AsyncSandboxRunnerProtocol
+  - EvalTargetRuntimeProtocol
+  - EvalTargetRequest
+  - EvalCase
+  - CaseRolloutOutcome
+  - UnsupportedEvalTargetError
+  - BaasEvalEnvRuntime
+  - EvalEnvProvisionerProtocol
+  - BotSessionApiClientProtocol
+  - RolloutScorerProtocol
+  - RevisionSpecLoaderProtocol
+  - assert_bot_eval_env_supported
+  - StrategySettlement
+  - EvaluationSettlement
+  - merge_and_validate_params
+  - verify_mounted_strategy_output
 consumes:
   - "GenomeRegistryProtocol — frozen inputs and candidate-only commits"
   - "GenomePromotionServiceProtocol — explicit human delivery only"
@@ -21,6 +57,7 @@ consumes:
 consumed_by:
   - "Bot-facing RSI handler and Backend lifecycle dispatcher"
 internal_dependencies:
+  - agentclaw.community.core.apply_engine
   - agentclaw.community.core.base
   - agentclaw.community.core.content_store
   - agentclaw.community.core.bot_genome

@@ -1,6 +1,35 @@
-"""Public strategy SPI v1. The platform and sandbox use these same types."""
+"""Public strategy SPI v1 (+ v2 additive extensions). The platform and sandbox use these same types."""
 
-from .core.evolution_strategy.models import Candidate, RunSummary
-from .core.evolution_strategy.protocols import EvolutionStrategy, StrategyContext
+from .core.evolution_strategy.models import (
+    Candidate,
+    ExitStatus,
+    RepoMutationScope,
+    RepoPatch,
+    RunSummary,
+    SubagentResult,
+    TaskSummary,
+)
+from .core.evolution_strategy.protocols import (
+    EvolutionStrategy,
+    RepoFactory,
+    RepoWorkspace,
+    RunStateStore,
+    StrategyContext,
+    SubagentRunner,
+)
 
-__all__ = ["Candidate", "EvolutionStrategy", "RunSummary", "StrategyContext"]
+__all__ = [
+    "Candidate",
+    "EvolutionStrategy",
+    "ExitStatus",
+    "RepoFactory",
+    "RepoMutationScope",
+    "RepoPatch",
+    "RepoWorkspace",
+    "RunStateStore",
+    "RunSummary",
+    "StrategyContext",
+    "SubagentResult",
+    "SubagentRunner",
+    "TaskSummary",
+]

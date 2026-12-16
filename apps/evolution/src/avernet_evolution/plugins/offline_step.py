@@ -19,9 +19,12 @@ from avernet_evolution.smoke_profiles import MEETING, PERSONA, SKILL, SOUL
 from .entrypoint import image_strategy
 from .evaluation_worker import evaluate
 from .model_turn import SandboxModels, TurnNeeded, models
+from .mount_step import execute_mounted
 
 
 async def execute(job):
+    if job.get("io_mode") == "mount_v1":
+        return await execute_mounted(job)
     profile = job.get("profile", PERSONA)
     if profile == "clawevolve-delegate@1":
         manifest = StrategyImageManifest.model_validate_json(

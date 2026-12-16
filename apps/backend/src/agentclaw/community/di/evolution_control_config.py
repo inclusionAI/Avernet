@@ -50,6 +50,7 @@ class EvolutionControlConfig:
     smoke_env: str = ""
     smoke_entity: str = ""
     smoke_bot: str = ""
+    allow_all_bots_in_smoke_env: bool = False
     smoke_strategy_image: str = ""
     smoke_evaluator_image: str = ""
 
@@ -132,6 +133,10 @@ class EvolutionControlConfig:
                 raise ValueError("Missing callback identity")
         if self.clawevolve_enabled and not self.clawevolve_space.strip():
             raise ValueError("missing ClawEvolve space")
+        if self.allow_all_bots_in_smoke_env and self.smoke_env not in {"dev", "pre"}:
+            raise ValueError(
+                "allow_all_bots_in_smoke_env is only allowed when smoke_env is dev or pre"
+            )
         if any(
             (
                 self.clawevolve_space,
