@@ -13,15 +13,19 @@ class AgentCardStoryHelpersTest(unittest.TestCase):
             "/providers/provider-a/bots:backfill")
 
     def test_template_fixture_is_the_full_public_contract(self):
-        card = story.expected_template_card("tenant:39464", "Bot", "", "http://127.0.0.1:9/a2a/prod/rpc")
+        card = story.expected_template_card("tenant:39464", "Bot", "", "http://127.0.0.1:8", "http://127.0.0.1:9/a2a/rpc")
         self.assertEqual(card["description"], "")
         self.assertEqual(card["version"], "1.0.0")
-        self.assertEqual(card["supportedInterfaces"][0], {
-            "url": "http://127.0.0.1:9/a2a/prod/rpc",
+        self.assertEqual(card["supportedInterfaces"], [{
+            "url": "http://127.0.0.1:8/a2a/agents/tenant:39464",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0",
+        }, {
+            "url": "http://127.0.0.1:9/a2a/rpc",
             "protocolBinding": "JSONRPC",
             "protocolVersion": "1.0",
             "tenant": "tenant:39464",
-        })
+        }])
         self.assertEqual(card["capabilities"], {"streaming": True})
         self.assertEqual(card["defaultInputModes"], ["text/plain"])
         self.assertEqual(card["defaultOutputModes"], ["text/plain"])

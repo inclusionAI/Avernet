@@ -19,10 +19,16 @@ fn warn_fallback(run_id: &str, bot_id: &str, reason: &str, transport: &str) {
         fallback_transport = transport, "chat gateway unavailable, using original transport");
 }
 
-fn gateway_interface(card: &serde_json::Value, url: &str) -> Option<A2aInterface> {
+fn gateway_interface(card: &serde_json::Value, url: &str, bot_id: &str) -> Option<A2aInterface> {
+    // Only the known target's ID separator may differ. Never decode arbitrary
+    // Card URLs or use a Card-controlled destination for gateway credentials.
+    let literal_url = bot_id.contains(':').then(|| {
+        let path = bcs_service_api::types::a2a_card_bcs_interfaces::expand_url("/a2a/agents/{bot_id}", bot_id);
+        url.strip_suffix(&path).map(|origin| format!("{origin}{}", bcs_service_api::types::a2a::agent_runtime_card_path(bot_id)))
+    }).flatten();
     let matching = card.get("supportedInterfaces")?.as_array()?.iter().find(|entry| {
         entry["protocolVersion"] == "1.0" && entry["protocolBinding"] == "JSONRPC"
-            && entry["url"].as_str() == Some(url)
+            && entry["url"].as_str().is_some_and(|address| address == url || Some(address) == literal_url.as_deref())
     })?;
     Some(A2aInterface {
         url: url.into(), binding: A2aBinding::JsonRpc, protocol_version: "1.0".into(),
@@ -138,7 +144,7 @@ impl BotCore {
         let gateway = match route {
             Some(ChatRoute::Gateway { url }) => {
                 let selected = card.as_ref().and_then(|record| {
-                    let interface = gateway_interface(&record.agent_card, url)?;
+                    let interface = gateway_interface(&record.agent_card, url, bot_id)?;
                     let dedup = record.agent_card.pointer("/capabilities/extensions")
                         .and_then(serde_json::Value::as_array)
                         .is_some_and(|items| items.iter().any(|item| item["uri"] == DEDUP_EXTENSION));
@@ -492,5 +498,32 @@ impl BotCore {
             }
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod generated_gateway_tests {
+    use super::gateway_interface;
+    use bcs_service_api::types::{a2a::ChatGatewayConfig, generated_agent_card::AgentCardTemplate};
+
+    #[test]
+    fn runtime_card_matches_only_the_configured_bot_and_keeps_the_frozen_url() {
+        let gateway = ChatGatewayConfig { base_url: "https://runtime.example.test".into(), token_secret: "test".into() };
+        let bot = "default:39464";
+        let url = gateway.endpoint(bot);
+        let mut card = AgentCardTemplate::new(gateway.base_url.clone(), "https://rpc.example.test/a2a/rpc".into())
+            .unwrap().build(bot, "Bot", None).unwrap();
+        let selected = gateway_interface(&card, &url, bot).unwrap();
+        assert_eq!(selected.url, url);
+        assert!(selected.tenant.is_none());
+        for mismatch in ["https://other.example.test/a2a/agents/default:39464",
+            "https://runtime.example.test/a2a/agents/default:39465",
+            "https://runtime.example.test/a2a/agents/default%253A39464",
+            "https://runtime.example.test/a2a/agents/default:39464?extra=1"] {
+            card["supportedInterfaces"][0]["url"] = mismatch.into();
+            assert!(gateway_interface(&card, &url, bot).is_none());
+        }
+        card["supportedInterfaces"][0]["url"] = url.clone().into();
+        assert_eq!(gateway_interface(&card, &url, bot).unwrap().url, url);
     }
 }

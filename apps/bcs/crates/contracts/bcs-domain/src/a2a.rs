@@ -39,6 +39,20 @@ pub struct ChatGatewayConfig {
     pub token_secret: String,
 }
 
+/// Deployment-owned origin for generated direct-agent URLs. Unlike authenticated
+/// chat gateway configuration, the template also supports local HTTP fixtures.
+pub fn valid_agent_runtime_origin(raw: &str) -> bool {
+    let Ok(url) = url::Url::parse(raw) else { return false };
+    matches!(url.scheme(), "http" | "https") && url.host_str().is_some()
+        && raw.strip_suffix('/').unwrap_or(raw) == url.origin().ascii_serialization()
+}
+
+/// A generated Card preserves the literal ID separator, while still encoding
+/// path delimiters, percent signs and non-ASCII bytes as one segment.
+pub fn agent_runtime_card_path(bot_id: &str) -> String {
+    crate::a2a_card_bcs_interfaces::expand_url("/a2a/agents/{bot_id}", bot_id).replace("%3A", ":")
+}
+
 impl ChatGatewayConfig {
     pub fn validate(&self) -> Result<(), &'static str> {
         let origin = url::Url::parse(&self.base_url).map_err(|_| "invalid chat gateway URL")?;

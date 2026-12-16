@@ -32,7 +32,7 @@ impl Fixture {
             .with_bot_provider_repo(metadata.clone()).with_a2a_cards(cards.clone()));
         let core = ProviderCore::new(metadata.clone(), metadata.clone(), metadata.clone(), registry.clone())
             .with_bot_provider_repo(metadata.clone()).with_agent_card_template(
-                AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap(), Arc::new(BcsInterfacePolicy::disabled()));
+                AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap(), Arc::new(BcsInterfacePolicy::disabled()));
         let registered = core.register_provider("Generated replay".into(), Some("https://example.test/hook".into()),
             ProviderAuthMode::StaticBearer, "alice".into(), None, None).await.unwrap();
         Self { db, repo, metadata, cards, registry, core, provider: registered.provider.provider_id,
@@ -113,7 +113,7 @@ async fn gateway_and_plugin_generated_replays_update_only_target_when_names_matc
         assert_eq!(target.bot_uuid, "original");
         assert_eq!(target.agent_card["name"], "Shared");
         assert_eq!(target.agent_card["description"], "Updated target");
-        assert_eq!(target.agent_card["supportedInterfaces"][0]["tenant"], "original");
+        assert_eq!(target.agent_card["supportedInterfaces"][1]["tenant"], "original");
         assert_eq!(f.state("original").await.get_string("name").unwrap().as_deref(), Some("Shared"));
         assert_eq!(f.state("original").await.get_i64("agent_card_revision").unwrap(), Some(revision + 1));
         assert_eq!(f.state("peer").await, peer_before);
@@ -138,7 +138,7 @@ async fn first_attachment_generates_card_with_peer_name_without_changing_peer() 
     assert_eq!(f.metadata.get_provider_bot("unbound").await.unwrap().unwrap().provider_id, f.provider);
     let card = f.cards.get("unbound").await.unwrap().unwrap();
     assert_eq!(card.agent_card["name"], "Shared");
-    assert_eq!(card.agent_card["supportedInterfaces"][0]["tenant"], "unbound");
+    assert_eq!(card.agent_card["supportedInterfaces"][1]["tenant"], "unbound");
     assert_eq!(f.state("peer").await, peer_before);
     assert_eq!(f.repo.ownership_governance_state("unbound").await.unwrap(), authority);
     assert_eq!(f.registry.load_token("unbound").await.as_deref(), Some("existing-runtime-token"));

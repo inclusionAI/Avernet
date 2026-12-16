@@ -137,8 +137,8 @@ impl BcsConfig {
             Err(err) => return Err(err.to_string()),
         };
         let mut config = result.config;
-        super::agent_card_template::load_environment_override(
-            &mut config, &result.config_dir, result.environment,
+        config.agent_card_template = super::agent_card_template::load(
+            &result.config_dir, result.environment,
         )?;
         let local_path_base_dir = local_path_base_dir_for_config_dir(&result.config_dir);
         normalize_local_paths(&mut config, &local_path_base_dir);
@@ -188,8 +188,8 @@ impl BcsConfig {
                 }
 
                 let mut config = result.config;
-                super::agent_card_template::load_environment_override(
-                    &mut config, &result.config_dir, result.environment,
+                config.agent_card_template = super::agent_card_template::load(
+                    &result.config_dir, result.environment,
                 ).unwrap_or_else(|error| panic!("Invalid AgentCard template: {error}"));
                 let local_path_base_dir = local_path_base_dir_for_config_dir(&result.config_dir);
                 normalize_local_paths(&mut config, &local_path_base_dir);
@@ -342,8 +342,8 @@ impl BcsConfig {
             },
         };
 
-        super::agent_card_template::load_environment_override(
-            &mut config, path.parent().unwrap_or_else(|| Path::new(".")),
+        config.agent_card_template = super::agent_card_template::load(
+            path.parent().unwrap_or_else(|| Path::new(".")),
             crate::config_loader::Environment::resolve(),
         )?;
         let local_path_base_dir = local_path_base_dir_for_config_file(path);

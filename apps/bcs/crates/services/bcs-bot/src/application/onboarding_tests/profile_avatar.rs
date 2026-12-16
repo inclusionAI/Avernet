@@ -169,7 +169,7 @@ async fn admin_opt_in_generates_card_in_profile_write_and_preserves_existing_onl
         name: Some("Old Name".into()), summary: Some("old summary".into()), ..Default::default()
     })]));
     let service = avatar_service(registry.clone()).with_agent_card_template(
-        bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap(),
+        bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap(),
         Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
     );
     let mut req = admin_command("target:owner", AvatarChange::Keep);
@@ -182,7 +182,7 @@ async fn admin_opt_in_generates_card_in_profile_write_and_preserves_existing_onl
     let card = writes[0].1.agent_card.as_ref().unwrap();
     assert_eq!(card["name"], "New Name");
     assert_eq!(card["description"], "old summary");
-    assert_eq!(card["supportedInterfaces"][0]["tenant"], "target:owner");
+    assert_eq!(card["supportedInterfaces"][1]["tenant"], "target:owner");
     assert_eq!(writes[0].1.capabilities.summary.as_deref(), Some("old summary"));
     assert!(!service.admin_onboard_bot(AdminBotOnboardCommand {
         bot_uuid: "missing:owner".into(), a2a_supported: true, name: Some("Absent".into()),
@@ -209,7 +209,7 @@ async fn admin_opt_in_preserves_explicit_summary_bytes_and_can_clear_description
             name: Some("Current Name".into()), summary: Some("previous summary".into()), ..Default::default()
         })]));
         let service = avatar_service(registry.clone()).with_agent_card_template(
-            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap(),
+            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap(),
             Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
         );
         let mut req = admin_command("target:owner", AvatarChange::Keep);

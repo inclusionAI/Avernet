@@ -174,7 +174,7 @@ impl BcsServer {
             provider_core.clone(), bot_registry.clone(), bot_repo.clone(), config.catalog_label_policy.clone(), outbound_url_guard.clone(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
             &config.a2a_card_bcs_interfaces,
-            config.agent_card_template_for(crate::config_loader::Environment::resolve()).map_err(crate::BcsError::InvalidConfig)?,
+            config.agent_card_template.clone(),
         )?;
         // Catalog delivery reads only committed Card/labels, not management APIs.
         let catalog_cards: Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort> =

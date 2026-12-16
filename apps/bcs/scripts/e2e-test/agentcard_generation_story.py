@@ -2,7 +2,7 @@
 """AgentCard generation and Provider backfill through a production BCS process.
 
 The story deliberately drives the two existing Backend Bot-profile routes plus
-the AgentCard management backfill route. It never calls BCS domain code or the
+the Provider-scoped Bot backfill route. It never calls BCS domain code or the
 database for mutations while BCS is running. Historical affiliation fixtures
 are prepared in the isolated SQLite database between process starts; subsequent
 read-only assertions inspect the real REST writes and asynchronous Fuse output.
@@ -36,8 +36,7 @@ from local_principal_env import isolated_principal_env  # noqa: E402
 BACKFILL_LIMIT = 1000
 BACKFILL_PATH = "/providers/{provider_id}/bots:backfill"
 MANAGEMENT_PREFIX = "/api/v1/collaboration/a2a/agents"
-PRE_RPC_PATH = "/a2a/pre/rpc"
-PRODUCTION_RPC_PATH = "/a2a/prod/rpc"
+RPC_PATH = "/a2a/rpc"
 REMOTE_CARD_PATH = "/agent-card.json"
 
 
@@ -51,13 +50,17 @@ def eventually(check, description, timeout=20):
     raise AssertionError(f"Timed out: {description}")
 
 
-def expected_template_card(bot_uuid, name, summary, rpc_url):
+def expected_template_card(bot_uuid, name, summary, runtime_base_url, rpc_url):
     """Public fixture mirroring the committed AgentCard schema."""
     return {
         "name": name,
         "description": summary,
         "version": "1.0.0",
         "supportedInterfaces": [{
+            "url": f"{runtime_base_url}/a2a/agents/{urllib.parse.quote(bot_uuid, safe=':').replace('.', '%2E')}",
+            "protocolBinding": "JSONRPC",
+            "protocolVersion": "1.0",
+        }, {
             "url": rpc_url,
             "protocolBinding": "JSONRPC",
             "protocolVersion": "1.0",
@@ -118,8 +121,8 @@ class CatalogAndPeer:
         self.cards = {}
         self.card_reads = 0
         self.remote_card = None
-        self.pre_rpc_url = None
-        self.production_rpc_url = None
+        self.runtime_base_url = None
+        self.rpc_url = None
         self.credential = uuid.uuid4().hex
 
     def wait_card(self, identity, predicate, description, timeout=20):
@@ -182,8 +185,8 @@ class CatalogAndPeer:
             thread.start()
             base = f"http://127.0.0.1:{server.server_port}"
             with fixture.lock:
-                fixture.pre_rpc_url = base + PRE_RPC_PATH
-                fixture.production_rpc_url = base + PRODUCTION_RPC_PATH
+                fixture.runtime_base_url = base
+                fixture.rpc_url = base + RPC_PATH
                 fixture.remote_card = explicit_source_card("Remote source Card", base + "/a2a/remote")
             try:
                 yield base
@@ -268,7 +271,7 @@ class Story:
     def assert_generated_card(self, bot, name, summary, operation):
         remote_card = self.card(bot)
         assert remote_card["agent_card"] == expected_template_card(
-            bot, name, summary, self.peer.production_rpc_url), operation
+            bot, name, summary, self.peer.runtime_base_url, self.peer.rpc_url), operation
         assert remote_card["agent_card_url"] is None
         assert remote_card["bot_id"] == bot
         self.checks += 1
@@ -313,7 +316,7 @@ class Story:
             if accepted:
                 assert saved[1] == 1, saved
                 expected = expected_template_card(bot, before[bot]["profile"]["name"],
-                    "Historical binding", self.peer.production_rpc_url)
+                    "Historical binding", self.peer.runtime_base_url, self.peer.rpc_url)
                 assert json.loads(saved[0]) == expected
                 self.peer.wait_card(bot, lambda body: body["card"] == expected,
                     "Fuse v2 publication after binding-only backfill")
@@ -355,7 +358,7 @@ class Story:
         bot = registered["bot_uuid"]
         self.onboard(bot, name="Unbound Card Bot", summary="generated description", a2a_supported=True)
         expected = expected_template_card(bot, "Unbound Card Bot", "generated description",
-            self.peer.production_rpc_url)
+            self.peer.runtime_base_url, self.peer.rpc_url)
         self.ordinary_updates_preserve_card(bot, expected, registered["bot_token"])
 
     def generated_registration_replays(self):
@@ -407,7 +410,7 @@ class Story:
             # display-name uniqueness check against another registered Bot.
             assert self.provider_bot(reference, name=shared, summary="Updated target",
                 connection_mode=mode, a2a_supported=True) == bot
-            expected = expected_template_card(bot, shared, "Updated target", self.peer.production_rpc_url)
+            expected = expected_template_card(bot, shared, "Updated target", self.peer.runtime_base_url, self.peer.rpc_url)
             with sqlite3.connect(self.database) as connection:
                 after = connection.execute(
                     "SELECT name,agent_card,agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
@@ -418,7 +421,7 @@ class Story:
             assert peer_after == peer_before, "generated replay must not modify the same-named peer"
             self.peer.wait_card(bot, lambda body: body["card"] == expected,
                 "Fuse v2 publication for the renamed target")
-            peer_expected = expected_template_card(peer, shared, "Peer", self.peer.production_rpc_url)
+            peer_expected = expected_template_card(peer, shared, "Peer", self.peer.runtime_base_url, self.peer.rpc_url)
             self.peer.wait_card(peer, lambda body: body["card"] == peer_expected,
                 "Fuse v2 keeps the same-named peer under its own identity")
             self.checks += 1
@@ -519,7 +522,7 @@ class Story:
             bearer=self.admin_token, status=404)
         assert envelope_error_code(denied) == "BOT_NOT_FOUND"
         expected_plugin_card = expected_template_card(plugin, "Allowlisted Plugin",
-            "Backfilled Plugin profile", self.peer.production_rpc_url)
+            "Backfilled Plugin profile", self.peer.runtime_base_url, self.peer.rpc_url)
         with sqlite3.connect(self.database) as connection:
             saved = connection.execute(
                 "SELECT agent_card,connection_mode FROM bcs_bots WHERE env='local' AND bot_uuid=?",
@@ -581,6 +584,8 @@ def bcs_process(binary, root, config, peer, principal_key):
     path = root / "bcs-config.json"
     (root / "catalog-labels.toml").write_bytes(
         (Path(__file__).resolve().parents[2] / "configs/catalog-labels.toml").read_bytes())
+    (root / "agent-card-template-local.toml").write_text(
+        f'runtime_base_url = "{peer.runtime_base_url}"\nrpc_url = "{peer.rpc_url}"\n')
     path.write_text(json.dumps(config))
     env = {key: value for key, value in os.environ.items()
            if key.lower() not in {"http_proxy", "https_proxy", "all_proxy"}
@@ -649,8 +654,6 @@ def main():
             bcsfuse={"enabled": True, "api_version": "v2", "url": peer_base,
                      "authorization_ref": "fuse-catalog", "sync_timeout_ms": 1000,
                      "sync_retry_base_ms": 10},
-            agent_card_template={"pre_rpc_url": peer.pre_rpc_url,
-                                 "production_rpc_url": peer.production_rpc_url},
             allowed_switch_provider_ids=[])
         config["manifest"]["bundles"] = []
         config["secret"] = {"provider": "env", "providers": {"env": {"prefix": "BCS_SECRET_"}}}

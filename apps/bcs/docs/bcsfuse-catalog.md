@@ -71,39 +71,44 @@ summary becomes `""`, and empty or whitespace descriptions are valid. Historical
 backfill accepts both a JSON-object `bot_info` and one JSON-string wrapper around
 that object, without rewriting the source. Malformed or deeper encodings fail.
 
-The generated template has software `version="1.0.0"`, a `supportedInterfaces`
-entry with `protocolBinding="JSONRPC"`, `protocolVersion="1.0"`, and the complete
-BCS `bot_uuid` as `tenant` (no additional owner suffix). It sets
-`capabilities.streaming=true`, input/output modes to `["text/plain"]`, and
-`skills=[]`. The existing BCS-interface normalization policy still applies.
+Generated Cards use software `version="1.0.0"`, `capabilities.streaming=true`,
+input/output modes `["text/plain"]` and `skills=[]`. Before any independently
+configured BCS-interface policy, the template produces two ordered JSONRPC 1.0
+interfaces. For Bot `default:39464`:
 
-Bootstrap first reads the optional `agent-card-template-<env>.toml` alongside
-its selected BCS config, with a single `rpc_url` string. Supported suffixes are
-`local`, `dev`, `pre`, `prod` and `gray`, using the same environment resolution
-as the main config. For example:
-
-```toml
-# agent-card-template-dev.toml
-rpc_url = "https://dev.example.com/a2a/rpc"
+```json
+{
+  "supportedInterfaces": [
+    {"url":"https://runtime.example.com/a2a/agents/default:39464","protocolBinding":"JSONRPC","protocolVersion":"1.0"},
+    {"url":"https://business.example.com/a2a/rpc","protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":"default:39464"}
+  ]
+}
 ```
 
-A nonempty URL selects that environment's endpoint. `rpc_url = ""` explicitly
-disables profile Card generation and **does not** fall back to a production URL.
-Only a missing environment file preserves legacy `[agent_card_template]`
-behavior: PRE uses `pre_rpc_url`; all other environments use
-`production_rpc_url`. No other environment file or base template file is used
-as a fallback. Malformed files, missing/unknown fields, invalid nonempty URLs
-and read errors other than file-not-found fail loading. There is no variable
-interpolation in these standalone template files.
+The runtime interface has **no tenant**. Its final URL segment is the complete
+BCS `bot_uuid` with literal `:` separators and escaped path delimiters. The
+business RPC interface has the unmodified UUID as `tenant`. The existing
+chat gateway can match this literal separator to the same Bot's encoded `%3A`
+path; its configured destination and credential checks remain authoritative.
 
-Keep legacy fields during rollout: older binaries reject unknown main-config
-keys, but do not read these new files. They retain their old behavior (including
-legacy URL selection); per-environment overrides and explicit disablement take
-effect only after upgrading the binary. Both directory loading and single-file
-loading apply the sibling template file before validation. Public defaults
-remain unconfigured and contain no deployment endpoints. Requests requiring
-generation fail without a template; legacy requests without generation and
-explicit Card registration do not require one.
+Bootstrap reads only `agent-card-template-<env>.toml` beside the selected BCS
+config. Suffixes are `local`, `dev`, `pre`, `prod` and `gray`, resolved as for
+main-config overlays, including when given an explicit main file. Example:
+
+```toml
+runtime_base_url = "https://runtime.example.com"
+rpc_url = "https://business.example.com/a2a/rpc"
+```
+
+Both keys are required in a present file. The runtime value is an HTTP(S)
+origin without a path, credentials, query or fragment; the RPC value is the
+complete business endpoint. Missing file or two empty strings disables template
+generation. Partial pairs, malformed files, unknown keys, invalid URLs and
+non-not-found read errors fail loading. There is no interpolation, main-config
+template section, implicit production URL or fallback to another file. Hosts
+may explicitly supply the same pair in multiple environments. Public defaults
+remain unconfigured. Without a template, generation requests fail; ordinary
+profile writes and explicit Card registration do not require a template.
 
 Generation and backfill neither write nor clear `catalog_labels`. Existing
 values remain intact; readers expand SQL NULL to an empty object, while invalid

@@ -618,13 +618,9 @@ name = "bcsPanel"
 type = "url"
 url = "https://cdn.jsdelivr.net/npm/@avernet-assets/bcs-panel@1.3.0/dist/index.umd.js"
 
-# Optional opt-in profile AgentCard generation and Provider-scoped backfill.
-# Prefer a separate agent-card-template-<env>.toml beside the selected config:
-#   rpc_url = "https://dev.example.com/a2a/rpc"
-# An explicitly empty rpc_url disables generation without legacy fallback.
-# Keep the legacy section below during rollout; older binaries ignore the new files.
-# When the environment file is absent, PRE selects pre_rpc_url and all other
-# environments select production_rpc_url. Public defaults leave both unconfigured.
-# [agent_card_template]
-# pre_rpc_url = "https://pre.example.com/a2a/rpc"
-# production_rpc_url = "https://example.com/a2a/rpc"
+# Optional profile AgentCard generation and Provider-scoped backfill.
+# In a separate agent-card-template-<env>.toml beside this config, supply:
+#   runtime_base_url = "https://runtime.example.com"
+#   rpc_url = "https://business.example.com/a2a/rpc"
+# Omit the file or leave both strings empty to disable generation.
+# There is no fallback to another environment or to the main config.

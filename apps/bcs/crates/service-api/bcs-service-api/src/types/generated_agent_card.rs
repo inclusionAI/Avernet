@@ -3,29 +3,38 @@ use crate::{ServiceError, ServiceResult};
 use crate::types::a2a_bot::a2a_management::{self, ManagementCode, ManagementError};
 use serde_json::{Value, json};
 
-/// Deployment-selected RPC endpoint. Corporate addresses belong to the host.
+/// Deployment-selected runtime and business endpoints. Corporate addresses belong to the host.
 #[derive(Clone, Debug)]
 pub struct AgentCardTemplate {
-    url: String,
+    runtime_origin: String,
+    rpc_url: String,
 }
 
 impl AgentCardTemplate {
-    pub fn new(url: String) -> ServiceResult<Self> {
-        a2a_management::validate_card_url(&url)?;
-        Ok(Self { url })
+    pub fn new(runtime_origin: String, rpc_url: String) -> ServiceResult<Self> {
+        if !bcs_domain::a2a::valid_agent_runtime_origin(&runtime_origin) {
+            return Err(ManagementError::new(ManagementCode::InvalidCard,
+                "runtime_base_url", "INVALID_RUNTIME_ORIGIN").into());
+        }
+        a2a_management::validate_card_url(&rpc_url)?;
+        Ok(Self { runtime_origin: runtime_origin.trim_end_matches('/').into(), rpc_url })
     }
 
     pub fn build(&self, bot_uuid: &str, name: &str, summary: Option<&str>) -> ServiceResult<Value> {
-        if bot_uuid.is_empty() || bot_uuid != bot_uuid.trim() || bot_uuid.chars().any(char::is_control) {
+        if matches!(bot_uuid, "" | "." | "..") || bot_uuid != bot_uuid.trim() || bot_uuid.chars().any(char::is_control) {
             return Err(ManagementError::new(ManagementCode::InvalidCard,
-                "supportedInterfaces[0].tenant", "INVALID_BOT_ID").into());
+                "supportedInterfaces[1].tenant", "INVALID_BOT_ID").into());
         }
         let card = json!({
             "name": name,
             "description": summary.unwrap_or(""),
             "version": "1.0.0",
             "supportedInterfaces": [{
-                "url": self.url,
+                "url": format!("{}{}", self.runtime_origin, bcs_domain::a2a::agent_runtime_card_path(bot_uuid)),
+                "protocolBinding": "JSONRPC",
+                "protocolVersion": "1.0",
+            }, {
+                "url": self.rpc_url,
                 "protocolBinding": "JSONRPC",
                 "protocolVersion": "1.0",
                 "tenant": bot_uuid,

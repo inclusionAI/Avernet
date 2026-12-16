@@ -30,16 +30,19 @@ fn absence_is_not_corruption() {
 
 #[test]
 fn template_preserves_tenant_and_description() {
-    let template = AgentCardTemplate::new("https://rpc.example.test/a2a/rpc".into()).unwrap();
-    for id in ["default:123", "desktop_bot_123:456", "stable:entity-id"] {
+    let template = AgentCardTemplate::new("https://runtime.example.test".into(), "https://rpc.example.test/a2a/rpc".into()).unwrap();
+    for id in ["default:123", "desktop_bot_123:456", "stable:entity-id", "20261216_ut51cowh:197262"] {
         for summary in [None, Some(""), Some("  \n"), Some("简介")] {
             let card = template.build(id, "Example Bot", summary).unwrap();
             assert_eq!(card["description"], summary.unwrap_or(""));
             assert_eq!(card["version"], "1.0.0");
-            assert_eq!(card["supportedInterfaces"][0], json!({
+            assert_eq!(card["supportedInterfaces"], json!([{
+                "url":format!("https://runtime.example.test/a2a/agents/{id}"),
+                "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
+            }, {
                 "url":"https://rpc.example.test/a2a/rpc", "tenant":id,
                 "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
-            }));
+            }]));
             assert_eq!(card["capabilities"]["streaming"], true);
             assert_eq!(card["defaultInputModes"], json!(["text/plain"]));
             assert_eq!(card["defaultOutputModes"], json!(["text/plain"]));
@@ -49,5 +52,21 @@ fn template_preserves_tenant_and_description() {
     assert!(template.build("", "Bot", None).is_err());
     assert!(template.build(" id ", "Bot", None).is_err());
     assert!(template.build("id", "", None).is_err());
-    assert!(AgentCardTemplate::new("not a URL".into()).is_err());
+    assert!(AgentCardTemplate::new("https://runtime.example.test".into(), "not a URL".into()).is_err());
+}
+
+#[test]
+fn runtime_origin_and_bot_segment_are_separate_from_the_rpc_tenant() {
+    let rpc = "https://rpc.example.test/a2a/rpc";
+    for invalid in ["", "broken", "ftp://runtime.example.test", "https://user@runtime.example.test",
+        "https://runtime.example.test/path", "https://runtime.example.test?x", "https://runtime.example.test#x"] {
+        assert!(AgentCardTemplate::new(invalid.into(), rpc.into()).is_err(), "{invalid}");
+    }
+    let template = AgentCardTemplate::new("https://runtime.example.test/".into(), rpc.into()).unwrap();
+    let id = "part/other:42?x#%3A";
+    let card = template.build(id, "Bot", None).unwrap();
+    assert_eq!(card["supportedInterfaces"][0]["url"],
+        "https://runtime.example.test/a2a/agents/part%2Fother:42%3Fx%23%253A");
+    assert_eq!(card["supportedInterfaces"][1]["tenant"], id);
+    for id in [".", ".."] { assert!(template.build(id, "Bot", None).is_err()); }
 }

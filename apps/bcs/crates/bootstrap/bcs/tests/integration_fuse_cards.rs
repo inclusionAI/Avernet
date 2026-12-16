@@ -315,16 +315,12 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
     // Exercise the real config-loading -> bootstrap -> generation -> Fuse path.
     let config_path = directory.path().join("bcs-config.json");
     std::fs::write(&config_path, serde_json::to_vec(&json!({
-        "bots_base_dir": directory.path(),
-        "agent_card_template": {
-            "pre_rpc_url": "https://example.org/pre/a2a/rpc",
-            "production_rpc_url": "https://example.org/prod/a2a/rpc"
-        }
+        "bots_base_dir": directory.path()
     })).unwrap()).unwrap();
     std::fs::write(directory.path().join("catalog-labels.toml"), "[labels]\n").unwrap();
     for environment in ["local", "dev", "pre", "prod", "gray"] {
         std::fs::write(directory.path().join(format!("agent-card-template-{environment}.toml")),
-            "rpc_url='https://selected.example.org/a2a/rpc'\n").unwrap();
+            "runtime_base_url='https://runtime.example.org'\nrpc_url='https://selected.example.org/a2a/rpc'\n").unwrap();
     }
     let mut config = BcsConfig::from_file(&config_path).unwrap();
     config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
@@ -357,9 +353,13 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
         assert_eq!(published["card"]["description"],format!("Summary {reference}"));
         assert_eq!(published["labels"]["visibility"],json!(["protected"]));
         if supports_a2a {
-            assert_eq!(published["card"]["supportedInterfaces"][0]["tenant"],bot.bot_uuid);
-            assert_eq!(published["card"]["supportedInterfaces"][0]["url"],"https://selected.example.org/a2a/rpc");
-            assert_eq!(published["card"]["supportedInterfaces"][0]["protocolBinding"],"JSONRPC");
+            assert_eq!(published["card"]["supportedInterfaces"], json!([{
+                "url":format!("https://runtime.example.org/a2a/agents/{}",bot.bot_uuid),
+                "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
+            }, {
+                "url":"https://selected.example.org/a2a/rpc", "tenant":bot.bot_uuid,
+                "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
+            }]));
             assert_eq!(published["card"]["version"],"1.0.0");
             assert_eq!(published["card"]["capabilities"]["streaming"],true);
         } else {

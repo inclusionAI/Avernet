@@ -34,7 +34,7 @@ impl Fixture {
         let core = ProviderCore::new(providers.clone(), providers.clone(), providers,
             registry.clone()).with_bot_provider_repo(metadata.clone());
         let core = if enabled { core.with_agent_card_template(
-            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap(),
+            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test".into(), "https://example.test/a2a/rpc".into()).unwrap(),
             Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
         ) } else { core };
         let core = Arc::new(core);
@@ -349,10 +349,10 @@ async fn generated_card_create_and_replay_are_atomic_in_memory_file() {
         let first = f.management.register_provider_bot(command.clone()).await.unwrap();
         let path = f._dir.path().join(&first.bot_uuid).join("bot.json");
         let content: serde_json::Value = serde_json::from_slice(&tokio::fs::read(&path).await.unwrap()).unwrap();
-        assert_eq!(content["agent_card"]["supportedInterfaces"][0]["tenant"], first.bot_uuid);
+        assert_eq!(content["agent_card"]["supportedInterfaces"][1]["tenant"], first.bot_uuid);
         assert_eq!(content["agent_card"]["description"], "original");
         assert_eq!(content["agent_card_revision"], 1);
-        assert_eq!(content["agent_card"]["supportedInterfaces"][0]["url"], "https://example.test/a2a/rpc");
+        assert_eq!(content["agent_card"]["supportedInterfaces"][1]["url"], "https://example.test/a2a/rpc");
         let mut replay = command;
         replay.name = "Updated Bot".into();
         replay.summary = Some("updated".into());
@@ -447,7 +447,7 @@ async fn generated_card_memory_replays_with_peer_name_update_only_target_file() 
         assert_eq!(saved["name"], "Occupied");
         assert_eq!(saved["agent_card"]["name"], "Occupied");
         assert_eq!(saved["agent_card"]["description"], "Updated target");
-        assert_eq!(saved["agent_card"]["supportedInterfaces"][0]["tenant"], "original");
+        assert_eq!(saved["agent_card"]["supportedInterfaces"][1]["tenant"], "original");
         assert_eq!(tokio::fs::read(peer_path).await.unwrap(), peer_before);
     }
 }

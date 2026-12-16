@@ -1,113 +1,92 @@
-//! Compatibility contract for environment-specific profile Card endpoints.
 use super::*;
 use crate::BcsConfig;
 use std::path::Path;
 
-const LEGACY: &str = "[agent_card_template]\npre_rpc_url='https://pre.example.test/a2a/rpc'\nproduction_rpc_url='https://prod.example.test/a2a/rpc'\n";
 const ENVIRONMENTS: [Environment; 5] = [
     Environment::Local, Environment::Dev, Environment::Pre, Environment::Prod, Environment::Gray,
 ];
+const DISABLED: &str = "runtime_base_url=''\nrpc_url=''\n";
 
-fn legacy() -> BcsConfig {
-    toml::from_str(&format!("bots_base_dir='/bots'\n{LEGACY}")).unwrap()
+fn write(dir: &Path, environment: Environment, content: &str) {
+    std::fs::write(dir.join(format!("agent-card-template{}.toml", environment.config_suffix())), content).unwrap();
 }
 
-fn write_override(directory: &Path, environment: Environment, content: &str) {
-    std::fs::write(directory.join(format!("agent-card-template{}.toml", environment.config_suffix())), content).unwrap();
-}
-
-fn card_url(config: &BcsConfig, environment: Environment) -> Option<String> {
-    config.agent_card_template_for(environment).unwrap().map(|template| {
-        template.build("bot:owner", "Bot", Some("")).unwrap()["supportedInterfaces"][0]["url"]
-            .as_str().unwrap().to_owned()
-    })
+fn endpoints(name: &str) -> String {
+    format!("runtime_base_url='https://runtime-{name}.example.test'\nrpc_url='https://rpc-{name}.example.test/a2a/rpc'")
 }
 
 #[test]
-fn each_environment_overrides_both_legacy_slots_without_cross_environment_fallback() {
-    let directory = tempfile::tempdir().unwrap();
-    for environment in ENVIRONMENTS {
-        write_override(directory.path(), environment,
-            &format!("rpc_url='https://{}.example.test/a2a/rpc'", environment.as_str()));
+fn selected_file_alone_controls_both_addresses_including_explicit_shared_endpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    for env in ENVIRONMENTS { write(dir.path(), env, &endpoints(env.as_str())); }
+    for env in ENVIRONMENTS {
+        let name = env.as_str();
+        let template = load(dir.path(), env).unwrap().unwrap();
+        let card = template.build("bot:owner", "Bot", None).unwrap();
+        assert_eq!(card["supportedInterfaces"][0]["url"], format!("https://runtime-{name}.example.test/a2a/agents/bot:owner"));
+        assert_eq!(card["supportedInterfaces"][1]["url"], format!("https://rpc-{name}.example.test/a2a/rpc"));
+        write(dir.path(), env, &endpoints("prod"));
+        let shared = load(dir.path(), env).unwrap().unwrap().build("bot:owner", "Bot", None).unwrap();
+        assert_eq!(shared["supportedInterfaces"][0]["url"], "https://runtime-prod.example.test/a2a/agents/bot:owner");
+        assert_eq!(shared["supportedInterfaces"][1]["url"], "https://rpc-prod.example.test/a2a/rpc");
     }
-    for environment in ENVIRONMENTS {
-        let mut config = legacy();
-        load_environment_override(&mut config, directory.path(), environment).unwrap();
-        for consumer_environment in ENVIRONMENTS {
-            assert_eq!(card_url(&config, consumer_environment),
-                Some(format!("https://{}.example.test/a2a/rpc", environment.as_str())));
+}
+
+#[test]
+fn missing_and_explicitly_empty_disable_generation_without_fallback() {
+    assert!(BcsConfig::default().agent_card_template.is_none());
+    for env in ENVIRONMENTS {
+        let dir = tempfile::tempdir().unwrap();
+        for other in ENVIRONMENTS {
+            if other != env { write(dir.path(), other, &endpoints("prod")); }
         }
+        assert!(load(dir.path(), env).unwrap().is_none());
+        write(dir.path(), env, DISABLED);
+        assert!(load(dir.path(), env).unwrap().is_none());
     }
 }
 
 #[test]
-fn absent_file_keeps_legacy_and_empty_file_url_disables_instead_of_falling_back() {
-    let directory = tempfile::tempdir().unwrap();
-    for environment in ENVIRONMENTS {
-        let mut config = legacy();
-        let expected = card_url(&config, environment);
-        load_environment_override(&mut config, directory.path(), environment).unwrap();
-        assert_eq!(card_url(&config, environment), expected);
-        write_override(directory.path(), environment, "rpc_url=''\n");
-        load_environment_override(&mut config, directory.path(), environment).unwrap();
-        assert!(card_url(&config, environment).is_none());
-    }
-    let mut config = BcsConfig::default();
-    let other_directory = tempfile::tempdir().unwrap();
-    load_environment_override(&mut config, other_directory.path(), Environment::Local).unwrap();
-    assert!(card_url(&config, Environment::Local).is_none());
-    write_override(other_directory.path(), Environment::Local, "rpc_url='https://local.example.test/a2a/rpc'");
-    load_environment_override(&mut config, other_directory.path(), Environment::Local).unwrap();
-    assert_eq!(card_url(&config, Environment::Local), Some("https://local.example.test/a2a/rpc".into()));
-}
-
-#[test]
-fn malformed_missing_key_unknown_key_invalid_url_and_io_errors_never_fall_back() {
-    let directory = tempfile::tempdir().unwrap();
-    for content in ["bad toml", "", "rpc_url=42", "rpc_url='https://example.test'\nunknown=true",
-        "rpc_url='not-a-url'", "rpc_url='   '", "rpc_url='${UNEXPANDED}'"] {
-        write_override(directory.path(), Environment::Local, content);
-        let mut config = legacy();
-        let error = load_environment_override(&mut config, directory.path(), Environment::Local).unwrap_err();
+fn malformed_partial_unknown_invalid_and_unreadable_files_are_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    for content in ["bad toml", "", "rpc_url=42", "rpc_url='https://rpc.example.test'",
+        "runtime_base_url='https://runtime.example.test'", "runtime_base_url=''\nrpc_url='https://rpc.example.test'",
+        "runtime_base_url='https://runtime.example.test'\nrpc_url=''", "runtime_base_url=''\nrpc_url=''\nunknown=true",
+        "runtime_base_url='https://runtime.example.test/path'\nrpc_url='https://rpc.example.test'",
+        "runtime_base_url='https://runtime.example.test'\nrpc_url='invalid'", "runtime_base_url='  '\nrpc_url=' '"] {
+        write(dir.path(), Environment::Local, content);
+        let error = load(dir.path(), Environment::Local).unwrap_err();
         assert!(error.contains("agent-card-template-local.toml"), "{error}");
-        assert_eq!(card_url(&config, Environment::Local), card_url(&legacy(), Environment::Local));
     }
-    let path = directory.path().join("agent-card-template-local.toml");
+    let path = dir.path().join("agent-card-template-local.toml");
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    assert!(load_environment_override(&mut legacy(), directory.path(), Environment::Local).is_err());
+    assert!(load(dir.path(), Environment::Local).is_err());
 }
 
 #[test]
-fn all_loading_entry_points_apply_override_and_fail_closed_on_invalid_override() {
+fn directory_single_file_and_standalone_env_use_the_same_validated_template() {
     let directory = tempfile::tempdir().unwrap();
     let dir = directory.path().to_path_buf();
     let path = dir.join("bcs-config.toml");
-    std::fs::write(&path, format!("bots_base_dir='/bots'\n{LEGACY}")).unwrap();
+    std::fs::write(&path, "bots_base_dir='/bots'\n").unwrap();
     std::fs::write(dir.join("catalog-labels.toml"), "[labels]\n").unwrap();
     let environment = Environment::resolve();
-    for (content, expected) in [
-        ("rpc_url='https://selected.example.test/a2a/rpc'", Some("https://selected.example.test/a2a/rpc".to_owned())),
-        ("rpc_url=''", None),
-    ] {
-        write_override(&dir, environment, content);
-        for config in [
-            BcsConfig::from_file(&path).unwrap(),
-            BcsConfig::try_load_with_env(Some(&dir)).unwrap(),
-            BcsConfig::load_with_env(Some(&dir)),
-            BcsConfig::try_load_with_env(Some(&path)).unwrap(),
-            BcsConfig::load_with_env(Some(&path)),
-        ] {
-            assert_eq!(card_url(&config, environment), expected);
+    assert!(BcsConfig::from_file(&path).unwrap().agent_card_template.is_none());
+    for (content, enabled) in [(endpoints("selected"), true), (DISABLED.into(), false)] {
+        write(&dir, environment, &content);
+        for config in [BcsConfig::from_file(&path).unwrap(), BcsConfig::try_load_with_env(Some(&dir)).unwrap(),
+            BcsConfig::load_with_env(Some(&dir)), BcsConfig::try_load_with_env(Some(&path)).unwrap(),
+            BcsConfig::load_with_env(Some(&path))] {
+            assert_eq!(config.agent_card_template.is_some(), enabled);
         }
     }
-    write_override(&dir, environment, "rpc_url='invalid'");
-    assert!(BcsConfig::from_file(&path).unwrap_err().to_string().contains("rpc_url"));
-    assert!(BcsConfig::try_load_with_env(Some(&dir)).unwrap_err().contains("rpc_url"));
+    write(&dir, environment, "rpc_url='invalid'");
+    assert!(BcsConfig::from_file(&path).is_err());
+    assert!(BcsConfig::try_load_with_env(Some(&dir)).is_err());
     assert!(std::panic::catch_unwind(|| BcsConfig::load_with_env(Some(&dir))).is_err());
-    // Environment-only installations use the same sibling file contract.
     std::fs::rename(&path, dir.join(format!("bcs-config{}.toml", environment.config_suffix()))).unwrap();
-    write_override(&dir, environment, "rpc_url=''");
-    assert!(card_url(&BcsConfig::try_load_with_env(Some(&dir)).unwrap(), environment).is_none());
-    assert!(card_url(&BcsConfig::load_with_env(Some(&dir)), environment).is_none());
+    write(&dir, environment, &endpoints("selected"));
+    assert!(BcsConfig::try_load_with_env(Some(&dir)).unwrap().agent_card_template.is_some());
+    assert!(BcsConfig::load_with_env(Some(&dir)).agent_card_template.is_some());
 }

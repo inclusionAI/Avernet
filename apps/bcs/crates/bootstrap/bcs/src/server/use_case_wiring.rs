@@ -157,8 +157,7 @@ pub(super) fn build_use_case_bundle(
         bot_registry.clone(), relation.clone(), config.onboard_binding_enabled,
         config.default_visibility.clone(),
     ).with_profiles(profile_store);
-    if let Some(template) = config.agent_card_template_for(crate::config_loader::Environment::resolve())
-        .map_err(crate::BcsError::InvalidConfig)? {
+    if let Some(template) = config.agent_card_template.clone() {
         bot_onboarding = bot_onboarding.with_agent_card_template(
             template, config.a2a_card_bcs_interfaces.policy().map_err(crate::BcsError::InvalidConfig)?,
         );

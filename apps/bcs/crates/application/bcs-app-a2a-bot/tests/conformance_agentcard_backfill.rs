@@ -76,7 +76,9 @@ async fn historical_shapes_empty_description_and_corrupt_old_card_are_overwritte
         let raw = f.field(id, "agent_card").await.expect("committed Card");
         let card: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(card["description"], description);
-        assert_eq!(card["supportedInterfaces"][0]["tenant"], id);
+        assert_eq!(card["supportedInterfaces"][0]["url"], format!("https://runtime.example.test/a2a/agents/{id}"));
+        assert!(card["supportedInterfaces"][0].get("tenant").is_none());
+        assert_eq!(card["supportedInterfaces"][1]["tenant"], id);
         assert_eq!(card["supportedInterfaces"][0]["protocolBinding"], "JSONRPC");
         assert_eq!(card["version"], "1.0.0");
         assert_eq!(f.revision(id).await, 1);
@@ -429,7 +431,7 @@ async fn plugin_affiliation_without_gateway_binding_is_backfillable() {
     let raw = f.field("plugin-history", "agent_card").await.unwrap();
     let card: Value = serde_json::from_str(&raw).unwrap();
     assert_eq!(card["description"], "plugin description");
-    assert_eq!(card["supportedInterfaces"][0]["tenant"], "plugin-history");
+    assert_eq!(card["supportedInterfaces"][1]["tenant"], "plugin-history");
     assert_eq!(f.revision("plugin-history").await, 1);
     let bindings = f
         .chain
@@ -469,7 +471,7 @@ async fn same_batch_duplicate_commits_twice_and_notifies_fuse_after_each_commit(
     assert_eq!(observed.events(), ["duplicate", "duplicate"]);
     let first_or_latest = tokio::time::timeout(Duration::from_secs(2), published.recv()).await.unwrap().unwrap();
     assert_eq!(first_or_latest["card"]["description"], "identical");
-    assert_eq!(first_or_latest["card"]["supportedInterfaces"][0]["tenant"], "duplicate");
+    assert_eq!(first_or_latest["card"]["supportedInterfaces"][1]["tenant"], "duplicate");
     worker.shutdown().await.unwrap();
     server.abort();
 }
@@ -508,7 +510,7 @@ async fn failed_write_and_sql_statement_abort_do_not_notify_but_later_item_commi
     }
     assert_eq!(f.revision("after-failure").await, 1);
     let only = tokio::time::timeout(Duration::from_secs(2), published.recv()).await.unwrap().unwrap();
-    assert_eq!(only["card"]["supportedInterfaces"][0]["tenant"], "after-failure");
+    assert_eq!(only["card"]["supportedInterfaces"][1]["tenant"], "after-failure");
     assert!(tokio::time::timeout(Duration::from_millis(100), published.recv()).await.is_err(), "failed writes must not notify Fuse");
     worker.shutdown().await.unwrap();
     server.abort();
@@ -589,6 +591,6 @@ async fn binding_only_legacy_bots_obey_authenticated_provider_and_preserve_raw_m
         assert_eq!(f.field(id,"bot_info").await.as_deref(),Some(r#"{"summary":"legacy","keep":[1]}"#));
         let card: Value = serde_json::from_str(&f.field(id,"agent_card").await.unwrap()).unwrap();
         assert_eq!(card["description"],"legacy");
-        assert_eq!(card["supportedInterfaces"][0]["tenant"],id);
+        assert_eq!(card["supportedInterfaces"][1]["tenant"],id);
     }
 }
