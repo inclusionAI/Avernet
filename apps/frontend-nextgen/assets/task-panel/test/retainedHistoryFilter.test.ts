@@ -199,4 +199,60 @@ describe('retained history pruning for task panel recovery', () => {
     expect(c.getSnapshot().activeTaskId).toBe('t-failopen');
     c.dispose();
   });
+
+  it('resolves :direct:<userId> session owner for cross-viewer inspection and prunes wiped HUNG tasks', async () => {
+    const requestJson = vi.fn(async (path: string) => {
+      if (path.includes('by_session')) {
+        return { data: { items: [{ task_id: 'hung-1' }, { task_id: 'hung-2' }] } };
+      }
+      if (path.includes('user_id=348028')) {
+        return {
+          data: {
+            items: [
+              { task_id: 'hung-1', status: 'HUNG', gmt_create: '2026-12-11 13:56:23' },
+              { task_id: 'hung-2', status: 'HUNG', gmt_create: '2026-12-11 13:30:18' },
+            ],
+          },
+        };
+      }
+      return { data: { items: [] } };
+    });
+    const h = makeHost({
+      getViewer: () => ({ userId: '146836' }),
+      getConversation: () => ({ sessionId: 'agent:main:dingtalk:direct:348028', kind: 'bot', botId: '20260703_8unvfej1:113547' }),
+      transport: { requestJson },
+      history: { readPage: vi.fn(async () => ({ messages: [], nextCursor: null })) },
+    });
+    const c = createTaskPanelController(h);
+    await c.enterConversation({
+      sessionId: 'agent:main:dingtalk:direct:348028',
+      kind: 'bot',
+      botId: '20260703_8unvfej1:113547',
+    });
+    expect(requestJson).toHaveBeenCalledWith(expect.stringContaining('user_id=348028'), expect.any(AbortSignal));
+    expect(h.present).not.toHaveBeenCalled();
+    expect(c.getSnapshot().activeTaskId).toBeNull();
+    expect(c.getSnapshot().recovery.status).toBe('not-found');
+    c.dispose();
+  });
+
+  it('prunes REVIEWING tasks when the session history was cleared', async () => {
+    const h = makeHost({
+      transport: {
+        requestJson: vi.fn(async (path) => ({
+          data: {
+            items: path.includes('by_session')
+              ? [{ task_id: 'reviewing-old' }]
+              : [{ task_id: 'reviewing-old', status: 'REVIEWING', gmt_create: '2026-12-11 13:56:23' }],
+          },
+        })),
+      },
+      history: { readPage: vi.fn(async () => ({ messages: [], nextCursor: null })) },
+    });
+    const c = createTaskPanelController(h);
+    await c.enterConversation({ sessionId: 's-reviewing', kind: 'bot' });
+    expect(h.present).not.toHaveBeenCalled();
+    expect(c.getSnapshot().recovery.status).toBe('not-found');
+    c.dispose();
+  });
 });
