@@ -51,6 +51,11 @@ class BcsChannelBindingClientProtocol(Protocol):
     async def delete_binding(self, binding_id: str) -> None: ...
 
 
+def _bool_or_default(value: Any, default: bool) -> bool:
+    """Treat an explicit stored null as "use the contract default"."""
+    return value if isinstance(value, bool) else default
+
+
 def _binding_payload(channel: ChannelRecord) -> dict[str, Any]:
     """Map a stored bcn_gateway channel row to the BCS create-body shape."""
     config = channel.config
@@ -92,11 +97,19 @@ def _binding_payload(channel: ChannelRecord) -> dict[str, Any]:
             # 现在把它们原样下发给 BCS，由钉钉 provider 在消息边界执行。
             # 键始终显式发送（PATCH config 是全量替换），默认值与 plugin
             # 契约保持一致。
-            "dm_policy": config.get("dm_policy", "open"),
-            "allowlist": config.get("allowlist", ["*"]),
-            "reply_to_message": bool(config.get("reply_to_message", True)),
-            "aix_enable": bool(config.get("aix_enable", True)),
-            "include_sender_name": bool(config.get("include_sender_name", True)),
+            "dm_policy": config.get("dm_policy") or "open",
+            "allowlist": (
+                list(config["allowlist"])
+                if isinstance(config.get("allowlist"), list)
+                else ["*"]
+            ),
+            "reply_to_message": _bool_or_default(
+                config.get("reply_to_message"), True
+            ),
+            "aix_enable": _bool_or_default(config.get("aix_enable"), True),
+            "include_sender_name": _bool_or_default(
+                config.get("include_sender_name"), True
+            ),
             "send_mode": send_mode,
         },
     }

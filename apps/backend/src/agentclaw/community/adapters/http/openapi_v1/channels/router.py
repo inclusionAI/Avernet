@@ -148,6 +148,18 @@ _BCN_OPTIONAL_KEYS: tuple[str, ...] = (
     "forward_sender_identity",
 )
 
+# Shared capability fields where an explicit null in PATCH means "keep the
+# stored value" (same as omission). Dropping the key prevents a null from
+# being persisted and then forwarded to BCS as ``null`` instead of the
+# contract default.
+_SHARED_NULL_MEANS_KEEP: tuple[str, ...] = (
+    "dm_policy",
+    "allowlist",
+    "reply_to_message",
+    "aix_enable",
+    "include_sender_name",
+)
+
 
 def _safe_config(raw: dict[str, Any]) -> DingTalkChannelConfig:
     """Project the stored config without returning credentials or private URLs."""
@@ -495,6 +507,9 @@ async def update_channel(
         for bcn_key in _BCN_OPTIONAL_KEYS:
             if patch.get(bcn_key) is None:
                 patch.pop(bcn_key, None)
+        for shared_key in _SHARED_NULL_MEANS_KEEP:
+            if patch.get(shared_key) is None:
+                patch.pop(shared_key, None)
         config.update(patch)
     try:
         validate_mode_matrix(

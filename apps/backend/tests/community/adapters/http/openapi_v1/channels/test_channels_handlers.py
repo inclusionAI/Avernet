@@ -745,6 +745,55 @@ async def test_update_accepts_capability_parity_fields_on_bcn_channel():
 
 
 @pytest.mark.asyncio
+async def test_update_explicit_null_shared_capability_fields_keep_stored_values():
+    service = _Channels(
+        [
+            _record(
+                config={
+                    **_record().config,
+                    "binding_mode": "bcn_gateway",
+                    "robot_code": "robot-1",
+                    "dm_policy": "disabled",
+                    "allowlist": ["alice"],
+                    "reply_to_message": False,
+                    "aix_enable": False,
+                    "include_sender_name": False,
+                },
+            )
+        ]
+    )
+
+    response = await update_channel(
+        bot_id="bot-1",
+        channel_id=1,
+        body=ChannelUpdate.model_validate(
+            {
+                "config": {
+                    "dm_policy": None,
+                    "allowlist": None,
+                    "reply_to_message": None,
+                    "aix_enable": None,
+                    "include_sender_name": None,
+                }
+            }
+        ),
+        request=_request(),
+        user_id="owner-1",
+        owner_id="owner-1",
+        relay=_Relay(),
+        service=service,
+        locks=_Locks(),
+        aix_config=AixConfig(),
+    )
+
+    assert response.data.config.dm_policy == "disabled"
+    assert response.data.config.allowlist == ["alice"]
+    assert response.data.config.reply_to_message is False
+    assert response.data.config.aix_enable is False
+    assert response.data.config.include_sender_name is False
+
+
+@pytest.mark.asyncio
 async def test_update_explicit_null_bcn_fields_keep_stored_values():
     """显式传 null 的 bcn 字段不能把 null 落库/送进 BCS payload。
 

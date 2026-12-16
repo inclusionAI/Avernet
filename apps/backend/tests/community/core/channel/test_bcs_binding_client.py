@@ -119,6 +119,27 @@ async def test_ensure_active_maps_streaming_card_mode():
 
 
 @pytest.mark.asyncio
+async def test_ensure_active_coerces_stored_nulls_to_contract_defaults():
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["config"]["dm_policy"] == "open"
+        assert body["config"]["allowlist"] == ["*"]
+        assert body["config"]["reply_to_message"] is True
+        assert body["config"]["aix_enable"] is True
+        assert body["config"]["include_sender_name"] is True
+        return httpx.Response(201, json=_ok({"id": "bcs-null"}))
+
+    record = _record(
+        dm_policy=None,
+        allowlist=None,
+        reply_to_message=None,
+        aix_enable=None,
+        include_sender_name=None,
+    )
+    assert await _client(handler).ensure_active(record) == "bcs-null"
+
+
+@pytest.mark.asyncio
 async def test_ensure_active_forwards_capability_parity_overrides():
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
