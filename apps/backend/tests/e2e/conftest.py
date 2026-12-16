@@ -355,8 +355,18 @@ def track_service_bot(sim_api, resource_registry):
     def register(bot_path):
         def remove():
             query = {"user_id": sim_api.staff_id}
-            status, _ = sim_api.request("DELETE", bot_path + "/lifecycle", query=query)
-            assert status in (200, 404), f"delete service lifecycle: HTTP {status}"
+
+            def delete_draft():
+                # Conversion can still hold the resource lock after the draft appears.
+                status, _ = sim_api.request(
+                    "DELETE", bot_path + "/lifecycle", query=query
+                )
+                if status == 409:
+                    return False, status
+                assert status in (200, 404), f"delete service lifecycle: HTTP {status}"
+                return True, status
+
+            sim_api.wait_until(delete_draft, timeout=60, desc="service draft deletion")
             status, _ = sim_api.request("GET", bot_path, query=query)
             assert status == 404, f"deleted service bot readback: HTTP {status}"
 
