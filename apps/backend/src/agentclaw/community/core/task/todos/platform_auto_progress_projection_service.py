@@ -45,6 +45,7 @@ from agentclaw.community.core.task.todos.progress_projection_support import (
 )
 from agentclaw.community.core.task.todos.progress_summary import (
     TodoProgressLLMProtocol,
+    TodoProgressLLMUnavailableError,
     message_digest,
 )
 from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
@@ -216,16 +217,30 @@ class TodoPlatformAutoProgressProjectionService:
             progress_status_failure = True
         else:
             progress_status_failure = False
-        increment = await self._llm.summarize_progress(
-            stage_name=stage.name,
-            stage_status=stage.status.value,
-            previous_phase=previous_phase,
-            previous_summary=cursor.previous_summary if cursor else "",
-            previous_ongoing=cursor.previous_ongoing if cursor else "",
-            milestones=milestones,
-            messages=details.messages,
-            now=now,
-        )
+        try:
+            increment = await self._llm.summarize_progress(
+                stage_name=stage.name,
+                stage_status=stage.status.value,
+                previous_phase=previous_phase,
+                previous_summary=cursor.previous_summary if cursor else "",
+                previous_ongoing=cursor.previous_ongoing if cursor else "",
+                milestones=milestones,
+                messages=details.messages,
+                now=now,
+            )
+        except TodoProgressLLMUnavailableError:
+            # The shared sentinel marks a deployment that has not opted into
+            # the BBS LLM endpoint. Skip this DSL stage for the tick instead of
+            # counting a failure that would pollute error-rate alerts; no
+            # cursor or step state is written so a later tick resumes
+            # automatically once the endpoint is configured.
+            logger.warning(
+                "[todo][platform-auto-projection] skip summarize todo_id=%s "
+                "stage_rollout_id=%s reason=llm_disabled",
+                todo.todo_id,
+                stage.stage_rollout_id,
+            )
+            return False
         last_message_id = last_sync_message_id(details.messages)
         if not increment.summary:
             self._projection.touch_cursor(
