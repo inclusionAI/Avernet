@@ -19,6 +19,10 @@ apps/bcs/crates/external-clients/bcs-a2a-card/tests/conformance_card_fetch.rs
   s_fa209cc98a1921::t_c8c8be2db881a0 161,177,237,245-247
 apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/group_http.rs
   s_fa209cc98a1921::t_c8c8be2db881a0 1-16
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/tests/group_call_params.rs
+  s_fa209cc98a1921::t_0449feb001763c 1-478
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/tests/support/group_test_peer.rs
+  s_fa209cc98a1921::t_0449feb001763c 1-45
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -36,6 +40,7 @@ apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/group_http.rs
     }
   },
   "trace_turns": {
+    "t_0449feb001763c": 10,
     "t_70cf50fdf802ec": 8,
     "t_c8c8be2db881a0": 9
   }
