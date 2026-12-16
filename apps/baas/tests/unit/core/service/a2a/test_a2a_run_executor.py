@@ -50,7 +50,6 @@ async def test_a2a_run_executor_calls_gateway_service_and_updates_run() -> None:
         bot_id="bot-123",
         message_long="hello",
         metadata={},
-        external_task_id="client-task-123",
     )
     record = SimpleNamespace(
         bot_id="bot-123",
@@ -68,7 +67,7 @@ async def test_a2a_run_executor_calls_gateway_service_and_updates_run() -> None:
     )
     await executor.execute(record)
 
-    assert gateway_service.requests[0].task_id == "client-task-123"
+    assert gateway_service.requests[0].task_id == record.run_id
     assert run_repo.rows["run-123"].result == "gateway::bot-123::hello"
     assert run_repo.rows["run-123"].result_extra["request_type"] == "a2a_task"
     assert event_store.events[-1][0] == "run-123"

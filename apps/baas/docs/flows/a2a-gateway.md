@@ -24,10 +24,11 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
    validates the token unconditionally for the mounted A2A routes and uses the
    metadata value as the routing `bot_id`.
 2. `A2aSdkAgentExecutor` decodes the message into `A2aGatewayRequest`.
-3. `A2aRunDispatcher` generates the BaaS-owned `bot_run.run_id`, stores the
-   transport `taskId` in `external_task_id` (and metadata), inserts the queue
-   item, and stores an `A2A_TASK` frame in `bot_run_queue_chunk`. The protocol
-   task ID never becomes the `bot_run` primary key.
+3. `A2aRunDispatcher` uses the server-assigned task ID or generates a UUID
+   if none was assigned. The receipt, `bot_run.run_id`, queue item and
+   `A2A_TASK` frame use [the same ID](../adr/0021-a2a-run-identity.md).
+   A new task in the same context gets a new ID. An existing task must not
+   be dispatched as a new run.
 4. `BotRequestWorker` discovers the queue item and passes it to
    `RequestExecutorRouter`.
 5. `request_type=a2a_task` selects the A2A executor chain.
@@ -47,7 +48,7 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
 ## Cancel
 
 `A2aSdkAgentExecutor.cancel()` delegates to `A2aTaskManager`. The community
-`A2aTaskEngine` maps `external_task_id` to the BaaS run, aborts the run,
+`A2aTaskEngine` looks up the run directly by task ID, aborts the run,
 requests queue abort, and emits an `A2A_TERM=CANCELED` frame. The SDK executor
 then emits the protocol cancel update through its task store. Event-sequence
 allocation retries after a concurrent `(run_id, seq)` insert loses the unique
