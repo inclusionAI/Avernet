@@ -229,6 +229,68 @@ class TemplateRepository:
             row.revision += 1
             row.modifier = canonical(actor.actor.to_dict())
 
+    def create_record(self, definition, creator):
+        """Create a trusted product-custom DRAFT row.
+
+        The request is trusted ingress, but this repository still validates the
+        complete definition and its representative expansion before SQL. Exact
+        definition replay is idempotent and never changes an existing row.
+        """
+
+        value = CollaborationTemplate(
+            definition.template_key,
+            definition.template_version,
+            "product_custom",
+            definition.owner_product_key,
+            definition.dsl,
+            deepcopy(definition.parameter_schema),
+            tuple(definition.required_capabilities),
+        )
+        value.expand(
+            _validation_parameters(deepcopy(value.parameter_schema)),
+            {},
+        )
+        with self.storage.transaction(write=True) as session:
+            existing = (
+                self.storage.query(session, Row)
+                .filter_by(
+                    origin=value.origin,
+                    owner_product_key=value.owner_product_key,
+                    template_key=value.template_id,
+                    template_version=value.version,
+                )
+                .with_for_update()
+                .one_or_none()
+            )
+            if existing is not None:
+                self._read(existing)
+                if existing.definition_digest != value.definition_digest:
+                    raise Conflict("immutable template version digest conflict")
+                return existing.id, existing.revision, existing.definition_digest, False
+            row = Row(
+                **self.storage.axes(),
+                origin=value.origin,
+                owner_product_key=value.owner_product_key,
+                template_key=value.template_id,
+                template_version=value.version,
+                name=definition.name,
+                description=definition.description,
+                definition_schema="context-collab/template@1",
+                dsl_language="context-collab-dsl",
+                dsl_version=1,
+                dsl=value.dsl,
+                parameter_schema=canonical(value.parameter_schema),
+                required_capabilities=canonical(value.required_capabilities),
+                definition_digest=value.definition_digest,
+                status="DRAFT",
+                revision=1,
+                creator=creator,
+                modifier=creator,
+            )
+            session.add(row)
+            session.flush()
+            return row.id, row.revision, row.definition_digest, True
+
     def update_record(self, identity, expected_revision, changes, modifier):
         """Permission-free maintenance of the underlying mode-definition row.
 

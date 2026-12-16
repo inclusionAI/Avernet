@@ -26,6 +26,7 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_runt
 )
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
     CollaborationTemplateAdmin,
+    CollaborationTemplateCreate,
     CollaborationTemplatePatch,
 )
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.options import (
@@ -235,7 +236,9 @@ async def test_routeless_unknown_stop_can_be_human_settled_and_leaves_pending(ru
         state.rollouts[0]["id"], "routeless-stop-0", json.dumps({"kind": "stop"})
     )
     before_settlement = h.storage.read(c.id, h.actor)
-    assert before_settlement.dispatches[work["attempt_id"]]["status"] == "CANCEL_PENDING"
+    assert (
+        before_settlement.dispatches[work["attempt_id"]]["status"] == "CANCEL_PENDING"
+    )
     assert (
         before_settlement.dispatches[work["attempt_id"]]["members"][bot]["status"]
         == "UNKNOWN"
@@ -807,6 +810,45 @@ def test_draft_cas_edit_and_product_template_listing_are_scoped(runtime):
     other = h.dsl.templates.list_for_product("other-product", h.actor)
     assert len(other) == 4
     assert all(row["definition"]["origin"] == "system" for row in other)
+
+
+@pytest.mark.asyncio
+async def test_template_admin_create_is_validated_idempotent_and_conflict_guards(
+    runtime,
+):
+    h = runtime
+    admin = CollaborationTemplateAdmin(h.dsl.templates)
+    definition = CollaborationTemplateCreate(
+        template_key="custom-admin",
+        template_version="1",
+        owner_product_key="todo",
+        name="Custom admin template",
+        description="Created through the trusted maintenance API.",
+        dsl='single(candidates=["bot-a"])',
+        parameter_schema={"parameters": {}},
+        required_capabilities=(),
+    )
+
+    created = await admin.create_record(definition)
+    replay = await admin.create_record(definition)
+    conflict = replace(definition, dsl='single(candidates=["different-bot"])')
+
+    assert created.created is True
+    assert created.revision == 1
+    assert replay.created is False
+    assert replay.template_record_id == created.template_record_id
+    assert replay.revision == created.revision
+    assert replay.definition_digest == created.definition_digest
+    with pytest.raises(Conflict):
+        await admin.create_record(conflict)
+    rows = h.dsl.templates.list_for_product("todo", h.actor)
+    row = next(r for r in rows if r["id"] == created.template_record_id)
+    assert row["status"] == "DRAFT"
+    assert row["revision"] == 1
+
+    invalid = replace(definition, parameter_schema={"parameters": {"bad": {}}})
+    with pytest.raises(Invalid):
+        await admin.create_record(invalid)
 
 
 @pytest.mark.asyncio
