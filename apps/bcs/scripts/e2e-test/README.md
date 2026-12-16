@@ -5,6 +5,22 @@
 processes. All producers finish before `../e2e_coverage.sh` aggregates their
 runtime profiles. Unit-test profiles are outside this E2E report.
 
+## Deployment-specific E2E expectations
+
+Singlebox defaults require a missing local secret (404, `not_found`), an
+absent Agent verifier (502, `agent_identity_unavailable`), and the mock
+model response marker. Set only the options matching the deployment before
+launching the suite. They do not change the server or infer success from it.
+
+- `BCS_E2E_SECRET_ORIGIN=remote` requires 403 and `loopback_only`.
+- `BCS_E2E_AGENT_VERIFIER=present` requires 401 and `unauthenticated` for
+  the sibling Bot token presented to the parent Agent endpoint.
+- `BCS_E2E_PEER_IPV4` binds and advertises a private host interface for
+  the A2A registration story. The default is 127.0.0.1. Use only an isolated
+  test network where the BCS server can reach the ephemeral port.
+- `BCS_E2E_CHAT_ENGINE=live` asks the engine to echo a per-run value and
+  compares the exact response content. A completed but empty run fails.
+
 ## Gateway and Worker runtime
 
 Both the standalone and split BCS coverage flows enable the Gateway–Worker

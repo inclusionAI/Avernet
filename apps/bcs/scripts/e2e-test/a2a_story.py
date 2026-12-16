@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 import os
+from ipaddress import IPv4Address
 import threading
 import time
 import uuid
@@ -30,7 +31,7 @@ EXEC_PROFILE = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/s
 
 
 class Peer:
-    def __init__(self, binding="HTTP+JSON", *, observe_rpc=None, tools_version="v1"):
+    def __init__(self, binding="HTTP+JSON", *, observe_rpc=None, tools_version="v1", bind_ip="127.0.0.1"):
         self.binding = binding
         self.observe_rpc = observe_rpc
         self.tools_version = tools_version
@@ -290,10 +291,15 @@ class Peer:
                 if mode in ("wait", "input"):
                     assert peer.stops[task_id].wait(30), "Active task was not canceled or resolved"
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        # Bind only the test interface. A BCS in a different network namespace
+        # must fetch the Card and call the advertised RPC endpoint there.
+        address = IPv4Address(bind_ip)
+        if address.is_unspecified or address.is_multicast or not address.is_private:
+            raise ValueError("BCS_E2E_PEER_IPV4 requires a local private or loopback address")
+        self.server = ThreadingHTTPServer((str(address), 0), Handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.base = "http://127.0.0.1:" + str(self.server.server_port)
+        self.base = f"http://{address}:{self.server.server_port}"
         self.card = {
                      "name": "A2A public E2E", "description": "Initial description", "version": "1",
                      "supportedInterfaces": [{"url": self.base + "/a2a", "protocolBinding": self.binding,
@@ -826,7 +832,8 @@ if __name__ == "__main__":
                         choices=("/a2a", "/api/v1/collaboration/a2a"))
     args = parser.parse_args()
     for binding, tools_version in (("HTTP+JSON", "v1"), ("JSONRPC", "v2")):
-        peer = Peer(binding, tools_version=tools_version)
+        peer = Peer(binding, tools_version=tools_version,
+                    bind_ip=os.environ.get("BCS_E2E_PEER_IPV4", "127.0.0.1"))
         peer.start()
         story = A2aStory(args.base_url, args.owner, peer, args.a2a_prefix)
         try:
