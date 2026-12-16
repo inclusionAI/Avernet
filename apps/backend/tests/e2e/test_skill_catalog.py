@@ -15,12 +15,24 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Locate a governed Git skill in the tree, detail, and marketplace and refuse anonymous global sync",
 )
-def test_repository_discovery(api, baseline, sim_api, e2e_recorder):
+def test_repository_discovery(api, sim_api, e2e_recorder):
+    import os
+
     import httpx
 
     root = "/openapi/v1/bots"
     catalog = root + "/skills/repository"
-    skill_id = baseline("SIM_TEST_REPOSITORY_SKILL_ID")
+    skill_id = os.getenv("SIM_TEST_REPOSITORY_SKILL_ID")
+    if not skill_id:
+        seeds = api("GET", catalog, keyword="quality-check")["items"]
+        matches = [r for r in seeds if r["name"] == "quality-check"]
+        if not matches:
+            e2e_recorder.mark_blocked(
+                "Simulator repository requires the quality-check Git fixture"
+            )
+            raise RuntimeError("Missing governed Git fixture")
+        e2e_recorder.expect("unique governed fixture", len(matches), 1)
+        skill_id = str(matches[0]["id"])
     detail = api("GET", catalog + "/" + skill_id)
     name = detail["name"]
     hits = api("GET", catalog, keyword=name)["items"]
