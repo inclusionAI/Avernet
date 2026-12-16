@@ -116,6 +116,29 @@ describe('durable watch SQL contract', () => {
     expect(await repo.findDue('bot:owner',700,100)).toEqual([live]);
     expect(await repo.find('deleted-0','train',1)).not.toBeNull();
   });
+  it('stops run-target lookups once one full live page is collected in cursor order', async () => {
+    const {repo,raw}=fixture(); raw.exec("INSERT INTO flow_runs VALUES('flow-live','wf-1','bot:owner','waiting')");
+    await repo.create(watchFixture({watchId:'auto-first',nodeId:'n1',flowId:'flow-live',firstPollAt:200,nextPollAt:200}));
+    await repo.create(watchFixture({watchId:'auto-second',nodeId:'n2',firstPollAt:300,nextPollAt:300}));
+    await repo.create(watchFixture({watchId:'auto-third',nodeId:'n3',firstPollAt:400,nextPollAt:400}));
+    const probe=vi.spyOn(repo,'findRunTarget');
+    expect((await repo.findDue('bot:owner',700,1)).map(w => w.watchId)).toEqual(['auto-first']);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect((await repo.findDue('bot:owner',700,2)).map(w => w.watchId)).toEqual(['auto-first','auto-second']);
+    expect(probe).toHaveBeenCalledTimes(3);
+    probe.mockRestore();
+  });
+  it('keeps scanning dead flows until a full live page is answered, never past it', async () => {
+    const {repo}=fixture();
+    for(let i=0;i<4;i++) await repo.create(watchFixture({watchId:`dead-${i}`,nodeId:`d${i}`,flowId:`deleted-${i}`,manualRequestedAt:100,nextPollAt:100}));
+    const live=await repo.create(watchFixture({watchId:'live',nodeId:'live',firstPollAt:300,nextPollAt:300}));
+    const probe=vi.spyOn(repo,'findRunTarget');
+    expect(await repo.findDue('bot:owner',700,1)).toEqual([live]);
+    expect(probe).toHaveBeenCalledTimes(5);
+    expect(await repo.findDue('bot:owner',700,1)).toEqual([live]);
+    expect(probe).toHaveBeenCalledTimes(10);
+    probe.mockRestore();
+  });
   it('uses a case-sensitive stored flow association on MySQL before applying the due limit', async () => {
     const query=vi.fn(async (_sql:string,_params?:unknown[]) => []);
     const repo=new AIStudioTrainWatchRepository({dbType:'mysql',dialect:mysqlDialect,query} as any);
