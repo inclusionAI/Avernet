@@ -195,7 +195,8 @@ class RolloutExecutionPort(Protocol):
 
         New dispatches use readable task/predecessor/acceptance sections and an
         event-report reminder, including the frozen need_manual_review flag
-        (default false). An optional continuation pins the original Bot,
+        (default false) and a nonempty stage instruction prepended to the task
+        description. An optional continuation pins the original Bot,
         owner, lifecycle and session while using a NEW attempt/message/run key.
         No continuation means a new session. Reconciliation reuses the originally reserved
         content verbatim, including legacy JSON, under the same provider key.

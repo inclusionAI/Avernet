@@ -410,8 +410,9 @@ The compiler keeps the field in `CompiledStage`. A nonempty value is stored in
 the readable `product-profile/config@2` stage graph and in each frozen runtime
 snapshot; an empty value is omitted to preserve the old wire shape. Old
 config/snapshot rows without the field decode as an empty instruction, so no SQL
-migration is required. This protocol milestone deliberately does **not** extend
-dispatch/report semantics: the field is not added to task text, completion
+migration is required. New Stage dispatches prepend a nonempty instruction to the
+readable task description before the original Collet text; existing frozen
+unknown-delivery inputs are not rewritten. The instruction is still not completion
 reporting, acceptance verification or the candidate prerequisite-skill message.
 
 ### Stage-level manual review

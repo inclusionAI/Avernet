@@ -121,7 +121,7 @@ async def test_review_policy_survives_sql_snapshot_and_is_dispatched(runtime, fl
 
 
 @pytest.mark.asyncio
-async def test_stage_instruction_survives_sql_snapshot_and_is_not_dispatched(runtime):
+async def test_stage_instruction_survives_sql_snapshot_and_is_dispatched_first(runtime):
     h = runtime
     instruction = "Read the original request before completing this stage."
     stages = h.stages.replace(
@@ -138,7 +138,10 @@ async def test_stage_instruction_survives_sql_snapshot_and_is_not_dispatched(run
     assert restored.specs[1].stage_instruction == ""
 
     await h.engine.advance(collet.id, h.owner)
-    assert instruction not in h.calls[0]["message"]
+    stage = h.repository.get_collet(collet.id).current().stages[0]
+    message = h.calls[0]["message"]
+    assert stage.input == message
+    assert message.startswith(f"你的任务描述：\n{instruction}\nprepare a design\n")
 
 
 @pytest.mark.asyncio

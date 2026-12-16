@@ -74,8 +74,10 @@ immutable revision's template `definition_json`, participates in its canonical
 definition hash, and is returned by the BotTeam facade. Old revisions without the
 field decode as an empty instruction. A nonempty instruction is compiled into the
 revision's ProductProfile stage YAML and is preserved by the Profile config,
-compiled Stage and runtime-snapshot codecs. This milestone keeps it as durable
-configuration only: runtime task text and reporting do not consume it yet.
+compiled Stage and runtime-snapshot codecs. When the Product runtime dispatches
+that Stage, a nonempty instruction is prepended to the readable task description.
+Completion reporting, acceptance verification and the prerequisite-skill message
+do not consume it.
 
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
