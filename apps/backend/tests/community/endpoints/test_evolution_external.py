@@ -3,7 +3,7 @@
 from hashlib import sha256
 from time import time
 
-from agentclaw.community.core.evolution_bindings.clawevolve import PROFILE, task_id
+from agentclaw.community.core.evolution_bindings.clawevolve import PROFILE
 from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel
 from agentclaw.community.core.evolution_runs.protocols import key
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
@@ -21,7 +21,7 @@ _PAYLOAD = {
     "space": "42",
     "bot": {"owner_id": OWNER, "bot_id": BOT},
 }
-_TASK = task_id({"id": _RUN, "payload": _PAYLOAD})
+_TASK = "registered-task-1"
 _EVENT = {"task_id": _TASK, "version": 1, "status": "running", "stage": "plan"}
 
 
