@@ -58,7 +58,7 @@ export function createTaskPanelController(host: TaskPanelHost) {
     signal = recoveryAbort.signal,
     taskIds?: readonly string[],
   ) => {
-    const owner = snapshot.conversation?.sessionId.match(/:user:([^:]+)$/)?.[1] || viewerId;
+    const owner = snapshot.conversation?.sessionId.match(/:(?:user|direct):([^:]+)$/)?.[1] || viewerId;
     if (!owner) return [];
     try {
       const records = await client.list(owner, signal, taskIds);
