@@ -1,0 +1,34 @@
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 55-56
+apps/evolverun/clawweb/docs/workflow-overview-analytics.md
+  h_5f06d4d8b4bdd5 17,28-32,47-66,88-93
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-mount.test.ts
+  h_5f06d4d8b4bdd5 98,103-107
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-composition.test.ts
+  h_5f06d4d8b4bdd5 183
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-view-list-guard.test.ts
+  h_5f06d4d8b4bdd5 9,26-29,50,54,62,72-73,337,351-376,380,384-385,397,416-417,423-424,458,464,507
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-browser-analytics.test.ts
+  h_5f06d4d8b4bdd5 13-14,17-23,27-30,79,82-84,88-93,95,98-100,108-126,161-301,314-316,326-328,336,346,367-389,392,394
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 437-439,441
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-view-guard.ts
+  h_5f06d4d8b4bdd5 21-22,67
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-view-list-guard.ts
+  h_5f06d4d8b4bdd5 5,64-65,67-70,87,98,139
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-view-scan.ts
+  h_5f06d4d8b4bdd5 2,4,9-11,56-59,62-63,71,79-108
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-browser-reads.ts
+  h_5f06d4d8b4bdd5 8-9,22-23,76,78,97-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3a821763898011015c60995b930aedfaec37dfb7",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
