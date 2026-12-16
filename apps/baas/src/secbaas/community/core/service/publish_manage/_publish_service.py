@@ -253,6 +253,136 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     # ====================================================================
     # UTILITY METHODS
     # ====================================================================
+    async def _reopen_failed_update(
+        self, *, tenant: str, publish_id: int, operator: str
+    ) -> bool:
+        """Bring a FAILED UPDATE back to ACTIVE so a retry can progress.
+
+        A manual device retry previously only flipped the record to PROCESSING
+        and left the publish FAILED, so the retried device's success callback
+        had to resurrect the publish afterwards — and whenever that reconcile
+        could not prove recovery, the record and its batch read SUCCESS on a
+        publish that stayed FAILED. Reopening first removes that ordering: the
+        clone is reclaimed, the never-run stages are requeued and the publish
+        is ACTIVE before any device reports.
+
+        Returns False when the publish owns a clone that a competing generation
+        now holds: the retry must not proceed, since completion would transfer
+        relationships onto a clone this publish no longer owns.
+        """
+        env = get_current_env()
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            return False
+        if publish.status != PublishStatus.FAILED.value:
+            return True
+        if publish.publish_type != PublishType.UPDATE.value:
+            return True
+
+        if not self._reclaim_pending_clone(
+            tenant=tenant, publish_id=publish_id, operator=operator
+        ):
+            return False
+
+        raw = getattr(publish, "extra_config", None)
+        config = raw if isinstance(raw, dict) else {}
+        restore_to = self._resolve_reconcile_target(config)
+        config.pop("failed_from_status", None)
+        self._publish_repo.update_publish(
+            publish_id=publish_id,
+            tenant=tenant,
+            env=env,
+            extra_config=config,
+            modifier=operator,
+        )
+        won = self._publish_repo.update_status(
+            publish_id=publish_id,
+            tenant=tenant,
+            env=env,
+            status=restore_to,
+            modifier=operator,
+            expected_status=PublishStatus.FAILED.value,
+        )
+        if won:
+            logger.warning(
+                f"[retry] publish_id={publish_id} reopened {restore_to} "
+                f"before dispatching the retried device"
+            )
+        self._reopen_never_run_records(
+            tenant=tenant, publish_id=publish_id, operator=operator
+        )
+        return True
+
+    def _reopen_never_run_records(
+        self, *, tenant: str, publish_id: int, operator: str
+    ) -> int:
+        """Requeue records that stage cleanup failed but never dispatched.
+
+        Stage failure flips every PENDING record of every batch to FAILED so a
+        failed publish cannot look partially successful. When the publish
+        recovers, the stages that never ran still owe their devices: leaving
+        those records FAILED would mark their batches COMPLETED with nothing
+        dispatched, so the pipeline would skip work and complete on a lie.
+
+        Only records still tagged as cleanup are reopened; a record that really
+        ran and failed is a genuine failure and is left alone. Batches whose
+        records are all reopened are put back to PENDING so they dispatch.
+
+        Returns the number of records reopened.
+        """
+        env = get_current_env()
+        record_repo = self._publish_record_repo
+        batch_repo = self._publish_batch_repo
+
+        reopened = 0
+        touched_batch_ids: set[int] = set()
+        for record in record_repo.list_by_publish_id(publish_id, tenant, env):
+            if record.result_status != PublishRecordResult.FAILED.value:
+                continue
+            if not is_cleanup_record(record):
+                continue
+            record_repo.update_result(
+                record_id=record.id,
+                tenant=tenant,
+                env=env,
+                result_status=PublishRecordResult.PENDING.value,
+                result_message=None,
+                modifier=operator,
+            )
+            if record.batch_id is not None:
+                touched_batch_ids.add(record.batch_id)
+            reopened += 1
+
+        for batch_id in touched_batch_ids:
+            batch = batch_repo.get_by_id(batch_id, tenant, env)
+            if batch is None or batch.status != BatchStatus.FAILED.value:
+                continue
+            if any(
+                r.result_status != PublishRecordResult.PENDING.value
+                for r in record_repo.list_by_publish_id_and_batch_id(
+                    publish_id, batch_id, tenant, env
+                )
+            ):
+                continue
+            batch_repo.update_status(
+                batch_id=batch_id,
+                tenant=tenant,
+                env=env,
+                status=BatchStatus.PENDING.value,
+                modifier=operator,
+            )
+            logger.warning(
+                f"[reconcile] publish_id={publish_id} reopened batch {batch_id} "
+                f"for its never-run devices"
+            )
+
+        if reopened:
+            logger.warning(
+                f"[reconcile] publish_id={publish_id} requeued {reopened} "
+                f"never-run record(s)"
+            )
+        return reopened
+
     def _cleanup_pending_clone_on_update_failure(
         self,
         tenant: str,
@@ -2622,6 +2752,14 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             max_manual_retries=max_manual_retries,
         )
 
+        if not await self._reopen_failed_update(
+            tenant=tenant, publish_id=publish_id, operator=operator
+        ):
+            raise ValueError(
+                f"UPDATE_RETRY_BLOCKED: publish_id={publish_id} cannot be "
+                f"reopened (clone slot taken by a competing generation)"
+            )
+
         started = await self._drive_record_attempt(
             record=record,
             tenant=tenant,
@@ -3978,6 +4116,38 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         )
 
         if not pending_records:
+            # A batch can reach here with nothing PENDING while still holding
+            # FAILED records: stage cleanup flips every never-run record to
+            # FAILED, and only the recovered stage's own batch is requeued.
+            # Reporting success would mark this batch COMPLETED and let
+            # complete_publish emit SUCCESS over a FAILED record, so the
+            # publish would claim a result the batch never achieved.
+            unresolved = [
+                r
+                for r in record_repo.list_by_publish_id_and_batch_id(
+                    publish_id, batch.id, tenant, env
+                )
+                if r.result_status
+                in (
+                    PublishRecordResult.FAILED.value,
+                    PublishRecordResult.PROCESSING.value,
+                )
+            ]
+            if unresolved:
+                logger.warning(
+                    f"[update_batch] NO_PENDING_RECORDS: batch={batch.batch_index} "
+                    f"publish_id={publish_record.id} has "
+                    f"{len(unresolved)} unresolved record(s) — not completing"
+                )
+                return BatchResult(
+                    success=False,
+                    processed_count=0,
+                    failed_count=len(unresolved),
+                    error_message=(
+                        f"{len(unresolved)} unresolved record(s) in a batch "
+                        f"with nothing to dispatch"
+                    ),
+                )
             logger.warning(
                 f"[update_batch] NO_PENDING_RECORDS: batch={batch.batch_index} "
                 f"publish_id={publish_record.id} bot_id={publish_record.bot_id}"
@@ -5756,6 +5926,14 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 # tombstone, so stop here: the publish is ACTIVE again and the
                 # operator can retry once the competing publish resolves.
                 return
+            # Stages that never ran still owe their devices: reopen them so the
+            # pipeline does the remaining work instead of completing on
+            # batches whose only records are cleanup failures.
+            self._reopen_never_run_records(
+                tenant=tenant,
+                publish_id=publish_id,
+                operator=operator,
+            )
             await self._advance_after_stage(
                 tenant=tenant,
                 publish_id=publish_id,
@@ -5942,6 +6120,20 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             # Handle UPDATE publish: transfer relationships from old bot to new
             if publish_record.publish_type == PublishType.UPDATE.value:
                 target_bot_id = (publish_record.extra_config or {}).get("target_bot_id")
+
+                # Reclaim before transferring. complete_publish already reclaimed
+                # above; this is the second guard for callers that reach the
+                # transfer without going through it (admin force-success, a
+                # replay after a crash between the two writes).
+                if target_bot_id and not self._reclaim_pending_clone(
+                    tenant=tenant,
+                    publish_id=publish_id,
+                    operator=operator,
+                ):
+                    raise PublishConflictError(
+                        f"Cannot transfer UPDATE publish {publish_id}: target "
+                        f"clone {target_bot_id} is not reclaimable"
+                    )
 
                 if target_bot_id and bot_record and bot_repo is not None:
                     try:
