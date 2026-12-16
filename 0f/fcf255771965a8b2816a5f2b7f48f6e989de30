@@ -1,0 +1,14 @@
+simulator/docs/lifecycle.md
+  h_a129abc57ede46 18-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0ffcf255771965a8b2816a5f2b7f48f6e989de30",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

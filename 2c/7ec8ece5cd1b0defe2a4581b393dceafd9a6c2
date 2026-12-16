@@ -1,0 +1,39 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/scheduled-patrol-prompt.md
+  s_6ddd7ddab43aae::t_00462cf7b6c5fa 13
+autocoding/skills/teamclaw-pr-handoff-patrol/references/dima-writeback.md
+  s_6ddd7ddab43aae::t_0a5e9e5c977883 19-34
+autocoding/skills/teamclaw-pr-handoff-patrol/references/merge-verification-handoff.md
+  s_6ddd7ddab43aae::t_5cea6e49dd0dcb 7
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/cr_fetch.py
+  s_6ddd7ddab43aae::t_6911a07f8bb984 1-32
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/dima_labels.py
+  s_6ddd7ddab43aae::t_c6a748fc873fd8 47,89-90,160,167-170
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/dima_pr_index.py
+  s_6ddd7ddab43aae::t_e9bc8310559a59 20
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/handoff_material.py
+  s_6ddd7ddab43aae::t_2fd0e89cdc9128 16
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_cr_fetch.py
+  s_6ddd7ddab43aae::t_7fa76b430f9388 1-60
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_verifier_integration.py
+  s_6ddd7ddab43aae::t_479e3d83b4c7a0 319-321
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_writeback.py
+  s_6ddd7ddab43aae::t_aced1174cf3275 24
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/unified_review.py
+  s_6ddd7ddab43aae::t_8fa9a99502912d 53-74,96-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2c7ec8ece5cd1b0defe2a4581b393dceafd9a6c2",
+  "prompts": {},
+  "sessions": {
+    "s_6ddd7ddab43aae": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a08-6ddf-7893-80f0-801856f04059",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
