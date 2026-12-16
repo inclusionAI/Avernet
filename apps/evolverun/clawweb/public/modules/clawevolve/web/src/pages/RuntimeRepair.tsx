@@ -220,11 +220,7 @@ export default function RuntimeRepair({ taskId }: { taskId: string }) {
             </a>}
           </div>
           <p className="mt-1 whitespace-pre-wrap">{task.request.description}</p>
-          <details className="mt-2 text-xs leading-6 text-muted-foreground">
-            <summary className="cursor-pointer">任务标识 · {target.env === 'pre' ? '预发' : target.env === 'prod' ? '生产' : target.env}</summary>
-            <p>任务 ID {task.taskId}</p><p>事件 ID {task.request.event_id}</p>
-            {sessionKey && (sessionUrl || !goals?.runtime || goals.session) && <p>会话 {sessionKey}</p>}
-          </details>
+          {sessionKey && <p className="mt-2 break-all text-xs text-muted-foreground">会话 {sessionKey}</p>}
         </div>
       </Section>
       <Progress task={task} />

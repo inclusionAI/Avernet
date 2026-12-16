@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
-import { useMutation } from '@tanstack/react-query'
-import { runtimeRepairApi, type RuntimeRepairTask } from '../api/runtime-repair'
+import { RepairEvidence } from './RepairEvidence'
+import type { RuntimeRepairTask } from '../api/runtime-repair'
 import { Icon } from './evolve/common'
 import { formatStepTime } from './evolve/helpers'
 
@@ -29,22 +29,6 @@ function parseExcerpt(text: string): unknown {
   catch { return text }
 }
 
-const output = 'mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs leading-5'
-
-function ToolRecord({ taskId, callId }: { taskId: string; callId: string }) {
-  const call = useMutation({ mutationFn: () => runtimeRepairApi.toolCall(taskId, callId) })
-  if (call.isSuccess) return <details className="min-w-0 max-w-full" open>
-    <summary className="cursor-pointer text-primary">调用记录</summary>
-    <pre className={output}>{JSON.stringify(call.data, null, 2)}</pre>
-  </details>
-  return <div>
-    <button className="text-primary hover:underline" disabled={call.isPending} onClick={() => call.mutate()}>
-      {call.isPending ? '正在读取…' : '查看调用记录'}
-    </button>
-    {call.error && <p role="alert" className="text-destructive">{call.error.message}</p>}
-  </div>
-}
-
 function EvidenceDetails({ taskId, item, number, excerpt }: Reference & { taskId: string; excerpt: unknown }) {
   const [expanded, setExpanded] = useState(false)
   return <>
@@ -54,12 +38,8 @@ function EvidenceDetails({ taskId, item, number, excerpt }: Reference & { taskId
         {expanded ? '收起证据' : '查看证据'} {number}
         <Icon name="arrow" className={'size-3 ' + (expanded ? '-rotate-90' : 'rotate-90')} />
       </button>
-      {item.tool_call_id && <ToolRecord taskId={taskId} callId={item.tool_call_id} />}
     </div>
-    {expanded && <div className="mt-2">
-      <p className="break-all text-xs text-muted-foreground">{item.source} · {item.location}</p>
-      <pre className={output}>{typeof excerpt === 'string' ? item.excerpt : JSON.stringify(excerpt, null, 2)}</pre>
-    </div>}
+    {expanded && <RepairEvidence taskId={taskId} item={item} excerpt={excerpt} />}
   </>
 }
 
@@ -98,7 +78,6 @@ function HistoryRow({ taskId, event, reference }: {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">{title}</span>
         {source && <CallStatus status={status} />}
-        {typeof data.durationMs === 'number' && <span className="text-xs text-muted-foreground">{data.durationMs} ms</span>}
         {time != null && <time className="ml-auto text-xs tabular-nums text-muted-foreground">{formatStepTime(time)}</time>}
       </div>
       {summary && summary !== source && summary !== title &&
