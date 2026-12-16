@@ -1,0 +1,25 @@
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_da2e5fea0a6abc::t_77f05ed1cf4af3 256-266
+apps/bcs/crates/services/bcs-edge-permission-store/src/relationship_write.rs
+  s_da2e5fea0a6abc::t_5a4fb396256271 1,6-8,21,23-24,28-29,33-36,38,43-49,63-64,68-74,79
+apps/bcs/crates/services/bcs-edge-permission-store/tests/shared_writer_logs.rs
+  s_da2e5fea0a6abc::t_492da9c65fcd8e 5-7,25-27,33,41,43,45-49,52-55,61,96
+apps/bcs/docs/observability/edge-grant-logging.md
+  s_da2e5fea0a6abc::t_ae02f408e36a1f 128-131,140-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d74c049f8b4bed34f0540a663d711537189f57c7",
+  "prompts": {},
+  "sessions": {
+    "s_da2e5fea0a6abc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274ce-b533-7013-8068-8d1d9c491060",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

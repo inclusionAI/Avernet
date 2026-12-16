@@ -1,0 +1,23 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_failure_regression.py
+  s_dde3eb6c018d9a::t_633268a8571f44 1-141
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/fixtures/failures-20261211.json
+  s_dde3eb6c018d9a::t_633268a8571f44 1-303
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_dde3eb6c018d9a::t_04e0fbde0cf41f 321-322,326-333,880-891
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "407449234e67b3a79a8d94bfd29c84f5bf363ec1",
+  "prompts": {},
+  "sessions": {
+    "s_dde3eb6c018d9a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26545-d846-7082-8258-abe41e4f10c8",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

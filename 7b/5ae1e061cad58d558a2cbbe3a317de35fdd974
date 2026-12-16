@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/storage.py
+  h_059e888e5e4e82 328
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_named_configuration.py
+  h_059e888e5e4e82 30-32,173-196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7b5ae1e061cad58d558a2cbbe3a317de35fdd974",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

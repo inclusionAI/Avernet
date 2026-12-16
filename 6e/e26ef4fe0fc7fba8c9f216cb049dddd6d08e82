@@ -1,0 +1,80 @@
+apps/bcs/crates/bootstrap/bcs/tests/caller_channel/runner.rs
+  s_fa209cc98a1921::t_953cb0327b8255 2-3,14-15,34
+apps/bcs/crates/bootstrap/bcs/tests/integration_catalog_labels.rs
+  s_fa209cc98a1921::t_953cb0327b8255 9-10,15-27,69-71,90
+apps/bcs/crates/bootstrap/bcs/src/config/group_publication.rs
+  s_fa209cc98a1921::t_953cb0327b8255 92-95
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/cases/carriers.rs
+  s_fa209cc98a1921::t_953cb0327b8255 180,192-193
+apps/bcs/crates/bootstrap/bcs/tests/caller_channel/group_sdk.rs
+  s_fa209cc98a1921::t_953cb0327b8255 1-104
+apps/bcs/crates/bootstrap/bcs/tests/group_publication_sdk.rs
+  s_fa209cc98a1921::t_953cb0327b8255 12,18-19,21-22,87,91
+apps/bcs/crates/bootstrap/bcs/tests/bot_authority_migration.rs
+  s_fa209cc98a1921::t_953cb0327b8255 255,280-281
+apps/bcs/crates/bootstrap/bcs/src/config/validation.rs
+  s_fa209cc98a1921::t_953cb0327b8255 212
+apps/bcs/crates/contracts/bcs-domain/tests/a2a_management_card.rs
+  s_fa209cc98a1921::t_953cb0327b8255 180-181,187-193
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_fa209cc98a1921::t_953cb0327b8255 1
+apps/bcs/crates/bootstrap/bcs/src/server/lifecycle_wiring.rs
+  s_fa209cc98a1921::t_953cb0327b8255 147-152
+apps/bcs/crates/contracts/bcs-domain/src/a2a_json.rs
+  s_fa209cc98a1921::t_953cb0327b8255 8-18,20-27,29-53,58-67
+apps/bcs/scripts/e2e-test/fuse_cards_story.py
+  s_fa209cc98a1921::t_953cb0327b8255 95-97,125,258-259,264-266,269-270,290,364-365
+apps/bcs/crates/services/bcs-group-store/src/lib.rs
+  s_fa209cc98a1921::t_953cb0327b8255 225-227
+apps/bcs/scripts/caller_e2e_coverage.sh
+  s_fa209cc98a1921::t_953cb0327b8255 20-24
+apps/bcs/scripts/e2e-test/group_publication_fixture.py
+  s_fa209cc98a1921::t_953cb0327b8255 12,191
+apps/bcs/api-contracts/a2a/group-publication.md
+  s_fa209cc98a1921::t_953cb0327b8255 58,60-63
+apps/bcs/crates/application/v1/bcs-app-group/src/update.rs
+  s_fa209cc98a1921::t_953cb0327b8255 45
+apps/bcs/crates/services/bcs-fusion/src/core/card_sync.rs
+  s_fa209cc98a1921::t_953cb0327b8255 117,121-122,129-132,138,151,156-159,229,235,304-310
+singlebox/ci/tests/test_singlebox_companion_coverage.py
+  s_fa209cc98a1921::t_953cb0327b8255 170
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/group_a2a/operations.rs
+  s_fa209cc98a1921::t_953cb0327b8255 77-84,144-148,150-152,213,219,224,314-317,353-356,392-395,489,516-519,521-533,535
+apps/bcs/crates/adapters/http/bcs-api-http/Cargo.toml
+  s_fa209cc98a1921::t_953cb0327b8255 15
+apps/bcs/crates/services/bcs-group-store/tests/group_card_templates.rs
+  s_fa209cc98a1921::t_953cb0327b8255 246,251,253,255,272-283
+apps/bcs/crates/bootstrap/bcs/tests/bootstrap_auth_boundaries.rs
+  s_fa209cc98a1921::t_953cb0327b8255 5
+apps/bcs/docs/bcsfuse-catalog.md
+  s_fa209cc98a1921::t_953cb0327b8255 79-82,268-272
+apps/gateway/tests/unit/scripts/test_bcn_catalog_labels.py
+  s_fa209cc98a1921::t_953cb0327b8255 113-120
+apps/bcs/crates/bootstrap/bcs/tests/caller_channel/group_requests.rs
+  s_fa209cc98a1921::t_953cb0327b8255 1-76
+apps/bcs/crates/services/bcs-group-store/src/store_patch_mutable.rs
+  s_fa209cc98a1921::t_953cb0327b8255 62-64
+apps/bcs/crates/application/v1/bcs-app-group/src/publication.rs
+  s_fa209cc98a1921::t_953cb0327b8255 38
+apps/bcs/scripts/e2e-test/group_publication_story.py
+  s_fa209cc98a1921::t_953cb0327b8255 200-293,605-606,833-835
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6ee26ef4fe0fc7fba8c9f216cb049dddd6d08e82",
+  "prompts": {},
+  "sessions": {
+    "s_fa209cc98a1921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fe2-de76-78c2-9356-b1ef1b14640c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhangwu.zh <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_953cb0327b8255": 9
+  }
+}
