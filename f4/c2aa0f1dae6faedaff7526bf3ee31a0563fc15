@@ -1,7 +1,9 @@
 apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_metadata.py
-  s_e9bde12d0c469c::t_6a6c62dab93739 66,75,79,91,94-95
+  s_e9bde12d0c469c::t_284148919382f4 66,75,79,91,94-95
 apps/bcsfuse/tests/alipay/test_bcn_metadata.py
-  s_31439a3c596ed1::t_d0a944b86e0b99 9,12-14,532-667
+  s_31439a3c596ed1::t_e0992279abfe8b 9,12-14,532-667
+submodules/avernet
+  s_86020bb2dbe435::t_759e6e2fefe48f 1
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -19,6 +21,14 @@ apps/bcsfuse/tests/alipay/test_bcn_metadata.py
         "tool": "codex",
         "id": "01a216be-957d-7142-96be-3dcdac37bba5",
         "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_86020bb2dbe435": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279f1-d237-7d01-8180-336815fdfc38",
+        "model": "gpt-6.3-astra"
       },
       "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
     },
