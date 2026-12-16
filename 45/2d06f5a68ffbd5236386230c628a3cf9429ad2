@@ -1,0 +1,47 @@
+simulator/modules/mock-services/tests/unit/test_clicenter.py
+  s_a7c10cd96ea4f0::t_92522c33a047ee 15-18,26-38,41,47,58,60,67,73-74,77,80-82,85,87-90,96,98-99,103-106,109,111-112,115-116,121
+  s_a7c10cd96ea4f0::t_4e3b2c42db77fe 13
+apps/backend/src/agentclaw/corp/plugins/prod/cli_center.py
+  s_7e236c75f8aac5::t_49fb814cb91e0e 75
+  s_a7c10cd96ea4f0::t_be4b405846044f 38-39,42-74,76-79,82,84-85,88,90-92,132-134,136,148-150,152-153,192-193,197,204,206,213,215
+apps/backend/tests/corp/plugins/test_cli_center.py
+  s_7e236c75f8aac5::t_a74c54a3c59696 30,36,38-45,47-56,63-64,67,69-73,84,86,92,100-101,108-109,111-112,114-115,141-151,164-168,170,205,227-230,233,252
+  s_7e236c75f8aac5::t_49fb814cb91e0e 46
+simulator/modules/mock-services/mock_services/services/clicenter.py
+  s_a7c10cd96ea4f0::t_be4b405846044f 11,28,35,62,66-78,81-84,86,88,90-96,98-102,106,111,114,122-124
+  s_a7c10cd96ea4f0::t_a4eba2855bae2e 10
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  s_a7c10cd96ea4f0::t_1b3ad53756f350 55-57
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_a7c10cd96ea4f0::t_11781cdc8059ea 110-112
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_a7c10cd96ea4f0::t_6b4d11deaba628 107-109
+apps/backend/src/agentclaw/corp/di/config_corp.py
+  s_a7c10cd96ea4f0::t_4151e73adb80f2 433-435
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_a7c10cd96ea4f0::t_a1777f93ee4f29 138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "452d06f5a68ffbd5236386230c628a3cf9429ad2",
+  "prompts": {},
+  "sessions": {
+    "s_7e236c75f8aac5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e8b-4fb1-7e83-92f0-43f220d3345a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_a7c10cd96ea4f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e8f-f610-7cb3-955c-e372b7cf761f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

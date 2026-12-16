@@ -1,0 +1,21 @@
+src/mobile/lib/services/ant_space_brief_service.dart
+  s_10e327f962fe93::t_e1b70da0b17504 1-92
+src/mobile/lib/services/community_bbs_service.dart
+  s_10e327f962fe93::t_08dea06741534d 1-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "fbcc1c88741269d8b253d9916c4563cbe83a081d",
+  "prompts": {},
+  "sessions": {
+    "s_10e327f962fe93": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ec31-c543-7c42-99ef-6766588d3753",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

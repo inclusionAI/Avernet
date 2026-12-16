@@ -1,0 +1,31 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_run_utils.py
+  s_ca3725beeb4af4::t_bcff56640de27e 316-325,333
+apps/baas/tests/unit/core/service/bot_run/test_bot_run_executor.py
+  s_ca3725beeb4af4::t_b68be68fa352a6 479-482,491
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  s_ca3725beeb4af4::t_0d9cf29c85cdaa 331-335
+apps/baas/tests/unit/core/service/bot_run/test_bot_run_utils.py
+  s_ca3725beeb4af4::t_382cf930400d7c 752-759
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9409382b8c6642c42b08300832f95c858202f0d7",
+  "prompts": {},
+  "sessions": {
+    "s_ca3725beeb4af4": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "3f57d8ea-aaf3-479b-b7be-b9fe390387f4",
+        "model": "GLM-5.3-Flash:glink_domestic"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d9cf29c85cdaa": 2,
+    "t_382cf930400d7c": 2,
+    "t_b68be68fa352a6": 2,
+    "t_bcff56640de27e": 2
+  }
+}

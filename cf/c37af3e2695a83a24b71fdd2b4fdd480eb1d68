@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/session-recovery-runtime.test.ts
+  h_b601d8706f5d44 2-3,80,82,90-95
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/body-parsers.ts
+  h_b601d8706f5d44 23-24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cfc37af3e2695a83a24b71fdd2b4fdd480eb1d68",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

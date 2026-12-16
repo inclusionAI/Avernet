@@ -1,0 +1,21 @@
+apps/baas/src/secbaas/enterprise/plugins/sandbox/arca/_arca_sdk.py
+  s_49efe1dfb5a71b::t_e54f92f2119a87 4,290,295-300,302-333,335
+apps/baas/tests/unit/plugins/sandbox/arca/test_arca_sdk.py
+  s_49efe1dfb5a71b::t_56f402ea68c695 1722
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "80df3dc8c876a06a1825c7d58f969840faa11e97",
+  "prompts": {},
+  "sessions": {
+    "s_49efe1dfb5a71b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20dd4-90a6-7bb3-aec2-803d43848e4d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

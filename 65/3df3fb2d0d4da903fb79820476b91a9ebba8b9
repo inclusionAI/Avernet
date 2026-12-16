@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/internal/productGuide/components/WelcomeGuideModal.tsx
+  s_bbf68e16257c62::t_b5e5baec9d58bf 12-15
+  s_bbf68e16257c62::t_3ebe9014204b62 152
+  s_bbf68e16257c62::t_370be2a3bee60e 209
+  s_bbf68e16257c62::t_709067aa710365 102-113,117-118
+apps/frontend-nextgen/test/internal/productGuide/WelcomeGuideModal.test.tsx
+  s_bbf68e16257c62::t_1ca25cab7a8621 126-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "653df3fb2d0d4da903fb79820476b91a9ebba8b9",
+  "prompts": {},
+  "sessions": {
+    "s_bbf68e16257c62": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "08946408-94ae-489f-8aa4-6c25916c0e2d",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

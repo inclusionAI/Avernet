@@ -1,0 +1,95 @@
+src/mobile/lib/pages/create_task_page.dart
+  s_6957e5645b63fa::t_94872f5a9ede11 21-29,67-69
+  s_6957e5645b63fa::t_42fc0ccaff8242 18-20,62-66,70
+src/mobile/lib/pages/workbench/workbench_brief_page.dart
+  s_6957e5645b63fa::t_94872f5a9ede11 9-15,21-119,128-148,150-155,169-237,239-241,245-249,253-254,256,262-315,317-320,322-329
+  s_6957e5645b63fa::t_8278696f86f8e5 316,321
+  s_6957e5645b63fa::t_42fc0ccaff8242 1-8,16-20,120-127,149,156-168,238,242-244,250-252,255,257-261,330
+src/mobile/lib/pages/message_list_page.dart
+  s_6957e5645b63fa::t_94872f5a9ede11 178-192,236-237
+  s_6957e5645b63fa::t_53e17d7180c7ce 17,45,56,174-177
+  s_6957e5645b63fa::t_c3416d41be705a 238-246
+src/mobile/lib/pages/workbench/workbench_tasks_page.dart
+  s_6957e5645b63fa::t_42fc0ccaff8242 1-3,5-27,36-37,41,43,46,48-49,59,64-66,301-305,345-353,373-374
+  s_6957e5645b63fa::t_8e72833356d06c 28-31,35,44,50-52,54-56,58,60,67-103,105-203,205-215,217-258,260-300,306-339,341-344,354-372,375-438
+  s_6957e5645b63fa::t_53e17d7180c7ce 42,45,47
+  s_6957e5645b63fa::t_8278696f86f8e5 53,57,340
+  s_6957e5645b63fa::t_8a02b1ef4497d1 4,32-34,38-40,61-63,104,204,216,259
+src/mobile/lib/pages/capacity_page.dart
+  s_6957e5645b63fa::t_53e17d7180c7ce 16-17,180-182
+src/mobile/lib/pages/workbench/workbench_assistant_page.dart
+  s_6957e5645b63fa::t_94872f5a9ede11 10-14,28-32,34-37,44-46,50-52,58-61,65-87,90-92,96-197
+  s_6957e5645b63fa::t_53e17d7180c7ce 1-9,15-27,33,38-43,47-49,53-57,62-64,88-89,93-95,198
+src/mobile/lib/pages/message_tab.dart
+  s_6957e5645b63fa::t_94872f5a9ede11 33,119-124,133-137,1238-1239,1244-1265,1267-1290,1343-1345,1354,1502
+src/mobile/lib/pages/workbench/workbench_shell_page.dart
+  s_6957e5645b63fa::t_53e17d7180c7ce 1-20,23-27,50-55,62,68-97,106-107,122,132-135,139-140,148,156,268-269,331
+  s_6957e5645b63fa::t_94872f5a9ede11 49,56-61,63-67,109-121,123-131,136-138,141-147,149-155,157-267,270-296,298,300-318,323-324,327-330
+  s_6957e5645b63fa::t_8278696f86f8e5 297,299
+  s_6957e5645b63fa::t_63855ec6ba5288 21-22,28-48,98-105,108,319-322,325-326
+src/mobile/lib/pages/my_bot_chat_page.dart
+  s_6957e5645b63fa::t_42fc0ccaff8242 26-27,45
+  s_6957e5645b63fa::t_cc25fbc51cb0d8 120-135
+src/mobile/lib/services/workbench_controller.dart
+  s_6957e5645b63fa::t_d4a2e69b8016c7 126
+  s_6957e5645b63fa::t_94872f5a9ede11 4-7,20,24-26,41-43,45-46,48-50,59-65,75-79,81-82,86-93,98-101,105-106,117-119,127-131
+  s_6957e5645b63fa::t_0a65855b1dea7f 1,3,8-19,27-32,35-40,44,47,51-58,66-69,71-74,94,97,102-104,107-116,120-125,132
+  s_6957e5645b63fa::t_8278696f86f8e5 83-85
+  s_6957e5645b63fa::t_faa7c0a75b90c6 2,21-23,33-34,70,80,95-96
+src/mobile/lib/pages/workbench/workbench_theme.dart
+  s_6957e5645b63fa::t_94872f5a9ede11 11-13,17-21,24-29,39-45,51-57,69-70,81-91,96-102,107-129,133-137,141-149,153-159,164-239
+  s_6957e5645b63fa::t_0a65855b1dea7f 1-10,15-16,22-23,30-38,46-50,58-66,68,71-80,92-95,103-106,130-132,138-140,150-152,160-163,240
+  s_6957e5645b63fa::t_382c62e8909ea8 14,67
+src/mobile/lib/services/workbench_store.dart
+  s_6957e5645b63fa::t_0a65855b1dea7f 1-7,27-30,36,38-42,62,92-94,102-103,118-120,123-135,141-160,165-166,168,173
+  s_6957e5645b63fa::t_94872f5a9ede11 8-26,31-35,37,43-61,63-91,95-101,104-117,137-139,161-162,164,167,169-172
+  s_6957e5645b63fa::t_8278696f86f8e5 136,140,163
+  s_6957e5645b63fa::t_6dbf41e689b3a1 121-122
+src/mobile/lib/pages/workbench/workbench_memory_page.dart
+  s_6957e5645b63fa::t_d4a2e69b8016c7 1-16,23-25,109-117,119-131,149-150,155,176,182,184,236
+  s_6957e5645b63fa::t_94872f5a9ede11 17-22,26-108,118,132-148,151-154,156-158,160-171,173-175,177-181,183,185-235
+  s_6957e5645b63fa::t_8278696f86f8e5 159,172
+src/mobile/lib/pages/bots_page.dart
+  s_6957e5645b63fa::t_94872f5a9ede11 27-33
+  s_6957e5645b63fa::t_53e17d7180c7ce 24-26,84-87,93
+src/mobile/docs/design/tc-1112/prototype.html
+  s_6957e5645b63fa::t_0a65855b1dea7f 1-5624
+src/mobile/lib/pages/profile/profile_page.dart
+  s_6957e5645b63fa::t_94872f5a9ede11 25,28-34,753-754,758-768,784-821,823-834,836-847,850-851
+  s_6957e5645b63fa::t_94af82c323bc6a 769-783,934-939
+  s_6957e5645b63fa::t_54fa2367a4b292 940
+src/mobile/lib/pages/workbench/workbench_settings_page.dart
+  s_6957e5645b63fa::t_8278696f86f8e5 107,112
+  s_6957e5645b63fa::t_d4a2e69b8016c7 1-7,13-23,26-29,34,54-63,94,98-99,113-118,241-242
+  s_6957e5645b63fa::t_94872f5a9ede11 8-12,24-25,30-33,35-53,64-93,95-97,100-106,108-111,119-240
+src/mobile/docs/design/tc-1112/README.md
+  s_6957e5645b63fa::t_f3247f97f54d94 1-81
+src/mobile/lib/models/cron_task.dart
+  s_6957e5645b63fa::t_8fbb5d973b7ea5 1-393
+src/mobile/lib/services/task_service.dart
+  s_6957e5645b63fa::t_3c06231c40949f 3-4
+src/mobile/lib/utils/workbench_draft.dart
+  s_6957e5645b63fa::t_031cb1cdd40994 1-13
+src/mobile/test/services/task_service_model_test.dart
+  s_6957e5645b63fa::t_773f5aea9098b8 2
+src/mobile/test/workbench/workbench_state_test.dart
+  s_6957e5645b63fa::t_8124b00f4af9aa 1-310
+src/mobile/test/workbench/workbench_widgets_test.dart
+  s_6957e5645b63fa::t_d1471ebd05e04b 1-351
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6c9d3c758b7701698a6e9f46ab23c913b2c909cb",
+  "prompts": {},
+  "sessions": {
+    "s_6957e5645b63fa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1cd9d-371d-7a62-9826-9e11a98e80a1",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

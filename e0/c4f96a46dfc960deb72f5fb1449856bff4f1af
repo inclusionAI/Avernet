@@ -1,0 +1,42 @@
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/implementation.md
+  h_059e888e5e4e82 129-184
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/spec.md
+  h_059e888e5e4e82 169,337,341-343,355
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/README.md
+  h_059e888e5e4e82 10-15
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/interpreter.py
+  h_059e888e5e4e82 9,144,402-404,407
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/collaboration_runtime/program.py
+  h_059e888e5e4e82 31-39
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/README.md
+  h_059e888e5e4e82 28-29,36-62
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/compiler.py
+  h_059e888e5e4e82 10,17,89-90,196-198,253
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/templates.py
+  h_059e888e5e4e82 201,205,276-278
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 99-104
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_059e888e5e4e82 25,409
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/fixtures.py
+  h_059e888e5e4e82 177
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_compiler.py
+  h_059e888e5e4e82 73-74,129-196
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_frozen_definitions.py
+  h_059e888e5e4e82 1-201
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_runtime.py
+  h_059e888e5e4e82 258-287
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_safety.py
+  h_059e888e5e4e82 763
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0c4f96a46dfc960deb72f5fb1449856bff4f1af",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

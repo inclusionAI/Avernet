@@ -1,0 +1,23 @@
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_885ffb973587a3::t_ca51b1b12dc050 1739,1752
+  s_885ffb973587a3::t_d1e10798a30f1a 1736-1738,1740-1751,1753-1771,1845-1846
+src/ecb/tests/application/task_benchmark/test_lab_trends.py
+  s_885ffb973587a3::t_c1466e77baf4fb 225,231,237,254,259
+  s_885ffb973587a3::t_2580d25b7bd8fc 255,260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6ffc56ce62c31a34a42201cbbb5888299f73e2fd",
+  "prompts": {},
+  "sessions": {
+    "s_885ffb973587a3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a17742-1085-7833-94e1-041d70172b63",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
