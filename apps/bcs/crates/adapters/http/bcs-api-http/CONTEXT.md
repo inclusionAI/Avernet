@@ -236,5 +236,5 @@ Results are ordered database outcomes under `data.items`. Partial failures use
 safe per-item codes and do not roll back committed items. No response claims
 Fuse publication/index completion. The application processes one item at a time
 and pauses 500 ms after every ten, including failures and duplicate IDs. See the
-[implementation spec](../../../../../../docs/specs/2026-12-15-bot-agentcard-generation/spec.md)
-for the field whitelist and compatibility matrix.
+[BCSFuse catalog contract](../../../../docs/bcsfuse-catalog.md#provider-scoped-historical-backfill)
+for the write boundary, template generation and compatibility rules.
