@@ -18,8 +18,10 @@ apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSkills.test.tsx
   s_e0b7a768b93c5e::t_117c90ca971911 5
   s_e0b7a768b93c5e::t_8ce212239be368 74,81-87,91
   s_e0b7a768b93c5e::t_cdb42d5ec1f039 24
+  s_b04fd03304eb1f::t_f3344f79f076c7 50,53-54
 apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSkills.ts
   s_e0b7a768b93c5e::t_0aa9a8316a23bb 5,26-29,31
+  s_b04fd03304eb1f::t_b93ebd6245fa17 43-44
 apps/frontend-nextgen/src/hooks/useSkillSetActivation.ts
   s_e0b7a768b93c5e::t_0aa9a8316a23bb 2,47-49
 apps/frontend-nextgen/src/stores/botCapabilityVersionStore.ts
@@ -32,6 +34,14 @@ apps/frontend-nextgen/src/stores/botCapabilityVersionStore.ts
   "base_commit_sha": "099a005f14ae09ed82f3e3ee96abc87f9a3c3c3f",
   "prompts": {},
   "sessions": {
+    "s_b04fd03304eb1f": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "2dc2b0e4-a460-4d6d-9c2e-ec828abc845e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
     "s_e0b7a768b93c5e": {
       "agent_id": {
         "tool": "antcc",
@@ -61,12 +71,15 @@ apps/frontend-nextgen/src/stores/botCapabilityVersionStore.ts
     "t_935c92e0d5d54e": 5,
     "t_a6bb2ea83a4892": 5,
     "t_b661f86de22f6e": 5,
+    "t_b93ebd6245fa17": 2,
     "t_c8a37314f72e97": 5,
     "t_cdb42d5ec1f039": 5,
     "t_d00b9b103b92a4": 5,
     "t_d8e8b52519269a": 5,
     "t_ec097c1afc9d4c": 5,
     "t_ec97b8f7602abd": 4,
+    "t_f2b0fa0d7c412e": 2,
+    "t_f3344f79f076c7": 2,
     "t_f446af8aad9bd4": 5
   }
 }
