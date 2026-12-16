@@ -1,0 +1,22 @@
+apps/evolution/.aci/rsi-plugin-publish.aci.yml
+  h_d4c664c87f7cc5 18
+apps/evolution/.aci/rsi-sandbox-base-build.aci.yml
+  h_d4c664c87f7cc5 13
+apps/evolution/ci/rsi/release.py
+  h_d4c664c87f7cc5 114-119
+apps/evolution/conf/docker/rsi/plugin/Dockerfile
+  h_d4c664c87f7cc5 11-12,17-18
+apps/evolution/conf/docker/rsi/sandbox-base/Dockerfile
+  h_d4c664c87f7cc5 26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "40a49f325dbb18c335248b6fa1110b0e5897112b",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

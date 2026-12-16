@@ -1,0 +1,36 @@
+autocoding/skills/teamclaw-verifier/scripts/verifier.py
+  s_04bfc21d15b896::t_0183edeaf5cc13 35,73
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_04bfc21d15b896::t_0183edeaf5cc13 3,25-26,28-31
+autocoding/skills/teamclaw-verifier/scripts/verifier/blast_radius.py
+  s_04bfc21d15b896::t_0183edeaf5cc13 319-320,323-325,327-329
+autocoding/skills/teamclaw-verifier/tests/test_blast_radius.py
+  s_04bfc21d15b896::t_0183edeaf5cc13 169-180
+autocoding/skills/teamclaw-verifier/scripts/verifier/simulator_e2e.py
+  s_04bfc21d15b896::t_0183edeaf5cc13 122-129
+autocoding/skills/teamclaw-verifier/tests/test_cli_and_report.py
+  s_04bfc21d15b896::t_0183edeaf5cc13 40,74-89
+autocoding/skills/teamclaw-verifier/references/contract.md
+  s_04bfc21d15b896::t_71b403655c19dc 12,16,28
+autocoding/skills/teamclaw-verifier/tests/test_simulator.py
+  s_04bfc21d15b896::t_a80e5c90e736c8 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c810da3074277bb7e610d9185e877c95e1c4fea2",
+  "prompts": {},
+  "sessions": {
+    "s_04bfc21d15b896": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2645d-9472-7be2-90ea-3457f9e30d62",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0183edeaf5cc13": 1
+  }
+}
