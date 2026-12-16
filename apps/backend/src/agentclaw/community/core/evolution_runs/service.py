@@ -46,14 +46,6 @@ from agentclaw.community.core.repository.protocols.evolution import (
 from .protocols import EvolutionRunServiceProtocol, RunConflict, RunJournal, key
 
 
-def _assignment_bot(bot: BotRef) -> dict[str, str]:
-    """Evolution addresses the current owner. Keep the original assignment wire shape."""
-    data = asdict(bot)
-    data.pop("current_owner_id")
-    data["owner_id"] = bot.mcp_owner_id
-    return data
-
-
 class OfflineRuns(EvolutionRunServiceProtocol):
     @inject
     def __init__(
@@ -158,7 +150,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
             budget=budget,
             parent=parent.revision.id,
             scope=frozen.model_dump(mode="json"),
-            bot=_assignment_bot(bot),
+            bot=asdict(bot),
             operator=operator,
             scores={},
             stage="parent",
@@ -175,8 +167,8 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         candidate = p.get("candidate", {})
         if (
             row["state"] != "completed"
-            or bot.mcp_owner_id != operator
-            or _assignment_bot(BotRef(**p["bot"])) != _assignment_bot(bot)
+            or bot.owner_id != operator
+            or p["bot"] != asdict(bot)
             or candidate.get("revision") != body.revision
             or p["parent"] != body.expected_parent
             or p.get("verdict") not in {"improved", "not_improved"}
@@ -260,9 +252,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         if meeting:
             job["profile"] = MEETING
         if stage != "strategy":
-            job["evaluation"] = self.evaluation(row).model_dump(
-                mode="json", exclude={"bot": {"current_owner_id"}}
-            )
+            job["evaluation"] = self.evaluation(row).model_dump(mode="json")
         return dict(
             run=row["id"],
             attempt=row["fence"],

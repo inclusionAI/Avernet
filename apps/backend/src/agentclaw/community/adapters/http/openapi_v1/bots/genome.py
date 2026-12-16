@@ -102,7 +102,6 @@ def bot_ref(bot: dict[str, Any], *, owner_id: str, bot_id: str) -> BotRef:
         entity_id=manifest_target(bot),
         bot_id=bot_id,
         owner_id=owner_id,
-        current_owner_id=str(bot["owner_id"]),
         engine_type=str(bot.get("active_engine") or ""),
         bot_type=str(bot.get("bot_type") or "personal"),
         entity_type=str(bot.get("entity_type") or "staff"),

@@ -16,7 +16,7 @@ from agentclaw.community.core.bot_genome.promotion.direct_applier import DirectA
 @pytest.mark.asyncio
 @pytest.mark.parametrize("address", ["original-creator", "new-owner"])
 async def test_transferred_bot_promotes_into_original_workspace(address):
-    bot = BotRef("original-creator", "bot-1", address, "openclaw", "personal", current_owner_id="new-owner")
+    bot = BotRef("original-creator", "bot-1", address, "openclaw", "personal")
     bots, applies = MagicMock(), MagicMock()
     bots.get_by_id_and_entity.return_value = {
         "entity_id": bot.entity_id, "owner_id": "new-owner", "active_engine": "openclaw", "bot_type": "personal"

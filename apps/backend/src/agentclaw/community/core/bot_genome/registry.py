@@ -63,6 +63,7 @@ from agentclaw.community.core.bot_genome.models import (
     RunScope,
     parse_ref_name,
 )
+from agentclaw.community.core.bot_genome.owner import current_owner_id
 from agentclaw.community.core.bot_genome.patch import (
     apply_patch,
     evidence_reasons,
@@ -79,6 +80,7 @@ from agentclaw.community.core.bot_genome.repository.models import (
 )
 from agentclaw.community.core.bot_genome.spec_checks import SpecCheckContext, SpecChecks, policy_path_reasons
 from agentclaw.community.core.bot_genome.spec_models import GenomePolicy, GenomeSpec, ResourceEntry
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.bot.genome import (
     GenomePatchRepositoryProtocol,
     GenomePromotionRepositoryProtocol,
@@ -162,7 +164,9 @@ class GenomeRegistryService(GenomeRegistryProtocol):
         checks: SpecChecks,
         validator: SkillPackageValidator,
         env: Callable[[], str] = get_current_env,
+        bots: BotRepository | None = None,
     ) -> None:
+        self._bots = bots
         self._revisions = revisions
         self._refs = refs
         self._patches = patches
@@ -186,7 +190,10 @@ class GenomeRegistryService(GenomeRegistryProtocol):
 
     def _ctx(self, bot: BotRef, actor: str) -> SpecCheckContext:
         return SpecCheckContext(
-            engine_type=bot.engine_type, bot_type=bot.bot_type, owner_id=bot.mcp_owner_id, actor_id=actor
+            engine_type=bot.engine_type,
+            bot_type=bot.bot_type,
+            owner_id=current_owner_id(bot, self._bots),
+            actor_id=actor,
         )
 
     def _resolve(self, bot: BotRef, rev: str) -> GenomeRevisionRow:

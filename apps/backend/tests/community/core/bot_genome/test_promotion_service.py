@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from dataclasses import replace
 from datetime import timedelta
 
 from agentclaw.community.core.apply_engine.outcomes import ApplyStatus
@@ -239,9 +238,9 @@ async def test_active_moving_before_the_apply_takes_the_lock_refuses_the_promoti
 @pytest.mark.asyncio
 async def test_an_automated_actor_delivers_as_the_bot_owner_and_is_recorded_as_itself(world: World) -> None:
     r1, _ = await _two_revisions(world)
+    world.bots.get_by_id_and_entity.return_value = {"owner_id": "new-owner"}
     promoted = await world.promotion.promote(
-        replace(BOT, current_owner_id="new-owner"), revision=r1, ref="active", expected_revision=None,
-        actor=RUN, reason="gate passed"
+        BOT, revision=r1, ref="active", expected_revision=None, actor=RUN, reason="gate passed"
     )
     assert world.applier.starts[0][2:] == ("new-owner", RUN.audit)
     settled = world.deliver(promoted)

@@ -29,7 +29,7 @@ class FakeIdentity:
     async def read_identity_file(
         self, entity_type, entity_id, bot_id, file_type, owner_id, *, engine_type=None, stage="draft"
     ):
-        self.calls.append(("read", file_type))
+        self.calls.append(("read", file_type, entity_id, owner_id))
         return self.files[file_type]
 
 
@@ -146,7 +146,29 @@ async def test_persona_reads_only_the_files_that_exist() -> None:
     assert identity.calls[0] == ("list", "staff", "staff_u1", "bot_1", "u1", "openclaw"), (
         "entity for the files' home, owner for the user"
     )
-    assert ("read", "OKR.md") not in identity.calls
+    assert [call[1] for call in identity.calls if call[0] == "read"] == ["SOUL.md", "AGENTS.md"]
+
+
+@pytest.mark.asyncio
+async def test_transfer_keeps_file_addresses_and_connects_as_current_owner() -> None:
+    bot = replace(BOT, entity_id="original-creator", owner_id="original-creator")
+    bots = MagicMock()
+    bots.get_by_id_and_entity.return_value = {"owner_id": "new-owner"}
+    identity = FakeIdentity({"SOUL.md": "soul"})
+    factory = FakeSkillFactory({"skills-local/tidy": [("SKILL.md", b"tidy")]})
+    capabilities = FakeCapabilities([SimpleNamespace(name="tidy", git_path="local://skills-local/tidy")])
+    reader = _reader(bots=bots, identity=identity, capabilities=capabilities, skill_factory=factory)
+
+    await reader.persona_files(bot)
+    await reader.skills(bot)
+
+    assert identity.calls == [
+        ("list", "staff", "original-creator", bot.bot_id, "new-owner", bot.engine_type),
+        ("read", "SOUL.md", "original-creator", "new-owner"),
+    ]
+    assert capabilities.asked_for == "original-creator"
+    assert factory.calls[0]["entity_id"] == "original-creator"
+    assert factory.calls[0]["owner_id"] == "new-owner"
 
 
 @pytest.mark.asyncio
@@ -265,16 +287,19 @@ async def test_a_listed_file_that_cannot_be_read_is_refused() -> None:
 @pytest.mark.asyncio
 async def test_mcp_servers_exclude_what_skill_sets_supply_and_carry_the_bot_override() -> None:
     activation = FakeActivation({"mcp.b", "mcp.a", "mcp.default", "mcp.from-a-set"}, {"mcp.default", "mcp.from-a-set"})
+    bots = MagicMock()
+    bots.get_by_id_and_entity.return_value = {"owner_id": "new-owner"}
     reader = _reader(
+        bots=bots,
         activation=activation,
         mcp_config=FakeMcpConfig({"mcp.a": {"url": "https://a.example.com/mcp"}, "mcp.b": {}}),
     )
-    transferred = replace(BOT, owner_id=BOT.entity_id, current_owner_id="new-owner")
+    transferred = replace(BOT, entity_id="original-creator", owner_id="original-creator")
     assert await reader.mcp_servers(transferred) == (
         CapturedMcpServer("mcp.a", {"url": "https://a.example.com/mcp"}),
         CapturedMcpServer("mcp.b", None),
     )
-    assert activation.asked_for == ("staff_u1", "new-owner")
+    assert activation.asked_for == ("original-creator", "new-owner")
 
 
 @pytest.mark.asyncio

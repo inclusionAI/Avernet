@@ -43,11 +43,13 @@ from agentclaw.community.core.bot_genome.capture.capture import (
 )
 from agentclaw.community.core.bot_genome.errors import CaptureRefused, Reason
 from agentclaw.community.core.bot_genome.models import BotRef
+from agentclaw.community.core.bot_genome.owner import current_owner_id
 from agentclaw.community.core.bot_startup_script.bot_startup_script_service_protocol import (
     BotStartupScriptServiceProtocol,
 )
 from agentclaw.community.core.mcp.mcp_config_service_protocol import MCPConfigServiceProtocol
 from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.resources.resource_service_protocol import ResourceServiceFactoryProtocol
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
@@ -85,7 +87,9 @@ class PlatformBotStateReader(BotStateReader):
         scripts: BotStartupScriptServiceProtocol,
         is_teclaw: Callable[[str | None], bool],
         teclaw_platform_managed: bool,
+        bots: BotRepository | None = None,
     ) -> None:
+        self._bots = bots
         self._identity = identity
         self._capabilities = capabilities
         self._skill_factory = skill_factory
@@ -105,23 +109,25 @@ class PlatformBotStateReader(BotStateReader):
         return None
 
     async def persona_files(self, bot: BotRef) -> tuple[CapturedPersonaFile, ...]:
+        owner = current_owner_id(bot, self._bots)
         listed = await self._identity.list_bot_files(
-            bot.entity_type, bot.entity_id, bot.bot_id, bot.mcp_owner_id, engine_type=bot.engine_type
+            bot.entity_type, bot.entity_id, bot.bot_id, owner, engine_type=bot.engine_type
         )
         out: list[CapturedPersonaFile] = []
         for file_type, exists in listed:
             if not exists:
                 continue
             text = await self._identity.read_identity_file(
-                bot.entity_type, bot.entity_id, bot.bot_id, file_type, bot.mcp_owner_id, engine_type=bot.engine_type
+                bot.entity_type, bot.entity_id, bot.bot_id, file_type, owner, engine_type=bot.engine_type
             )
             out.append(CapturedPersonaFile(file_type, text))
         return tuple(out)
 
     async def skills(self, bot: BotRef) -> tuple[CapturedSkill, ...]:
         captured: list[CapturedSkill] = []
+        owner = current_owner_id(bot, self._bots)
         supplied, _codes = self._activation.set_supplied_capabilities(
-            bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=bot.mcp_owner_id
+            bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=owner
         )
         for asset in self._capabilities.active_skill_assets(
             bot_id=bot.bot_id, owner_id=bot.owner_id
@@ -134,7 +140,7 @@ class PlatformBotStateReader(BotStateReader):
                     storage = (
                         self._skill_factory.local_skill_package_storage_for_locator(
                             entity_id=bot.entity_id,
-                            owner_id=bot.mcp_owner_id,
+                            owner_id=owner,
                             bot_id=bot.bot_id,
                             engine_type=bot.engine_type,
                             entity_type=bot.entity_type,
@@ -202,7 +208,8 @@ class PlatformBotStateReader(BotStateReader):
         )
 
     async def mcp_servers(self, bot: BotRef) -> tuple[CapturedMcpServer, ...]:
-        who = dict(bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=bot.mcp_owner_id)
+        owner = current_owner_id(bot, self._bots)
+        who = dict(bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=owner)
         _names, supplied = self._activation.set_supplied_capabilities(**who)
         codes = set(self._activation.list_installed_mcps(**who)) - set(supplied)
         servers = []

@@ -167,7 +167,6 @@ class GenomeCompiler(DesiredStateCompiler):
             entity_id=ctx.entity_id,
             bot_id=ctx.bot_id,
             owner_id=ctx.owner_id,
-            current_owner_id=ctx.mcp_owner_id,
             engine_type=ctx.engine_type,
             bot_type=ctx.bot_type,
         )
@@ -189,7 +188,6 @@ class GenomeCompiler(DesiredStateCompiler):
             entity_id=ctx.entity_id,
             bot_id=ctx.bot_id,
             owner_id=ctx.owner_id,
-            current_owner_id=ctx.mcp_owner_id,
             engine_type=ctx.engine_type,
             bot_type=ctx.bot_type,
         )

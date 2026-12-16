@@ -74,8 +74,10 @@ async def _capture_support_bot(world: World):
 
 @pytest.mark.asyncio
 async def test_capture_after_transfer_checks_current_owner_and_keeps_revision_address(world: World) -> None:
-    bot = replace(BOT, entity_id="original-creator", owner_id="original-creator", current_owner_id="new-owner")
+    bot = replace(BOT, entity_id="original-creator", owner_id="original-creator")
+    world.bots.get_by_id_and_entity.return_value = {"owner_id": "new-owner"}
     recorded = await world.registry.capture(bot, created_by=OWNER)
+    world.bots.get_by_id_and_entity.assert_called_once_with(bot.bot_id, bot.entity_id)
     assert world.auth.calls == [("new-owner", entry.server_code) for entry in SUPPORT_SPEC.tools.mcp]
     assert [call[0] for call in world.config.calls] == ["new-owner", "new-owner"]
     assert recorded.revision.as_record(bot)["revision"]["bot"] == {"owner_id": "original-creator", "bot_id": bot.bot_id}

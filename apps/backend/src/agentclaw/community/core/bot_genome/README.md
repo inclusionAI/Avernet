@@ -55,6 +55,9 @@ status: `applied`, `applied_partial` (the refs move and `active` is labelled
 the apply ran). An automated actor's apply runs with the bot owner as its
 principal and the row records the actor. After a transfer, capture and
 promotion use the stable Bot entity for workspace files and resource rows.
+The registry, device reader and automated promotion resolve the current owner
+through `BotRepository.get_by_id_and_entity` using the bot and entity IDs.
+If the repository or owner is absent, they fall back to `BotRef.owner_id`.
 MCP checks and personal configuration follow the current owner, while
 `revision.bot.owner_id` retains the address supplied to the registry.
 
