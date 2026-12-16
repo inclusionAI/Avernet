@@ -1,5 +1,5 @@
 submodules/avernet
-  h_45bbed694cc8b0 1
+  s_86020bb2dbe435::t_d48d4cafeadff2 1
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -21,6 +21,16 @@ submodules/avernet
     },
     "h_f4a73db4ad12be": {
       "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_86020bb2dbe435": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279f1-d237-7d01-8180-336815fdfc38",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
     }
   }
 }
