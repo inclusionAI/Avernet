@@ -225,11 +225,14 @@ principal verification. Removed friendship routes are not restored.
 
 ## Provider-scoped template backfill
 
-`POST /api/v1/collaboration/a2a/agents/agent-card:backfill` accepts only a
-`bot_ids` list (1–1000 complete BCS UUIDs) and Provider-admin Bearer credentials.
-The existing A2A management boundary supplies JSON validation, request identity
-and the V1 envelope. The application derives Provider scope from the token;
-there is no caller-supplied Provider ID. The operation is distinct from URL
+`POST /providers/{provider_id}/bots:backfill` is mounted independently of the
+explicit A2A Card-management routes. It accepts only a `bot_ids` list (1–1000
+complete BCS UUIDs) and Provider-admin Bearer credentials. Shared transport
+helpers preserve JSON validation, request identity and the V1 envelope. The
+application authenticates the token and requires its Provider to equal the path
+ID before loading any Bot. A mismatch returns HTTP 403. The former
+`/api/v1/collaboration/a2a/agents/agent-card:backfill` route is not mounted.
+The operation is distinct from URL
 refresh and does not accept an explicit Card or labels. Backfill alone permits
 legacy empty Bot Provider metadata to resolve through an active, same-environment
 Provider binding; this never overrides a nonempty foreign Provider ID.

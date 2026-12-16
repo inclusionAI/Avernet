@@ -16,6 +16,7 @@ struct Fixture {
     core: Arc<ProviderCore>,
     relation: Arc<RelationCore>,
     repo: Arc<MemoryBotRepo>,
+    metadata: Arc<MemoryBotProviderStore>,
     registry: Arc<dyn BotRegistryCoreService>,
     provider_id: String,
     token: String,
@@ -31,9 +32,9 @@ impl Fixture {
         let registry: Arc<dyn BotRegistryCoreService> = Arc::new(BotCore::with_provider_repos(
             repo.clone(), providers.clone(), providers.clone(), providers.clone()));
         let core = ProviderCore::new(providers.clone(), providers.clone(), providers,
-            registry.clone()).with_bot_provider_repo(metadata);
+            registry.clone()).with_bot_provider_repo(metadata.clone());
         let core = if enabled { core.with_agent_card_template(
-            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap(),
+            bcs_service_api::types::generated_agent_card::AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.test/a2a/rpc".into()).unwrap(),
             Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
         ) } else { core };
         let core = Arc::new(core);
@@ -45,7 +46,7 @@ impl Fixture {
             caller_capabilities: None, collaboration_scope: None, slug: None, admin_callback_url: None,
             protocol_version: None, coordination: None,
         }).await.unwrap();
-        Self { management, core, relation, repo, registry, provider_id: provider.provider_id,
+        Self { management, core, relation, repo, metadata, registry, provider_id: provider.provider_id,
             token: provider.provider_admin_token, _dir: dir }
     }
     fn command(&self, owners: &[&str]) -> RegisterProviderBotCommand {
@@ -348,10 +349,10 @@ async fn generated_card_create_and_replay_are_atomic_in_memory_file() {
         let first = f.management.register_provider_bot(command.clone()).await.unwrap();
         let path = f._dir.path().join(&first.bot_uuid).join("bot.json");
         let content: serde_json::Value = serde_json::from_slice(&tokio::fs::read(&path).await.unwrap()).unwrap();
-        assert_eq!(content["agent_card"]["supportedInterfaces"][0]["tenant"], first.bot_uuid);
+        assert_eq!(content["agent_card"]["supportedInterfaces"][1]["tenant"], first.bot_uuid);
         assert_eq!(content["agent_card"]["description"], "original");
         assert_eq!(content["agent_card_revision"], 1);
-        assert_eq!(content["agent_card"]["supportedInterfaces"][0]["url"], "https://example.test/a2a/rpc");
+        assert_eq!(content["agent_card"]["supportedInterfaces"][1]["url"], "https://example.test/a2a/rpc");
         let mut replay = command;
         replay.name = "Updated Bot".into();
         replay.summary = Some("updated".into());
@@ -390,4 +391,63 @@ async fn plain_provider_create_and_restore_publish_once_without_a_card_template(
     let restored = f.management.register_provider_bot(command).await.unwrap();
     assert_eq!(restored.bot_uuid, first.bot_uuid);
     assert_eq!(*changes.0.lock().unwrap(), vec![first.bot_uuid.clone(), first.bot_uuid]);
+}
+
+#[tokio::test]
+async fn generated_card_first_plugin_attachment_persists_memory_affiliation() {
+    use bcs_service_api::{BotCapabilities, BotRepoPort, ProviderBotCoreService};
+    use bcs_service_api::port::repo::bot_provider::BotProviderRepoPort;
+    use bcs_service_api::types::bot_authority::{AuthorityActor, AuthorityMutation, OwnershipInitialization};
+    let f = Fixture::with_template(true).await;
+    f.repo.ensure_human_actor("alice", "Alice").await.unwrap();
+    f.repo.create_registration_if_absent_with_ownership("existing-plugin".into(),
+        BotCapabilities { name: Some("Before Provider".into()), ..Default::default() },
+        "alice", "existing-runtime-token", OwnershipInitialization {
+            owner_user_id: "alice".into(), initial_manager_user_ids: vec![],
+            mutation: AuthorityMutation { mutation_id: "existing-init".into(),
+                actor: AuthorityActor::Human { user_id: "alice".into() } },
+        }).await.unwrap();
+    let mut command = f.command(&["alice"]);
+    command.bot_uuid = Some("existing-plugin".into());
+    command.connection_mode = ProviderBotConnectionMode::Plugin;
+    command.a2a_supported = true;
+    f.management.register_provider_bot(command.clone()).await.unwrap();
+    let bot = f.metadata.get_provider_bot("existing-plugin").await.unwrap().unwrap();
+    assert_eq!(bot.provider_id, f.provider_id);
+    assert_eq!(bot.provider_bot_ref, "managed-ref");
+    assert_eq!(f.registry.load_token("existing-plugin").await.as_deref(), Some("existing-runtime-token"));
+    let before = f.repo.ownership_governance_state("existing-plugin").await.unwrap();
+    f.management.register_provider_bot(command).await.unwrap();
+    assert_eq!(f.repo.ownership_governance_state("existing-plugin").await.unwrap(), before);
+    assert!(f.core.get_provider_bot_binding_by_ref(&f.provider_id, "managed-ref").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn generated_card_memory_replays_with_peer_name_update_only_target_file() {
+    for mode in [ProviderBotConnectionMode::Gateway, ProviderBotConnectionMode::Plugin] {
+        let f = Fixture::with_template(true).await;
+        let mut original = f.command(&["alice"]);
+        original.a2a_supported = true;
+        original.connection_mode = mode;
+        original.bot_uuid = Some("original".into());
+        f.management.register_provider_bot(original.clone()).await.unwrap();
+        let mut peer = original.clone();
+        peer.bot_uuid = Some("peer".into()); peer.provider_bot_ref = "peer-ref".into(); peer.name = "Occupied".into();
+        f.management.register_provider_bot(peer).await.unwrap();
+        let path = f._dir.path().join("original").join("bot.json");
+        let peer_path = f._dir.path().join("peer").join("bot.json");
+        let peer_before = tokio::fs::read(&peer_path).await.unwrap();
+        let before = tokio::fs::read(&path).await.unwrap();
+        original.name = "Occupied".into();
+        original.summary = Some("Updated target".into());
+        f.management.register_provider_bot(original).await.unwrap();
+        let after = tokio::fs::read(path).await.unwrap();
+        assert_ne!(after, before);
+        let saved: serde_json::Value = serde_json::from_slice(&after).unwrap();
+        assert_eq!(saved["name"], "Occupied");
+        assert_eq!(saved["agent_card"]["name"], "Occupied");
+        assert_eq!(saved["agent_card"]["description"], "Updated target");
+        assert_eq!(saved["agent_card"]["supportedInterfaces"][1]["tenant"], "original");
+        assert_eq!(tokio::fs::read(peer_path).await.unwrap(), peer_before);
+    }
 }

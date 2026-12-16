@@ -146,7 +146,9 @@ both Card fetchers skip BCS addresses when they select the delivery interface.
 ## Profile-generated Card backfill
 
 `backfill_agent_cards` is a Provider-admin use case over existing live Bots.
-It does not reuse registration-only slug/default-owner/static-bearer checks or
+Its required Provider ID must match the authenticated admin token before any
+Bot snapshot is loaded; the HTTP entry is `POST /providers/{provider_id}/bots:backfill`.
+This scope comparison adds no database query. It does not reuse registration-only slug/default-owner/static-bearer checks or
 require a previously valid Card. The injected deployment template and the core's
 protected profile snapshot generate a replacement document; a narrow store CAS
 preserves raw bot_info, labels, URL, connection mode and all other business
