@@ -2,12 +2,12 @@
 
 Cron is pooled (client+pool), so port methods take `token: str | None = None`
 for per-token routing.  Returns raw dicts/list[dict]/bool — the adapter builds
-the core `CronJob` / `CronStatus` / `CronRunRecord` DTOs and handles !ok
-errors.
+the core `CronJob` / `CronStatus` / `CronRunRecord` DTOs.
 
 NOTE: there is NO port method for `get_running_jobs` — that is adapter-side
 composition over `cron_list` (filter by state.running_at_ms).
 """
+
 from __future__ import annotations
 
 from typing import Protocol
@@ -23,7 +23,10 @@ class OpenClawCronPort(Protocol):
     ) -> list[dict]:
         """Call `cron.list` and return a list of raw job dicts.
 
-        Returns `[]` on gateway error or unexpected payload shape.
+        Accept a list of dicts or a list in `jobs` or `entries`.
+        Only a successful empty job list returns `[]`. RPC errors and invalid
+        payloads raise RuntimeError. Transport errors, timeouts and cancellation
+        propagate.
         """
         ...
 
@@ -104,7 +107,10 @@ class OpenClawCronPort(Protocol):
     ) -> list[dict]:
         """Call `cron.runs` and return a list of raw run-record dicts.
 
-        Returns `[]` on gateway error or unexpected payload shape.
+        Accept a list of dicts or an object containing that list in `entries`.
+        Only a successful empty history returns `[]`. RPC errors and invalid
+        payloads raise RuntimeError. Transport errors, timeouts and cancellation
+        propagate.
         """
         ...
 
