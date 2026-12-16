@@ -40,6 +40,7 @@ Scope rules:
 | [0018](0018-session-runtime-observation.md) | Session runtime observation through the Bot boundary | accepted | all | Read-only Engine activity through Bot authorization, lifecycle routing and session affinity; no recovery credentials |
 | [0019](0019-accepted-device-failure-skip.md) | Accepted device failure (`SKIPPED`) and `SUCCESS` ≠ full capacity | accepted | all | Operator may accept a device failure so a publish continues; record becomes `SKIPPED`, device stays `FAILED`, capacity gap exposed via `replica_shortfall` |
 | [0020](0020-a2a-gateway-http-server.md) | A2A gateway transport plugin | accepted | community | Public Plugin API plus stub; internal SDK transport registered only from the enterprise overlay |
+| [0021](0021-a2a-run-identity.md) | A2A task and run identity | accepted | community | One server-assigned ID per task and run; supersedes only the identity decision in ADR-0020 |
 
 **Number collision:** two ADR files use number 0016 —
 `0016-chat-transport-state-ownership.md` (accepted, dated 2026-11-03) and
@@ -50,7 +51,7 @@ a maintainer resolves the numbering.
 
 ## Writing the next ADR
 
-1. Next number: **0021**. Create `NNNN-kebab-title.md` here, following the
+1. Next number: **0022**. Create `NNNN-kebab-title.md` here, following the
    scope rules above.
 2. Required sections, in order: `# ADR-NNNN: <Title>`, `## Status`,
    `## Date`, `## Applies to`, `## Context`, `## Decision`,

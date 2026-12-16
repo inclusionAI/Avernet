@@ -33,8 +33,7 @@ class A2aTaskEngine:
         self._event_store = event_store
 
     def get(self, task_id: str) -> dict[str, object]:
-        run_id = self._resolve_run_id(task_id)
-        run = self._run_repository.get_by_run_id(run_id)
+        run = self._run_repository.get_by_run_id(task_id)
         if run is None:
             raise KeyError(task_id)
         return {
@@ -72,13 +71,12 @@ class A2aTaskEngine:
         if poll_interval <= 0:
             raise ValueError("poll_interval must be greater than zero")
 
-        run_id = await asyncio.to_thread(self._resolve_run_id, task_id)
         deadline = time.monotonic() + timeout_seconds
         delay = poll_interval
         while True:
             run = await asyncio.to_thread(
                 self._run_repository.get_by_run_id,
-                run_id,
+                task_id,
             )
             result = _result(run, task_id)
             if result is not None:
@@ -86,11 +84,7 @@ class A2aTaskEngine:
 
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return await self._timeout_result(
-                    task_id,
-                    run_id,
-                    timeout_seconds,
-                )
+                return await self._timeout_result(task_id, timeout_seconds)
 
             await asyncio.sleep(min(delay, remaining))
             delay = min(delay * 2, _MAX_POLL_INTERVAL_SECONDS)
@@ -98,13 +92,12 @@ class A2aTaskEngine:
     async def _timeout_result(
         self,
         task_id: str,
-        run_id: str,
         timeout_seconds: float,
     ) -> A2aTaskResult:
         """Close a nonterminal wait without leaving the request attached."""
         run = await asyncio.to_thread(
             self._run_repository.get_by_run_id,
-            run_id,
+            task_id,
         )
         result = _result(run, task_id)
         if result is not None:
@@ -113,12 +106,12 @@ class A2aTaskEngine:
         error = f"A2A task wait timed out after {timeout_seconds:g}s"
         await asyncio.to_thread(
             self._run_repository.update_timeout,
-            run_id,
+            task_id,
             error,
         )
         run = await asyncio.to_thread(
             self._run_repository.get_by_run_id,
-            run_id,
+            task_id,
         )
         result = _result(run, task_id)
         self._event_store.append(
@@ -126,7 +119,7 @@ class A2aTaskEngine:
             chunk_type="A2A_TERM",
             payload={
                 "task_id": task_id,
-                "run_id": run_id,
+                "run_id": task_id,
                 "state": result.status if result is not None else "TIME_OUT",
                 "reason": result.error or error,
                 **({"text": result.text} if result is not None and result.text else {}),
@@ -141,32 +134,27 @@ class A2aTaskEngine:
         )
 
     def cancel(self, task_id: str) -> bool:
-        run_id = self._resolve_run_id(task_id)
-        run = self._run_repository.get_by_run_id(run_id)
+        run = self._run_repository.get_by_run_id(task_id)
         if run is None:
             return False
         if run.status in TERMINAL_STATUSES:
             return False
         self._run_repository.update_aborted(
-            run_id,
+            task_id,
             "canceled by A2A CancelTask",
         )
-        self._queue_repository.request_abort(run_id)
+        self._queue_repository.request_abort(task_id)
         self._event_store.append(
-            run_id,
+            task_id,
             chunk_type="A2A_TERM",
             payload={
                 "task_id": task_id,
-                "run_id": run_id,
+                "run_id": task_id,
                 "state": "CANCELED",
                 "reason": "canceled by A2A CancelTask",
             },
         )
         return True
-
-    def _resolve_run_id(self, task_id: str) -> str:
-        run_id = self._run_repository.get_run_id_by_external_task_id(task_id)
-        return run_id if run_id is not None else task_id
 
 
 def _result(

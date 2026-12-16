@@ -4,6 +4,8 @@
 
 accepted
 
+The task identity decision is superseded by [ADR-0021](0021-a2a-run-identity.md).
+
 ## Date
 
 2026-12-15

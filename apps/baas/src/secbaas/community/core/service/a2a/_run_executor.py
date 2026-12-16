@@ -28,7 +28,7 @@ class A2aRunExecutor:
 
         request = A2aGatewayRequest(
             tenant=record.bot_id,
-            task_id=getattr(run, "external_task_id", None) or record.run_id,
+            task_id=record.run_id,
             context_id=record.session_id or "",
             message=run.message_long or "",
             metadata=run.metadata or {},
