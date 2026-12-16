@@ -20,6 +20,9 @@ from agentclaw.community.core.bot_management.owner_handoff.guard import (
     assert_bot_mutable,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.evolution import (
+    EvolutionReleaseRepositoryProtocol,
+)
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
@@ -42,7 +45,9 @@ class EvolutionDispatcher(LifecycleBase):
         runs: ProviderOf[EvolutionRunServiceProtocol],
         bots: ProviderOf[BotRepository],
         collaborators: ProviderOf[CollaboratorServiceProtocol],
+        releases: ProviderOf[EvolutionReleaseRepositoryProtocol] = None,
     ):
+        self.releases = releases
         self.config, self.runs, self.bots, self.collaborators = (
             config,
             runs,
@@ -95,6 +100,10 @@ class EvolutionDispatcher(LifecycleBase):
         write: bool = False,
     ) -> None:
         c, p = self.config, row["payload"]
+        if c.clawevolve_catalog_repo and p.get("profile") == "clawevolve-delegate@1":
+            if not self.releases or p.get("executor") != "clawevolve":
+                raise PermissionError("missing native release")
+            c = c.resolve_native(self.releases.get(), space=p["space"])
         if (
             p["strategy"]["image"],
             p["evaluator"].get("image", ""),

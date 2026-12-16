@@ -32,7 +32,14 @@ internal_dependencies:
 
 A state transition consumes the current random fence. Hard expiry, cancellation or ambiguous external writes never requeue a dispatched attempt. A crash between registry commit and SQL completion may leave an unreferenced candidate (never an active ref); reconcile by run ID before a new submission. Keep [the deployment and acceptance guide](../../../../../../../docs/specs/2026-12-03-evolution-backend-control/preflight.md) in sync with the wire and persistence contracts.
 
-### Optional simulator delegation
+### Optional ClawEvolve delegation
+
+A pre-release deployment can opt into a single catalog repository instead of a
+static digest. The strategy publisher can register only the exact native ref
+from that repository in addition to its ordinary namespace. The owner uses
+the admitted Bot's space (personal space for a legacy Bot). Binding and dispatch
+resolve the immutable release separately. A missing release disables delegation.
+Static simulator and production pins retain their existing scope.
 
 When the deployment explicitly enables ClawEvolve on its admitted test Bot, the
 owner can start a manual `clawevolve/bot-evolution@2.1.1` run. Only the fixed

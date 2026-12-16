@@ -45,7 +45,17 @@ CatalogDep = Annotated[
 async def publish_strategy(
     request: Request, config: ConfigDep, service: CatalogDep
 ) -> Response:
-    return await _publish(request, config.strategy_publisher, service, "strategy")
+    return await _publish(
+        request,
+        config.strategy_publisher,
+        service,
+        "strategy",
+        native_repo=(
+            config.clawevolve_catalog_repo
+            if config.publisher_tenant == config.builtin_data_tenant
+            else ""
+        ),
+    )
 
 
 @router.post("/evaluators", status_code=201)
@@ -60,6 +70,8 @@ async def _publish(
     scope: PublisherScope,
     service: EvolutionCatalogServiceProtocol,
     kind: ReleaseKind,
+    *,
+    native_repo: str = "",
 ) -> Response:
     if not scope.token_sha256:
         raise HTTPException(404)
@@ -87,10 +99,25 @@ async def _publish(
         payload = json.loads(data, object_pairs_hook=_unique)
         if not isinstance(payload, dict):
             raise ValueError
+        namespace = scope.namespace
+        if native_repo and kind == "strategy":
+            from agentclaw.community.core.evolution_bindings.clawevolve import STRATEGY
+
+            record = payload.get("registration")
+            if isinstance(record, dict) and (
+                record.get("id"),
+                record.get("version"),
+            ) == tuple(STRATEGY.split("@")):
+                runtime = record.get("runtime")
+                if not isinstance(runtime, dict) or not str(
+                    runtime.get("image")
+                ).startswith(native_repo + "@sha256:"):
+                    raise ReleaseOutsideScope
+                namespace = STRATEGY.partition("/")[0]
         created = await run_in_threadpool(
             service.register,
             scope.tenant,
-            scope.namespace,
+            namespace,
             scope.image_prefix,
             kind,
             payload,
