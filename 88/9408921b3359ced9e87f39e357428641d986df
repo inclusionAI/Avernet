@@ -1,0 +1,40 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/__tests__/App.approvalSessionLogin.test.tsx
+  s_4268df75701490::t_fbc0d7b31221fe 3-4,7-46,63-66,69-73,76-78
+  s_4268df75701490::t_2c9435ea91ea8b 1-2,5-6,47-62,67-68,74-75
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/__tests__/approvalSessionLogin.test.ts
+  s_4268df75701490::t_fb1727720fab04 1-27,30-99,101-102
+  s_4268df75701490::t_41cfbe53d4dcfa 28-29
+  s_4268df75701490::t_70a0d5fd6f4f79 100
+apps/evolverun/clawweb/README.md
+  s_4268df75701490::t_e60cb997d716e9 10-19
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/App.tsx
+  s_4268df75701490::t_ec46d2505f1f73 1-2,41-58,334
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/approvalSessionLogin.ts
+  s_4268df75701490::t_ec46d2505f1f73 1-7,9-18,21-22,24-29,49
+  s_4268df75701490::t_41cfbe53d4dcfa 8,19-20,23,30-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "889408921b3359ced9e87f39e357428641d986df",
+  "prompts": {},
+  "sessions": {
+    "s_4268df75701490": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27239-1a0f-7493-954c-887cb9ac71bf",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_41cfbe53d4dcfa": 1,
+    "t_9d06b0c863d921": 1,
+    "t_e55d60dd5ec8d2": 2,
+    "t_e60cb997d716e9": 12,
+    "t_ec46d2505f1f73": 2,
+    "t_fb1727720fab04": 2,
+    "t_fbc0d7b31221fe": 2
+  }
+}

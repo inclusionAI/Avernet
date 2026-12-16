@@ -1,0 +1,22 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-mount.test.ts
+  s_d7ab770ee6918c::t_16587462008a8f 110-113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e9e0e0b6aa1bb99ab4467779dc3c37a823e9368f",
+  "prompts": {},
+  "sessions": {
+    "s_d7ab770ee6918c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26447-429c-71f2-a6fe-16fe3cb9eb3f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_16587462008a8f": 1
+  }
+}

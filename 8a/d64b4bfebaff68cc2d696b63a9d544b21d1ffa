@@ -1,0 +1,71 @@
+autocoding/skills/teamclaw-implement/scripts/verification_verdict.py
+  s_83b2e56badabce::t_b7c157d710c63f 3,12-16
+autocoding/skills/teamclaw-implement/tests/test_verifier_delivery.py
+  s_83b2e56badabce::t_88ceccda70a2f5 33-47
+autocoding/skills/teamclaw-pr-debate/scripts/verification_verdict.py
+  s_83b2e56badabce::t_e842e8e468b418 3,12-16
+autocoding/skills/teamclaw-pr-debate/tests/test_verifier_finish.py
+  s_83b2e56badabce::t_6910c1becdf5a9 39-54
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_83b2e56badabce::t_d3ff7f1a70b1af 6,11-12,15
+autocoding/skills/teamclaw-verifier/assets/evidence.example.json
+  s_83b2e56badabce::t_c07b24475ad096 15-17,40-46,55-64,102-103,105-115
+autocoding/skills/teamclaw-verifier/references/contract.md
+  s_83b2e56badabce::t_969839aaa9f16a 1,3,7,9-11,13-17,29,35-36
+autocoding/skills/teamclaw-verifier/references/tiering.md
+  s_83b2e56badabce::t_d13518e8a434b8 1,7-8,10-11,14,19-20,22-25,29,32-33
+autocoding/skills/teamclaw-verifier/scripts/verifier.py
+  s_edf505536ddf39::t_1256b942196ce4 37-38,65-76,78-81
+autocoding/skills/teamclaw-verifier/scripts/verifier/coverage_audit.py
+  s_edf505536ddf39::t_8a7cae09aa6c1b 112-113
+autocoding/skills/teamclaw-verifier/scripts/verifier/diff_audit.py
+  s_ae49b3cca52f00::t_b650734548ffd7 44,46-59,63-64,66,104-107,112,123-124,128-133,136-137,141-153,158-161,163,165
+autocoding/skills/teamclaw-verifier/scripts/verifier/policy.py
+  s_83b2e56badabce::t_0fe5aa7f6d10df 4-6,11-12,24-25,27-29,35-42,56-57,60-62,106-107,111-113,115-119,144,154-158
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_ae49b3cca52f00::t_64007168101fc3 1-14,18-19,21-25,27,29-60
+autocoding/skills/teamclaw-verifier/tests/conftest.py
+  s_83b2e56badabce::t_d74b3a2518afa0 15,23
+autocoding/skills/teamclaw-verifier/tests/test_cli_and_standalone.py
+  s_83b2e56badabce::t_8a657bac388fc2 38-41,52,55,57,59,68-85
+autocoding/skills/teamclaw-verifier/tests/test_diff_audit.py
+  s_83b2e56badabce::t_da38761670b0e6 26
+autocoding/skills/teamclaw-verifier/tests/test_policy.py
+  s_83b2e56badabce::t_a250fd873135a5 18,90
+autocoding/skills/teamclaw-verifier/tests/test_v11_contract_report.py
+  s_83b2e56badabce::t_8bcba8c43010fa 1-59
+autocoding/skills/teamclaw-verifier/tests/test_v11_diff_scope.py
+  s_ae49b3cca52f00::t_aa30b5718ab384 1-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8ad64b4bfebaff68cc2d696b63a9d544b21d1ffa",
+  "prompts": {},
+  "sessions": {
+    "s_83b2e56badabce": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a263fb-6e0d-7092-b193-d7a4a92164f6",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_ae49b3cca52f00": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2640c-516f-7893-9606-45ad1d86054f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_edf505536ddf39": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a263ea-555b-7351-95c7-b13f45b9cab1",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
