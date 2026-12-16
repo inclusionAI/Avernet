@@ -29,6 +29,7 @@ from avernet_evolution.strategy_sdk import (
 )
 
 STATE_KEY = "analyses/index"
+LAST_EVAL_STATE_KEY = "evaluations/latest"
 REQUIRED_CAPABILITIES = (
     "candidates@1",
     "models@1",
@@ -234,7 +235,32 @@ class Strategy:
             await ctx.artifacts.put("report.md", body)
             await ctx.artifacts.put("daily_report.md", body)
 
-        if not judgments or analysis_only:
+        last_eval = await ctx.state.get(LAST_EVAL_STATE_KEY)
+        retry_after_eval_feedback = (
+            isinstance(last_eval, dict)
+            and isinstance(last_eval.get("gate"), dict)
+            and last_eval["gate"].get("verdict") != "PASS"
+        )
+        synthesis_judgments = list(judgments)
+        if not synthesis_judgments and retry_after_eval_feedback and not analysis_only:
+            # All tasks were already judged in a prior round whose candidate failed
+            # evaluation; carry cached task keys + eval feedback into synthesis so
+            # the evolution loop continues instead of stalling.
+            for task in tasks:
+                rec = index.get(task.task_key)
+                if isinstance(rec, dict) and isinstance(rec.get("last_completed"), dict):
+                    synthesis_judgments.append(
+                        {
+                            "task_key": task.task_key,
+                            "fingerprint": task.evidence_fingerprint,
+                            "text": (
+                                f"Cached judgment artifact: {rec['last_completed'].get('artifact', '')} "
+                                f"(re-synthesizing after prior evaluation feedback)"
+                            ),
+                        }
+                    )
+
+        if not synthesis_judgments or analysis_only:
             await _write_report(
                 outcome="analysis_only (no candidate)" if analysis_only else "no new judgments"
             )
@@ -251,6 +277,8 @@ class Strategy:
                         "Merge task judgments, filter reasonable product HITL, preserve disagreements and "
                         "counter-examples, and classify themes into implement/needs_evidence/no_change. "
                         "Method/workflow improvements belong in skills; domain knowledge belongs in knowledge docs. "
+                        "If prior_evaluation is present with a non-PASS verdict, do NOT repeat the same patch; "
+                        "incorporate the evaluation feedback to propose a revised minimal fix. "
                         "Do NOT force a candidate when evidence is insufficient. Return JSON: "
                         '{"selected": null | {"title": str, "rationale": str, "repos": [str], '
                         '"task_keys": [str], "scope_mode": "repo_scoped"|"full", "instructions": str}}'
@@ -262,7 +290,8 @@ class Strategy:
                         {
                             "available_repos": available_repos,
                             "max_themes": int(ctx.params.get("max_themes", 1)),
-                            "judgments": judgments,
+                            "prior_evaluation": last_eval if retry_after_eval_feedback else None,
+                            "judgments": synthesis_judgments,
                         },
                         ensure_ascii=False,
                     ),
@@ -283,7 +312,7 @@ class Strategy:
             raise ValueError("synthesis selected no available target repository")
 
         cited_tasks = tuple(str(k) for k in plan.get("task_keys", []) if k) or tuple(
-            item["task_key"] for item in judgments
+            item["task_key"] for item in synthesis_judgments
         )
         evidence = tuple(f"task:{key}" for key in cited_tasks)
         rationale = str(plan["rationale"]).strip()
@@ -292,6 +321,12 @@ class Strategy:
         allowlist_hint = (
             f"Allowed paths (strictly stay within allowlist): {list(repo_scope.allowlist)}\n"
             if repo_scope is not None and getattr(repo_scope, "allowlist", None)
+            else ""
+        )
+        prior_eval_hint = (
+            f"Prior evaluation feedback (do NOT repeat the failed patch): "
+            f"{json.dumps(last_eval.get('gate'), ensure_ascii=False)}\n"
+            if retry_after_eval_feedback and isinstance(last_eval, dict)
             else ""
         )
         repo_patches: list[RepoPatch] = []
@@ -303,6 +338,7 @@ class Strategy:
                     f"Role: Holistic Optimizer.\n"
                     f"Repository: {repo_name} @ {workspace.base_sha}\n"
                     f"{allowlist_hint}"
+                    f"{prior_eval_hint}"
                     f"Theme: {plan.get('title', '')}\n"
                     f"Instructions: {plan.get('instructions', '')}\n"
                 ),

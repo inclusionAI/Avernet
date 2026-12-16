@@ -809,3 +809,376 @@ def test_mount_run_loop_service_full_durable_lifecycle_and_zero_db_secrets(
     )
     assert review["decision"] == "approve"
     assert review["operator"] == "owner-1"
+
+
+def test_local_two_round_aicoding_rsi_eval_fail_feedback_then_pass_and_deliver(
+    tmp_path: Path,
+) -> None:
+    """Full local reproduction of the 2-round aicoding-rsi loop:
+
+    Round 1: read Dima archive + frozen git bundle -> strategy produces Candidate 1
+             -> Poolab returns FAIL (score did not improve) -> DO_NOT_PROMOTE.
+    Round 2: control plane injects Round 1 eval feedback (state/evaluations/latest.json)
+             -> strategy skips cached Judge (tasks_judged=0, tasks_skipped=1),
+             reads prior FAIL feedback, produces revised Candidate 2
+             -> Poolab returns PASS -> L0 human approve -> host-side git apply + baseline roll.
+    """
+    import asyncio
+    import hashlib
+    import shutil
+    import subprocess
+    from contextlib import contextmanager
+
+    from avernet_evolution.core.evolution_strategy import LocalSubagentRunner
+    from avernet_evolution.core.evolution_verify.rsi_gate import ComparisonReport
+    from avernet_evolution.plugins.mount_step import execute_mounted
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    from agentclaw.community.core.evolution_runs.mount_loop import (
+        MountRunLoopService,
+        MountRunSubmission,
+    )
+    from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel
+    from agentclaw.community.core.evolution_runs.repo_delivery import (
+        verify_and_apply_repo_patch,
+    )
+    from agentclaw.community.core.repository.implementations.evolution_runs import (
+        SqlRunJournal,
+    )
+
+    # 1. Prepare local OSS store, real git repo + bundle, Dima task archive, and Tier 1 plugin.
+    store = _LocalDirObjectStore(tmp_path / "oss")
+    repo_src = tmp_path / "src_ocb"
+    repo_src.mkdir()
+    subprocess.run(["git", "init", "--quiet", str(repo_src)], check=True)
+    skill_file = repo_src / "autocoding/skills/teamclaw-implement/SKILL.md"
+    skill_file.parent.mkdir(parents=True)
+    skill_file.write_text("# Implement Skill\nFollow standard steps.\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo_src), "add", "."], check=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_src),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@local",
+            "commit",
+            "--quiet",
+            "-m",
+            "init",
+        ],
+        check=True,
+    )
+    base_sha = subprocess.check_output(
+        ["git", "-C", str(repo_src), "rev-parse", "HEAD"], text=True
+    ).strip()
+
+    bundle_path = store.root / f"rsi/shared/repos/ocb/{base_sha}.bundle"
+    bundle_path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["git", "-C", str(repo_src), "bundle", "create", str(bundle_path), "--all"],
+        check=True,
+        capture_output=True,
+    )
+    store.write_bytes(
+        "rsi/shared/repos/latest.json",
+        json.dumps({"ocb": {"sha": base_sha, "bundle": f"repos/ocb/{base_sha}.bundle"}}).encode(),
+    )
+
+    task_dir = store.root / "rsi/shared/aicoding/tasks/agentclaw/W26001113566/D1001"
+    task_dir.mkdir(parents=True)
+    (task_dir / "task.json").write_text(
+        json.dumps(
+            {
+                "app": "agentclaw",
+                "space_id": "W26001113566",
+                "dima_id": "D1001",
+                "title": "Fix missing check in implement skill",
+                "current": {"status": "Closed", "terminal_review_eligible": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (task_dir / "dima.json").write_text(
+        json.dumps({"id": "D1001", "feedback": "Please verify tests before PR"}),
+        encoding="utf-8",
+    )
+
+    plugin_dir = store.root / "rsi/plugins/strategy/examples/aicoding-rsi/1.0.0/bundle"
+    _, plugin_sha, _ = stage_plugin_bundle(_AICODING_STRATEGY_DIR, plugin_dir)
+
+    # 2. Initialize SQLite RunJournal + MountRunCoordinator + active Baseline.
+    run_engine = create_engine("sqlite:///:memory:")
+    EvolutionRunModel.metadata.create_all(run_engine)
+    RunSession = sessionmaker(bind=run_engine, expire_on_commit=False)
+
+    class _RunDb:
+        def orm_session(self):
+            return RunSession()
+
+        def transactional_orm_session(self):
+            @contextmanager
+            def _ctx():
+                with RunSession() as s:
+                    try:
+                        yield s
+                        s.commit()
+                    except Exception:
+                        s.rollback()
+                        raise
+
+            return _ctx()
+
+    journal = SqlRunJournal(db=_RunDb())  # type: ignore[arg-type]
+    loop = MountRunLoopService(journal)
+    coord, baselines = _make_coordinator()
+    baselines.record_baseline(
+        BaselineRecord(
+            baseline_id="rsi-base-2round",
+            scope="aicoding-2round",
+            status="active",
+            source_run_id="bootstrap_0",
+            conditions_sha256=_COND,
+            target_revision=base_sha,
+            target_meta={"repos": {"ocb": base_sha}},
+            bundle_sha256=None,
+            knowledge_overlay_sha256=None,
+            scheduled=2,
+            scored=2,
+            resolved=1,
+            unknown=0,
+            baseline_artifact_uri="rsi/runs/bootstrap_0/eval/baseline.json",
+        )
+    )
+    sandbox = _FakeAsyncSandbox()
+    driver = MountRunDriver(coordinator=coord, store=store, sandbox=sandbox)
+
+    seen_synth_inputs: list[dict] = []
+    seen_opt_prompts: list[str] = []
+
+    def _run_mounted_strategy_locally(run_id: str, round_no: int) -> None:
+        class _Models:
+            async def complete(self, *, messages, model=None, max_tokens=4096) -> Completion:
+                user_payload = json.loads(messages[-1]["content"])
+                seen_synth_inputs.append(user_payload)
+                return Completion(
+                    text=json.dumps(
+                        {
+                            "selected": {
+                                "title": f"Round {round_no} skill refinement",
+                                "rationale": f"Round {round_no}: enforce test check in implement skill.",
+                                "repos": ["ocb"],
+                                "task_keys": ["agentclaw/W26001113566/D1001"],
+                                "scope_mode": "repo_scoped",
+                                "instructions": f"Apply round {round_no} fix to SKILL.md",
+                            }
+                        }
+                    ),
+                    model="stub",
+                    cost_usd=0.01,
+                )
+
+        async def _subagent(role, prompt, workdir, read_only, max_turns):
+            if role == "judge":
+                return SubagentResult(
+                    role="judge",
+                    exit_status=ExitStatus.COMPLETED,
+                    text="Deviation: agent skipped unit test verification before opening PR.",
+                )
+            if role == "optimizer":
+                seen_opt_prompts.append(prompt)
+                assert workdir is not None and not read_only
+                target = workdir / "autocoding/skills/teamclaw-implement/SKILL.md"
+                if round_no == 1:
+                    target.write_text("# Implement Skill\nBad over-broad rule.\n", encoding="utf-8")
+                else:
+                    target.write_text(
+                        "# Implement Skill\nFollow standard steps.\nAlways run unit tests before PR.\n",
+                        encoding="utf-8",
+                    )
+                return SubagentResult(role="optimizer", exit_status=ExitStatus.COMPLETED, text="patched")
+            return SubagentResult(
+                role="reviewer",
+                exit_status=ExitStatus.COMPLETED,
+                text=json.dumps({"approved": True, "notes": f"round {round_no} verified"}),
+            )
+
+        job = {
+            "io_mode": "mount_v1",
+            "profile": "aicoding-rsi@1",
+            "stage": "strategy",
+            "run_id": run_id,
+            "attempt": 1,
+            "ref": "examples/aicoding-rsi@1.0.0",
+            "paths": {
+                "shared_dir": str(store.root / "rsi/shared"),
+                "run_input_dir": str(store.root / f"rsi/runs/{run_id}/input"),
+                "work_dir": str(tmp_path / f"work_{run_id}"),
+                "output_dir": str(store.root / f"rsi/runs/{run_id}/output"),
+                "plugin_dir": str(plugin_dir),
+            },
+            "plugin_sha256": plugin_sha,
+            "frozen": {"repos": {"ocb": {"sha": base_sha, "bundle": f"repos/ocb/{base_sha}.bundle"}}},
+            "mutation_scope": {"repo_allowlist": ["ocb:autocoding/skills/**/*.md"], "repo_pins": []},
+            "params": {"max_themes": 1},
+        }
+        receipt = asyncio.run(
+            execute_mounted(job, models=_Models(), subagents=LocalSubagentRunner(_subagent))
+        )
+        assert receipt["status"] == "ok"
+
+    def _write_poolab_comparison(
+        run_id: str, *, regressions: int, asset_touched_reg: int, delta: int
+    ) -> None:
+        eval_prefix = f"rsi/runs/{run_id}/eval/output"
+        cmp_bytes = (
+            ComparisonReport(
+                comparison_mode="after_only",
+                comparison_id=f"cmp-{run_id}",
+                conditions_sha256=_COND,
+                baseline_id="rsi-base-2round",
+                comparable=True,
+                scope_mode="repo_scoped",
+                scheduled=2,
+                scored=2,
+                unknown_count=0,
+                policy_violations=0,
+                in_scope_regression_count=regressions,
+                in_scope_resolved_delta=delta,
+                asset_touched_regressions=asset_touched_reg,
+                control_domain_drop=0,
+                control_domain_total=0,
+            ).model_dump_json(indent=2)
+            + "\n"
+        ).encode("utf-8")
+        store.write_bytes(f"{eval_prefix}/evaluation/comparison.json", cmp_bytes)
+        eval_result = {
+            "io_mode": "mount_v1",
+            "stage": "evaluate",
+            "run_id": run_id,
+            "ref": "examples/aicoding-benchmark@1.0.0",
+            "attempt": 1,
+            "status": "completed",
+            "evaluation_kind": "comparison",
+            "report_file": "evaluation/comparison.json",
+            "files": {
+                "evaluation/comparison.json": "sha256:" + hashlib.sha256(cmp_bytes).hexdigest()
+            },
+        }
+        store.write_bytes(f"{eval_prefix}/result.json", json.dumps(eval_result).encode("utf-8"))
+
+    sub = MountRunSubmission(
+        scope="aicoding-2round",
+        profile="aicoding-rsi@1",
+        strategy_ref="examples/aicoding-rsi@1.0.0",
+        strategy_image="registry.test/rsi/base@sha256:" + "a" * 64,
+        evaluator_ref="examples/aicoding-benchmark@1.0.0",
+        oss_mount_id="OSS_test_bucket",
+        plugin_remote_dir="/rsi/plugins/strategy/examples/aicoding-rsi/1.0.0/bundle",
+        plugin_sha256=plugin_sha,
+        repo_allowlist=("ocb:autocoding/skills/**/*.md",),
+        params={"max_themes": 1},
+        requested_mode="after_only",
+        conditions_sha256=_COND,
+        ceiling="none",
+        operator="owner-1",
+    )
+
+    # === ROUND 1: Strategy -> Poolab FAIL (score regressed) -> DO_NOT_PROMOTE ===
+    r1_id = loop.submit(sub, request_key="round-1")
+    r1 = loop.step_scope("aicoding-2round", driver=driver, store=store, now=1000.0)
+    assert r1 is not None and r1["payload"]["phase"] == "strategy_running"
+
+    _run_mounted_strategy_locally(r1_id, round_no=1)
+    r1 = loop.step_scope("aicoding-2round", driver=driver, store=store, now=1020.0)
+    assert r1 is not None and r1["payload"]["phase"] == "eval_queued"
+    assert r1["payload"]["summary"]["metrics"]["tasks_judged"] == 1.0
+    assert store.read_bytes(f"rsi/runs/{r1_id}/eval/request.json") is not None
+
+    # Poolab evaluates Candidate 1: score did NOT improve (causal 1->0 regression -> FAIL).
+    _write_poolab_comparison(r1_id, regressions=1, asset_touched_reg=1, delta=-1)
+    r1_done = loop.step_scope("aicoding-2round", driver=driver, store=store, now=1060.0)
+    assert r1_done is not None and r1_done["state"] == "completed"
+    assert r1_done["payload"]["gate"]["verdict"] == "FAIL"
+    assert r1_done["payload"]["promotion"]["action"] == "do_not_promote"
+    assert r1_done["payload"]["phase"] == "completed"  # NOT promoted!
+
+    # === ROUND 2: Continue after FAIL feedback -> Skip Judge -> Revised Candidate 2 -> PASS ===
+    r2_id = loop.submit(sub, request_key="round-2")
+    r2 = loop.step_scope("aicoding-2round", driver=driver, store=store, now=2000.0)
+    assert r2 is not None and r2["payload"]["phase"] == "strategy_running"
+    assert r2["payload"]["prior_evaluation_run_id"] == r1_id
+    # Confirm control plane staged Round 1 eval feedback into Round 2 OSS input!
+    assert store.read_bytes(f"rsi/runs/{r2_id}/input/state/evaluations/latest.json") is not None
+
+    _run_mounted_strategy_locally(r2_id, round_no=2)
+    r2 = loop.step_scope("aicoding-2round", driver=driver, store=store, now=2020.0)
+    assert r2 is not None and r2["payload"]["phase"] == "eval_queued"
+    # Zero redundant Judge calls on Round 2, yet strategy still produced Candidate 2 using feedback!
+    assert r2["payload"]["summary"]["metrics"]["tasks_judged"] == 0.0
+    assert r2["payload"]["summary"]["metrics"]["tasks_skipped"] == 1.0
+    assert seen_synth_inputs[-1]["prior_evaluation"]["gate"]["verdict"] == "FAIL"
+    assert "Prior evaluation feedback" in seen_opt_prompts[-1]
+
+    # Poolab evaluates Candidate 2: score improved (+1 resolved, 0 regressions -> PASS).
+    _write_poolab_comparison(r2_id, regressions=0, asset_touched_reg=0, delta=1)
+    r2_done = loop.step_scope("aicoding-2round", driver=driver, store=store, now=2060.0)
+    assert r2_done is not None and r2_done["state"] == "completed"
+    assert r2_done["payload"]["gate"]["verdict"] == "PASS"
+    assert r2_done["payload"]["promotion"]["action"] == "manual_approval_required"
+    assert r2_done["payload"]["phase"] == "await_human_pr_approval"
+
+    # Human approves -> host-side git apply + rolling active baseline.
+    review = loop.record_human_review(
+        "aicoding-2round",
+        r2_id,
+        operator="owner-1",
+        decision="approve",
+        reason="Round 2 resolved +1 with 0 regressions",
+    )
+    assert review["decision"] == "approve"
+
+    patch_dict = r2_done["payload"]["repo_patches"][0]
+    from avernet_evolution.core.evolution_strategy.models import RepoPatch
+
+    winning_patch = RepoPatch(
+        repo=patch_dict["repo"],
+        base_sha=patch_dict["base_sha"],
+        unified_diff=patch_dict["unified_diff"],
+        changed_paths=tuple(patch_dict["changed_paths"]),
+        rationale=patch_dict["rationale"],
+        evidence=tuple(patch_dict["evidence"]),
+        bundle_sha256=patch_dict.get("bundle_sha256"),
+    )
+    new_sha, delivered_dir = verify_and_apply_repo_patch(
+        repo_src,
+        winning_patch,
+        branch_name="rsi/round2-winner",
+        commit_message="rsi: apply Round 2 winning candidate",
+    )
+    try:
+        assert "Always run unit tests before PR." in (
+            delivered_dir / "autocoding/skills/teamclaw-implement/SKILL.md"
+        ).read_text(encoding="utf-8")
+        rolled = coord.roll_active_baseline_after_merge(
+            scope="aicoding-2round",
+            run_id=r2_id,
+            baseline_id="rsi-base-2round-v2",
+            conditions_sha256=_COND,
+            target_revision=new_sha,
+            target_meta={"repos": {"ocb": new_sha}},
+            bundle_sha256=None,
+            knowledge_overlay_sha256=None,
+            scheduled=2,
+            scored=2,
+            resolved=2,
+            unknown=0,
+            artifact_uri=f"rsi/runs/{r2_id}/eval/output/evaluation/comparison.json",
+        )
+        assert rolled.status == "active" and rolled.resolved == 2
+        assert baselines.get_active("aicoding-2round").baseline_id == "rsi-base-2round-v2"
+    finally:
+        shutil.rmtree(delivered_dir, ignore_errors=True)

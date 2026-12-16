@@ -198,7 +198,11 @@ class MountRunDriver:
         return frozen
 
     def start_strategy(
-        self, spec: MountRunSpec, *, now: float | None = None
+        self,
+        spec: MountRunSpec,
+        *,
+        now: float | None = None,
+        prior_evaluation: dict[str, Any] | None = None,
     ) -> MountRunState:
         """Stage incremental input to OSS, launch ARCA mount sandbox, and return checkpoint state."""
 
@@ -211,6 +215,19 @@ class MountRunDriver:
         with tempfile.TemporaryDirectory(prefix=f"rsi-in-{spec.run_id}-") as tmp:
             input_dir = Path(tmp) / "input"
             self._coordinator.prepare_strategy_input(spec.scope, input_dir)
+            if prior_evaluation is not None:
+                eval_state = input_dir / "state/evaluations/latest.json"
+                eval_state.parent.mkdir(parents=True, exist_ok=True)
+                eval_state.write_text(
+                    json.dumps(
+                        prior_evaluation,
+                        ensure_ascii=False,
+                        sort_keys=True,
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
             if spec.bot_experience is not None:
                 if self._experience_exporter is None:
                     raise ValueError(

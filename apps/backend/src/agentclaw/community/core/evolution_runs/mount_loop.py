@@ -262,6 +262,7 @@ class MountRunLoopService:
                 return self._advance_running(row, driver=driver, store=store, now=ts)
 
         # 2. Otherwise claim the oldest queued run (if it is mount_v1).
+        prior_eval = self._latest_evaluation_feedback(rows)
         for row in reversed(rows):
             payload = row.get("payload") or {}
             if row.get("state") == "queued" and payload.get("io_mode") == "mount_v1":
@@ -272,8 +273,33 @@ class MountRunLoopService:
                     claimed,
                     driver=driver,
                     outbound_rule_builder=outbound_rule_builder,
+                    prior_evaluation=prior_eval,
                     now=ts,
                 )
+        return None
+
+    @staticmethod
+    def _latest_evaluation_feedback(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+        for row in rows:
+            payload = row.get("payload") or {}
+            if payload.get("io_mode") != "mount_v1":
+                continue
+            gate = payload.get("gate")
+            if not isinstance(gate, dict):
+                continue
+            return {
+                "run_id": row.get("id"),
+                "gate": gate,
+                "promotion": payload.get("promotion"),
+                "candidate": payload.get("candidate"),
+                "summary": payload.get("summary"),
+                "changed_paths": [
+                    f"{p.get('repo')}:{path}"
+                    for p in (payload.get("repo_patches") or [])
+                    if isinstance(p, dict)
+                    for path in (p.get("changed_paths") or [])
+                ],
+            }
         return None
 
     def _start_claimed(
@@ -283,6 +309,7 @@ class MountRunLoopService:
         driver: MountRunDriver,
         outbound_rule_builder: Callable[[dict[str, Any]], dict[str, Any] | None]
         | None,
+        prior_evaluation: dict[str, Any] | None,
         now: float,
     ) -> dict[str, Any]:
         payload = dict(row["payload"])
@@ -296,11 +323,15 @@ class MountRunLoopService:
             spec = _spec_from_payload(
                 row["id"], spec_data, outbound_operation_rule=outbound_rule
             )
-            state = driver.start_strategy(spec, now=now)
+            state = driver.start_strategy(
+                spec, now=now, prior_evaluation=prior_evaluation
+            )
             next_payload = payload | {
                 "phase": state.phase,
                 "mount_state": state.to_dict(),
             }
+            if prior_evaluation is not None:
+                next_payload["prior_evaluation_run_id"] = prior_evaluation.get("run_id")
             return self._journal.move(row, "running", next_payload)
         except Exception as exc:
             return self._fail_safe(row, payload, f"start_strategy: {exc}")
