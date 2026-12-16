@@ -476,6 +476,20 @@ class A2aStory(Story):
                                   "agent_card": inline}, token=admin)
         self.bots.append((provider, inline_bot))
         assert self.peer.card_reads == reads, "Inline registration must not fetch a Card"
+        if os.environ.get("BCS_E2E_PRIVATE_BOT_DEFAULT") == "1":
+            # Some deployments default new Bots to private for Human discovery.
+            # Only the owner of this disposable fixture opts it into discovery.
+            from group_session_ws_probe import _gateway_principal_token
+            import urllib.request
+            principal = _gateway_principal_token(
+                user_id=self.owner, username="BCS E2E", tenant="bcs-e2e", issuer="gateway",
+                signing_key=os.environ["AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE"])
+            req = urllib.request.Request(
+                self.base + "/openapi/v1/collaboration/bots/" + quote(inline_bot["bot_uuid"], safe=""),
+                method="PATCH", headers={"X-Avernet-Principal": principal, "Content-Type": "application/json"},
+                data=json.dumps({"user_visibility": "protected"}).encode())
+            with self.http.open(req, timeout=15) as response:
+                assert response.status == 200, response.status
         search = self.request("GET", "/bots/search?" + urlencode({"q": alias.lower(), "limit": 1}))
         assert search["total"] == 1 and search["items"][0]["bot_uuid"] == inline_bot["bot_uuid"]
         assert search["items"][0]["agent_card"] == inline

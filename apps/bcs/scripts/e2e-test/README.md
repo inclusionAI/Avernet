@@ -15,6 +15,8 @@ launching the suite. They do not change the server or infer success from it.
 - `BCS_E2E_SECRET_ORIGIN=remote` requires 403 and `loopback_only`.
 - `BCS_E2E_AGENT_VERIFIER=present` requires 401 and `unauthenticated` for
   the sibling Bot token presented to the parent Agent endpoint.
+- `BCS_E2E_PRIVATE_BOT_DEFAULT=1` lets the owner set the temporary inline A2A Bot
+  to protected before testing discovery on deployments that default to private.
 - `BCS_E2E_PEER_IPV4` binds and advertises a private host interface for
   the A2A registration story. The default is 127.0.0.1. Use only an isolated
   test network where the BCS server can reach the ephemeral port.
