@@ -1,0 +1,34 @@
+apps/backend/src/agentclaw/corp/di/config_corp.py
+  h_d4c664c87f7cc5 186-189
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  h_d4c664c87f7cc5 74-76,199-200
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/config.py
+  h_d4c664c87f7cc5 255-270,284-285
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/evolution_dispatch.py
+  h_d4c664c87f7cc5 1-47
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_d4c664c87f7cc5 18-19,27-28
+apps/backend/src/agentclaw/corp/plugins/prod/arca_factory.py
+  h_d4c664c87f7cc5 176-191
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_arca_dispatch.py
+  h_d4c664c87f7cc5 1-231
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  h_d4c664c87f7cc5 87
+apps/backend/tests/corp/di/test_profile_and_modules_for.py
+  h_d4c664c87f7cc5 65
+apps/backend/tests/corp/plugins/prod/test_rsi_arca_dispatch.py
+  h_d4c664c87f7cc5 1-335
+apps/frontend-nextgen/deploy/docker-entrypoint.sh
+  h_d4c664c87f7cc5 13-19,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7a974e712bdb842776d55e5766411509af34374",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
