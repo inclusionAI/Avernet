@@ -1,0 +1,29 @@
+apps/backend/tests/community/adapters/http/common_config/test_router.py
+  s_ecbc9cbd5cbe2d::t_0c7bc4e91d555b 485-486,488-490
+  s_ecbc9cbd5cbe2d::t_ff94c1d9f25ab7 20-22,465-482,491-513
+  s_ecbc9cbd5cbe2d::t_108c217c4ef83b 483-484,487
+apps/backend/tests/community/endpoints/test_common_config_router.py
+  s_ecbc9cbd5cbe2d::t_ff94c1d9f25ab7 8,420,430,436
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1d972456a479fbdc32882e1dd1483094f57fedc5",
+  "prompts": {},
+  "sessions": {
+    "s_ecbc9cbd5cbe2d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25597-61a4-7b50-8427-c55deaffddad",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c7bc4e91d555b": 1,
+    "t_108c217c4ef83b": 1,
+    "t_5477b9f636bd97": 1,
+    "t_ff94c1d9f25ab7": 1
+  }
+}

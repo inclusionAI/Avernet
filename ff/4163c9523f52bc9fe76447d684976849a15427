@@ -1,0 +1,25 @@
+apps/backend/tests/community/core/mcp/services/test_cli_passport_scope.py
+  s_1e8b3c66c29dfd::t_89cc9c0a3129eb 422-439
+apps/backend/src/agentclaw/community/core/mcp/services/cli_passport_scope.py
+  s_1e8b3c66c29dfd::t_89f903c5d279f2 36,103,133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff4163c9523f52bc9fe76447d684976849a15427",
+  "prompts": {},
+  "sessions": {
+    "s_1e8b3c66c29dfd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25565-e293-71f3-818b-1ddd6bb15316",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_89cc9c0a3129eb": 1,
+    "t_89f903c5d279f2": 1
+  }
+}

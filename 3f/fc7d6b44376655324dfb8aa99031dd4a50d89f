@@ -1,0 +1,31 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/default_exclusion_commands.py
+  s_6f5ca7ea091a3c::t_074dbeb71bbbce 81-82,110-111,126-131
+apps/backend/src/agentclaw/community/core/skill_center/default_skill_allowlist.py
+  s_6f5ca7ea091a3c::t_ef8f74c7cdb9a2 32-41
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_auth_service.py
+  s_6f5ca7ea091a3c::t_bdb71ce01cd33f 18,302,327
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_views.py
+  s_6f5ca7ea091a3c::t_5ddfef3e5f770e 10,79,104
+apps/backend/tests/community/core/bot_management/aicoding/test_restart_fastdisk.py
+  s_6f5ca7ea091a3c::t_35771c23cbe7b3 22,689-704,713,820,825-827,845
+apps/backend/tests/community/endpoints/test_default_skill_allowlist.py
+  s_6f5ca7ea091a3c::t_25b69ee5c963ba 157
+apps/backend/tests/community/repository/skill_center/test_default_skill_allowlist.py
+  s_6f5ca7ea091a3c::t_afc6f483656057 65-67,806-832
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3ffc7d6b44376655324dfb8aa99031dd4a50d89f",
+  "prompts": {},
+  "sessions": {
+    "s_6f5ca7ea091a3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25512-e636-7ee2-b40d-6ce70c992cdf",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

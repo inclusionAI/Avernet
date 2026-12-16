@@ -1,0 +1,81 @@
+apps/backend/specs/service-bot-file-count/004-frontend-api.md
+  s_7562e9ab6f728d::t_595230b7b0d2df 15,46-49,71-73,83-86,96-97,102,106-180
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_file_count.py
+  s_7562e9ab6f728d::t_a1592281a1faea 2,28-29,31
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_7562e9ab6f728d::t_b39c42f94566db 525-551
+apps/backend/src/agentclaw/community/core/service_bot/services/file_count_service.py
+  s_7562e9ab6f728d::t_2312654ca36df2 8-10,14,22,25,31,36-37,42-44,49-51,59,99-110
+apps/backend/src/agentclaw/community/di/modules/service_bot_module.py
+  s_7562e9ab6f728d::t_df64e335b75763 279
+apps/backend/src/agentclaw/community/kernel/file_count.py
+  s_7562e9ab6f728d::t_f794212abc7bf0 13-26
+apps/backend/src/agentclaw/community/plugin_api/file_count_runtime.py
+  s_7562e9ab6f728d::t_e8fd3405f3009e 3,12
+apps/backend/src/agentclaw/community/plugins/community/file_count_runtime.py
+  s_7562e9ab6f728d::t_a654b388d02889 7,16,38,58,60,62-66,68-72,75,82-88,91-92,97-100,110-112,115-131,139,144
+apps/backend/tests/community/api/test_file_count_router.py
+  s_7562e9ab6f728d::t_33acdbada3c028 35-67
+apps/backend/tests/community/contracts/test_file_count_runtime.py
+  s_7562e9ab6f728d::t_141a7fad813090 16-17,27,32,71,110-111,165-200
+apps/backend/tests/community/core/service_bot/test_effective_file_count.py
+  s_7562e9ab6f728d::t_07c9161e2b391d 1-159
+apps/backend/tests/community/core/service_bot/test_file_count_engine_contract.py
+  s_7562e9ab6f728d::t_48866fe20c1649 52,54-57,65,69-74,101,104-106,128,153,173,175-255
+apps/backend/tests/community/core/service_bot/test_file_count_runtime.py
+  s_7562e9ab6f728d::t_f52057c68cd61f 76-77,80-81,92-93,103,146-243
+apps/backend/tests/community/endpoints/test_file_count.py
+  s_7562e9ab6f728d::t_6c402305287995 2-4,41-59
+apps/backend/tests/community/factories/file_count.py
+  s_7562e9ab6f728d::t_68a2d62f5537fb 10-11,22,25,27-61
+engine/adapter/docs/file-count-contract.md
+  s_7562e9ab6f728d::t_a8143255dfdbe4 3,9,11,34-74,78,81,90-149
+engine/adapter/src/engine/community/api/file/router.py
+  s_7562e9ab6f728d::t_f3956ca97b0f85 15,17-19,24,33-35,42,52-81,90-93,100-106
+engine/adapter/src/engine/community/api/file/schemas.py
+  s_7562e9ab6f728d::t_4c5e5024f6b418 4-6,32-50
+engine/adapter/src/engine/community/api/tests/test_shared_file_count.py
+  s_7562e9ab6f728d::t_c8a6c8b6fddfc2 175-350
+engine/adapter/src/engine/community/config.py
+  s_7562e9ab6f728d::t_ada29a312ba51e 606-627
+engine/adapter/src/engine/community/core/file/count_protocol.py
+  s_7562e9ab6f728d::t_866f5ceab5cb0b 5,9-11,14,16-17
+engine/adapter/src/engine/community/core/file/models.py
+  s_7562e9ab6f728d::t_c43a163c74811e 20-23
+engine/adapter/src/engine/community/kernel/file_count.py
+  s_7562e9ab6f728d::t_7ae3207aaafdea 4-5,30-79
+engine/adapter/src/engine/community/manager.py
+  s_7562e9ab6f728d::t_e565d96746a115 379,383
+engine/adapter/src/engine/community/plugins/file_count.py
+  s_7562e9ab6f728d::t_d7ba486c17e26d 7,11,14-17,25-29,38-48,52-74,79-80,82-83,91-97,99-172,174-175,177-178,180,182,184,188-196
+engine/adapter/src/engine/community/plugins/file_count_worker.py
+  s_7562e9ab6f728d::t_6eecb94846ae20 10,14,18-53,67,92,102,142-148,154-157,161-162,172-173,178,180,183,187-188,190-192,202-214,218-219,238-245,254-255,271-272,274-280,283-294,302-308
+engine/adapter/src/engine/community/plugins/local_file_count.py
+  s_7562e9ab6f728d::t_b4fdce38d6e0d5 6,10,13,15-21
+engine/adapter/src/engine/community/plugins/tests/test_effective_file_count.py
+  s_7562e9ab6f728d::t_83c596e8c765c2 1-66
+engine/adapter/src/engine/community/plugins/tests/test_file_count.py
+  s_7562e9ab6f728d::t_ffca40bc2808ca 141-142,157-163,170-172,272-273,294,356-358,388-389
+engine/adapter/src/engine/community/plugins/tests/test_file_count_deadline.py
+  s_7562e9ab6f728d::t_1b6c6b251aacaa 1-311
+engine/adapter/src/engine/community/plugins/tests/test_file_count_symlinks.py
+  s_7562e9ab6f728d::t_68df0ea4fd7195 191,195,198,206
+engine/adapter/src/engine/community/plugins/tests/test_local_skill_file_count.py
+  s_7562e9ab6f728d::t_de5ff17676ce6d 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a34632064572e1398a4ba592d68928282e320997",
+  "prompts": {},
+  "sessions": {
+    "s_7562e9ab6f728d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25099-9350-75f2-bf96-d0bafda3feff",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

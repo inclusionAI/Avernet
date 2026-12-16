@@ -1,0 +1,69 @@
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/009-pr-report.md
+  s_2f5f2471b0bb82::t_8fdc3698376cd1 1-6,11-12,20,23,25
+  s_2f5f2471b0bb82::t_df133f52e8f10b 7-10,13-19,21-22,24,26-29
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/schemas.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 161-168
+apps/backend/docs/openapi-v1/service-bot-openapi-contract.zh-CN.md
+  s_2f5f2471b0bb82::t_d516c29c9db194 30,202-217
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/router.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 6,9,34-35,44,280-286,289-297,299-304,306-308,310-320
+  s_2f5f2471b0bb82::t_04d22eca847780 8,36,287-288,298,305,309,321-322
+apps/backend/tests/community/endpoints/test_openapi_failed_publication_reset.py
+  s_2f5f2471b0bb82::t_6954568046f90d 15,19-20
+  s_2f5f2471b0bb82::t_ab5c6b3556b138 1-14,16-18,21-63
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/003b-regression-report.md
+  s_2f5f2471b0bb82::t_6df4afe4098dbc 1-72
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  s_2f5f2471b0bb82::t_8bc6c0a3a31e09 1261
+  s_2f5f2471b0bb82::t_09529e16defab9 1230-1260,1262-1293
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 324
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/implementation-plan.md
+  s_2f5f2471b0bb82::t_9ff641f21b16d7 1-11
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 668
+apps/backend/src/agentclaw/community/api/service_publication_facade.py
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 89-94
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_2f5f2471b0bb82::t_4fb973481a13d6 230
+apps/backend/tests/community/adapters/http/openapi_v1/test_authorization_inventory.py
+  s_2f5f2471b0bb82::t_6954568046f90d 616
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/003-review-report.md
+  s_2f5f2471b0bb82::t_6df37222496d9a 1-59
+apps/backend/tests/community/adapters/http/openapi_v1/test_failed_publication_reset.py
+  s_2f5f2471b0bb82::t_6954568046f90d 44-49
+  s_2f5f2471b0bb82::t_8877c982b12e9d 1-43,50-100
+  s_2f5f2471b0bb82::t_8bc6c0a3a31e09 101-122
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_2f5f2471b0bb82::t_b5c63fdd60508a 58-69
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/001-spec-output.md
+  s_2f5f2471b0bb82::t_4d12f35669f49c 77-79
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 76,80-96
+  s_2f5f2471b0bb82::t_9b2a29bd293f10 1-75,97-109
+apps/backend/specs/2026-12-02-openapi-publish-failed-to-draft/002-code-report.md
+  s_2f5f2471b0bb82::t_6a0e4ac201a76f 66-75
+  s_2f5f2471b0bb82::t_141bee98497371 59-65
+  s_2f5f2471b0bb82::t_aadc8059c16a0f 1-58
+  s_2f5f2471b0bb82::t_8ffec654e10af3 76-77
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_2f5f2471b0bb82::t_dca6bd7d5d5cf5 840,853
+  s_2f5f2471b0bb82::t_5dce8f0905f5cf 12,143,182,824-839,841-852
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_2f5f2471b0bb82::t_7bc2e9b4b48457 722,962
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f66bf716edef8c7d2ee62d55937763306be02b1f",
+  "prompts": {},
+  "sessions": {
+    "s_2f5f2471b0bb82": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a234cd-21eb-7692-9c60-92a2bdb3bf56",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}

@@ -1,0 +1,18 @@
+apps/bcs-internal/bcnruntime-configs/dist-config-pre.toml
+  h_45bbed694cc8b0 4-6
+apps/bcs-internal/bcnruntime-configs/dist-config.toml
+  h_45bbed694cc8b0 25-28,32-33
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/runtime.rs
+  h_45bbed694cc8b0 347-358,361,397-398
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "dce3b667f25c1b65a94ac9271a9b02943c4c5124",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/frontend-nextgen/scripts/pr-collab-internal.sh
+  h_79ce6ccbd9fd24 152-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e547dec57f6be8e21db3b2c0360fe09d525dffa0",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

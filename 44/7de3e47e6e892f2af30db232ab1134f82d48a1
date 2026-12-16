@@ -1,0 +1,43 @@
+apps/backend/tests/e2e/conftest.py
+  s_36c61bf705e970::t_351dcb9efb903b 290,293,296,305-307,310-311,313
+  s_36c61bf705e970::t_23ee1656fdb6bf 308-309,312
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_36c61bf705e970::t_23ee1656fdb6bf 142
+  s_36c61bf705e970::t_fb42a51f6baf6c 42,68,107,120-121,141,143
+FEATURE-MAP.md
+  s_36c61bf705e970::t_84e44c4b854ad8 9
+apps/backend/tests/e2e/test_collaboration_tasks.py
+  s_36c61bf705e970::t_b255fac38b4e44 315-342
+apps/backend/tests/e2e/test_directory.py
+  s_36c61bf705e970::t_4d0198a03f4487 59-85
+apps/backend/tests/e2e/test_evaluation.py
+  s_36c61bf705e970::t_34cd73f3760afa 309-373
+apps/backend/tests/e2e/test_files.py
+  s_36c61bf705e970::t_d6bb4598b7660a 57,70,115-122
+apps/backend/tests/e2e/test_work_orders.py
+  s_36c61bf705e970::t_d312d269557630 140-173
+tests/e2e/avernet_e2e/traffic_gap.py
+  s_36c61bf705e970::t_bd12b230c399bb 1-299
+tests/e2e/test_framework_self.py
+  s_36c61bf705e970::t_015c20dbdc0ed7 498-569
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "447de3e47e6e892f2af30db232ab1134f82d48a1",
+  "prompts": {},
+  "sessions": {
+    "s_36c61bf705e970": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a244d5-1a19-7f72-a23e-b49d4439e247",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_23ee1656fdb6bf": 2,
+    "t_351dcb9efb903b": 2
+  }
+}

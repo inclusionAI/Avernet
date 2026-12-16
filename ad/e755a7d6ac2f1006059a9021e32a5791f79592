@@ -1,0 +1,29 @@
+apps/frontend-nextgen/test/domain/recovery/journey.test.ts
+  s_4e73bf4c8ae726::t_9119f838b344e6 30-37,63-96,98-103,105-110,112-117,119-124,126-131,133-145,147
+  s_4e73bf4c8ae726::t_e812a5f117184b 97
+  s_4e73bf4c8ae726::t_746f9dc92be24e 104
+  s_4e73bf4c8ae726::t_3fa6e8067c843e 111
+  s_4e73bf4c8ae726::t_5ad1d46fe098f9 118
+  s_4e73bf4c8ae726::t_8a46850ff36405 125
+  s_4e73bf4c8ae726::t_e9c7449a26e812 132
+  s_4e73bf4c8ae726::t_a34f42a78ddd49 146
+  s_4e73bf4c8ae726::t_b0e6f4ab6eb93a 148
+apps/frontend-nextgen/src/domain/recovery/journey.ts
+  s_4e73bf4c8ae726::t_a0b0d1973c98b9 114-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ade755a7d6ac2f1006059a9021e32a5791f79592",
+  "prompts": {},
+  "sessions": {
+    "s_4e73bf4c8ae726": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22fa0-a663-7f70-b031-ad45da927886",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,547 @@
+apps/evolution/src/avernet_evolution/core/evolution_strategy/conformance.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-391
+apps/frontend-nextgen/test/components/rsi/RsiPanel.test.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-156
+apps/evolution/tests/unit/evolution_strategy/test_models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-112
+apps/evolution/src/avernet_evolution/core/evolution_verify/__init__.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-91
+apps/evolution/src/avernet_evolution/core/evolution_strategy/params_schema.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-55
+apps/evolution/src/avernet_evolution/core/evolution_strategy/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-30
+apps/frontend-nextgen/test/components/rsi/GenomeDiff.test.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-45
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/genome.py
+  s_ef99a3d0a5807f::t_b344644729759d 28,45,47-48,52,56-57,174,219-244,310,316,345-376,433-436,438-442,471,478-481
+apps/backend/src/agentclaw/community/core/repository/protocols/evolution.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-45
+apps/evolution/src/avernet_evolution/evaluation_release.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-53
+apps/evolution/tests/unit/evolution_strategy/test_behavior_refinement.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-179
+apps/evolution/pyproject.toml
+  s_ef99a3d0a5807f::t_b344644729759d 1-32
+apps/evolution/examples/image-evaluators/meeting-ifeval/meeting_ifeval.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-43
+apps/backend/src/agentclaw/community/core/bot_genome/canonical.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-12,14
+apps/backend/src/agentclaw/community/core/bot_genome/capture/bot_state.py
+  s_ef99a3d0a5807f::t_b344644729759d 82,126-128,133-157
+apps/backend/tests/community/contracts/test_genome_content_wire.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-35
+apps/backend/src/agentclaw/community/core/bot_genome/repository/models.py
+  s_ef99a3d0a5807f::t_b344644729759d 188,324
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_ef99a3d0a5807f::t_b344644729759d 206-221
+apps/frontend-nextgen/docs/deployment.md
+  s_ef99a3d0a5807f::t_b344644729759d 98-101
+apps/frontend-nextgen/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 567-572
+apps/backend/src/agentclaw/community/core/repository/protocols/bot/genome.py
+  s_ef99a3d0a5807f::t_b344644729759d 202-209
+  s_ef99a3d0a5807f::t_e092a84f8286bc 201
+apps/frontend-nextgen/test/config/rsiProxyConfig.test.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-68
+apps/frontend-nextgen/test/deploy/rsiRouting.test.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-68
+apps/backend/sql/2026_12_03_evolution_binding.sql
+  s_ef99a3d0a5807f::t_b344644729759d 1-7
+apps/backend/sql/2026_12_04_evolution_run.sql
+  s_ef99a3d0a5807f::t_b344644729759d 1-7
+apps/evolution/src/avernet_evolution/core/evolution_verify/models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-231
+apps/evolution/tests/unit/test_mutation_scope.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-134
+apps/backend/tests/community/endpoints/test_evolution_publisher.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-82
+apps/evolution/src/avernet_evolution/core/evolution_strategy/catalog.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-217
+apps/evolution/tests/contracts/test_persona_heading_smoke.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-124
+apps/evolution/deploy/arca/verify-plugin.sh
+  s_ef99a3d0a5807f::t_b344644729759d 1-25
+packages/genome-contracts/src/avernet_genome/mutation_scope.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-210
+apps/evolution/tests/unit/evolution_strategy/test_strategies.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-160
+apps/gateway/tests/contracts/test_evolution_strategy_surface.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-73
+apps/evolution/src/avernet_evolution/plugins/persona_probe.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-95
+apps/backend/src/agentclaw/community/di/modules/evolution_catalog_module.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-49
+apps/frontend-nextgen/test/stores/rsiPanelStore.test.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-68
+apps/backend/tests/community/adapters/http/openapi_v1/test_authorization_inventory.py
+  s_ef99a3d0a5807f::t_b344644729759d 604-605
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-129
+apps/frontend-nextgen/src/components/rsi/GenomeDiff.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-55
+apps/backend/src/agentclaw/community/core/bot_genome/gene_paths.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-3,5
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-32
+apps/evolution/src/avernet_evolution/core/evolution_verify/compare.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-101
+apps/evolution/src/avernet_evolution/control_contract.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-102
+apps/backend/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 131,174-176,191
+apps/evolution/Dockerfile
+  s_ef99a3d0a5807f::t_b344644729759d 1-24
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 54,76,201-208,226,289
+packages/genome-contracts/pyproject.toml
+  s_ef99a3d0a5807f::t_b344644729759d 1-13
+.gitignore
+  s_ef99a3d0a5807f::t_b344644729759d 119-120
+apps/evolution/deploy/arca/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-54
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-310
+docker/services/backend.dockerfile
+  s_ef99a3d0a5807f::t_b344644729759d 12-13,20-21,23-24,26,34
+docs/specs/2026-12-03-evolution-backend-control/spec.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-37
+apps/frontend-nextgen/test/services/rsi/errors.test.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-72
+apps/backend/src/agentclaw/community/core/evolution_bindings/models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-58
+apps/evolution/src/avernet_evolution/core/evolution_verify/benchmark.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-45
+apps/backend/src/agentclaw/community/core/evolution_runs/orm.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-18
+apps/evolution/src/avernet_evolution/image_identity.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-67
+apps/evolution/examples/image-strategies/hello/hello_strategy.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+apps/evolution/src/avernet_evolution/strategy_release.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-63
+apps/backend/src/agentclaw/community/core/repository/implementations/evolution_runs.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-136
+apps/backend/src/agentclaw/community/core/evolution_catalog/orm.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-16
+apps/backend/src/agentclaw/community/core/bot_genome/baseline.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-73
+apps/backend/tests/community/core/bot_genome/test_registry_service.py
+  s_ef99a3d0a5807f::t_b344644729759d 9,468-476
+  s_ef99a3d0a5807f::t_80e7e579c17119 477-478
+apps/backend/src/agentclaw/community/core/bot_genome/diff.py
+  s_ef99a3d0a5807f::t_b344644729759d 19-20
+apps/backend/src/agentclaw/community/di/evolution_dispatch.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-170
+apps/evolution/src/avernet_evolution/core/evolution_strategy/snapshot.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-23
+apps/backend/tests/community/factories/evolution_release.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-67
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/__init__.py
+  s_ef99a3d0a5807f::t_b344644729759d 1
+apps/evolution/src/avernet_evolution/plugins/evaluation_worker.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-70
+apps/evolution/examples/image-strategies/hello/strategy.json
+  s_ef99a3d0a5807f::t_b344644729759d 1-8
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-408
+docs/specs/2026-12-03-evolution-backend-control/preflight.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-89
+apps/frontend-nextgen/test/services/rsi/genome.test.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-41
+apps/backend/tests/community/contracts/test_evolution_binding_drafts.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-146
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission.py
+  s_ef99a3d0a5807f::t_b344644729759d 36-42
+apps/backend/src/agentclaw/community/core/evolution_catalog/protocols.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-57
+apps/evolution/examples/image-evaluators/persona-heading/Dockerfile.arca
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+apps/evolution/tests/unit/evolution_strategy/test_local.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-250
+apps/backend/tests/community/adapters/http/openapi_v1/task/bbs/test_bbs_schema_exports.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-24
+apps/backend/docs/flows/bot-evolution-control.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-12
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/promotion_service_protocol.py
+  s_ef99a3d0a5807f::t_b344644729759d 6,8-42,66-78
+apps/backend/tests/community/adapters/http/openapi_v1/test_genome_routes.py
+  s_ef99a3d0a5807f::t_b344644729759d 148,153,157,211,215,599-614
+apps/backend/tests/community/endpoints/test_openapi_evolution_control.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-470
+apps/backend/tests/e2e/test_evolution.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-260
+apps/evolution/examples/image-strategies/meeting-llm/meeting_strategy.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-40
+apps/backend/tests/community/_flows/evolution/api_lifecycle.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-63
+apps/backend/src/agentclaw/community/core/bot_genome/spec_models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-3,5
+apps/backend/src/agentclaw/community/core/repository/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 174-177,424-426
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_ef99a3d0a5807f::t_b344644729759d 39-40
+apps/evolution/src/avernet_evolution/core/evolution_strategy/image_manifest.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-34
+apps/evolution/src/avernet_evolution/plugins/verifiers/__init__.py
+  s_ef99a3d0a5807f::t_b344644729759d 1
+packages/genome-contracts/src/avernet_genome/contract.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-91
+apps/backend/tests/community/core/bot_genome/test_baseline.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-70
+apps/evolution/deploy/arca/register.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-40
+apps/evolution/tests/contracts/test_arca_release_pipeline.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-107
+.github/workflows/evolution.yml
+  s_ef99a3d0a5807f::t_b344644729759d 1-24
+apps/backend/tests/community/endpoints/test_openapi_genome.py
+  s_ef99a3d0a5807f::t_b344644729759d 666-716
+apps/evolution/deploy/arca/build.linkex.yml
+  s_ef99a3d0a5807f::t_b344644729759d 1-35
+apps/evolution/examples/image-evaluators/persona-heading/evaluator.json
+  s_ef99a3d0a5807f::t_b344644729759d 1-7
+apps/evolution/src/avernet_evolution/plugins/model_relay.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-88
+apps/backend/docs/bot-evolution/01-genome.zh-CN.md
+  s_ef99a3d0a5807f::t_b344644729759d 1318,1802-1813
+apps/backend/src/agentclaw/community/api/evolution_catalog_service.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-17
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/__init__.py
+  s_ef99a3d0a5807f::t_b344644729759d 212,428
+apps/evolution/src/avernet_evolution/evaluation_sdk.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-54
+apps/evolution/src/avernet_evolution/evaluation_wire.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-49
+apps/evolution/tests/unit/evolution_strategy/test_registration.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-167
+apps/evolution/examples/image-strategies/meeting-llm/strategy.json
+  s_ef99a3d0a5807f::t_b344644729759d 1-26
+packages/genome-contracts/src/avernet_genome/text_edits.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-288
+apps/evolution/src/avernet_evolution/core/evolution_strategy/protocols.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-125
+apps/backend/tests/community/architecture/test_e2e_module_coverage.py
+  s_ef99a3d0a5807f::t_b344644729759d 28,67
+apps/evolution/src/avernet_evolution/plugins/entrypoint.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-32
+apps/frontend-nextgen/src/components/rsi/RsiEventTimeline.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-51
+apps/backend/src/agentclaw/community/api/evolution_run_service.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-10
+apps/evolution/examples/image-evaluators/persona-heading/Dockerfile
+  s_ef99a3d0a5807f::t_b344644729759d 1-7
+apps/evolution/src/avernet_evolution/core/evolution_verify/enums.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-123
+apps/backend/src/agentclaw/community/core/bot_genome/models.py
+  s_ef99a3d0a5807f::t_b344644729759d 19-21,162
+apps/evolution/scripts/ci_test.sh
+  s_ef99a3d0a5807f::t_b344644729759d 1-15
+packages/genome-contracts/src/avernet_genome/canonical.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-168
+apps/evolution/src/avernet_evolution/__init__.py
+  s_ef99a3d0a5807f::t_b344644729759d 1
+CONTEXT-MAP.md
+  s_ef99a3d0a5807f::t_b344644729759d 31
+apps/backend/src/agentclaw/community/core/evolution_bindings/protocols.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-25
+apps/backend/tests/community/core/bot_genome/test_mutation_scope.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-103
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/experience_hardening.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-153
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/service.py
+  s_ef99a3d0a5807f::t_b344644729759d 27-29,42,134-171
+apps/frontend-nextgen/src/services/rsi/service.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-196
+apps/frontend-nextgen/test/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.test.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 56-98
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationInteractiveStage.test.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 5-7,17,21,61,159,164,285-287,289-291,300-305,307-336
+apps/backend/src/agentclaw/community/core/evolution_bindings/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-27
+apps/backend/src/agentclaw/community/core/evolution_runs/protocols.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-87
+apps/evolution/tests/contracts/test_arca_host.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-185
+apps/frontend-nextgen/src/services/backendApi/types.ts
+  s_ef99a3d0a5807f::t_b344644729759d 7-8
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationInteractiveStage.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 9-11,13,59-66,164-167,191
+apps/frontend-nextgen/src/types/rsi.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-11
+apps/evolution/src/avernet_evolution/core/evolution_strategy/__init__.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-140
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/composerCapabilitiesMenuTypes.ts
+  s_ef99a3d0a5807f::t_b344644729759d 22-23
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/behavior_refinement.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-148
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/correction_fixer.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-212
+apps/evolution/examples/image-strategies/persona-heading/Dockerfile
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+apps/evolution/examples/image-evaluators/meeting-ifeval/Dockerfile.arca
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+apps/backend/sql/2026_12_03_evolution_plugin_release.sql
+  s_ef99a3d0a5807f::t_b344644729759d 1-10
+apps/evolution/scripts/check_persona_image.sh
+  s_ef99a3d0a5807f::t_b344644729759d 1-38
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  s_ef99a3d0a5807f::t_b344644729759d 988-989
+apps/backend/src/agentclaw/community/di/modules/config_module.py
+  s_ef99a3d0a5807f::t_b344644729759d 25,247-249
+  s_ef99a3d0a5807f::t_a4a1e7287903b3 250-251
+apps/backend/src/agentclaw/community/core/bot_genome/sql/2026_11_26_manual_promotion.sql
+  s_ef99a3d0a5807f::t_b344644729759d 1-4
+apps/backend/tests/community/contracts/test_evolution_release_catalog.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-205
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_ef99a3d0a5807f::t_b344644729759d 3,969
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-313
+apps/frontend-nextgen/test/deploy/runtimeConfig.test.ts
+  s_ef99a3d0a5807f::t_b344644729759d 10-11
+packages/genome-contracts/src/avernet_genome/models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-26
+packages/genome-contracts/src/avernet_genome/spec_models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-365
+apps/backend/src/agentclaw/community/api/bot_genome_promotion_service.py
+  s_ef99a3d0a5807f::t_b344644729759d 11,14
+apps/backend/src/agentclaw/community/core/evolution_bindings/orm.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-13
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/genome.py
+  s_ef99a3d0a5807f::t_b344644729759d 564-573
+apps/evolution/examples/image-evaluators/meeting-ifeval/evaluator.json
+  s_ef99a3d0a5807f::t_b344644729759d 1-7
+apps/frontend-nextgen/src/components/rsi/RsiRunNavigation.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-35
+docs/adr/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 16-19
+packages/genome-contracts/src/avernet_genome/__init__.py
+  s_ef99a3d0a5807f::t_b344644729759d 1
+packages/genome-contracts/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-51
+apps/frontend-nextgen/src/stores/rsiPanelStore.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-53
+apps/backend/tests/community/factories/evolution_control.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-71
+packages/genome-contracts/src/avernet_genome/errors.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-116
+apps/backend/tests/community/architecture/test_service_api_conformance.py
+  s_ef99a3d0a5807f::t_b344644729759d 478-481,484-486,489-491
+apps/backend/tests/e2e/conftest.py
+  s_ef99a3d0a5807f::t_b344644729759d 150,156,204,243
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_genome.py
+  s_ef99a3d0a5807f::t_b344644729759d 19,23
+apps/frontend-nextgen/test/services/rsi/service.test.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-61
+apps/backend/src/agentclaw/community/core/bot_genome/patch_models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-3,5
+apps/backend/src/agentclaw/community/core/bot_genome/errors.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-3,5
+apps/evolution/tests/test_boundaries.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-23
+apps/evolution/src/avernet_evolution/core/evolution_strategy/output.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-55
+apps/backend/docs/flows/bot-rsi-acceptance.zh-CN.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-7
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_session_route_registration.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-43
+packages/genome-contracts/src/avernet_genome/patch_models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-372
+apps/backend/tests/community/architecture/test_module_boundaries.py
+  s_ef99a3d0a5807f::t_b344644729759d 71-73
+apps/backend/docs/bot-evolution/01-genome.md
+  s_ef99a3d0a5807f::t_b344644729759d 1476,1982-1996
+apps/evolution/src/avernet_evolution/core/evolution_verify/policy.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-139
+apps/backend/src/agentclaw/community/core/bot_genome/registry.py
+  s_ef99a3d0a5807f::t_b344644729759d 91,428-431,435-443
+apps/backend/tests/community/contracts/test_evolution_dispatch_lifecycle.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-66
+apps/backend/docs/flows/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 21-23
+apps/backend/src/agentclaw/community/core/schema.py
+  s_ef99a3d0a5807f::t_b344644729759d 44-46
+apps/backend/docs/flows/examples/rsi-acceptance/meeting-actions-local/SKILL.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-15
+apps/backend/src/agentclaw/community/api/evolution_binding_service.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+apps/evolution/examples/image-evaluators/persona-heading/persona_heading.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-39
+apps/evolution/src/avernet_evolution/core/evolution_strategy/registration.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-321
+apps/backend/src/agentclaw/community/core/repository/implementations/evolution.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-125
+apps/backend/tests/community/core/bot_genome/test_bot_state.py
+  s_ef99a3d0a5807f::t_b344644729759d 7,14,39,41-53,158-160,183-188,191,196-216
+  s_ef99a3d0a5807f::t_e961577bf65193 217-218
+apps/evolution/deploy/arca/prepare.sh
+  s_ef99a3d0a5807f::t_b344644729759d 1-42
+apps/evolution/src/avernet_evolution/strategy_sdk.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+apps/backend/tests/community/core/bot_genome/test_manual_promotion.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-236
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/skill_candidate.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-69
+packages/genome-contracts/src/avernet_genome/text_diff.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-42
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_genome.py
+  s_ef99a3d0a5807f::t_b344644729759d 21,114-122,181-183,331-345
+packages/genome-contracts/src/avernet_genome/gene_paths.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-173
+apps/backend/tests/community/architecture/test_http_adapter_layer_is_http_only.py
+  s_ef99a3d0a5807f::t_b344644729759d 95-97
+apps/evolution/examples/image-strategies/persona-heading/heading_strategy.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-26
+apps/evolution/examples/image-strategies/persona-heading/strategy.json
+  s_ef99a3d0a5807f::t_b344644729759d 1-9
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-471
+apps/frontend-nextgen/test/components/rsi/GenomeBaselinePanel.test.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-209
+apps/evolution/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-28
+apps/backend/src/agentclaw/community/api/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 106-107,161-163
+apps/evolution/src/avernet_evolution/redaction.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-44
+apps/frontend-nextgen/src/components/rsi/RsiRunDetails.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-79
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/settle.py
+  s_ef99a3d0a5807f::t_b344644729759d 24-27,31-33,36-37,74-81,92
+apps/evolution/src/avernet_evolution/plugins/arca_agent.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-252
+apps/evolution/tests/contracts/test_evaluation_image.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-68
+apps/frontend-nextgen/src/stores/genomePromotionStore.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-46
+apps/evolution/deploy/arca/Dockerfile
+  s_ef99a3d0a5807f::t_b344644729759d 1-19
+docs/agents/validation.md
+  s_ef99a3d0a5807f::t_b344644729759d 90-95
+packages/genome-contracts/src/avernet_genome/contract/risk-tiers.json
+  s_ef99a3d0a5807f::t_b344644729759d 1-34
+apps/backend/src/agentclaw/community/core/evolution_catalog/service.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-99
+apps/backend/src/agentclaw/community/core/bot_genome/contract.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-3,5
+apps/frontend-nextgen/config/config.local.ts
+  s_ef99a3d0a5807f::t_b344644729759d 69
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_evolution.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-34
+apps/frontend-nextgen/deploy/docker-entrypoint.sh
+  s_ef99a3d0a5807f::t_b344644729759d 13-19,32
+apps/backend/tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-184
+apps/backend/src/agentclaw/community/core/bot_genome/text_edits.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-4
+apps/evolution/src/avernet_evolution/plugins/offline_step.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-86
+apps/evolution/tests/unit/evolution_strategy/test_conformance.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-140
+packages/genome-contracts/src/avernet_genome/contract/genome-patch.schema.json
+  s_ef99a3d0a5807f::t_b344644729759d 1-272
+singlebox/ci/tests/test_unit_test_workflow_diff.py
+  s_ef99a3d0a5807f::t_b344644729759d 14-15,19-21,96,124,157
+apps/frontend-nextgen/src/services/rsi/errors.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-51
+apps/evolution/examples/image-strategies/meeting-llm/Dockerfile.arca
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+apps/evolution/src/avernet_evolution/plugins/meeting_probe.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-95
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/__init__.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-13
+apps/frontend-nextgen/src/utils/rsiRequestKey.ts
+  s_ef99a3d0a5807f::t_b344644729759d 1-18
+apps/evolution/src/avernet_evolution/smoke_profiles.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-14
+apps/frontend-nextgen/src/components/rsi/GenomeBaselinePanel.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-232
+apps/backend/src/agentclaw/community/core/bot_genome/patch/policy.py
+  s_ef99a3d0a5807f::t_b344644729759d 18-23,25,84-88,97-127
+apps/evolution/tests/contracts/test_meeting_images.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-168
+docs/specs/2026-12-03-evolution-backend-control/plan.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-29
+apps/backend/src/agentclaw/community/core/evolution_bindings/service.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-70
+apps/evolution/src/avernet_evolution/plugins/model_turn.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-50
+apps/frontend-nextgen/src/components/rsi/RsiCandidateReview.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-53
+devops/hook/pre_push.sh
+  s_ef99a3d0a5807f::t_b344644729759d 131,141-143
+  s_ef99a3d0a5807f::t_5b02422fe16e11 144-145
+apps/backend/src/agentclaw/community/core/bot_genome/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 60-64,190-218
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/dataset.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-61
+apps/evolution/examples/image-strategies/hello/Dockerfile
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+docs/adr/0029-backend-control-isolated-evolution-execution.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-9
+apps/evolution/src/avernet_evolution/core/evolution_strategy/errors.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-51
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution_offline.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-189
+apps/backend/src/agentclaw/community/adapters/http/evolution_publisher.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-106
+apps/backend/tests/community/core/bot_genome/test_manual_promotion_migration.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-35
+apps/frontend-nextgen/test/components/rsi/RsiRunDetails.test.tsx
+  s_ef99a3d0a5807f::t_b344644729759d 1-71
+apps/evolution/src/avernet_evolution/core/evolution_strategy/models.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-140
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_genome_routes.py
+  s_ef99a3d0a5807f::t_b344644729759d 14,18
+apps/backend/src/agentclaw/community/core/bot_genome/sql/2026_10_19_bot_genome.sql
+  s_ef99a3d0a5807f::t_b344644729759d 141
+apps/evolution/examples/image-strategies/persona-heading/Dockerfile.arca
+  s_ef99a3d0a5807f::t_b344644729759d 1-6
+apps/backend/src/agentclaw/community/di/container.py
+  s_ef99a3d0a5807f::t_b344644729759d 56,288
+apps/backend/pyproject.toml
+  s_ef99a3d0a5807f::t_b344644729759d 31,137-140
+.github/workflows/backend-unit-tests.yml
+  s_ef99a3d0a5807f::t_b344644729759d 54
+apps/evolution/src/avernet_evolution/core/evolution_strategy/strategies/identity_hardening.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-152
+apps/frontend-nextgen/deploy/nginx/default.conf.template
+  s_ef99a3d0a5807f::t_b344644729759d 21
+apps/backend/src/agentclaw/community/core/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 33
+apps/backend/src/agentclaw/community/core/evolution_catalog/README.md
+  s_ef99a3d0a5807f::t_b344644729759d 1-34
+apps/evolution/tests/contracts/test_image_strategy.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-58
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_ef99a3d0a5807f::t_b344644729759d 1-472
+packages/genome-contracts/src/avernet_genome/contract/genome-revision.schema.json
+  s_ef99a3d0a5807f::t_b344644729759d 1-266
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_ef99a3d0a5807f::t_cdabec8f7f5483 473-474
+apps/backend/uv.lock
+  s_ef99a3d0a5807f::t_619917d50b6d88 2,14,60,255-297
+apps/evolution/uv.lock
+  s_ef99a3d0a5807f::t_6619e37b7d99c5 1-380
+apps/gateway/configs/schemas/bots.openapi.json
+  s_ef99a3d0a5807f::t_b636b2048e4e1b 34383-35005,35014-38828,38830-38831,38833-38846,38848-38981,38984-38987,38989-38990,38992-39007,39013,39049-39063,39155,39157,39161,39163-39164,39167-39169,39172,39174,39184,39233,39238-39242,39248,39298-39302,39308,39326,39328,39330,39332-39344,39346-39357,39359-39493,39495-39530,39536,39575-39579,39585,39678,39680,39684-39697,39700-39781,39787,39914,39916,39920-39939,39942-40083,40089,40190,40198,40216,40218,40222-40236,40239-40257,40263,40302-40306,40312,40382-40383,40385-40387,40389-40415,40417,40419-40420,40422-40424,40429,40433,40560,40562,40566,40568-40569,40572-40575,40577-40581,40585-40588,40590-40595,40616,40758,40760,40762-40768,40781-40828,40887,40983,40987-40988,40996,40998,41002-41003,41011,41042-41043,41046-41050,41052,41056,41059,41061,41065,41067-41069,41072-41074,41077-41078,41083,41085,41088-41090,41094,41096-41097,41099-41102,41106,41108,41113-41114,41120-41121,41125-41126,41128,41131-41142,41151,41157,41160-41164,41166-41172,41175-41179,41181,41185,41187,41190-41194,41196,41200,41202,41205-41209,41211,41215,41217,41220-41224,41226,41230,41232,41235-41239,41241,41245,41247,41250-41254,41256,41260,41262,41265-41272,41275,41277,41280-41284,41286,41290,41292,41294-41299,41301,41305,41307,41310-41314,41316,41320,41323,41325,41329,41331-41333,41336-41347,41349,41352-41354,41358,41360-41372,41377,41384-41385,41389-41390,41392,41397,41404-41406,41415,41526-41540,41570-41584,41587,41589,41591-41597,41599-41620,41632-41649,41652-41673,41675,41679,41748-41752,41754,41758,41790-41804,41834-41848,41851,41853,41857,41859-41861,41864-41867,41869-41871,41875,41877-41878,41880-41883,41887,41889,41894,41901-41902,41906-41907,41909,41914,41921-41923,41932,42074,42076,42080,42083-42084,42098-42100,42103-42104,42165,42307,42309,42314-42315,42329-42332,42334-42335,42395,42406,42502,42506-42507,42515,42517,42521-42522,42530,42563,42565,42569,42571-42572,42578,42705,42707,42711,42713-42714,42716-42778,42790-42807,42815,42957,42959,42961-42964,42977-42994,42997-43006,43008,43012,43018-43027,43164,43166,43168-43173,43175-43219,43231-43248,43252,43256,43398,43400,43404-43407,43410,43412,43415-43429,43443-43460,43468,43610,43612,43616,43618-43619,43622-43624,43627-43628,43630,43635,43637,43640-43641,43643,43648,43650,43653-43658,43667,43794,43796,43800,43802-43803,43806-43809,43811-43815,43821,43824-43828,43832,43834,43837-43842,43851,43952,43960,43978,43980,43984,43986-43987,43990-43992,43995-43996,43998,44003-44018,44021-44039,44048,44175,44177,44181,44183-44184,44187,44189,44192-44208,44211-44237,44245,44372,44374,44378,44380-44381,44384-44386,44389-44390,44392,44402,44529,44531,44535,44537-44538,44541,44543,44546-44549,44554,44556,44559-44564,44568,44570,44573-44578,44587,44714,44716,44720-44729,44731-44733,44739,44866,44868,44872-44881,44884-44885,44891,45018,45020,45024-45027,45047,45189,45191,45195,45197-45198,45204,45331,45333,45337-45346,45349-45350,45356,45483,45485,45487-45492,45495,45497,45508-45509,45513,45515,45518-45536,45545,45672,45674,45678,45680-45694,45700,45827,45829,45833,45835-45836,45839-45842,45844-45846,45867,46009,46011,46014-46016,46018-46028,46046,46053,46057,46199,46201,46205,46207,46210-46213,46215-46217,46238,46380,46382,46384-46386,46389,46391,46394-46395,46412-46421,46427,46569,46571,46575,46577-46578,46581,46583,46586-46587,46592,46594-46595,46597-46600,46609,46645-46659,46748,46750-46760,46766,46893,46895,46899,46901,46904-46906,46909,46912-46913,46923,47050,47052,47056,47058,47061-47063,47066-47068,47073,47075,47078-47082,47091,47218,47220,47224-47227,47230-47259,47262,47264,47269-47278,47284,47320-47334,47426,47428,47432,47434-47436,47439-47450,47452,47455-47487,47492,47494-47534,47538,47540,47545,47551,47564,47600-47614,47675,47679-47680,47688,47690,47694-47695,47703,47705,47709-47710,47718,47720,47724-47725,47733-47757,47759-47768,47770-47779,47781-47790,47792-47793,47795-47798,47800-47821,47823-47824,47826-47829,47831-47841,47843-47844,47846-47849,47851-47852,47858,47894-47908,47969-47983,48013-48027,48030,48032,48036-48040,48042-48063,48082,48131,48178-48192,48239,48241,48243,48245-48329,48335,48371-48385,48477,48479,48483-48497,48500-48523,48528-48530,48564-48578,48609-48623,48685,48687,48691-48695,48698,48700-48701,48703-48705,48709,48711-48712,48714-48716,48720,48722-48723,48725-48728,48733,48737,48773-48787,48833-48847,48894,48896,48900,48902-48904,48907-48909,48912-48936,48946,48982-48996,49027-49041,49103,49105,49109,49111-49113,49116-49118,49121-49133,49155,49297,49299,49301-49307,49310-49312,49315-49316,49320-49342,49358,49360-49362,49369,49373,49422,49469-49483,49530,49532,49536,49538-49540,49543-49545,49548-49549,49553-49570,49582-49608,49616,49758,49760,49763-49766,49785,49792,49796,49938,49940,49944,49946-49947,49950-49953,49955-49973,49994,50136,50138,50142-50182,50188,50224-50238,50284-50298,50345,50347,50349,50351-50353,50356-50367,50369,50372-50383,50385,50395,50431-50445,50537,50539,50541-50545,50548,50550,50553-50555,50559,50561-50562,50564-50577,50582-50591,50597,50633-50647,50693-50707,50754,50756,50760,50762-50764,50767-50770,50772-50774,50778,50780-50781,50783-50785,50806,50902-50916,50963,50965,50969,50972-50973,50976,50978,50981-50982,50987,50989-50990,50992-50994,51042,51184,51186,51190,51193-51194,51237-51272,51285-51311,51358,51530,51532,51534-51535,51537-51538,51541-51543,51546-51547,51552,51554-51555,51557-51578,51592-51631,51634-51643,51645,51649,51698,51745,51749-51750,51758,51760,51764-51765,51773,51804-51818,51821,51823,51825-51828,51830-51831,51834-51835,51839,51845-51856,51858,51861-51863,51867,51869,51874-51875,51881-51882,51898,51900,51903-51913,51917-51918,51920,51923-51934,51943,52054-52068,52098-52112,52115,52117,52119,52122-52123,52126-52128,52131-52132,52137-52139,52142-52143,52147-52176,52188-52227,52234-52237,52316,52320-52321,52329,52331,52335-52336,52344,52346,52350-52351,52359,52390-52404,52407,52409,52411-52412,52414-52415,52418-52420,52423-52424,52429-52431,52434-52435,52439-52468,52480-52519,52522-52531,52533,52537,52586,52633,52637-52638,52646,52648,52652-52653,52661,52692-52706,52709,52711,52715-52716,52718-52719,52722-52724,52727-52728,52733-52735,52738-52739,52743-52772,52784-52823,52831,52912,52916-52917,52925,52927,52931-52932,52940,52942,52946-52947,52955,52986-53000,53003,53005,53007,53010-53011,53014-53016,53019-53020,53025-53027,53030-53031,53035-53064,53076-53142,53150,53261-53275,53305-53319,53322,53324,53328-53329,53331-53332,53335,53337,53340-53341,53346,53348-53349,53351-53360,53364,53366,53369-53442,53459,53463,53512,53605,53607,53611,53613,53616,53618-53619,53621-53624,53629,53631,53636,53643-53657,53705,53847,53849,53851-53853,53855-53856,53872,53876,54018,54020,54024,54026,54046,54188,54190,54194-54196,54199,54201,54204-54207,54229,54371,54373,54375-54378,54380-54381,54394-54411,54425-54436,54442-54452,54533-54547,54609,54611,54613-54618,54621,54623,54626-54627,54629,54639,54766,54768,54772-54777,54779-54781,54784-54785,54807,54949,54951,54953,54956-54957,54960,54962,54965-54966,54988,55130,55132,55136-55137,55139-55140,55143,55145,55148-55149,55171,55313,55315,55317-55319,55322-55323,55326,55328,55331-55332,55350,55354,55496,55498,55502-55505,55508-55511,55513-55515,55524,55666,55668,55670-55672,55674-55675,55681,55808,55810,55812-55817,55820,55822,55825-55826,55836,55926-55938,55940-55941,55943-55945,55947-55953,55955-55956,55958-55980,55989,56116,56118,56121-56123,56126,56128,56131-56132,56137-56146,56152,56279,56281,56285,56287,56290,56297,56304,56309,56311,56316,56322-56323,56327,56329,56333,56335,56340,56346,56353-56363,56382,56431,56524,56526,56530-56532,56547-56556,56558,56562,56611,56704,56706,56710,56712,56727-56743,56749,56798,56891,56893,56897-56899,56901-57092,57106-57115,57121,57170,57263,57265,57269-57271,57274,57276,57279-57282,57298-57307,57313,57362,57455,57457,57461,57463,57466-57468,57471-57474,57492,57494,57505,57554,57647,57649,57653-57655,57658,57660,57663-57675,57677,57682-57691,57697,57733-57747,57839,57841,57845-57847,57850,57852,57855-57904,57925,57974,58067,58069,58072-58073,58076,58078,58081-58084,58100-58109,58111,58115,58164,58257,58259,58263-58265,58268,58270,58273-58288,58310,58359,58452,58454,58458-58460,58463,58465,58468-58483,58500-58509,58515,58564,58657,58659,58663,58665,58668,58670,58673-58733,58743,58792,58885,58887,58889-58940,58942,58946,58982-58996,59088,59090,59094-59096,59099,59101,59104-59164,59174,59210-59224,59316,59318,59320-59324,59327,59329,59332-59359,59364-59373,59375,59379,59415-59429,59521,59523,59525-59529,59532,59534,59537-59563,59573,59609-59623,59715,59717,59721-59723,59726-59729,59731-59734,59738-59741,59743,59745,59750,59752-59753,59755-59759,59763,59765,59768-59778,59799,59941,59947-59949,59951-59974,59989,59993,60135,60141-60143,60145-60179,60198,60340,60344-60346,60349,60354,60359-60393,60400,60407,60411,60553,60555,60559-60561,60575-60598,60617,60759,60763-60765,60779-60790,60809,60951,60955-60957,60971-60982,61001,61143,61149,61151,61165-61176,61195,61337,61343-61345,61360-61363,61365,61367,61384-61393,61399,61541,61545-61547,61549,61563-61574,61586-61598,61606,61748,61754-61756,61771,61773,61776-61779,61800,61942,61946,61948,61963,61965,61968-61971,61991,62002,62144,62150-62152,62167-62170,62172,62174,62191-62200,62202,62206,62348,62350,62352-62356,62371-62373,62376-62379,62383-62385,62388,62390,62396,62400,62542,62544,62548-62550,62565-62568,62570,62572,62577-62580,62582-62586,62607,62749,62751,62753-62755,62770-62772,62775-62788,62790,62795-62797,62800,62802,62808,62812,62954,62956,62960-62962,63006,63076,63080,63143,63149-63151,63178,63180-63181,63183-63187,63191,63193,63196-63201,63222,63364,63366,63370-63372,63411-63420,63426,63568,63574,63576,63579,63584,63591,63596,63603-63606,63608-63626,63647,63789,63791,63793-63797,63800,63805,63812,63817,63824-63827,63829-63847,63868,64010,64012,64014-64016,64019,64024,64031,64036,64043,64045,64048-64051,64055-64057,64060-64061,64063,64069,64073,64215,64217,64219-64221,64223,64226,64231,64238,64243,64249-64260,64279,64421,64423,64425-64429,64432,64437,64444,64449,64455-64466,64485-64495,64637,64639,64643-64645,64671-64697,64716,64858,64860,64864-64866,64892-64903,64922,65064,65066,65070,65072,65098-65109,65123,65128,65141,65283,65285,65289,65291,65317-65328,65347,65489,65491,65493-65497,65524,65526,65529,65531,65536,65538,65541-65543,65560,65564,65706,65708,65712-65715,65730-65739,65741,65745,65794,65815,65819,65882,65884,65888-65890,65910,66052,66054,66056-66060,66080,66222,66224,66228-66230,66233,66235,66238,66240,66262,66331-66335,66337,66341,66404,66406,66410-66412,66415,66417,66420,66422,66444,66586,66588,66592-66594,66597-66600,66602-66663,66665,66670-66673,66675-66677,66679,66701,66843,66845,66849-66851,66866-66875,66877,66881,67023,67025,67029,67031,67034,67036,67039,67041,67063,67205,67207,67209-67211,67213,67216,67218,67221,67223,67240-67249,67251,67255,67397,67399,67403-67405,67408,67410,67413,67415,67432-67441,67447,67589,67591,67595,67597,67600,67602,67605,67607,67624-67628,67630,67632-67635,67639,67781,67783,67787-67790,67793,67795,67798-67800,67821,67870,67963,67965,67967,67969-67970,67973,67975,67978-67980,67984-67986,67989-67992,67996-67999,68001-68011,68015-68016,68018-68019,68021-68032,68041,68090,68183,68185,68187-68190,68193,68195,68198-68200,68216-68225,68227,68231,68280,68373,68375,68379-68382,68385,68387,68390-68392,68396-68398,68401-68404,68408-68411,68413-68423,68427-68428,68430-68431,68433-68444,68453,68459-68468,68512,68605,68607,68611,68613-68614,68617,68619,68622-68624,68628-68630,68633-68635,68639-68642,68644-68646,68660-68699,68707,68756,68818-68832,68846-68861,68863,68867-68868,68876,68879,68881,68883-68886,68888-68920,68932-68971,68978,68985,68989,69058-69062,69064,69068,69100-69114,69144-69158,69161,69163,69167-69170,69172-69193,69205-69244,69252,69301,69363-69377,69407-69421,69424,69426,69430,69432-69434,69436-69562,69581,69592-69595,69599,69603,69633,69654,69658,69721,69723,69725-69728,69731,69733,69736-69738,69754-69763,69769,69780-69783,69787,69791,69821,69842,69846,69909,69911,69915-69918,69921,69923,69926-69949,69970,70019,70112,70114,70116-70119,70122-70125,70127-70131,70135,70137,70142,70149-70150,70167,70171,70220,70313,70315,70319-70322,70324-70367,70382,70386,70435,70528,70530,70534,70536-70537,70540,70542,70545-70547,70568,70617,70710,70712,70714-70717,70720,70722,70725-70727,70747,70758,70807,70900,70902,70906-70909,70912,70914,70917-70949,70963-70980,70983-71004,71010,71059,71152,71154,71158-71161,71164,71166,71169-71171,71185-71202,71205-71226,71232,71281,71374,71376,71378-71381,71405-71444,71447-71456,71458,71462,71533,71541,71558-71572,71619,71621,71623-71628,71641-71652,71711,71782,71790,71807-71821,71868,71870,71873-71875,71888-71899,71911-71950,71958,72100,72102,72104-72107,72120-72131,72185-72194,72200,72271,72279,72296-72310,72357,72359,72363-72366,72380-72382,72385-72388,72444-72453,72459,72530,72538,72555,72559-72560,72568,72570,72574-72575,72583,72616,72618,72620-72625,72639-72675,72678,72680-72773,72778,72780,72783-72882,72943,73085,73087,73091,73093-73094,73108-73119,73121,73124-73133,73194,73336,73338,73342,73344-73345,73359,73361,73366-73367,73374-73376,73378,73387,73398,73402,73406,73441-73445,73447,73451,73514,73516,73518-73523,73536-73553,73565-73582,73585-73606,73612,73623,73627,73631,73681-73685,73687,73691,73754,73756,73760,73762-73763,73766,73771,73777-73790,73792-73804,73816-73817,73821-73822,73824-73825,73827-73838,73847,73989,73991,73993-73998,74001,74006,74012,74014-74026,74038-74039,74043-74044,74046-74047,74049-74060,74065,74069,74211,74213,74215-74218,74221,74226,74232-74234,74237-74240,74244,74246,74258-74259,74263-74264,74266-74267,74269-74280,74284-74293,74299,74370,74378-74393,74400,74408,74456,74458,74462-74465,74478-74488,74500-74539,74547,74689,74691,74693-74698,74711-74728,74740-74757,74760-74781,74787,74929,74931,74933-74936,74950,74957,74963-74976,75032-75041,75047,75053-75062,75153-75167,75214,75216,75220-75223,75236-75276,75335,75341-75350,75441-75455,75502,75504,75506-75511,75524-75534,75592,75599,75603,75674,75682,75760,75762,75766-75769,75783,75785,75788-75820,75881,75887-75896,75962,75970,76048,76050,76052-76057,76071,76073,76076-76108,76169,76175-76184,76275-76289,76336,76338,76340-76345,76416,76487,76495,76558,76560,76562-76565,76636,76707,76715,76778,76780,76782-76785,76799,76801,76805-76806,76863-76872,76878,76882,76959-76973,76979,76987,77035,77037,77041,77043-77044,77058,77060,77063-77064,77126,77268,77270,77274-77277,77291,77293,77296-77299,77360,77364-77374,77466-77480,77527,77529,77533,77535-77536,77607,77749,77751,77755,77757-77758,77829,77971,77975-77980,77993-78061,78120,78191,78199,78201,78205-78206,78214,78216,78220-78221,78229,78231,78235-78236,78244,78275-78289,78292,78294,78298-78301,78372,78514,78517-78520,78534-78537,78539-78543,78600,78604,78746-78752,78823,78965,78967,78969-78972,79038-79047,79053,79210,79212,79216-79219,79233-79236,79238-79248,79309,79451,79453,79457,79459-79460,79531,79535,79688,79690,79694-79696,79727,79823,79827-79828,79836,79838,79842-79843,79851,79882-79896,79899,79901,79905-79907,79938,80049-80063,80093-80107,80110,80112,80114-80118,80149,80260-80274,80304-80318,80321,80323,80325-80329,80343,80345,80348-80366,80387,80391,80468,80472-80473,80481,80483,80487-80488,80496,80498,80502-80503,80511,80542-80556,80559,80561,80565-80567,80593-80602,80608,80719-80733,80763-80777,80780,80782,80786-80788,80819,80823,80915,80919-80920,80928,80930,80934-80935,80943,80974-80988,80991,80993,80995-80997,81023-81032,81038,81149-81163,81193-81207,81210,81212,81216-81218,81244-81253,81259,81370-81384,81414-81428,81431,81433,81437-81439,81510,81652-81653,81655,81726,81868-81869,81871,81938,81942,82084,82087-82089,82160,82302-82308,82311,82316-82317,82319,82324,82331,82338,82351,82362-82373,82381,82430,82523,82525,82527-82530,82533,82538-82539,82541,82546,82553,82560,82573,82584-82595,82598-82607,82613,82662,82755,82757,82761,82763,82766,82771-82772,82774,82779,82786,82793,82806,82817-82828,82831-82840,82842,82846,82895,82988,82990,82994,82996,83009-83026,83038-83077,83085,83227,83229,83231,83233,83257-83296,83299-83308,83310,83314,83410,83414-83415,83423,83425,83429-83430,83438,83471,83473,83477-83479,83503-83542,83550,83692,83694,83698-83700,83714-83717,83719,83721,83736-83775,83783,83925,83927,83929-83931,83944-83955,83967-84006,84013,84024,84166,84168,84172,84174-84176,84207,84349,84351,84355-84357,84387-84389,84400,84542,84544,84548-84551,84564-84595,84607-84624,84627-84648,84654,84796,84798,84802-84805,84818-84849,84908,85019-85033,85063-85077,85080-85086,85088-85089,85102-85133,85192,85303-85317,85347-85361,85364-85373,85386-85396,85415,85557-85564,85577-85587,85601-85612,85618,85760-85763,85766,85768-85769,85772,85777,85783-85827,85834,85841,85854,85872,85921,85983-85997,86027-86041,86044,86046,86048-86053,86056,86061,86067-86111,86118,86125,86138,86156,86205,86267-86281,86311-86325,86328,86330,86334-86337,86340,86345,86351-86395,86402,86409,86422,86436,86440,86489,86551-86565,86595-86609,86612,86614,86618-86620,86623,86628,86646-86655,86661,86803,86805,86807-86809,86811,86814,86819,86841,86848,86852,86994,86996,87000-87002,87005,87010,87016,87018,87021-87022,87027,87029,87040-87041,87045,87047,87058-87098,87107,87249,87251,87255-87257,87260,87265,87271,87273,87276-87277,87282,87284,87295-87296,87300,87302-87303,87305-87308,87317,87459,87461,87463-87467,87470,87475,87497,87508,87650,87652,87656-87658,87661,87666,87684-87693,87699,87841,87843,87845-87850,87863-88003,88022,88164,88166,88170,88172-88173,88187,88192,88194,88255,88397,88399,88403,88405-88406,88419-88428,88498,88640,88642,88644-88647,88661-88664,88666-88667,88671,88673,88676-88678,88734-88743,88749,88845,88849-88850,88858,88860,88864-88865,88873,88906,88908,88912-88914,88938-88977,88985,89081-89095,89142,89144-89146,89170-89187,89190-89211,89217,89359,89362-89364,89430-89439,89441,89445,89541,89545-89546,89554,89556,89560-89561,89569,89602,89605-89607,89678,89820-89823,89889-89898,89904,90000,90004-90005,90013,90015,90019-90020,90028,90061,90064,90066,90069,90074,90090-90107,90110-90131,90133,90137,90233-90247,90294,90297,90299,90302,90307,90323-90340,90343-90364,90366,90370,90466-90480,90527,90530-90532,90535,90540,90546,90548,90551-90553,90558,90560,90565,90572-90573,90577-90578,90580,90585,90592-90594,90598-90607,90609,90613,90709-90723,90770,90773-90775,90778,90783,90789,90791,90794-90796,90801,90803,90808,90815-90816,90820-90821,90823-90824,90826-90837,90842,90846,90942-90956,91003,91006,91008-91009,91012,91017,91033-91050,91053-91074,91080,91176-91190,91237,91240,91242-91243,91246,91251,91256-91267,91279-91296,91299-91320,91326,91422-91436,91483,91486-91489,91520,91662,91664,91666-91669,91695-91704,91710,91852,91854,91858-91861,91875,91877,91880-91882,91903,92045,92047,92051-92052,92066,92068,92071-92073,92093,92104,92246,92248,92252,92254-92255,92281-92283,92294-92295,92446-92449,92452-92453,92479-92481,92492-92493,92502,92644-92647,92650-92653,92667,92669,92672-92673,92678,92680-92691,92702-92703,92707,92709,92720-92721,92723-92739,92742-92784,92786,92790,92932-92935,92938-92941,92967-92969,92980-92981,92985-93002,93008,93150-93159,93185-93187,93198-93199,93208,93350-93353,93356-93359,93385-93387,93398-93399,93404,93408,93550-93553,93556-93558,93625,93629,93771-93774,93777,93779,93792-93802,93857,93861,94003-94006,94009-94012,94025-94035,94089-94098,94100,94104,94261-94264,94267,94269,94282-94292,94351,94493-94496,94499-94502,94516-94519,94521-94563,94617-94643,94651,94747,94751-94752,94760,94762,94766-94767,94775,94806-94820,94823-94826,94829,94831-94832,94845-94906,94918-94957,94965,95076-95090,95120-95134,95137,95139,95141-95146,95159-95255,95267-95284,95287-95308,95314,95425-95439,95469-95483,95486,95488,95492-95495,95526,95668,95670,95672-95677,95701-95718,95721-95742,95748,95890,95892,95896-95899,95925-95927,95932,95939-95961,95970,96112,96114,96117-96119,96145-96147,96152,96159-96181,96185-96194,96196,96200,96342,96344,96348-96351,96365-96367,96370-96373,96377,96379,96382-96384,96389,96391,96396,96403-96404,96408-96409,96411,96416,96423-96425,96434,96576,96578,96580-96583,96596-96607,96621-96623,96628,96635-96657,96665,96676,96818,96820,96824-96827,96840-96850,96864-96866,96871,96878-96932,96941,96990,97037-97051,97098,97100,97102,97104-97105,97118-97147,97161-97163,97168,97175-97256,97265,97407,97409,97413,97415-97416,97429-97439,97491-97522,97529-97531,97610-97624,97686,97688,97692-97695,97709-97712,97714-97716,97771-97802,97809-97811,97890-97904,97966,97968,97972-97975,97989-97991,97994-97995,98050-98059,98062-98083,98085,98089,98138,98246,98248,98252-98255,98269-98271,98274-98275,98330-98361,98369,98450-98464,98526,98528,98532,98534-98535,98549,98551-98552,98554-98556,98612,98614,98617-98619,98623,98625,98628-98640,98649,98791,98793,98797-98800,98814-98816,98819-98820,98825,98827,98830-98833,98887-98918,98921-98932,98934,98938,98987,99034,99038-99039,99047,99049,99053-99054,99062,99095,99097,99101-99104,99175,99271,99275-99276,99284,99286,99290-99291,99299,99332,99334,99338,99340-99341,99354-99371,99383-99449,99457,99599,99601,99603,99605-99606,99672-99681,99683,99687,99783-99797,99844,99846,99850-99853,99855-99865,99935,100031-100045,100092,100094,100097-100099,100101-100111,100177,100181,100323,100325,100327-100330,100333,100335,100338-100339,100344,100346,100349-100351,100407-100416,100422,100518-100532,100579,100581,100583-100588,100591,100593,100596-100597,100602,100604,100607-100609,100670,100766-100780,100827,100829,100833-100836,100839,100841,100844-100845,100850-100852,100855-100856,100913,100915,100918-100922,100926,100928,100931-100936,100945,100994,101087,101089,101091-101093,101095-101096,101110,101112,101115-101117,101121,101123,101128-101131,101137-101138,101142,101144-101145,101147-101157,101161,101163,101174-101175,101179,101181,101192-101205,101236,101238,101241-101251,101255-101256,101258,101270-101272,101281,101392-101406,101436-101450,101453,101455,101457-101460,101474,101476-101477,101479-101521,101577-101586,101588,101591-101594,101673,101677-101678,101686,101688,101692-101693,101701,101703,101707-101708,101716,101747-101761,101764,101766,101770,101772-101773,101787,101789,101792-101794,101798,101800-101801,101803-101815,101819,101821,101833-101834,101838,101840,101851-101852,101856,101858-101870,101873-101877,101881,101883-101897,101909-101931,101939-101942,102021,102025-102026,102034,102036,102040-102041,102049,102051,102055-102056,102064,102095-102109,102112,102114,102118-102121,102135-102137,102140-102141,102146,102148-102149,102151-102153,102157,102159,102164,102166,102173-102174,102178,102180,102192-102193,102197,102199-102211,102214-102224,102228-102229,102231,102243-102245,102250,102254,102303,102350,102354-102355,102363,102365,102369-102370,102378,102409-102423,102426,102428,102430,102432-102433,102447-102449,102452-102453,102458,102460-102461,102463-102465,102469,102471,102476,102478,102485-102486,102490,102492,102504-102505,102509,102511-102523,102526-102536,102540-102541,102543,102555-102557,102566,102647,102651-102652,102660,102662,102666-102667,102675,102677,102681-102682,102690,102721-102735,102738,102740,102742-102745,102759-102761,102764-102765,102770,102772-102773,102775-102777,102781,102783,102788,102790,102797-102798,102802,102804,102816-102817,102821,102823-102835,102838-102848,102852-102853,102855,102867-102869,102873-102882,102888,102999-103013,103043-103057,103060,103062,103066-103069,103083-103085,103088-103089,103094,103096,103099-103141,103198,103202,103251,103298,103302-103303,103311,103313,103317-103318,103326,103357-103371,103374,103376,103378-103381,103394-103455,103514,103610,103614-103615,103623,103625,103629-103630,103638,103669-103683,103686,103688,103692,103694,103708-103719,103721,103724-103726,103782,103784,103787-103800,103809,103920-103934,103964-103978,103981,103983,103985-103987,103989,104002-104023,104081,104088,104092,104188,104192-104193,104201,104203,104207-104208,104216,104247-104261,104264,104266,104270-104272,104275,104277,104280-104281,104286,104288,104291-104292,104296-104306,104358-104379,104382-104391,104393,104397,104493,104497-104498,104506,104508,104512-104513,104521,104552-104566,104569,104571,104573-104577,104580,104582,104585-104586,104591,104593,104596-104610,104614-104624,104676-104697,104705,104816-104830,104860-104874,104877,104879,104881-104885,104888,104890,104893-104894,104899,104901,104904-104942,104997-105018,105025,105028-105031,105108-105110,105126,105130-105131,105139,105141,105145-105146,105154,105185-105199,105202,105204,105208-105210,105213,105215,105218-105219,105224,105226,105229-105243,105247-105257,105316,105412,105416-105417,105425,105427,105431-105432,105440,105471-105485,105488,105490,105494-105497,105500,105502,105505-105506,105511,105513,105516-105517,105521-105571,105630,105741-105755,105785-105799,105802,105804,105806,105808-105809,105822-105832,105969,106141,106145-106149,106216,106220,106362,106364,106366-106368,106434-106443,106445,106449,106545,106549-106550,106558,106560,106564-106565,106573,106606,106608,106612-106614,106685,106827,106829,106831-106835,106849,106851,106854-106857,106919,107015,107019-107020,107028,107030,107034-107035,107043,107076,107078,107081-107082,107096,107098,107101-107104,107166,107308,107310,107312-107314,107328,107330,107333-107336,107393-107402,107408,107550,107552,107554-107558,107572,107574,107577-107580,107642,107738,107742-107743,107751,107753,107757-107758,107766,107799,107801,107805,107807,107821,107823,107826-107829,107891,107940,108033,108035,108039-108041,108055,108057,108060-108063,108068-108071,108073-108078,108139,108188,108235-108249,108270,108278,108311,108313,108315-108317,108331,108333,108336-108339,108344-108347,108349-108354,108411,108415,108464,108511-108525,108546,108554,108587,108589,108593-108595,108609,108611,108614-108617,108679,108775,108779-108780,108788,108790,108794-108795,108803,108836,108838,108842-108844,108858,108860,108863-108866,108923-108932,108937-108939,108942,109080,109082,109086,109088,109102,109104,109107-109110,109172,109314,109316,109320-109322,109336,109338,109341-109344,109406,109548,109550,109552-109556,109570,109572,109575-109578,109583-109586,109588-109590,109651,109747,109751-109752,109760,109762,109766-109767,109775,109808,109810,109812-109814,109827-109850,109909,110005-110019,110066,110070-110074,110087-110162,110217,110221,110363,110365,110367-110369,110382-110394,110446-110458,110461-110470,110472,110476,110572-110586,110633,110635,110639-110641,110667-110677,110736,110878,110880,110882-110884,110886,110970,111112,111116-111120,111146-111156,111215,111311-111325,111372,111376-111378,111404-111414,111473,111630,111636,111638-111639,111653-111656,111658-111704,111719-111745,111792,111841,111934,111936,111938-111941,112007-112018,112024-112034,112083,112115,112119-112120,112128,112130,112134-112135,112143,112191,112193,112195-112200,112266-112275,112281-112291,112340,112372,112380,112382,112386-112387,112395,112443,112445,112449-112452,112466,112468,112471-112472,112534,112691,112693,112695-112698,112712,112714,112717-112718,112780,112922,112924,112928-112931,112945,112947,112950-112951,113013,113155,113157,113161,113163,113177,113179,113182-113183,113245,113387,113389,113393-113396,113410,113412,113415-113416,113478,113620,113622,113624-113628,113642,113644,113647-113648,113710,113852,113854,113856-113858,113872,113874,113877-113878,113935-113944,113950,114046-114060,114107,114109,114111-114116,114130,114132,114135-114136,114193-114196,114198-114216,114221,114225,114367,114369,114373-114376,114402-114411,114417,114487,114491,114554,114556,114560-114563,114634,114730-114744,114791,114793,114795-114798,114869,115011,115013,115017-115018,115084-115093,115099,115180-115194,115271,115273,115277,115279-115280,115351,115493,115495,115497-115502,115533,115675,115677,115681,115683-115684,115689,115693,115712,115714,115725,115867,115869,115873-115882,115885-115886,115892,116019,116021,116023-116025,116027-116028,116031,116033,116036-116037,116039,116044,116046,116049-116053,116057,116059,116062-116067,116076,116203,116205,116209-116212,116215-116218,116220-116224,116228,116230-116231,116233-116238,116242,116244,116255-116256,116260,116262,116272-116274,116283,116410,116412,116416,116418-116419,116422-116425,116427-116437,116441,116443-116444,116446-116456,116460,116462,116467,116474-116475,116479,116481,116486,116493-116521,116530,116657,116659,116661,116663-116670,116673-116674,116680,116807,116809,116813,116815-116816,116819,116821,116824-116825,116827,116837,116964,116966,116968-116973,116976,116978,116981-116982,116984,116993,117004,117131,117133,117137,117139-117145,117148-117149,117151,117188,117315,117317,117319-117322,117325,117327,117330-117331,117333,117342,117353,117407-117411,117413,117417,117480,117482,117486-117489,117508,117635,117637,117639-117644,117663,117790,117792,117794-117799,117818,117945,117947,117951-117954,117973,118100,118102,118106-118109,118128,118255,118257,118259-118262,118267,118271,118281,118408,118410,118412,118414-118441,118446-118454,118457,118464,118591,118597,118599-118600,118603-118605,118608-118609,118613-118650,118684,118811,118817,118819-118820,118823,118825-118826,118828-118830,118834,118836,118847-118848,118852,118854,118857-118860,118869,118996,119002-119011,119014-119015,119021,119148,119150,119152-119175,119178-119224,119230,119357,119359,119361-119370,119372-119374,119380,119507,119509,119513,119515-119516,119521,119532,119659,119661,119665,119667-119668,119671-119673,119676-119677,119682-119700,119705-119715,119719,119724-119735,119744,119871,119873,119875-119877,119879-119880,119885,119896,120023,120025,120029-120032,120035-120037,120040-120041,120044-120097,120105,120232,120234,120238,120240-120241,120244,120246,120249-120251,120261,120332,120340,120388,120390,120394-120397,120400-120402,120405-120408,120418,120545,120547,120551-120554,120557-120559,120562-120564,120574,120701,120703,120707-120709,120721-120732,120740,120776-120790,120851-120865,120895-120909,120912,120914,120916-120918,120920-120921,120924-120927,120929-120967,120970-120996,121004,121131,121133,121135-121140,121146,121273,121275,121279,121281-121282,121285,121287,121290-121293,121302,121429,121431,121435-121438,121441-121443,121446-121448,121453,121455-121456,121458-121461,121465-121474,121476,121480,121516-121530,121550,121554,121617,121619,121623,121625-121636,121639-121651,121657,121693-121707,121799,121801,121805,121807-121808,121811,121813-121837,121842,121849-121850,121854,121856,121861,121867-121868,121904,121940-121954,122046,122048,122052-122067,122072,122083,122119-122133,122225,122227,122231-122439,122444,122455,122491-122505,122597,122599,122603-122606,122609-122611,122614-122615,122620,122622-122623,122625-122628,122632-122641,122647,122683-122697,122789,122791,122795-122808,122811-122823,122829,122865-122879,122971,122973,122977,122979-122980,122983-122985,122988-122989,122994,122996-122997,122999-123002,123011,123047-123061,123153,123155,123157,123159-123160,123163,123165,123168-123181,123186-123195,123201,123235-123250,123287,123295,123343,123345,123349,123351,123354-123365,123367,123370,123372,123375-123414,123422,123426-123434,123466-123480,123572,123574,123576-123578,123581-123592,123597,123602-123650,123653-123662,123668,123672-123680,123712-123726,123818,123820,123824,123826,123850-123889,123897,124039,124041,124045,124047,124050-124053,124055-124056,124061,124063,124066-124070,124074,124076,124079-124095,124100,124102,124105-124115,124119-124120,124122,124125-124136,124145,124181-124195,124287,124289,124291-124377,124379,124383,124419-124433,124525,124527,124531,124533,124536,124538,124541-124542,124545-124607,124615,124651-124665,124757,124759,124763-124765,124768,124770,124773-124785,124800-124817,124820-124841,124843,124847,124916-124920,124922,124926,124989,124991,124995-124997,125000,125002,125005-125006,125010-125033,125045-125084,125092,125141,125234,125236,125240,125242,125245-125247,125250-125251,125256-125267,125269,125272-125275,125279,125281,125286,125293-125294,125298-125299,125301,125306-125307,125313-125315,125324,125373,125466,125468,125470-125472,125474,125476-125497,125509-125548,125555,125566,125615,125708,125710,125714,125716,125719,125721,125724-125725,125740-125779,125787,125836,125929,125931,125933-125938,125941,125943,125946-125947,125962-125979,125982-126003,126005,126009,126058,126151,126153,126157-126160,126163,126165,126168-126169,126184-126201,126204-126225,126231,126280,126373,126375,126379,126381-126382,126385,126387,126390-126391,126406-126445,126453,126502,126595,126597,126601,126603-126604,126607,126609,126612-126636,126651-126690,126698,126747,126840,126842,126844-126846,126848,126851,126853,126856-126868,126883-126922,126929,126940,126989,127036-127050,127097,127099
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b698d8c108ede4aba656594e3f8b8ac0b1d48ffb",
+  "prompts": {},
+  "sessions": {
+    "s_ef99a3d0a5807f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2557b-1ebb-70e3-8f94-2777becfd27c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b344644729759d": 1
+  }
+}

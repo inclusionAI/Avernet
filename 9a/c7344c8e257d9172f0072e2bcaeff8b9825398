@@ -1,0 +1,40 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/progress_schemas.py
+  h_7d0b9a8bece088 111-114,164
+apps/backend/src/agentclaw/community/core/task/todos/progress_models.py
+  h_7d0b9a8bece088 81
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_progress_service.py
+  h_7d0b9a8bece088 531-535
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_endpoints.py
+  h_7d0b9a8bece088 1311,1447
+apps/backend/tests/community/core/task/todos/test_todo_product_progress.py
+  h_7d0b9a8bece088 343
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_7d0b9a8bece088 371
+apps/frontend-nextgen/src/pages/Lab/Todos/TodoDetailPage.tsx
+  h_7d0b9a8bece088 2,8,43,67-100,232
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressPanel.tsx
+  h_7d0b9a8bece088 11,20,71-72
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressStageItem.tsx
+  h_7d0b9a8bece088 3,5,7-8,45-46,55-56,69-78,126-137
+apps/frontend-nextgen/src/pages/MyTask/components/ViewSessionButton.tsx
+  h_7d0b9a8bece088 3
+apps/frontend-nextgen/src/pages/internal/taskTodoSessionNavigation.ts
+  h_7d0b9a8bece088 1-27
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_7d0b9a8bece088 400
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  h_7d0b9a8bece088 2,40,137,293-295,845-872
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  h_7d0b9a8bece088 55,85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9ac7344c8e257d9172f0072e2bcaeff8b9825398",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

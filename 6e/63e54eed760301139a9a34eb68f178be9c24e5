@@ -1,0 +1,23 @@
+apps/bcs/crates/adapters/http/bcs-api-http/tests/oauth_browser_binding.rs
+  s_600386f5e43f13::t_da6e12267104d1 51-53
+apps/bcs/crates/adapters/http/bcs-api-http/tests/oauth_browser_binding/callback_query.rs
+  s_600386f5e43f13::t_da6e12267104d1 1-22
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/auth.rs
+  s_600386f5e43f13::t_b86bf3223e1a03 26,151,155-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e63e54eed760301139a9a34eb68f178be9c24e5",
+  "prompts": {},
+  "sessions": {
+    "s_600386f5e43f13": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2303a-01e0-7e42-8157-69a30c7c59eb",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
