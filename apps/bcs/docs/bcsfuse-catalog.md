@@ -9,22 +9,24 @@ api_version = "v2"
 url = "https://bcsfuse.example.com"
 ```
 
-`api_version` accepts `v1` and `v2`; omission defaults to `v1`. Restart BCS
-after changing it. `enabled = false` disables remote integration. The existing
-credential reference and request timeout settings apply to both versions.
+BCS uses deployment-wide v2 for publication and discovery. Omission of
+`api_version` defaults to `v2`; an enabled integration explicitly configured as
+`v1` fails configuration validation. `enabled = false` disables remote
+integration (including a dormant legacy `v1` value). Restart after changing
+configuration. Credential references and request timeouts remain unchanged.
 
-| Operation | v1 (existing deployments) | v2 (Card deployments) |
-| --- | --- | --- |
-| Register/update Agent | `POST /v1/workers/{id}/sync`, availability update | `PUT /api/v2/agent-cards/{id}` |
-| Remove Agent | `DELETE /v1/workers/{id}` | `DELETE /api/v2/agent-cards/{id}` |
-| Register/update/remove Group | No catalog publication | Same Card endpoints, `resource_type=group` |
-| Bot search | Existing `POST /api/v1/recommend` | `POST /api/v2/search`, `resource_type=["agent"]` |
-| Worker tags | Existing batch Worker query | Empty tags; no Worker API request |
+| Operation | v2 endpoint / behavior |
+| --- | --- |
+| Register/update Agent | `PUT /api/v2/agent-cards/{id}` |
+| Remove Agent | `DELETE /api/v2/agent-cards/{id}` |
+| Register/update/remove Group | Same Card endpoints, `resource_type=group` |
+| Bot search | `POST /api/v2/search`, `resource_type=["agent"]` |
+| Worker tags | Empty tags; no legacy Worker API request |
 
-The selector switches registration, deletion and discovery together. BCS never
-falls back from a v2 HTTP error to a v1 endpoint. Existing local name-search
-degradation remains available. The two remote catalogs are independent; this
-setting does not migrate or dual-write their records.
+BCS never falls back to v1 on a v2 error and does not mix versions by Bot.
+Existing local name-search degradation remains available. The two remote
+catalogs are independent; this change does not migrate or dual-write their
+records. Opt-in AgentCard generation and Provider backfill are described below.
 
 The v2 adapter uses the Fuse search-core response
 `items[].{id,name,summary,score,score_source}`. It maps IDs, scores and summaries
@@ -41,6 +43,85 @@ application; the TC-specific Card entry point currently accepts Agents only.
 Card-only deployments use BCS's
 local context fusion service, since their API has no legacy Group-fusion route.
 
+## Opt-in profile AgentCard generation
+
+`POST /providers/{provider_id}/bots` and `POST /admin/bots/onboard` accept
+an optional strict boolean `a2a_supported` (default `false`). Omission or
+`false` does not generate a Card or delete an existing one. Ordinary same-name
+onboarding and capability/profile updates can still read generated Cards on
+Bots without canonical Provider metadata; they do not repair affiliation or
+rewrite the Card/revision. Card-name and Provider-parent identity protection
+remain in force. On Provider
+registration, an explicit `agent_card` or `agent_card_url` takes precedence:
+the flag is ignored, and invalid explicit input does not fall back to generation.
+Admin onboarding remains an existing-Bot operation, not a registration fallback.
+Backend engine capability selection and `switch-bot` are outside this contract.
+
+For an opted-in profile write, BCS rebuilds the Card each time, replacing any
+existing Card and committing it atomically with the profile fields. Generation
+uses the effective profile name and `summary` as Card `description`; missing/null
+summary becomes `""`, and empty or whitespace descriptions are valid. Historical
+backfill accepts both a JSON-object `bot_info` and one JSON-string wrapper around
+that object, without rewriting the source. Malformed or deeper encodings fail.
+
+The generated template has software `version="1.0.0"`, a `supportedInterfaces`
+entry with `protocolBinding="JSONRPC"`, `protocolVersion="1.0"`, and the complete
+BCS `bot_uuid` as `tenant` (no additional owner suffix). It sets
+`capabilities.streaming=true`, input/output modes to `["text/plain"]`, and
+`skills=[]`. The existing BCS-interface normalization policy still applies.
+
+Bootstrap selects the RPC URL from `[agent_card_template]`: PRE uses
+`pre_rpc_url`; all other environments use `production_rpc_url`. Public defaults
+leave these endpoints unconfigured; deployment-specific endpoints belong to the
+host configuration. Requests requiring generation fail if no template is
+configured; legacy requests without generation do not require one.
+
+Generation and backfill neither write nor clear `catalog_labels`. Existing
+values remain intact; readers expand SQL NULL to an empty object, while invalid
+non-null values remain errors. State-only changes (`visibility`,
+`user_visibility`, `status`) still enqueue Fuse synchronization without generating
+a replacement Card.
+
+## Provider-scoped historical backfill
+
+`POST /api/v1/collaboration/a2a/agents/agent-card:backfill` uses Provider-admin
+Bearer authentication and the existing V1 response envelope. Its JSON body is
+`{"bot_ids":["default:39464"]}`: 1–1000 complete BCS UUIDs. Provider scope comes
+from the authenticated token, not request data. Each target must be a live Bot
+belonging to that Provider in the server environment. A nonempty
+`bcs_bots.provider_id` remains authoritative. If it is SQL NULL, empty or
+whitespace-only, an active `bcs_provider_bot_bindings` row for the same Bot and
+environment may supply the Provider identity and reference. A nonempty stored
+Bot reference must still match; contradictory metadata is not merged. Missing,
+disabled, foreign-Provider or other-environment bindings never authorize backfill.
+
+Canonical Plugin mode does not require a Gateway binding; Gateway mode does.
+Binding-only historical rows may also have a null/empty delivery mode: backfill
+accepts that legacy absence without persisting a mode or changing runtime
+admission. Unknown nonempty modes remain rejected. The write rechecks the active
+binding when it supplied affiliation, plus the exact raw nullable Bot Provider
+and mode fields. Concurrent binding removal/reassignment or canonical metadata
+changes fail the item rather than writing a Card using stale authority.
+Existing Gateway-only single-Card management admission is unchanged.
+
+Items are processed serially in input order, with 500 ms sleep after every ten
+inputs, including failures and duplicate IDs. There is no cross-replica limiter.
+A 1000-item request therefore includes 50 seconds of sleep in addition to DB work;
+configure client and ingress timeouts accordingly. No transaction is held during
+sleep or downstream delivery.
+
+Each successful item replaces only `agent_card`, increments its revision and
+allows automatic database timestamps to update. It does not change `bot_info`,
+name, labels, source URL, status, visibility, Provider identity or bindings.
+A guarded update rejects concurrent profile/revision/Provider/mode/lifecycle
+changes rather than overwriting them. A failed item does not roll back earlier
+commits, and a retry regenerates the Card again.
+
+The response `data` contains `total`, `succeeded`, `failed`, and ordered `items`.
+Each item has `bot_id`, `success`, and an error `code` only on failure. Results
+report DB writes, not Fuse receipt or indexing. Successful writes notify the
+existing consumed Card-change queue; Fuse publication remains asynchronous.
+
 ## Published data
 
 - Agent: BCS bot ID, control-plane display name, and the complete committed
@@ -50,10 +131,10 @@ local context fusion service, since their API has no legacy Group-fusion route.
   field — `supportedInterfaces`, `capabilities`, input/output modes, security
   metadata and provider-supplied extensions — travels without a Fuse-specific
   allowlist. Only `name` keeps control-plane precedence: the Bot display name is
-  published, falling back to the BCS bot ID when empty. The same capability
-  projection still rebuilds `summary`, `domains`, `skills` and `scopes` in
-  `bcs_bots.bot_info` on every Card write, so BCS-side reads and authorization
-  are unchanged. Bots without a committed AgentCard keep the generic projection
+  published, falling back to the BCS bot ID when empty. Native Card management writes retain their capability projection into
+  `bcs_bots.bot_info`. Opt-in profile generation instead uses the normal
+  profile as source, while historical backfill changes only the Card and its
+  revision: it never rewrites `bot_info`, labels, source URL or bindings. Bots without a committed AgentCard keep the generic projection
   (name/summary/skills/domains/scopes). All three bot visibility values and all
   three user visibility values are synchronized.
   Human actors and deleted Agents are removed. BCS still enforces collaboration

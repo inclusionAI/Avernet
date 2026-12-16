@@ -53,6 +53,10 @@ pub struct UpdateA2aAgentMetadata {
 
 #[async_trait]
 pub trait A2aService: Send + Sync {
+    async fn backfill(&self, _command: crate::application::a2a_bot::BackfillAgentCardsCommand)
+        -> Result<crate::application::a2a_bot::BackfillAgentCardsResult, ApplicationError> {
+        Err(ApplicationError::unavailable("backfill_unavailable", "AgentCard backfill is not configured"))
+    }
     async fn register(&self, command: RegisterA2aAgent)
     -> Result<ManagedA2aCard, ApplicationError>;
     async fn find(

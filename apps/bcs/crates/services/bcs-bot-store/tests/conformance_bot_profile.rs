@@ -179,6 +179,7 @@ async fn memory_failing_profile_writes_publish_no_memory_value() {
             ..Default::default()
         },
         avatar: AvatarChange::Set("https://example.com/dropped.png".into()),
+        agent_card: None,
     };
     assert!(
         repo.update_profile_existing("bot-b", update)
@@ -225,6 +226,7 @@ async fn sqlite_missing_profile_targets_never_insert_rows() {
             ..Default::default()
         },
         avatar: AvatarChange::Set("https://example.com/never.png".into()),
+        agent_card: None,
     };
     assert_eq!(
         repo.update_profile_existing("never-created", update)
@@ -325,6 +327,7 @@ async fn sqlite_profile_write_failure_changes_neither_profile_nor_avatar() {
             ..Default::default()
         },
         avatar: AvatarChange::Clear,
+        agent_card: None,
     };
     assert!(
         repo.update_profile_existing("avatar-bot", update)
@@ -496,6 +499,7 @@ async fn sqlite_profile_write_preserves_name_from_concurrently_updated_card() {
     let result = repo.update_profile_existing("card-profile", ExistingProfileUpdate {
         capabilities: BotCapabilities { name: Some("Old name".into()), ..Default::default() },
         avatar: AvatarChange::Set("https://example.test/avatar.png".into()),
+        agent_card: None,
     }).await.unwrap();
     assert_eq!(result, ProfileWrite::Updated);
     let rows = db.query(DbStatement::new(
@@ -503,4 +507,69 @@ async fn sqlite_profile_write_preserves_name_from_concurrently_updated_card() {
     )).await.unwrap();
     assert_eq!(rows[0].get_string("name").unwrap().as_deref(), Some("New Card name"));
     assert_eq!(rows[0].get_string("avatar_url").unwrap().as_deref(), Some("https://example.test/avatar.png"));
+}
+
+#[tokio::test]
+async fn sqlite_generated_card_profile_is_one_existing_only_write() {
+    let (db, repo) = fixture::sqlite_repo().await;
+    let id = "generated-profile";
+    assert!(repo.create_registration_if_absent(id.into(), BotCapabilities {
+        name: Some("Before".into()), summary: Some("old".into()), ..Default::default()
+    }, "owner", "test-token").await.unwrap());
+    let env = bcs_config::resolve_env_str();
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_bots SET catalog_labels = ?, agent_card_url = ? WHERE bot_uuid = ? AND env = ?",
+        vec!["{\"stable\":\"label\"}".into(), "https://example.test/card.json".into(), id.into(), env.clone().into()],
+    )).await.unwrap();
+    let card = serde_json::json!({"name":"Updated", "description":"", "version":"1.0.0"});
+    let update = ExistingProfileUpdate {
+        capabilities: BotCapabilities { name: Some("Updated".into()), summary: Some("".into()),
+            visibility: "protected".into(), ..Default::default() },
+        avatar: AvatarChange::Keep, agent_card: Some(card.clone()),
+    };
+    for revision in 1..=2 {
+        assert_eq!(repo.update_profile_existing(id, update.clone()).await.unwrap(), ProfileWrite::Updated);
+        let rows = db.query(DbStatement::with_params(
+            "SELECT name, bot_info, agent_card, agent_card_revision, agent_card_url, catalog_labels FROM bcs_bots WHERE bot_uuid = ? AND env = ?",
+            vec![id.into(), env.clone().into()],
+        )).await.unwrap();
+        let row = &rows[0];
+        assert_eq!(row.get_string("name").unwrap().as_deref(), Some("Updated"));
+        let actual: serde_json::Value = serde_json::from_str(&row.get_string("agent_card").unwrap().unwrap()).unwrap();
+        assert_eq!(actual, card);
+        assert_eq!(row.get_i64("agent_card_revision").unwrap(), Some(revision));
+        assert_eq!(row.get_string("agent_card_url").unwrap().as_deref(), Some("https://example.test/card.json"));
+        assert_eq!(row.get_string("catalog_labels").unwrap().as_deref(), Some("{\"stable\":\"label\"}"));
+        let info: serde_json::Value = serde_json::from_str(&row.get_string("bot_info").unwrap().unwrap()).unwrap();
+        assert_eq!(info["summary"], "");
+    }
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_bots SET name='Final Name',agent_card_revision=9223372036854775807 WHERE bot_uuid=? AND env=?",
+        vec![id.into(), env.clone().into()],
+    )).await.unwrap();
+    assert!(repo.update_profile_existing(id, update.clone()).await.is_err());
+    let rows = db.query(DbStatement::with_params(
+        "SELECT name,agent_card_revision,agent_card FROM bcs_bots WHERE bot_uuid=? AND env=?",
+        vec![id.into(), env.into()],
+    )).await.unwrap();
+    assert_eq!(rows[0].get_string("name").unwrap().as_deref(), Some("Final Name"));
+    assert_eq!(rows[0].get_i64("agent_card_revision").unwrap(), Some(i64::MAX));
+    assert_eq!(rows[0].get_string("agent_card").unwrap(), Some(card.to_string()));
+    assert_eq!(repo.update_profile_existing("missing-generated", update).await.unwrap(), ProfileWrite::Missing);
+}
+
+#[tokio::test]
+async fn memory_generated_card_profile_keeps_card_across_normal_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    assert!(repo.create_registration_if_absent("memory-card".into(), BotCapabilities::default(), "owner", "test-token").await.unwrap());
+    let update = ExistingProfileUpdate {
+        capabilities: BotCapabilities {name: Some("Memory Card".into()), ..Default::default()},
+        avatar: AvatarChange::Keep, agent_card: Some(serde_json::json!({"name":"Memory Card", "description":""})),
+    };
+    repo.update_profile_existing("memory-card", update).await.unwrap();
+    repo.save_to_storage("memory-card", &BotCapabilities {name: Some("Memory Card".into()), ..Default::default()}).await.unwrap();
+    let raw: serde_json::Value = serde_json::from_slice(&tokio::fs::read(dir.path().join("memory-card/bot.json")).await.unwrap()).unwrap();
+    assert_eq!(raw["agent_card"]["description"], "");
+    assert_eq!(raw["agent_card_revision"], 1);
 }

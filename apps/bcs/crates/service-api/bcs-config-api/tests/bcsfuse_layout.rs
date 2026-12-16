@@ -33,11 +33,27 @@ fn bcsfuse_auth_uses_a_serializable_reference_and_redacts_resolved_material() {
 }
 
 #[test]
-fn catalog_api_version_defaults_to_v1_and_rejects_unknown_versions() {
+fn catalog_api_version_defaults_to_v2_and_rejects_unknown_runtime_versions() {
     use bcs_config_api::BcsFuseApiVersion;
-    let legacy: BcsFuseConfig = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
-    assert_eq!(legacy.api_version, BcsFuseApiVersion::V1);
+    let enabled: BcsFuseConfig = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+    assert_eq!(enabled.api_version, BcsFuseApiVersion::V2);
+    let omitted: BcsFuseConfig = serde_json::from_str("{}").unwrap();
+    assert_eq!(omitted.api_version, BcsFuseApiVersion::V2);
+    assert!(omitted.validate().is_ok());
     let cards: BcsFuseConfig = serde_json::from_str(r#"{"api_version":"v2"}"#).unwrap();
     assert_eq!(cards.api_version, BcsFuseApiVersion::V2);
     assert!(serde_json::from_str::<BcsFuseConfig>(r#"{"api_version":"v3"}"#).is_err());
+}
+
+#[test]
+fn disabled_v1_config_stays_isolated_and_enabled_v1_is_rejected() {
+    let mut config = serde_json::from_str::<BcsFuseConfig>(r#"{"api_version":"v1"}"#).unwrap();
+    config.validate().expect("disabled Fuse mode remains isolated");
+
+    config.enabled = true;
+    let error = config.validate().expect_err("enabled v1 is no longer a runtime mode");
+    assert!(
+        error.contains("api_version = \"v2\""),
+        "configuration error should name the required setting: {error}"
+    );
 }

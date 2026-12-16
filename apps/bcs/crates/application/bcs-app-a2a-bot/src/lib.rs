@@ -10,6 +10,7 @@ mod registration;
 mod names;
 mod management;
 mod reconcile;
+mod backfill;
 
 #[derive(Default)]
 struct RefreshRound {cursor:Option<String>,next_round_ms:Option<i64>}
@@ -18,6 +19,7 @@ struct ProviderRegistration {
     registry:Arc<dyn BotRegistryCoreService>,
 }
 pub struct A2aBotManagement {
+    template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>,
     policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     providers:Arc<dyn ProviderCoreService>,core:Arc<dyn A2aBotCoreService>,fetcher:Arc<dyn A2aCardPort>,
     registration:Option<ProviderRegistration>,
@@ -25,7 +27,11 @@ pub struct A2aBotManagement {
 }
 impl A2aBotManagement {
     pub fn new(providers:Arc<dyn ProviderCoreService>,core:Arc<dyn A2aBotCoreService>,fetcher:Arc<dyn A2aCardPort>)->Self {
-        Self {policy:Arc::default(),providers,core,fetcher,registration:None,refresh_round:Default::default()}
+        Self {template:None,policy:Arc::default(),providers,core,fetcher,registration:None,refresh_round:Default::default()}
+    }
+    pub fn with_agent_card_template(mut self, template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>) -> Self {
+        self.template = template;
+        self
     }
     pub fn with_catalog_label_policy(mut self, policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>)->Self {
         self.policy=policy;self
@@ -131,6 +137,10 @@ impl A2aBotManagement {
 }
 #[async_trait]
 impl A2aBotManagementService for A2aBotManagement {
+    async fn backfill_agent_cards(&self, command: bcs_service_api::application::a2a_bot::BackfillAgentCardsCommand)
+        -> ServiceResult<bcs_service_api::application::a2a_bot::BackfillAgentCardsResult> {
+        self.backfill_templates(command).await
+    }
     async fn update_agent_metadata(&self,command:bcs_service_api::application::a2a_bot::UpdateAgentCardMetadataCommand)->ServiceResult<bcs_service_api::application::a2a_bot::ManagedA2aCard> {self.public_update_metadata(command).await}
     async fn update_agent(&self,command:bcs_service_api::application::a2a_bot::UpdateAgentCommand)->ServiceResult<bcs_service_api::application::a2a_bot::ManagedA2aCard> {
         self.public_update(&command.provider_admin_token,&command.bot_id,command.source,command.visibility,command.agent_id,command.catalog_labels).await

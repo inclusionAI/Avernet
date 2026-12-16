@@ -19,6 +19,7 @@ impl MemoryBotRepo {
         token: &str,
         initialization: &OwnershipInitialization,
         provider_id: &str,
+        generated: Option<serde_json::Value>,
     ) -> ServiceResult<()> {
         crate::ownership_managers::validate_provider_initialization(initialization)?;
         if initialization.mutation.actor.actor_id() != format!("provider_{provider_id}") {
@@ -141,6 +142,8 @@ impl MemoryBotRepo {
                 friend_check_in_strategy: Default::default(),
             },
             avatar_url: None,
+            agent_card_revision: if generated.is_some() { 1 } else { 0 },
+            agent_card: generated,
         };
         // Reactivation deliberately replaces the old tombstone file. In-memory
         // state is published only after this durable overwrite succeeds.

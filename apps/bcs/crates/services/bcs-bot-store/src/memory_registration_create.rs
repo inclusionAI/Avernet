@@ -101,7 +101,7 @@ impl MemoryBotRepo {
             friend_check_in_strategy: Default::default(),
         };
         let path = self.bot_info_path(&bot_id);
-        let created = persist_once(self, path, persisted, provider).await?;
+        let created = persist_once(self, path, persisted, provider, None).await?;
         if !created {
             return Ok(false);
         }
@@ -160,6 +160,7 @@ fn existing_record(path: &Path, bot_id: &str) -> ServiceResult<bool> {
 pub(super) async fn persist_once(
     repo: &MemoryBotRepo, path: std::path::PathBuf, record: PersistedCapabilities,
     provider: Option<&bcs_service_api::bot_provider::BotProviderRecord>,
+    generated: Option<serde_json::Value>,
 ) -> ServiceResult<bool> {
     let bot_id = record.bot_id.clone();
     let stage_path = path.clone();
@@ -168,7 +169,11 @@ pub(super) async fn persist_once(
         let directory = stage_path.parent().ok_or_else(|| ServiceError::InternalError("invalid Bot registration path".into()))?;
         std::fs::create_dir_all(directory)?;
         let mut file = tempfile::NamedTempFile::new_in(directory)?;
-        serde_json::to_writer_pretty(&mut file, &record)?;
+        let stored = super::profile::StoredBotProfile {
+            record, avatar_url: None, agent_card_revision: if generated.is_some() { 1 } else { 0 },
+            agent_card: generated,
+        };
+        serde_json::to_writer_pretty(&mut file, &stored)?;
         file.flush()?;
         file.as_file().sync_all()?;
         Ok(Some(file))

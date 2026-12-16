@@ -186,9 +186,12 @@ impl MemoryBotRepo {
         };
         // 普通存储写入保留头像字段 (bot-avatar Task 3): the registration rewrite
         // carries the record's stored avatar through unchanged.
+        let previous_profile = self.read_stored_profile(&bot_id).await?;
         let stored = super::profile::StoredBotProfile {
             record: persisted,
             avatar_url: persisted_attributes.3,
+            agent_card: previous_profile.as_ref().and_then(|stored| stored.agent_card.clone()),
+            agent_card_revision: previous_profile.as_ref().map_or(0, |stored| stored.agent_card_revision),
         };
 
         self.write_stored_profile(&bot_id, &stored).await?;
@@ -303,7 +306,7 @@ impl MemoryBotRepo {
                                 friend_ext: serde_json::Map::new(),
                                 friend_check_in_strategy: FriendCheckInStrategy::default(),
                             },
-                            avatar_url: None,
+                            avatar_url: None, agent_card: None, agent_card_revision: 0,
                         })
                 }
                 Err(_) => super::profile::StoredBotProfile {
@@ -327,7 +330,7 @@ impl MemoryBotRepo {
                         friend_ext: serde_json::Map::new(),
                         friend_check_in_strategy: FriendCheckInStrategy::default(),
                     },
-                    avatar_url: None,
+                    avatar_url: None, agent_card: None, agent_card_revision: 0,
                 },
             }
         } else {
@@ -352,7 +355,7 @@ impl MemoryBotRepo {
                     friend_ext: serde_json::Map::new(),
                     friend_check_in_strategy: FriendCheckInStrategy::default(),
                 },
-                avatar_url: None,
+                avatar_url: None, agent_card: None, agent_card_revision: 0,
             }
         };
 

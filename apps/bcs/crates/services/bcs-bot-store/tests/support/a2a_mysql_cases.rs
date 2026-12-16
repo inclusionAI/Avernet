@@ -1,6 +1,8 @@
 //! Shared native MySQL cases for the isolated store test and full-chain CI gate.
 #[path="a2a_provider_alias.rs"]
 mod provider_alias;
+#[path="generated_card_binding.rs"]
+mod generated_card_binding;
 use std::sync::Arc;
 use bcs_bot_store::a2a::DbA2aBotStore;
 use bcs_chat_run_store::a2a::DbA2aRunStore;
@@ -83,6 +85,8 @@ pub async fn verify(db:Arc<dyn DbPlugin>) {
         assert!(rows[0].get_string("modified").unwrap().is_some());
     }
     bcs_test_support::contract::a2a_bot::a2a_many_run_task_contract_tests(&runs,run()).await;
+    verify_generated_card_storage(db.clone()).await;
+    generated_card_binding::verify(db.clone(),DbSqlFlavor::Mysql).await;
     verify_source_identity(db.clone()).await;
     provider_alias::verify(db.clone(),&bcs_bot_store::DbProviderStore::mysql(db.clone())).await;
     println!("A2A MySQL: Card/Run, JSON search, transactional failure and shared Task contracts passed");
@@ -104,4 +108,59 @@ async fn verify_source_identity(db:Arc<dyn DbPlugin>) {
     assert_eq!(store.get_by_provider_ref("source-provider","b").await.unwrap().unwrap().bot_uuid,b.bot_uuid);
     let mut changed=a;changed.agent_card["capabilities"]["extensions"]=json!([]);
     assert_eq!(store.replace(&changed).await.unwrap().agent_card,changed.agent_card);
+}
+
+async fn verify_generated_card_storage(db:Arc<dyn DbPlugin>) {
+    let wrapped=serde_json::to_string(&json!({"summary":"raw"}).to_string()).unwrap();
+    db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,name,env,provider_id,provider_bot_ref,connection_mode,bot_info,agent_card,catalog_labels) VALUES ('generated-bot','Current','generated-test','provider','ref','plugin',?,'not-json','{\"keep\":1}')", vec![wrapped.clone().into()])).await.unwrap();
+    // Real Provider Plugin membership carries no gateway binding row.
+    let binding=db.query(DbStatement::new("SELECT COUNT(*) AS n FROM bcs_provider_bot_bindings WHERE bot_uuid='generated-bot' AND env='generated-test'")).await.unwrap();
+    assert_eq!(binding[0].get_i64("n").unwrap(),Some(0));
+    let store=DbA2aBotStore::new(db.clone(),"generated-test".into(),DbSqlFlavor::Mysql);
+    let source=store.generated_card_source("provider","generated-bot").await.unwrap().unwrap();
+    let original=source.bot_info.clone();
+    assert_eq!(original.as_deref(),Some(wrapped.as_str()));
+    assert!(store.write_generated_card(&source,&json!({"description":""})).await.unwrap());
+    assert!(!store.write_generated_card(&source,&json!({"description":""})).await.unwrap());
+    let next=store.generated_card_source("provider","generated-bot").await.unwrap().unwrap();
+    assert_eq!(next.bot_info,original);
+    assert!(store.write_generated_card(&next,&json!({"description":""})).await.unwrap());
+    let rows=db.query(DbStatement::new("SELECT agent_card_revision,bot_info,catalog_labels,connection_mode,name,agent_card FROM bcs_bots WHERE bot_uuid='generated-bot' AND env='generated-test'")).await.unwrap();
+    let row=&rows[0];
+    assert_eq!(row.get_i64("agent_card_revision").unwrap(),Some(2));
+    assert_eq!(row.get_string("bot_info").unwrap(),original);
+    // Native MySQL JSON is returned as bytes and normalizes JSON whitespace.
+    // Use the same DB conversion boundary as the production catalog reader.
+    let labels = bcs_db_api::db_get_column_opt::<String>(row,"catalog_labels").unwrap().unwrap();
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&labels).unwrap(),json!({"keep":1}));
+    assert_eq!(row.get_string("connection_mode").unwrap().as_deref(),Some("plugin"));
+    assert_eq!(row.get_string("name").unwrap().as_deref(),Some("Current"));
+    assert_eq!(row.get_string("agent_card").unwrap().as_deref(),Some("{\"description\":\"\"}"));
+    // String-wrapped JSON and object JSON are semantically equal but not byte-equal.
+    db.execute(DbStatement::with_params("UPDATE bcs_bots SET bot_info=? WHERE bot_uuid='generated-bot' AND env='generated-test'",vec![json!({"summary":"raw"}).to_string().into()])).await.unwrap();
+    assert!(!store.write_generated_card(&next,&json!({})).await.unwrap());
+    let fresh=store.generated_card_source("provider","generated-bot").await.unwrap().unwrap();
+    db.execute(DbStatement::new("UPDATE bcs_bots SET name='current' WHERE bot_uuid='generated-bot' AND env='generated-test'")).await.unwrap();
+    assert!(!store.write_generated_card(&fresh,&json!({})).await.unwrap());
+    let fresh=store.generated_card_source("provider","generated-bot").await.unwrap().unwrap();
+    db.execute(DbStatement::new("ALTER TABLE bcs_bots ADD CONSTRAINT reject_generated_card_revision CHECK (agent_card_revision <> 3)")).await.unwrap();
+    assert!(store.write_generated_card(&fresh,&json!({})).await.is_err());
+    assert_eq!(store.generated_card_source("provider","generated-bot").await.unwrap().unwrap().revision,2);
+    db.execute(DbStatement::new("ALTER TABLE bcs_bots DROP CHECK reject_generated_card_revision")).await.unwrap();
+    // A mode switch is fenced; Gateway requires a live matching binding.
+    db.execute(DbStatement::new("UPDATE bcs_bots SET connection_mode='gateway' WHERE bot_uuid='generated-bot' AND env='generated-test'")).await.unwrap();
+    assert!(!store.write_generated_card(&fresh,&json!({})).await.unwrap());
+    assert!(store.generated_card_source("provider","generated-bot").await.unwrap().is_none());
+    db.execute(DbStatement::new("INSERT INTO bcs_provider_bot_bindings (bot_uuid,env,provider_id,provider_bot_ref,disabled) VALUES ('generated-bot','generated-test','provider','ref',0)")).await.unwrap();
+    let gateway=store.generated_card_source("provider","generated-bot").await.unwrap().unwrap();
+    db.execute(DbStatement::new("UPDATE bcs_provider_bot_bindings SET disabled=1 WHERE bot_uuid='generated-bot' AND env='generated-test'")).await.unwrap();
+    assert!(store.generated_card_source("provider","generated-bot").await.unwrap().is_none());
+    assert!(!store.write_generated_card(&gateway,&json!({})).await.unwrap());
+    db.execute(DbStatement::new("UPDATE bcs_provider_bot_bindings SET disabled=0,provider_bot_ref='moved' WHERE bot_uuid='generated-bot' AND env='generated-test'")).await.unwrap();
+    assert!(store.generated_card_source("provider","generated-bot").await.unwrap().is_none());
+    assert!(!store.write_generated_card(&gateway,&json!({})).await.unwrap());
+    // Exercise the shared trait contract with Plugin membership and no binding.
+    db.execute(DbStatement::new("DELETE FROM bcs_provider_bot_bindings WHERE bot_uuid='generated-bot' AND env='generated-test'")).await.unwrap();
+    db.execute(DbStatement::new("UPDATE bcs_bots SET connection_mode='plugin' WHERE bot_uuid='generated-bot' AND env='generated-test'")).await.unwrap();
+    bcs_test_support::contract::a2a_bot::generated_card_repo_port_contract_tests(&store,"provider","generated-bot").await;
 }
