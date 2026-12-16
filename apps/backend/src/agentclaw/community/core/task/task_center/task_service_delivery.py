@@ -15,6 +15,9 @@ from agentclaw.community.core.task.domain.models import (
     TaskNode,
     TaskNodePatch,
 )
+from agentclaw.community.core.task.task_runner.client.ports import (
+    TASK_LOOP_CANDIDATE_PATHS,
+)
 
 logger = logging.getLogger("task.delivery")
 
@@ -34,6 +37,85 @@ _TERMINAL_NODE_STATUSES = {
     Status.HUNG,
     Status.CANCELLED,
 }
+
+
+def _resolve_relay_target_bot(node: TaskNode) -> tuple[str, str | None] | None:
+    """Resolve the coordinator Bot identity for pre-dispatch task-loop lookup."""
+    mode = node.run_info.run_mode
+    props = node.run_info.extend_props or {}
+    raw_target = ""
+    explicit_owner: str | None = None
+    if mode == "single_bot":
+        raw_target = str(node.run_info.assignee or "").strip()
+        explicit_owner = str(props.get("assignee_owner_id") or "").strip() or None
+    elif mode == "coop_group":
+        formation = props.get("pending_group_formation")
+        if isinstance(formation, dict):
+            f_ext = formation.get("extend_props")
+            if isinstance(f_ext, dict):
+                raw_target = str(f_ext.get("manager_bot_id") or "").strip()
+            if not raw_target:
+                bot_ids = formation.get("bot_ids")
+                if isinstance(bot_ids, list) and bot_ids:
+                    raw_target = str(bot_ids[0] or "").strip()
+    else:
+        return None
+    if not raw_target:
+        return None
+    bot_id, sep, owner_part = raw_target.partition(":")
+    bot_id = bot_id.strip()
+    if not bot_id:
+        return None
+    owner_id = owner_part.strip() if sep else explicit_owner
+    return bot_id, (owner_id or None)
+
+
+def _apply_task_loop_skill_availability(service, task_id: str, node: TaskNode) -> TaskNode:
+    """Check SkillCenter DB before Relay dispatch; fail-open on missing port or error."""
+    checker = getattr(service, "_task_loop_skill_availability", None)
+    if checker is None:
+        return node
+    target = _resolve_relay_target_bot(node)
+    if target is None:
+        return node
+    bot_id, owner_id = target
+    try:
+        status = checker.check_task_loop_skill(bot_id=bot_id, owner_id=owner_id)
+    except Exception as exc:  # noqa: BLE001 fail-open so dispatch is never blocked
+        logger.warning(
+            "[task][delivery] task-loop skill availability check failed task=%s node=%s bot=%s: %s",
+            task_id,
+            node.node_id,
+            bot_id,
+            exc,
+        )
+        return node
+    if status is None or status.installed:
+        return node
+    candidate_paths = [
+        str(p).strip()
+        for p in (status.candidate_paths or TASK_LOOP_CANDIDATE_PATHS)
+        if str(p).strip()
+    ] or list(TASK_LOOP_CANDIDATE_PATHS)
+    patch_ext = {
+        "task_loop_skill_installed": False,
+        "task_loop_candidate_paths": candidate_paths,
+    }
+    service._report_node_patch(
+        TaskNodePatch(
+            task_id=task_id,
+            node_id=node.node_id,
+            extend_props_patch=patch_ext,
+        )
+    )
+    node.run_info.extend_props.update(patch_ext)
+    logger.info(
+        "[task][delivery] target bot lacks active task-loop in DB; enabling skills-repo fallback task=%s node=%s bot=%s",
+        task_id,
+        node.node_id,
+        bot_id,
+    )
+    return node
 
 
 def _relay_delivery_fields(
@@ -313,6 +395,7 @@ class TaskServiceDeliveryMixin:
                 ))
                 graph = self._graph.query_task_dashboard(task_id)
                 node = next(item for item in graph.tasks if item.node_id == node_id)
+            node = _apply_task_loop_skill_availability(self, task_id, node)
             dispatcher = self._relay_adapter.dispatcher
             if dispatcher is None:
                 raise TaskStateError("relay dispatcher is not configured")

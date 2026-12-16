@@ -25,6 +25,32 @@ class BotSendResult:
     session_id: str | None = None
 
 
+TASK_LOOP_CANDIDATE_PATHS: tuple[str, ...] = (
+    "/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-loop/SKILL.md",
+    "/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-loop/SKILL.md",
+)
+
+
+@dataclass(frozen=True)
+class TaskLoopSkillStatus:
+    """Read-only availability check for whether a Bot has task-loop installed."""
+
+    installed: bool
+    candidate_paths: tuple[str, ...] = TASK_LOOP_CANDIDATE_PATHS
+
+
+@runtime_checkable
+class TaskLoopSkillAvailabilityPort(Protocol):
+    """Check whether the target Bot has task-loop active in SkillCenter DB."""
+
+    def check_task_loop_skill(
+        self,
+        *,
+        bot_id: str,
+        owner_id: str | None = None,
+    ) -> TaskLoopSkillStatus | None: ...
+
+
 class BotSessionRuntimeStatus(BaseModel):
     """Live Engine observation, scoped to one run; never Relay task state."""
 
