@@ -7,7 +7,7 @@ import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import { serviceBotEvalService } from '@/services/botWorkshop/serviceBotEvalService';
 import '@testing-library/jest-dom';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { toast } from 'sonner';
 
 jest.mock('@/services/botWorkshop/botEditorService', () => ({
@@ -383,8 +383,8 @@ test('teclaw 引擎 Bot 跳过文件数预检直接提交，不打开预检弹�
   expect(refresh).toHaveBeenCalledTimes(1);
 });
 
-test('AgentCoding 引擎（aicoding）Bot 跳过文件数预检直接提交，评测门阻断时走引导回调', async () => {
-  mockTrialHookSnapshot = mockTrialChecking;
+test.each(['aicoding', 'claude_code'])('%s 文件数检查后需确认，仍遵守评测门阻断', async (engine) => {
+  mockTrialHookSnapshot = mockTrialDirectPublish;
   const blocked = jest.fn();
   precheck.mockResolvedValue({ gate_status: 'BLOCKED', gate_result: 'FAIL', allowed: false });
   load.mockResolvedValue([
@@ -392,7 +392,7 @@ test('AgentCoding 引擎（aicoding）Bot 跳过文件数预检直接提交，�
   ]);
   render(
     <BotStatusPublicationMenu
-      bot={draftBot({ runtime: { ...bot.runtime, engine: 'aicoding' } })}
+      bot={draftBot({ runtime: { ...bot.runtime, engine } })}
       onPublicationChanged={jest.fn().mockResolvedValue(undefined)}
       onPublicationGateBlocked={blocked}
     >
@@ -401,26 +401,23 @@ test('AgentCoding 引擎（aicoding）Bot 跳过文件数预检直接提交，�
   );
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
   fireEvent.click(await screen.findByRole('button', { name: '提交试运行' }));
+  const dialog = await screen.findByRole('dialog');
+  expect(mockTrialDirectPublish.check).toHaveBeenCalled();
+  expect(precheck).not.toHaveBeenCalled();
+  expect(botEditorService.advanceLifecycle).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: '确认提交试运行' }));
   await waitFor(() => expect(precheck).toHaveBeenCalledWith(bot.id, '3', bot.ownerId));
   expect(blocked).toHaveBeenCalledWith(expect.objectContaining({ id: bot.id }));
   expect(botEditorService.advanceLifecycle).not.toHaveBeenCalled();
-  expect(mockTrialChecking.check).not.toHaveBeenCalled();
 });
 
-test('非 openclaw 引擎（claude_code / deepseek_harness）一律跳过文件数预检（引擎白名单拍板 2026-12-10）', async () => {
+test('deepseek_harness 仍跳过文件数预检', async () => {
   mockTrialHookSnapshot = mockTrialChecking;
-  const { refresh } = await openDraftMenu(draftBot({ runtime: { ...bot.runtime, engine: 'claude_code' } }));
+  const { refresh } = await openDraftMenu(draftBot({ runtime: { ...bot.runtime, engine: 'deepseek_harness' } }));
   fireEvent.click(screen.getByRole('button', { name: '提交试运行' }));
   await waitFor(() => expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(bot.id, 'prestable', bot.ownerId));
   expect(mockTrialChecking.check).not.toHaveBeenCalled();
   expect(refresh).toHaveBeenCalledTimes(1);
-
-  cleanup();
-  const { refresh: refresh2 } = await openDraftMenu(draftBot({ runtime: { ...bot.runtime, engine: 'deepseek_harness' } }));
-  fireEvent.click(screen.getByRole('button', { name: '提交试运行' }));
-  await waitFor(() => expect(botEditorService.advanceLifecycle).toHaveBeenCalledWith(bot.id, 'prestable', bot.ownerId));
-  expect(mockTrialChecking.check).not.toHaveBeenCalled();
-  expect(refresh2).toHaveBeenCalledTimes(1);
 });
 
 test('提交试运行不经确认框直达文件数预检，预检完成前不推进生命周期', async () => {
