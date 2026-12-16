@@ -11,7 +11,7 @@ from agentclaw.community.kernel.build_ignore import BuildIgnoreConfig
 from agentclaw.community.core.runtime_binding.models import RuntimeBindingRequest, RuntimeBindingTarget
 from agentclaw.community.core.runtime_binding.errors import RuntimeBindingResolutionError
 from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveError
-from agentclaw.community.kernel.file_count import FileCountBinding, FileCountError, FileCountPolicy, FileCountQuery, safe_log_fields
+from agentclaw.community.kernel.file_count import FileCountBinding, FileCountBuildPolicy, FileCountError, FileCountPolicy, FileCountQuery, safe_log_fields
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
@@ -100,11 +100,20 @@ class FileCountService:
 
     async def _policy(self, query, bot):
         provider = self.sandbox_registry.resolve(resolve_bot_engine(bot) or DEFAULT_ENGINE_TYPE)
-        plan = provider.get_build_plan(bot=bot)
+        from .build_ignore_rules import preview_plan
+
+        plan = preview_plan(provider, bot)
         config = await asyncio.to_thread(
             self.rules.get, env=self.env, bot_id=query.bot_id,
             entity_id=query.entity_id, engine_type=plan.engine_type,
         )
         if config is None:
             config = BuildIgnoreConfig()
-        return FileCountPolicy(config.paths, config.revision)
+        build_policy = None
+        if plan.preview_build_excludes is True:
+            base_rules = set(provider.get_build_plan().rsync_excludes)
+            build_policy = FileCountBuildPolicy(
+                plan.engine_type, tuple(plan.rsync_excludes),
+                tuple(rule for rule in plan.rsync_excludes if rule not in base_rules),
+            )
+        return FileCountPolicy(config.paths, config.revision, build_policy)

@@ -1,6 +1,21 @@
 """Literal artifact-relative exclusion rules shared by configuration and builds."""
 
-from agentclaw.community.core.workspace.engine_sandbox import EngineBuildPlan
+from typing import Any
+
+from agentclaw.community.core.workspace.engine_sandbox import EngineBuildPlan, EngineSandboxProvider
+
+
+def preview_plan(provider: EngineSandboxProvider, bot: dict[str, Any]) -> EngineBuildPlan:
+    """Resolve exactly the same system rules for the rule editor and preview."""
+    plan = provider.get_build_plan(bot=bot)
+    if plan.preview_build_excludes is not True or not bot.get("ext"):
+        return plan
+    from agentclaw.community.core.workspace.engines import parse_build_rsync_excludes_from_ext
+
+    additions = parse_build_rsync_excludes_from_ext(bot["ext"])
+    if not additions:
+        return plan
+    return provider.get_build_plan(build_rsync_excludes_append=additions, bot=bot)
 
 
 def is_excluded(path: str, paths: tuple[str, ...]) -> bool:

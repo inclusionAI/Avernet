@@ -50,7 +50,7 @@ class BuildIgnoreService:
         return await self._execute(command, operator_id, is_admin)
 
     async def _execute(self, command, operator_id, is_admin):
-        from .build_ignore_rules import validate_required_paths
+        from .build_ignore_rules import preview_plan, validate_required_paths
 
         started = monotonic()
         changing = isinstance(command, BuildIgnoreCommand)
@@ -97,7 +97,7 @@ class BuildIgnoreService:
             provider = self.sandbox_registry.resolve(
                 resolve_bot_engine(bot) or DEFAULT_ENGINE_TYPE
             )
-            plan = provider.get_build_plan(bot=bot)
+            plan = preview_plan(provider, bot)
             fields["engine_type"] = plan.engine_type
             key = dict(
                 env=self.env,
@@ -137,7 +137,10 @@ class BuildIgnoreService:
                 changed=changed,
                 request_id=command.request_id,
             )
+            if plan.preview_build_excludes is True:
+                result["default_excludes"] = list(plan.rsync_excludes)
             log_result = dict(result)
+            log_result.pop("default_excludes", None)
             if sum(len(p.encode()) for p in config.paths) > 4096:
                 log_result.pop("paths")
                 log_result["path_count"] = len(config.paths)

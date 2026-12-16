@@ -140,3 +140,21 @@ async def test_invalid_path_is_not_echoed_in_boundary_logs(service, caplog):
     assert {event["status"] for event in events} == {"received", "failed"}
     assert all(event["path_valid"] is False for event in events)
     service.rules.change.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["aicoding", "claude_code"])
+async def test_coding_defaults_include_extra_build_rules_without_saving_them(service, engine):
+    from agentclaw.community.core.workspace.engines.aicoding import AICodingSandboxProvider
+    from agentclaw.community.core.workspace.engines.claude_code import ClaudeCodeSandboxProvider
+
+    provider = (AICodingSandboxProvider if engine == "aicoding" else ClaudeCodeSandboxProvider)(Mock())
+    service.sandbox_registry.resolve.return_value = provider
+    service.bots.get_by_id_and_entity.return_value.update(
+        active_engine=engine, ext={"build_rsync_excludes": ["workspace/generated/"]}
+    )
+    result = await service.query(BuildIgnoreQuery("b", "e", "q"), "owner", is_admin=True)
+    assert "workspace/generated/" in result["default_excludes"]
+    assert result["paths"] == []
+    assert result["revision"] == 0
+    service.rules.change.assert_not_called()
