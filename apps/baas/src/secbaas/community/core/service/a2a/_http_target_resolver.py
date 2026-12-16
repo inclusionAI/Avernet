@@ -13,6 +13,7 @@ from secbaas.community.core.service.bot_run import (
     BAAS_DEVICE_PROVIDERS,
     BaasBotServiceConfig,
     BotBindingResolver,
+    extract_lifecycle_stage_from_tags,
     strip_agent_main_prefix,
 )
 
@@ -45,14 +46,15 @@ class BotHttpA2aTargetResolver:
         session_id: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> A2aTarget:
+        metadata = metadata or {}
         binding = await self._binding_resolver.resolve_binding(
             bot_id=bot_id,
-            metadata=metadata or {},
+            metadata=metadata,
+            lifecycle_stage=extract_lifecycle_stage_from_tags(metadata.get("tags")),
         )
         if binding is None:
             raise BotNotAvailableError(bot_id)
 
-        metadata = metadata or {}
         conn_info = await self._http_resolver.dispatch_bot_http_conn_info(
             bot_uuid=self._own_bot_uuid(binding),
             port=self._config.adapter_port,

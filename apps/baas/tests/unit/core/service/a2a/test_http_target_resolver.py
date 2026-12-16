@@ -14,8 +14,22 @@ from secbaas.community.core.service.bot_run._baas_service import BaasBotServiceC
 class _BindingResolver:
     def __init__(self, binding: BotBindingInfo | None) -> None:
         self._binding = binding
+        self.calls: list[dict] = []
 
-    async def resolve_binding(self, *, bot_id: str, metadata: dict):
+    async def resolve_binding(
+        self,
+        *,
+        bot_id: str,
+        metadata: dict,
+        lifecycle_stage: str | None = None,
+    ):
+        self.calls.append(
+            {
+                "bot_id": bot_id,
+                "metadata": metadata,
+                "lifecycle_stage": lifecycle_stage,
+            }
+        )
         return self._binding
 
 
@@ -66,8 +80,9 @@ async def test_target_resolver_uses_http_connection() -> None:
             device_id="device-123",
         )
     )
+    binding_resolver = _BindingResolver(_binding())
     resolver = BotHttpA2aTargetResolver(
-        binding_resolver=_BindingResolver(_binding()),
+        binding_resolver=binding_resolver,
         http_resolver=http_resolver,
         config=BaasBotServiceConfig(),
     )
@@ -81,6 +96,13 @@ async def test_target_resolver_uses_http_connection() -> None:
     assert target.bot_id == "bot-123"
     assert target.base_url == "http://example.com"
     assert target.metadata["engine_type"] == "openclaw"
+    assert binding_resolver.calls == [
+        {
+            "bot_id": "bot-123",
+            "metadata": {"tenant": "tenant-123"},
+            "lifecycle_stage": "all",
+        }
+    ]
     assert http_resolver.calls == [
         {
             "bot_uuid": "device-123",
@@ -90,6 +112,43 @@ async def test_target_resolver_uses_http_connection() -> None:
             "device_affinity": "ctx-123",
         }
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tags", "expected_stage"),
+    [
+        (["online", "other"], "online"),
+        (["other", "verify"], "verify"),
+        (["draft"], "draft"),
+        (["other"], "all"),
+        (None, "all"),
+    ],
+)
+async def test_target_resolver_maps_tags_to_lifecycle_stage(
+    tags: list[str] | None,
+    expected_stage: str,
+) -> None:
+    binding_resolver = _BindingResolver(_binding())
+    resolver = BotHttpA2aTargetResolver(
+        binding_resolver=binding_resolver,
+        http_resolver=_HttpResolver(
+            HttpConnectionInfo(
+                http_url="http://example.com/",
+                token="token",
+                device_id="device-123",
+            )
+        ),
+        config=BaasBotServiceConfig(),
+    )
+
+    metadata = {"tenant": "tenant-123"}
+    if tags is not None:
+        metadata["tags"] = tags
+
+    await resolver.resolve("bot-123", metadata=metadata)
+
+    assert binding_resolver.calls[0]["lifecycle_stage"] == expected_stage
 
 
 @pytest.mark.asyncio

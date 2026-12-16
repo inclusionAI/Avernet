@@ -159,6 +159,21 @@ def extract_lifecycle_stage(metadata: dict[str, Any] | None) -> str:
     return "online"
 
 
+_VALID_LIFECYCLE_STAGE_TAGS = {"online", "verify", "draft"}
+
+
+def extract_lifecycle_stage_from_tags(tags: list[str] | None) -> str:
+    """从 Bot tags 中提取 lifecycle_stage（仅接受 online / verify / draft）
+
+    未命中时返回 "all"：按 online -> verify -> draft 的顺序查找 Bot。
+    """
+    if tags:
+        for tag in tags:
+            if tag in _VALID_LIFECYCLE_STAGE_TAGS:
+                return tag
+    return "all"
+
+
 def extract_session_id_from_record(
     record: "BotRunRecord",
 ) -> str | None:
