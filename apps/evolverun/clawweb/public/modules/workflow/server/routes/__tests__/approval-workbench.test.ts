@@ -82,3 +82,23 @@ it('restricts all-person search to a verified administrator and validates scope'
  expect(body.items[0].matchedApprovers).toEqual([{empId:'123',personalStatus:'pending'},{empId:'456',personalStatus:'pending'}])
  expect((await fetch(`${url}?scope=everyone`,{headers:{cookie:'session=admin'}})).status).toBe(400)
 })
+it('attributes an unexpected search failure with the original error while keeping the sanitized 503',async()=>{
+  const failure=vi.spyOn(console,'error').mockImplementation(()=>{})
+  try{
+    const serve=async(reject:()=>unknown)=>{
+      const app=express();app.use('/api/approval',createApprovalWorkbenchRouter({scan:async()=>{throw reject()}},async()=>({userId:'123',isAdmin:false})))
+      const server=app.listen(0,'127.0.0.1');servers.push(server);await new Promise<void>(r=>server.once('listening',r))
+      const response=await fetch(`http://127.0.0.1:${(server.address() as any).port}/api/approval/search`)
+      expect(response.status).toBe(503)
+      expect(await response.json()).toEqual({code:'UNAVAILABLE',message:'审批查询暂不可用'})
+    }
+    await serve(()=>new Error('approval store unavailable'))
+    const [errorRejection,originalError]=failure.mock.calls.at(-1)!
+    expect(errorRejection).toBe('[approval-workbench] query failed')
+    expect(String(originalError)).toContain('Error: approval store unavailable')
+    await serve(()=>'database gone')
+    const [stringRejection,observed]=failure.mock.calls.at(-1)!
+    expect(stringRejection).toBe('[approval-workbench] query failed')
+    expect(String(observed)).toContain('Workflow API failure observed: database gone')
+  }finally{failure.mockRestore()}
+})

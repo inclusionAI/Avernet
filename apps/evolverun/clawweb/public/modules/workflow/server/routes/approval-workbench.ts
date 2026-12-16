@@ -3,6 +3,7 @@ import { publicApprovalDeliveryMode } from '../repositories/approval-card-reposi
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { invalidateResolvedCache } from './internal/approval-cards.js'
 import { approvalOrigins, isTrustedApprovalRead, type ApprovalOriginOptions } from './approval-read-origin.js'
+import { captureApiError } from './error-log-format.js'
 import { parseApprovalCardContent } from '../../shared/approval-display.js'
 import { ApprovalWorkbenchError, activeApprovalRun, normalizeApprovalEmployee, visibleApprovalInputs, searchApprovalWorkbench, type ApprovalPrincipal, type ApprovalWorkbenchFilters, type ApprovalWorkbenchStore } from '../services/approval-workbench.js'
 
@@ -89,7 +90,7 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
         items:result.items.map(item=>({...item,createdAt:new Date(item.createdAt * 1000).toISOString(),approvalUrl:`${base}/approval/${item.cardId}`})) })
     } catch (error) {
       if (error instanceof ApprovalWorkbenchError) { res.status(error.code === 'FORBIDDEN' ? 403 : 400).json({code:error.code,message:error.message}); return }
-      console.error('[approval-workbench] query failed')
+      console.error('[approval-workbench] query failed', captureApiError(res, error))
       res.status(503).json({code:'UNAVAILABLE',message:'审批查询暂不可用'})
     }
   }
