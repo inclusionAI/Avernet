@@ -95,3 +95,18 @@ it("binds listing to the original failed plain list command and matching receipt
   expect(from("mcporter call demo.search")).toEqual({ cwd: "/project" });
   expect(originalMcpOrigin([original("mcporter list demo --schema")], "demo")).toBeUndefined();
 });
+
+it("uses only the original OpenClaw session header for a listing with no per-command cwd", () => {
+  const header = (id = "original", cwd = "/workspace", line_no = 1) => ({
+    session_id: "original", messages: [{ line_no, record: { type: "session", id, cwd } }],
+  });
+  const original = page({ role: "assistant", content: [
+    { type: "toolCall", name: "exec", id: "list", arguments: { command: "mcporter list demo --schema --json" } }] });
+  const failed = page({ role: "toolResult", toolName: "exec", toolCallId: "list", content: "Unknown MCP server" });
+  const from = (...headers: unknown[]) => originalMcpOrigin([...headers, original, failed], "demo");
+  expect(from(header())).toEqual({ cwd: "/workspace" });
+  expect(from(header("other"))).toBeUndefined();
+  expect(from(header("original", "/workspace", 2))).toBeUndefined();
+  expect(from(header(), header("original", "/other"))).toBeUndefined();
+  expect(resolve(header(), original, failed)).toBeUndefined();
+});

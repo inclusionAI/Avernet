@@ -425,3 +425,11 @@ it("uses the original explicit config only through the trusted invocation contex
   expect(result).toMatchObject({ status: "success", toolNames: ["read_item"] });
   expect(JSON.parse(await readFile(f.calls, "utf8"))).toEqual(["list", "demo", "--config", await realpath(f.path), "--schema", "--json"]);
 });
+
+it.each([500, 501])("never reports a truncated audit list as complete (%i names)", async count => {
+  const names = Array.from({ length: count }, (_, i) => "tool_" + i);
+  const f = await fixture({ mode: "server", name: "demo", status: "ok", tools: names.map(name => ({ name })) });
+  const result = await f.runtime.inspect(context, { operation: "mcp_list_tools", serverName: "demo" });
+  if (count === 500) expect(result).toMatchObject({ toolNames: names, readCoverage: { complete: true } });
+  else expect(result).toMatchObject({ status: "failed", readCoverage: { complete: false } });
+});

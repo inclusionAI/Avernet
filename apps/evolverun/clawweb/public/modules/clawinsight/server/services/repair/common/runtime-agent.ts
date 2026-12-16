@@ -488,7 +488,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
       if (request.operation === "mcp_list_tools" && task.request.session_key) {
         mcpOrigin = originalMcpOrigin(sessionReads, request.serverName);
         if (!mcpOrigin) return { status: "failed", error: "mcp_original_config_unresolved", readCoverage: { complete: false },
-          message: "请在本次执行读取原会话中的 mcporter 命令和对应回执。无法确定原配置时保留未知。" };
+          message: "请用 session_read(from_line=1) 读取原会话首行及 mcporter 命令和配对回执，换新 clientRequestId 重试。无法确定原配置时保留未知。" };
       }
       if (request.operation === "mcp_schema" && task.request.target.engine !== "TE") {
         if (typeof request.path === "string" && /^\/api\/mcp(?:\/|$)/u.test(request.path)) {
