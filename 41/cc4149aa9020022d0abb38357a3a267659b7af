@@ -1,0 +1,38 @@
+apps/bcs/crates/services/bcs-fusion/Cargo.toml
+  s_fa209cc98a1921::t_50f7d4f73e145e 11
+apps/bcs/crates/external-clients/bcs-fuse-client/src/cards.rs
+  s_fa209cc98a1921::t_50f7d4f73e145e 38-51,135-165
+apps/bcs/crates/bootstrap/bcs/tests/integration_fuse_cards.rs
+  s_fa209cc98a1921::t_50f7d4f73e145e 1,9,12-13,17,22-35,38,40,48-73,81-82,92-140,142,144-150,163-166,168-169,176-177,210-211,213,239,242-254,256-257,259-260,270-271,339-344
+apps/bcs/crates/services/bcs-fusion/src/core/card_sync.rs
+  s_fa209cc98a1921::t_50f7d4f73e145e 11-12,131-178,187,197,207,225-229,231-252,306-314
+apps/bcs/crates/services/bcs-fusion/src/lib.rs
+  s_fa209cc98a1921::t_50f7d4f73e145e 14
+apps/bcs/crates/bootstrap/bcs/src/server/lifecycle_wiring.rs
+  s_fa209cc98a1921::t_50f7d4f73e145e 146-152
+apps/bcs/crates/test-support/bcs-test-support/src/contract/a2a_catalog_stack.rs
+  s_fa209cc98a1921::t_50f7d4f73e145e 24,89-90,106
+apps/bcs/crates/external-clients/bcs-fuse-client/tests/card_contract.rs
+  s_fa209cc98a1921::t_50f7d4f73e145e 87-126
+apps/bcs/docs/bcsfuse-catalog.md
+  s_fa209cc98a1921::t_50f7d4f73e145e 62-66,74-94,210,212-215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "41cc4149aa9020022d0abb38357a3a267659b7af",
+  "prompts": {},
+  "sessions": {
+    "s_fa209cc98a1921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fe2-de76-78c2-9356-b1ef1b14640c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhangwu.zh <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_50f7d4f73e145e": 9
+  }
+}
