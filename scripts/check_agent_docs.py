@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check active documentation links, local script paths and root file sizes."""
+"""Check active documentation links, script paths, root sizes and snapshot metrics."""
 
 import re
 import sys
@@ -37,6 +37,33 @@ HEADING_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
 HEADING_HTML = re.compile(r"</?[a-zA-Z][^>]*>")
 UNDERSCORE_EMPHASIS = re.compile(r"(?<!\w)(_+)(\S(?:.*?\S)?)\1(?!\w)")
 SHELL_LANGUAGES = {"bash", "sh", "shell", "zsh"}
+# Exact counts and percentages in prose are stale as soon as the suite changes.
+# Thresholds ("requires 87.5% coverage", "gate >= 90%") state a rule, not a
+# snapshot, and stay allowed. Suite-scale counts (3+ digits) and qualified
+# counts are snapshots; singular "test" in "27 test scenarios" is not a count.
+SNAPSHOT_TEST_COUNT = re.compile(
+    r"\b\d[\d,]{2,}(?<!,)\+?\s+tests\b"
+    r"|\b(?:current(?:ly)?|today|now|as\s+of)\b[^\n]{0,80}"
+    r"\b\d[\d,]*(?<!,)\+?\s+tests\b",
+    re.IGNORECASE,
+)
+SNAPSHOT_COVERAGE_AFTER = re.compile(
+    r"\b(\d+(?:\.\d+)?)%\s+(?:branch\s+)?coverage\b", re.IGNORECASE
+)
+SNAPSHOT_COVERAGE_BEFORE = re.compile(
+    r"\bcoverage\b[^\n]{0,40}?\b(\d+(?:\.\d+)?)%", re.IGNORECASE
+)
+RULE_MARKER = re.compile(
+    r"\b(?:require[sd]?|threshold|gate|minimum|min|at\s+least|at\s+most|"
+    r"target|must)\b|>=|<=|≥|≤",
+    re.IGNORECASE,
+)
+SNAPSHOT_QUALIFIER = re.compile(
+    r"\b(?:current(?:ly)?|today|now|as\s+of)\b|^\s*(?:coverage|tests?|suite)\s*:",
+    re.IGNORECASE,
+)
+LABELED_COVERAGE = re.compile(r"\bcoverage\s*(?:is|:|=)", re.IGNORECASE)
+BOUNDARY_HEADING = re.compile(r"^#{2,6}\s+Context Boundary\s*$")
 
 
 def active_docs():
@@ -52,6 +79,89 @@ def active_docs():
             path = ROOT / "apps" / app / name
             if path.is_file():
                 yield path
+
+
+def declares_boundary(text):
+    """Return whether a real (non-fenced) Context Boundary heading exists."""
+    fence = ""
+    for line in text.splitlines():
+        marker = FENCE.match(line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            continue
+        if not fence and BOUNDARY_HEADING.match(line):
+            return True
+    return False
+
+
+def boundary_docs():
+    """Yield module READMEs that declare an agent-facing Context Boundary."""
+    for app in ("backend", "baas"):
+        root = ROOT / "apps" / app
+        if not root.is_dir():
+            continue
+        for doc in sorted(root.rglob("README.md")):
+            if ".venv" in doc.parts or "node_modules" in doc.parts:
+                continue
+            try:
+                text = doc.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if declares_boundary(text):
+                yield doc
+
+
+def threshold_states_rule(line, match):
+    """A rule marker makes the metric a gate unless a snapshot qualifier wins."""
+    if SNAPSHOT_QUALIFIER.search(line[: match.start()]) or SNAPSHOT_QUALIFIER.search(
+        match.group(0)
+    ):
+        return False
+    return bool(RULE_MARKER.search(line[: match.end()]))
+
+
+def is_snapshot_coverage(line):
+    """A percentage is a snapshot if precise or explicitly qualified."""
+    matches = list(SNAPSHOT_COVERAGE_AFTER.finditer(line))
+    matches += list(SNAPSHOT_COVERAGE_BEFORE.finditer(line))
+    for match in matches:
+        if threshold_states_rule(line, match):
+            continue
+        if (
+            "." in match[1]
+            or SNAPSHOT_QUALIFIER.search(line)
+            or LABELED_COVERAGE.search(line)
+        ):
+            return True
+    return False
+
+
+def snapshot_metrics(doc):
+    """Yield exact test or coverage snapshots, which drift away from CI."""
+    fence = ""
+    for number, line in enumerate(
+        doc.read_text(encoding="utf-8").splitlines(), 1
+    ):
+        marker = FENCE.match(line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            continue
+        if fence:
+            continue
+        counts = SNAPSHOT_TEST_COUNT.finditer(line)
+        if any(not threshold_states_rule(line, match) for match in counts) or (
+            is_snapshot_coverage(line)
+        ):
+            yield (
+                number,
+                "volatile snapshot metric; read test counts and coverage from CI",
+            )
 
 
 def local_link(target):
@@ -189,6 +299,8 @@ def check_doc(doc):
 def main():
     errors = []
     docs = list(active_docs())
+    active = set(docs)
+    boundary = [doc for doc in boundary_docs() if doc not in active]
     for doc in docs:
         name = doc.relative_to(ROOT).as_posix()
         if not doc.is_file():
@@ -200,11 +312,21 @@ def main():
                 f"{name}: {doc.stat().st_size} bytes exceeds {budget}-byte budget"
             )
         errors.extend(f"{name}:{line}: {message}" for line, message in check_doc(doc))
+        errors.extend(
+            f"{name}:{line}: {message}" for line, message in snapshot_metrics(doc)
+        )
+    for doc in boundary:
+        name = doc.relative_to(ROOT).as_posix()
+        errors.extend(
+            f"{name}:{line}: {message}" for line, message in snapshot_metrics(doc)
+        )
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1
     print(
-        f"Checked {len(docs)} active agent docs (links and anchors, script paths, root byte budgets)."
+        f"Checked {len(docs)} active agent docs (links and anchors, script paths, "
+        f"root byte budgets) and {len(boundary)} context-boundary module docs "
+        "(snapshot metrics)."
     )
     return 0
 

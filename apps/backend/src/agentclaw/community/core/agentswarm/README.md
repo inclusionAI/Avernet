@@ -524,8 +524,7 @@ DEPLOY_PROFILE=test PYTHONPATH=src:. .venv/bin/python -m pytest tests/community/
   -q --cov=agentclaw.community.core.agentswarm --cov-branch --cov-fail-under=90
 ```
 
-Current: 1389 tests, 96.83% branch coverage (gate ≥90%). Architecture
-isolation + conformance gates live in `tests/community/architecture/`
+Architecture isolation + conformance gates live in `tests/community/architecture/`
 (incl. `test_agentswarm_isolation.py`); the single-process E2E is
 `tests/community/core/agentswarm/test_e2e.py`.
 
