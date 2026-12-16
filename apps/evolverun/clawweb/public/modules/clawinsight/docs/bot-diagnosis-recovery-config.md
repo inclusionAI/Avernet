@@ -327,6 +327,17 @@ its notification behavior remains the existing new-row behavior. An explicit
 roster. Repositories, task execution, notification transports and AIS Base do
 not select between legacy and new ownership.
 
+The optional admin setting `recovery_release` selects one Bot's session recovery
+package by its full ID, for example `clawevolve-session-recovery-gray-20261216152030`.
+Use the fixed prefix and 14 timestamp digits without a path or file extension.
+The setting is never inherited from a team. Real tasks retain their normal
+permissions and simulation tasks stay read-only. Deploy support in the execution
+runtime and all dispatchers before enabling it. Each task records the selection
+at creation, including for retries and effect checks. Removing the setting
+restores the default for new tasks. Retain the immutable package until all
+tasks referencing it have finished. Unconfigured and historical tasks keep
+the existing deployment default.
+
 Task creation freezes handbook references and the optional `modelApiKeyRef`
 in existing task state; no new table/column is required. Actual keys are never
 stored in Task/Step artifacts. Each dispatch resolves the frozen reference,

@@ -148,6 +148,8 @@ export type RecoveryTaskResult = {
 export type RecoveryStoredTask = RecoveryTaskState & {
   /** Frozen credential reference; historical tasks use the Base deployment default. Never stores a secret value. */
   modelApiKeyRef?: string | null;
+  /** Exact gray package ID captured at creation, including for resume and effect checks. */
+  recoveryRelease?: string;
   /** Opt-in bootstrap-only audit references; absent from maintenance and mutation reads. */
   trajectoryIndexReads?: import("./bootstrap-evidence.js").TrajectoryIndexRead[];
   /** Transient facts from the existing read audit; never a claim of full session coverage. */
