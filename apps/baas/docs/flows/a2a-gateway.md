@@ -7,8 +7,8 @@
 - Select the transport with `user_config.plugins.a2a`;
   `stub` is the community no-op and `sdk` is the internal enterprise option.
 - The community FastAPI app always mounts the router returned by the selected
-  plugin through `RouteRegistrar`. The community code owns mounting and Bearer
-  API-key validation; the plugin owns route names and protocol handling.
+  plugin through `RouteRegistrar`. The community code owns mounting and the
+  Bearer token guard; the plugin owns route names and protocol handling.
 
 ## Exposed routes (SDK plugin)
 
@@ -19,10 +19,13 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
 
 ## Inbound flow
 
-1. A tenant calls the SDK JSON-RPC endpoint with an `Authorization: Bearer
-   <api-key>` header and metadata containing `tenant` or `bot_id`; BaaS
-   validates the token unconditionally for the mounted A2A routes and uses the
-   metadata value as the routing `bot_id`.
+1. A caller sends the SDK JSON-RPC request with an `Authorization: Bearer
+   <token>` header and metadata containing `tenant` or `bot_id`; BaaS compares
+   the token against the same static secret the BCN downlink guard uses
+   (`BCS_BAAS_DOWNLINK_TOKEN`, else the secret store's
+   `other_manual_secbaas_bcn_to_provider_token`; an unset secret accepts any
+   well-formed Bearer token in local stubs). The check runs unconditionally for
+   the mounted A2A routes and the metadata value becomes the routing `bot_id`.
 2. `A2aSdkAgentExecutor` decodes the message into `A2aGatewayRequest`.
 3. `A2aRunDispatcher` uses the server-assigned task ID or generates a UUID
    if none was assigned. The receipt, `bot_run.run_id`, queue item and
