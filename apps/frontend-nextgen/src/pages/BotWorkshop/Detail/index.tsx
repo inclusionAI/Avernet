@@ -59,6 +59,8 @@ const BotWorkshopDetailPage: React.FC = () => {
     isOwner,
     detail.bot?.deployment,
     detail.bot?.runtime.engine,
+    // 试运行验证/查看均只读:写路径由 editorReadonlyGate 单点拒绝,面板仅剩 disabled 表达。
+    editable,
   );
   const desktopPolicy = desktopCapabilityPolicy(detail.bot?.deployment ?? '', detail.bot?.runtime.engine ?? '');
   const { panels, additionalTabs } = useBotEditorPanels();
@@ -79,6 +81,7 @@ const BotWorkshopDetailPage: React.FC = () => {
     desktopPolicy.markdown,
     desktopPolicy.channels && more === 'channel',
     detail.bot?.serviceMode === 'service' ? runtimeStage ?? resolveBotRuntimeStage(detail.bot.lifecycle) : 'draft',
+    editable,
   );
   const ExtensionPanel = panels.find((panel) => `extension:${panel.id}` === tab)?.Panel;
   const [debugOpen, setDebugOpen] = useState(true); const [debugFullscreen, setDebugFullscreen] = useState(false);
@@ -200,11 +203,14 @@ const BotWorkshopDetailPage: React.FC = () => {
                 试运行验证中，配置已锁定；请在右侧对话区验证 Bot。
               </p>
             ) : null}
+            {/* 只读不变式(bot-detail-readonly-invariant):安全由 editorReadonlyGate 单点承担后,
+                整页蒙层(disabled + pointer-events/降不透明度)不再必要——试运行验证与查看
+                共享同一浏览形态,横幅是唯一差异;控件 disabled 表达仍由 editable 传导。
+                保留 fieldset(隐式 role=group)承载配置面板的无障碍分组语义。 */}
             <fieldset
-              disabled={panelLocked}
               // h-full 定高:Chromium 下 fieldset 内的百分比高度(min-h-full)不生效,
               // 不给 fieldset 定高时面板内容不到底、分割线接不了页底(headless 实测 fieldset 内 min-height:100% 解析为 auto)。
-              className={cn('h-full min-w-0 border-0 p-0', panelLocked && 'pointer-events-none opacity-50')}
+              className="h-full min-w-0 border-0 p-0"
             >
               <DetailPanelContent
                 authenticatedUserId={requestIdentity.ready ? requestIdentity.userId : undefined}
