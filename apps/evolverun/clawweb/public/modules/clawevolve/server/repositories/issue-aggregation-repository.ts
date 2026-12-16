@@ -33,6 +33,10 @@ function aggregationPayload(group: IssueGroup, inputVersion: IssueAggregationInp
 
 /** Aggregations are immutable versioned analysis snapshots, not diagnoses or suggestion states. */
 export class IssueAggregationRepository {
+  /** Groups a per-caller run scope shrank below their full source set: their frozen
+   * workflow-level summaries must not become visible to that caller (workflow-access.md). */
+  private readonly runBotScopedGroups = new WeakSet<object>();
+
   constructor(private readonly db: IDatabase) {}
 
   /** Read-only source API for Workflow repair; does not depend on aggregate model output. */
@@ -123,14 +127,46 @@ export class IssueAggregationRepository {
     });
   }
 
-  async list(workflowId: string, inputVersion: IssueAggregationInputVersion = ISSUE_AGGREGATION_INPUT_V1, signature?: string, versionScope?: 'current'|'historical'|'all'): Promise<PresentedIssueGroup[]> {
+  /** workflow-access.md: inherited (and other Bot-restricted) run viewers only
+   * receive issue groups rebuilt from runs their scope allows. Unattributable
+   * runs are dropped, and a shrunken group's input no longer matches its frozen
+   * workflow-level aggregation snapshot, so summaries stay unavailable to it. */
+  private async restrictToRunViewBots(workflowId: string, groups: IssueGroup[], allowedBotIds: ReadonlySet<string>): Promise<IssueGroup[]> {
+    const flowIds = [...new Set(groups.flatMap(group => group.flowIds))];
+    const runBots = new Map<string, string>();
+    for (let start = 0; start < flowIds.length; start += 1000) {
+      const ids = flowIds.slice(start, start + 1000);
+      const rows = await this.db.query<{ flow_id: string; origin_bot_id: string | null }>(
+        `SELECT flow_id, origin_bot_id FROM flow_runs WHERE workflow_id = ? AND flow_id IN (${ids.map(() => '?').join(',')})`,
+        [workflowId, ...ids]);
+      for (const row of rows) runBots.set(row.flow_id, (row.origin_bot_id ?? '').trim());
+    }
+    const scoped: IssueGroup[] = [];
+    for (const group of groups) {
+      const sources = group.sources.filter(source => {
+        const botId = runBots.get(source.flowId);
+        return botId !== undefined && botId !== '' && allowedBotIds.has(botId);
+      });
+      if (!sources.length) continue;
+      if (sources.length === group.sources.length) { scoped.push(group); continue; }
+      const shrunken: IssueGroup = { ...group, flowIds: [...new Set(sources.map(source => source.flowId))], sources,
+        inputDigest: digestCanonicalJson({ workflowId, signature: group.signature, sources }) };
+      this.runBotScopedGroups.add(shrunken);
+      scoped.push(shrunken);
+    }
+    return scoped;
+  }
+
+  async list(workflowId: string, inputVersion: IssueAggregationInputVersion = ISSUE_AGGREGATION_INPUT_V1, signature?: string, versionScope?: 'current'|'historical'|'all', runViewBots?: ReadonlySet<string>): Promise<PresentedIssueGroup[]> {
     const allGroups = versionScope ? await this.readProjection(workflowId,versionScope) : signature ? await this.readProjection(workflowId) : await this.groups(workflowId);
-    return this.present(workflowId, signature ? allGroups.filter(group => group.signature === signature) : allGroups, inputVersion,!!versionScope&&versionScope!=='all');
+    const scoped = runViewBots ? await this.restrictToRunViewBots(workflowId, allGroups, runViewBots) : allGroups;
+    return this.present(workflowId, signature ? scoped.filter(group => group.signature === signature) : scoped, inputVersion,!!versionScope&&versionScope!=='all');
   }
 
   /** Page the issue projection before loading frozen summaries, never page its suggestions. */
-  async listPage(workflowId: string, query: { page: number; pageSize: number; nodeId?: string; failureMode?: string; sort?: IssueSort; severity?: string; versionScope?: 'current'|'historical'|'all' }) {
-    const all = await this.readProjection(workflowId,query.versionScope);
+  async listPage(workflowId: string, query: { page: number; pageSize: number; nodeId?: string; failureMode?: string; sort?: IssueSort; severity?: string; versionScope?: 'current'|'historical'|'all'; runViewBots?: ReadonlySet<string> }) {
+    const projected = await this.readProjection(workflowId,query.versionScope);
+    const all = query.runViewBots ? await this.restrictToRunViewBots(workflowId, projected, query.runViewBots) : projected;
     const runTimes = await this.issueRunTimes(workflowId, [...new Set(all.flatMap(group => group.flowIds))]);
     const now = Date.now();
     const priorities = new Map(all.map(group => [group.signature, issuePriority(group, runTimes, now)]));
@@ -241,14 +277,16 @@ export class IssueAggregationRepository {
       const body = displayed ? bodies.get(displayed.analysis_id) : undefined;
       if (displayed && !body) throw new Error('aggregation snapshot unavailable');
       const candidateFrozen = completed ? body!.snapshot.input : null;
-      const frozen=!restrictToSources||candidateFrozen?.sources.every(source=>group.flowIds.includes(source.flowId))?candidateFrozen:null;
+      const runBotScoped = this.runBotScopedGroups.has(group);
+      const frozen = runBotScoped ? null
+        : !restrictToSources || candidateFrozen?.sources.every(source=>group.flowIds.includes(source.flowId)) ? candidateFrozen : null;
       const currentStatus = current?.status === 'queued' && Date.now() - current.requested_at_ms > 600_000 ? 'failed' : current?.status;
       const settled = currentStatus === 'completed' || currentStatus === 'queued';
       const tooLarge = !settled && (group.sources.length > 500
         || Buffer.byteLength(canonicalJson(aggregationPayload(group, inputVersion).input), 'utf8') > 180_000);
       return { ...group, summary: completed && frozen ? validateIssueSummary(JSON.parse(body!.result!), frozen) : null,
         summarySources: frozen?.sources ?? [],
-        stale: !!completed && frozen?.inputDigest !== group.inputDigest,
+        stale: !runBotScoped && !!completed && frozen?.inputDigest !== group.inputDigest,
         aggregationStatus: currentStatus === 'completed' || currentStatus === 'queued' ? currentStatus
           : tooLarge ? 'too_large' : currentStatus ?? 'not_generated', aggregationId: current?.analysis_id ?? null,
         aggregationInputVersion: body?.snapshot.inputVersion ?? null,

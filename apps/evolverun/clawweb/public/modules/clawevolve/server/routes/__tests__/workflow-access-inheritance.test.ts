@@ -82,7 +82,19 @@ function grantWorkflowAccess(workflowId: string, botId: string | null, ownerId: 
     `INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_view, can_edit, can_execute)
      VALUES (?, ?, ?, ?, 0, 0)`,
     [botId, ownerId, workflowId, canView],
-  );
+  ).then(() => undefined);
+}
+
+/** Seed a completed single-run analysis whose diagnosis contributes one issue
+ * group source, attributed to a specific Bot through flow_runs.origin_bot_id. */
+async function seedAnalysis(flowId: string, originBotId: string, signature: string) {
+  await db.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES (?, 'wf', 'completed', 1, ?)",
+    [flowId, originBotId]);
+  const result = { schemaVersion: 'workflow-evolution-analysis/v1', analysisId: flowId, facts: [], inferences: [], unknowns: [],
+    diagnoses: [{ diagnosisId: flowId, flowIds: [flowId], nodeId: 'fetch', failureSignature: signature, failureMode: signature,
+      severity: 'high', reasoning: flowId, evidenceEventIds: [] }] };
+  await db.exec("INSERT INTO workflow_evolution_analysis_runs (analysis_id, request_key, scope_type, scope_json, flow_id, workflow_id, status, analysis_version, result_json, requested_at_ms, completed_at_ms) VALUES (?,?,'single_run','{}',?,'wf','completed','v1',?,1,2)",
+    [flowId, flowId, flowId, JSON.stringify(result)]);
 }
 
 function issueGroups(workflowId: string, actor: string) {
@@ -93,7 +105,7 @@ function issueGroups(workflowId: string, actor: string) {
 
 describe("ClawEvolve browser view union on /api/evolve/issue-groups", () => {
   it("inherits exact-Bot view grants from the host Bot directory", async () => {
-    grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
     await startHost({ listBots: async () => [collaboratingBot] });
     const response = await issueGroups("wf", "collab-user");
     expect(response.status).toBe(200);
@@ -103,7 +115,7 @@ describe("ClawEvolve browser view union on /api/evolve/issue-groups", () => {
   });
 
   it("keeps inherited-only requests 403 when the module has no host directory", async () => {
-    grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
     await startHost();
     const response = await issueGroups("wf", "collab-user");
     expect(response.status).toBe(403);
@@ -111,18 +123,59 @@ describe("ClawEvolve browser view union on /api/evolve/issue-groups", () => {
   });
 
   it("confers nothing for directory Bots without a matching exact grant row", async () => {
-    grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
     await startHost({ listBots: async () => [unrelatedBot] });
     const response = await issueGroups("wf", "collab-user");
     expect(response.status).toBe(403);
   });
 
   it("keeps serving direct owner grants without a host directory", async () => {
-    grantWorkflowAccess("wf", null, "direct-owner", 1);
+    await grantWorkflowAccess("wf", null, "direct-owner", 1);
     await startHost();
     const response = await issueGroups("wf", "direct-owner");
     expect(response.status).toBe(200);
     const body = await response.json() as { groups: unknown[] };
     expect(Array.isArray(body.groups)).toBe(true);
+  });
+
+  it("scopes inherited issue groups to the caller's directory Bots only (two-Bot isolation)", async () => {
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    // One signature observed on two Bots' runs, one signature exclusive to the other Bot.
+    await seedAnalysis("flow-shared-own", "bot-1", "shared-timeout");
+    await seedAnalysis("flow-shared-other", "bot-2", "shared-timeout");
+    await seedAnalysis("flow-exclusive-other", "bot-2", "quota-exhausted");
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const response = await fetch(`${baseUrl}/issue-groups?workflowId=wf&page=1&pageSize=20`, {
+      headers: { "X-User-Id": "collab-user" },
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json() as {
+      groups: Array<{ signature: string; flowIds: string[]; sources: Array<{ flowId: string }>; summary: unknown; summarySources: unknown[] }>;
+      page: { total: number };
+    };
+    // The other Bot's run never reaches the inherited viewer: mixed-signature group
+    // shrank, the exclusive group dropped entirely, and shrunken groups carry no
+    // frozen workflow summary.
+    expect(body.groups.map(group => group.signature)).toEqual(["shared-timeout"]);
+    expect(body.groups[0].flowIds).toEqual(["flow-shared-own"]);
+    expect(body.groups[0].sources.map(source => source.flowId)).toEqual(["flow-shared-own"]);
+    expect(body.groups[0].summary).toBeNull();
+    expect(body.groups[0].summarySources).toEqual([]);
+    expect(body.page.total).toBe(1);
+    // A viewer whose scope is "all" still reads the unshrunken workflow picture.
+    await grantWorkflowAccess("wf", null, "bot-owner", 1);
+    const direct = await fetch(`${baseUrl}/issue-groups?workflowId=wf&page=1&pageSize=20`, {
+      headers: { "X-User-Id": "bot-owner" },
+    });
+    expect(direct.status).toBe(200);
+    const directBody = await direct.json() as { page: { total: number } };
+    expect(directBody.page.total).toBe(2);
+  });
+
+  it("keeps workflows 403 for directory members when no grant row exists at all", async () => {
+    await seedAnalysis("flow-no-grant", "bot-1", "shared-timeout");
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const response = await issueGroups("wf", "collab-user");
+    expect(response.status).toBe(403);
   });
 });

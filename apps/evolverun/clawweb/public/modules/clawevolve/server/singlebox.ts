@@ -10,6 +10,7 @@ import { createLocalBotResolver } from "./singlebox/bot-runtime.js";
 import { createLocalExecution } from "./singlebox/local-execution.js";
 import { EvolveRepository } from "./repositories/evolve-repository.js";
 import { createClawevolveModule } from "./create-module.js";
+import type { DirectoryBot } from "@avernet/clawweb-shared/server/services/bot-directory";
 import { configureClawWebRuntimeConfig, runMigrations, SqliteDatabase } from "@avernet/clawweb-shared/server/db";
 import { FilesystemObjectStore } from "./services/object-storage/filesystem-object-store.js";
 
@@ -79,9 +80,21 @@ export async function startSinglebox(config: SingleboxConfig) {
       await repo.updateStepStatus(input.stepId, { status: "failed", errorCode: "LOCAL_EXECUTION_FAILED", errorMessage: message, retryable: true });
     }
   }, resolveBot);
+  // Verified roster for the documented ClowEvolve view union (workflow-access.md):
+  // the singlebox user is this host's only authenticated principal, and its owned
+  // plus collaborated personal Bots come from the readonly Backend catalog.
+  const hostBotDirectory = {
+    listBots: async (userId: string): Promise<DirectoryBot[]> => {
+      if (userId !== config.userId) return [];
+      const bots = await repo.listAccessibleEvolveBots(userId);
+      return bots
+        .filter((bot) => bot.activeEngine?.toLowerCase() === "openclaw" && bot.botType?.toLowerCase() === "personal")
+        .map((bot) => ({ ...bot, displayBotId: bot.botId, ownerId: bot.ownerId ?? userId, status: "active", source: "singlebox" }));
+    },
+  };
   const module = createClawevolveModule({
     version: "openversion", artifactBucket: "clawevolve-artifacts", db, botDb, artifactStore, publicBaseUrl, dispatch: execution.dispatch, cancelExecution: execution.cancel,
-    modelConfig: { defaultModel: config.model, models: config.models },
+    modelConfig: { defaultModel: config.model, models: config.models }, hostBotDirectory,
   });
   await module.start();
 

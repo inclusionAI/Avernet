@@ -181,3 +181,55 @@ it("uses readonly Backend Bots, starts local Bash, and advances Diagnose to Plan
   expect(backend.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'ce_%'").all()).toEqual([]);
   backend.close();
 }, 15000);
+
+it("serves inherited workflow view access through the host Bot directory and scopes issue groups to its Bots", async () => {
+  root = mkdtempSync(join(tmpdir(), "ce-singlebox-inherit-"));
+  const backendDb = join(root, "backend.db");
+  const seed = new Database(backendDb);
+  seed.exec(`CREATE TABLE ac_bots(id INTEGER, bot_id TEXT, bot_name TEXT, env TEXT, active_engine TEXT, bot_type TEXT,
+    owner_id TEXT, entity_id TEXT, entity_type TEXT, is_delete INTEGER, status TEXT, binding_id INTEGER);
+    INSERT INTO ac_bots VALUES(1,'bot','Personal Bot','dev','openclaw','personal','owner','owner','staff',0,'active',NULL);
+    INSERT INTO ac_bots VALUES(2,'foreign','Foreign Bot','dev','openclaw','personal','other','other','staff',0,'active',NULL);
+    CREATE TABLE ac_bot_collaborator (id INTEGER PRIMARY KEY, user_id TEXT, bot_id TEXT, owner_id TEXT);
+    INSERT INTO ac_bot_collaborator(user_id, bot_id, owner_id) VALUES('owner','foreign','other');`);
+  seed.close();
+  mkdirSync(join(root, "bots"), { recursive: true });
+  const probe = createServer().listen(0, "127.0.0.1"); await once(probe, "listening");
+  const port = (probe.address() as { port: number }).port; await new Promise<void>((resolve) => probe.close(() => resolve()));
+  const config: SingleboxConfig = { userId: "owner", model: "provider/model",
+    backendDb, skillsRoot: root, botsRoot: join(root, "bots"), dataDirectory: join(root, "data"), port };
+  app = await startSinglebox(config); if (!app.server.listening) await once(app.server, "listening");
+  const base = `http://127.0.0.1:${port}`;
+  const analysis = (analysisId: string, flowId: string, signature: string) => JSON.stringify({
+    schemaVersion: "workflow-evolution-analysis/v1", analysisId, facts: [], inferences: [], unknowns: [],
+    diagnoses: [{ diagnosisId: analysisId, flowIds: [flowId], nodeId: "fetch", failureSignature: signature, failureMode: signature,
+      severity: "high", reasoning: flowId, evidenceEventIds: [] }] });
+  // The host directory is the module db's own knowledge read model: seed it directly.
+  const taskDb = new Database(join(config.dataDirectory, "clawevolve.db"));
+  try {
+    taskDb.exec(`CREATE TABLE IF NOT EXISTS workflow_evolution_analysis_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, analysis_id TEXT NOT NULL UNIQUE, request_key TEXT NOT NULL UNIQUE,
+      scope_type TEXT NOT NULL, scope_json TEXT NOT NULL, flow_id TEXT, workflow_id TEXT, status TEXT NOT NULL,
+      evidence_status TEXT, evidence_snapshot_ref TEXT, evidence_snapshot_digest TEXT, evidence_manifest_json TEXT,
+      task_id TEXT, step_id TEXT, analysis_version TEXT NOT NULL, result_json TEXT, result_digest TEXT,
+      diagnosis_count INTEGER NOT NULL DEFAULT 0, error_code TEXT, requested_by TEXT, requested_at_ms INTEGER NOT NULL,
+      completed_at_ms INTEGER, state_version INTEGER NOT NULL DEFAULT 0, gmt_create INTEGER, gmt_modified INTEGER
+    )`);
+    taskDb.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES ('flow-foreign','wf-shared','completed',1,'foreign')");
+    taskDb.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES ('flow-outsider','wf-shared','completed',1,'unrelated-bot')");
+    const insert = taskDb.prepare(`INSERT INTO workflow_evolution_analysis_runs
+      (analysis_id, request_key, scope_type, scope_json, flow_id, workflow_id, status, analysis_version, result_json, requested_at_ms, completed_at_ms)
+      VALUES (?,?,'single_run','{}',?,'wf-shared','completed','v1',?,1,2)`);
+    insert.run("flow-foreign", "flow-foreign", "flow-foreign", analysis("flow-foreign", "flow-foreign", "collab-timeout"));
+    insert.run("flow-outsider", "flow-outsider", "flow-outsider", analysis("flow-outsider", "flow-outsider", "outsider-quota"));
+    taskDb.exec("INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_view, can_execute, can_edit, gmt_create, gmt_modified) VALUES ('foreign','other','wf-shared','dev',1,0,0,0,0)");
+  } finally { taskDb.close(); }
+  // Inherited via the collaborated 'foreign' Bot's exact grant: 200, and only its run's issues.
+  const groups = await (await fetch(`${base}/api/evolve/issue-groups?workflowId=wf-shared&page=1&pageSize=20`)).json() as {
+    groups: Array<{ signature: string; flowIds: string[] }>; page: { total: number };
+  };
+  expect(groups.groups.map(group => group.signature)).toEqual(["collab-timeout"]);
+  expect(groups.groups[0].flowIds).toEqual(["flow-foreign"]);
+  // Without any matching grant row the inherited roster confers nothing.
+  expect((await fetch(`${base}/api/evolve/issue-groups?workflowId=wf-ungranted&page=1&pageSize=20`)).status).toBe(403);
+}, 15000);

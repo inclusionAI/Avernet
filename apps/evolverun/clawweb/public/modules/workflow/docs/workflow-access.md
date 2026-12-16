@@ -14,6 +14,14 @@ The host may inject `Pick<BotDirectory, "listBots">` into
   workflow. A view-only Bot grant does not permit editing.
 - Inherited run visibility is restricted to the matching Bot IDs. A user's own
   direct all-Bot grant still permits viewing all runs.
+- Workflow-level issue aggregation follows the same run scope: a caller whose
+  view scope for the workflow is Bot-restricted only receives groups rebuilt
+  from runs of those Bots, without the frozen full-workflow model summaries
+  (their inputs no longer match the snapshot). Callers with an `all` run scope
+  keep the existing unscoped read.
+- Directory-sourced grants authorize browser view, edit, execute and workflow
+  list checks only for the exact Bot/Owner identities the directory returned;
+  collation aliases of those identities adopt nothing.
 - Explicit bot-runtime checks (`checkPermission`, or checks with a concrete Bot
   ID) retain their existing Bot/Owner authorization and execution-bit semantics.
 

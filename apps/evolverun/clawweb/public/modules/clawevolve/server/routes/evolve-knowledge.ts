@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from "express";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db"
 import type { EvolveRepository } from "../repositories/evolve-repository.js"
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository"
-import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access"
+import { requireWorkflowAccess, resolveWorkflowActorId } from "@avernet/clawweb-shared/server/services/workflow-access"
 import { WorkflowEvolutionRepository } from "../repositories/workflow-evolution-repository.js"
 import { IssueAggregationRepository } from '../repositories/issue-aggregation-repository.js';
 import { ISSUE_AGGREGATION_INPUT_V2 } from '../services/evolution/issue-aggregation.js';
@@ -71,6 +71,16 @@ export function createEvolveKnowledgeRouter(
     const workflowId = textOrNull(req.query.workflowId);
     if (!workflowId) { res.status(400).json({ error: 'workflowId is required' }); return; }
     if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, 'view')) return;
+    // workflow-access.md: a Bot-restricted run viewer may browse the workflow's
+    // issues, but the groups themselves are rebuilt from the runs its scope allows.
+    let runViewBots: ReadonlySet<string> | undefined;
+    if (botPermRepo && !req.isAdmin) {
+      const actor = resolveWorkflowActorId(req);
+      if (!actor) { res.status(401).json({ error: 'Unauthorized', message: 'User identity required' }); return; }
+      const scope = await botPermRepo.resolveViewScope(workflowId, actor);
+      if (scope === 'deny') { res.status(403).json({ error: 'Forbidden', message: 'No run view permission for this workflow' }); return; }
+      if (scope !== 'all') runViewBots = new Set(scope.botIds);
+    }
     try {
       // Browser eligibility uses supported compaction; Bot preparation still negotiates its version.
       const signature = textOrNull(req.query.signature);
@@ -90,8 +100,8 @@ export function createEvolveKnowledgeRouter(
       }
       const repository = new IssueAggregationRepository(_db);
       const result = paged ? await repository.listPage(workflowId, { page, pageSize, versionScope:scope,
-        sort: sort as 'priority' | 'frequency' | 'recent', severity: severity ?? undefined, nodeId: textOrNull(req.query.nodeId) ?? undefined, failureMode: textOrNull(req.query.failureMode) ?? undefined })
-        : { groups: await repository.list(workflowId, ISSUE_AGGREGATION_INPUT_V2, signature ?? undefined,scope) };
+        sort: sort as 'priority' | 'frequency' | 'recent', severity: severity ?? undefined, nodeId: textOrNull(req.query.nodeId) ?? undefined, failureMode: textOrNull(req.query.failureMode) ?? undefined, runViewBots })
+        : { groups: await repository.list(workflowId, ISSUE_AGGREGATION_INPUT_V2, signature ?? undefined,scope, runViewBots) };
       const groups = result.groups.map(group => ({ ...group, ...(scope ? { versionScope: scope } : {}) }));
       // Opt-in presentation keeps full-source consumers unchanged.
       res.json({ ...result, groups: req.query.view === 'summary' ? groups.map(group => ({ ...group,
