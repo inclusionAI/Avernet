@@ -5458,9 +5458,18 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
             return
 
-        # Check if all batches in the current stage are complete
+        # Check if all batches in the current stage are complete.
+        # An empty stage means a retry reopened every batch of it; there is
+        # nothing to advance past, and `all()` over an empty list would wrongly
+        # report completion and skip a stage that never dispatched.
         batches = batch_repo.list_by_publish_id(publish_id, tenant, env)
         stage_batches = [b for b in batches if b.stage == current_stage]
+        if not stage_batches:
+            logger.info(
+                f"[check_stage_advancement] publish_id={publish_id} stage="
+                f"{current_stage} has no batches left, not advancing"
+            )
+            return
         all_complete = all(
             b.status in (BatchStatus.COMPLETED.value, BatchStatus.FAILED.value)
             for b in stage_batches
@@ -5638,23 +5647,39 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     def _stage_failures_recovered(self, *, tenant: str, publish_id: int) -> bool:
         """Whether every real failure of a publish's stages has been recovered.
 
-        True only when every batch is COMPLETED and no record holds a real
-        failure. Records that merely inherited their stage's failure never ran,
-        so they must not keep the publish failed.
+        A PENDING batch is outstanding work, not a failure: it has never been
+        dispatched, so it must not keep the publish failed. Records that merely
+        inherited their stage's failure never ran either, so they must not
+        count. A cleanup record sitting in an already-COMPLETED batch, on the
+        other hand, means the retry never re-ran it and the stage is genuinely
+        still short of a device.
+
+        At least one COMPLETED batch is required so a publish whose batches were
+        all reset cannot be reconciled on no evidence of progress.
         """
         env = get_current_env()
         batches = self._publish_batch_repo.list_by_publish_id(publish_id, tenant, env)
         if not batches:
             return False
-        if any(b.status != BatchStatus.COMPLETED.value for b in batches):
+
+        allowed = {BatchStatus.COMPLETED.value, BatchStatus.PENDING.value}
+        if any(b.status not in allowed for b in batches):
+            return False
+        if not any(b.status == BatchStatus.COMPLETED.value for b in batches):
             return False
 
+        pending_batch_ids = {
+            b.id for b in batches if b.status == BatchStatus.PENDING.value
+        }
         records = self._publish_record_repo.list_by_publish_id(publish_id, tenant, env)
-        return not any(
-            r.result_status == PublishRecordResult.FAILED.value
-            and not is_cleanup_record(r)
-            for r in records
-        )
+        for record in records:
+            if record.result_status != PublishRecordResult.FAILED.value:
+                continue
+            if not is_cleanup_record(record):
+                return False
+            if record.batch_id not in pending_batch_ids:
+                return False
+        return True
 
     @staticmethod
     def _resolve_reconcile_target(config: dict) -> str:
@@ -5721,6 +5746,16 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 f"[reconcile] publish_id={publish_id} FAILED -> {restore_to}: "
                 f"all stage failures recovered"
             )
+            if not self._reclaim_pending_clone(
+                tenant=tenant,
+                publish_id=publish_id,
+                operator=operator,
+            ):
+                # The clone this publish will promote is gone or the slot was
+                # taken. Advancing would transfer relationships onto a
+                # tombstone, so stop here: the publish is ACTIVE again and the
+                # operator can retry once the competing publish resolves.
+                return
             await self._advance_after_stage(
                 tenant=tenant,
                 publish_id=publish_id,
@@ -5728,6 +5763,48 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
         except Exception as exc:
             logger.exception(f"[reconcile] failed for publish_id={publish_id}: {exc}")
+
+    def _reclaim_pending_clone(
+        self, *, tenant: str, publish_id: int, operator: str
+    ) -> bool:
+        """Put a recovered UPDATE's released clone back on the live slot.
+
+        Failure cleanup soft-deletes the PENDING clone so the unique key frees
+        up for a later publish. If the publish then recovers, completion
+        promotes *that same clone* — transferring relationships onto a tombstone
+        and retiring the source would leave the bot reachable only by a
+        tombstoned generation. Reclaim it before anything can advance.
+
+        Returns True when the clone is live PENDING again, or when this publish
+        has no clone to reclaim. Returns False when the slot was taken by a
+        competing generation; the caller must not transfer relationships then.
+        """
+        env = get_current_env()
+        publish = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if publish is None:
+            return False
+        target_bot_id = (publish.extra_config or {}).get("target_bot_id")
+        if not isinstance(target_bot_id, int):
+            return True
+
+        reclaimed = self._bot_repo.reclaim_pending_clone(
+            bot_id=target_bot_id,
+            tenant=tenant,
+            env=env,
+            modifier=operator,
+        )
+        if reclaimed:
+            logger.warning(
+                f"[reconcile] publish_id={publish_id} reclaimed PENDING clone "
+                f"{target_bot_id}"
+            )
+            return True
+
+        logger.error(
+            f"[reconcile] publish_id={publish_id} cannot reclaim PENDING clone "
+            f"{target_bot_id}: slot occupied or clone no longer PENDING"
+        )
+        return False
 
     async def complete_publish(
         self,
@@ -5768,15 +5845,38 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
             return await self._refresh_publish_response(tenant, publish_id)
 
-        # Update status to SUCCESS
+        # Update status to SUCCESS.
+        # An UPDATE that owns a clone must not be marked SUCCESS before the
+        # relationship transfer succeeds: a failed transfer would otherwise
+        # leave a SUCCESS publish whose source is still the live generation.
+        # Its SUCCESS is written after complete_update_transfer below.
         publish_repo = self._publish_repo
-        publish_repo.update_status(
-            publish_id=publish_id,
-            tenant=tenant,
-            env=env,
-            status=PublishStatus.SUCCESS.value,
-            modifier=operator,
+        update_target_bot_id = (
+            (publish_record.extra_config or {}).get("target_bot_id")
+            if publish_record.publish_type == PublishType.UPDATE.value
+            else None
         )
+        if update_target_bot_id:
+            # Transfers onto a released clone orphan every relationship.
+            # Reclaim first (idempotent) and refuse to complete when the slot
+            # now belongs to a competing generation.
+            if not self._reclaim_pending_clone(
+                tenant=tenant,
+                publish_id=publish_id,
+                operator=operator,
+            ):
+                raise PublishConflictError(
+                    f"Cannot complete UPDATE publish {publish_id}: target clone "
+                    f"{update_target_bot_id} is not reclaimable"
+                )
+        else:
+            publish_repo.update_status(
+                publish_id=publish_id,
+                tenant=tenant,
+                env=env,
+                status=PublishStatus.SUCCESS.value,
+                modifier=operator,
+            )
 
         # Get bot_repo once for all branches (only if bot operations needed)
         bot_repo = None
@@ -5884,6 +5984,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                             domain=domain,
                             tenant=tenant,
                             env=env,
+                            modifier=operator,
+                        )
+                        # The transfer is the point of no return for an UPDATE:
+                        # only now may the publish be recorded as SUCCESS.
+                        publish_repo.update_status(
+                            publish_id=publish_id,
+                            tenant=tenant,
+                            env=env,
+                            status=PublishStatus.SUCCESS.value,
                             modifier=operator,
                         )
                         logger.info(

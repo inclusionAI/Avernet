@@ -308,18 +308,33 @@ class TestReconcileFailedStage:
         svc._publish_batch_repo.list_by_publish_id.return_value = batches
         svc._publish_record_repo.list_by_publish_id.return_value = records
         svc._publish_repo.update_status.return_value = cas_result
+        svc._bot_repo.reclaim_pending_clone.return_value = True
         svc._advance_after_stage = AsyncMock()
         with _patch_env():
             await svc._reconcile_failed_stage(tenant="t", publish_id=9, operator="op")
 
+    @staticmethod
+    def _cleanup_in_pending_batch():
+        """A cleanup record that a retry can still re-run (batch not started)."""
+        return [
+            MagicMock(id=4, status="COMPLETED"),
+            MagicMock(id=5, status="PENDING"),
+        ]
+
     async def test_reconciles_when_only_cleanup_failures_remain(self):
         svc = _make_service()
-        batch = MagicMock(status="COMPLETED")
-        ok = _make_record(id=1, result_status="SUCCESS")
+        ok = _make_record(id=1, result_status="SUCCESS", batch_id=4)
         cleanup = _make_record(
-            id=2, result_status="FAILED", result_message=STAGE_CLEANUP_MESSAGE
+            id=2,
+            result_status="FAILED",
+            result_message=STAGE_CLEANUP_MESSAGE,
+            batch_id=5,
         )
-        await self._run(svc, batches=[batch], records=[ok, cleanup])
+        await self._run(
+            svc,
+            batches=self._cleanup_in_pending_batch(),
+            records=[ok, cleanup],
+        )
         svc._publish_repo.update_status.assert_called_once()
         assert svc._publish_repo.update_status.call_args.kwargs["status"] == "ACTIVE"
         assert (
