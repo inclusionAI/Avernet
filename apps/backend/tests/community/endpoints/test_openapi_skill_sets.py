@@ -13,7 +13,6 @@ from types import SimpleNamespace
 import jwt
 
 from agentclaw.community.adapters.http.openapi_v1.dependencies import PRINCIPAL_HEADER
-from agentclaw.community.di.managed_cli_config import ManagedCliConfig
 from agentclaw.community.api.direct_activation_service import (
     DirectActivationServiceProtocol,
 )
@@ -905,13 +904,8 @@ def _set_cli_members(world):
         )
 
 
-def _seed_hidden_cli_market(world):
-    _seed(world)
-    world.injector.binder.bind(ManagedCliConfig, to=ManagedCliConfig(enabled=False))
-
-
 def _seed_cli_member(world):
-    _seed_hidden_cli_market(world)
+    _seed(world)
     with avernet_tenant_scope(_TENANT):
         world.get(CapabilityDesiredStateRepositoryProtocol).mutate_set_cli(
             scope=_CLI_SCOPE, set_id="1", cli_code=_CLI_CODE, present=True,
@@ -936,7 +930,7 @@ def list_cli_members_missing_set():
 @_case(
     "PUT", _CLI_MEMBER, "happy",
     ExpectSuccess(status=200, json_contains={"data": {"changed": True}}),
-    path_params=_CLI_PARAMS, seed=_seed_hidden_cli_market,
+    path_params=_CLI_PARAMS, seed=_seed,
     extra=(lambda _response, world: _assert_cli_members(world, {_CLI_CODE}),),
 )
 def put_cli_member_happy():
