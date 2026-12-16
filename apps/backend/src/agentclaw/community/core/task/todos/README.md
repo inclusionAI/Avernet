@@ -86,6 +86,9 @@ BotTeam revision first creates and brings ONLINE the deterministic Profile
 create its Collet. A direct-Bot Todo likewise starts as `not_started`; runtime
 preparation creates the name-idempotent one-stage Profile
 `todo_single_bot:{todo_id}` and binds its Collet before the state transition.
+Dima work items persist their source binding, and the runtime task instruction
+appends the saved Dima URL after the title and description. The URL is read-only
+source context, not a second provider input surface.
 Creation or Dima import never rolls back the persisted Todo because runtime
 preparation failed; the scheduler retries the missing Collet.
 
