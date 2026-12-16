@@ -21,8 +21,10 @@ handlers; the composition root owns shutdown and any drain deadline.
   `queuedBytes` includes queued **and in-flight** bytes; `writeFailures` counts
   failed batches (including directory creation), not individual lines.
 
-Defaults: **1 MiB** total queued/in-flight UTF-8 bytes, **64 KiB** per batch/line,
-**50 ms** batching timer. The timer is unreferenced and does not keep Node alive.
+Defaults: **16 MiB** total queued/in-flight UTF-8 bytes, **64 KiB** per batch/line,
+**50 ms** batching timer. The queue default is sized so burst arrivals and
+event-loop stalls buffer instead of dropping lines; a hard cap still bounds queued
+memory under sustained overload. The timer is unreferenced and does not keep Node alive.
 Override with positive safe-integer `maxQueuedBytes`, `maxBatchBytes`, and
 `flushIntervalMs`; batch size is capped by queue capacity. Lines are never split.
 
