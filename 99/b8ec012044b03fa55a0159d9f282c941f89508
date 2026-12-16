@@ -8,8 +8,10 @@ apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/cases/carriers.r
   s_fa209cc98a1921::t_953cb0327b8255 180,192-193
 apps/bcs/crates/bootstrap/bcs/tests/caller_channel/group_sdk.rs
   s_fa209cc98a1921::t_953cb0327b8255 1-104
+  s_fa209cc98a1921::t_ff3ed2c143c36f 105-106
 apps/bcs/crates/bootstrap/bcs/tests/group_publication_sdk.rs
   s_fa209cc98a1921::t_953cb0327b8255 12,18-19,21-22,87,91
+  s_fa209cc98a1921::t_ff3ed2c143c36f 92-93,137
 apps/bcs/crates/bootstrap/bcs/tests/bot_authority_migration.rs
   s_fa209cc98a1921::t_953cb0327b8255 255,284-285
 apps/bcs/crates/bootstrap/bcs/src/config/validation.rs
@@ -58,6 +60,10 @@ apps/bcs/crates/application/v1/bcs-app-group/src/publication.rs
   s_fa209cc98a1921::t_953cb0327b8255 38
 apps/bcs/scripts/e2e-test/group_publication_story.py
   s_fa209cc98a1921::t_953cb0327b8255 200-293,605-606,833-835
+apps/bcs/crates/bootstrap/bcs/tests/group_a2a_call_params.rs
+  s_fa209cc98a1921::t_ff3ed2c143c36f 12
+apps/bcs/crates/bootstrap/bcs/tests/group_publication_card.rs
+  s_fa209cc98a1921::t_ff3ed2c143c36f 11
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -75,6 +81,7 @@ apps/bcs/scripts/e2e-test/group_publication_story.py
     }
   },
   "trace_turns": {
-    "t_953cb0327b8255": 9
+    "t_953cb0327b8255": 9,
+    "t_ff3ed2c143c36f": 10
   }
 }
