@@ -132,7 +132,7 @@ test('渠道列表兼容 OpenAPI 直接数组并保留完整配置', async () =>
   ]);
 });
 
-test('创建 BCN 渠道时只提交 BCN 模式允许的配置', async () => {
+test('创建 BCN 渠道时提交 BCN 与能力对齐配置', async () => {
   const createChannel = botEditorController.createChannel as jest.Mock;
   createChannel.mockResolvedValue({ data: {} });
 
@@ -165,6 +165,12 @@ test('创建 BCN 渠道时只提交 BCN 模式允许的配置', async () => {
       robot_code: 'robot-2',
       enable_streaming_cards: false,
       card_template_id: null,
+      card_template_key: null,
+      dm_policy: 'open',
+      allowlist: ['*'],
+      reply_to_message: true,
+      aix_enable: true,
+      include_sender_name: true,
       group_chat_scope: 'per_sender',
       outbound_visibility: 'full_transcript',
       forward_sender_identity: true,

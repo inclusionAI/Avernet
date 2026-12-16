@@ -23,14 +23,11 @@ GroupChatScope = Literal["per_sender", "conversation_shared"]
 OutboundVisibility = Literal["full_transcript", "lead_only"]
 
 # 模式校验矩阵：字段只属于一种绑定模式（见设计 spec §3.2）。
-_PLUGIN_ONLY_FIELDS: tuple[str, ...] = (
-    "card_template_key",
-    "dm_policy",
-    "allowlist",
-    "reply_to_message",
-    "aix_enable",
-    "include_sender_name",
-)
+#
+# 2026-12-16 能力对齐：card_template_key / dm_policy / allowlist /
+# reply_to_message / aix_enable / include_sender_name 由 plugin-only 改为
+# 两种绑定模式共享。bcn_gateway 会把这些字段随绑定配置下发给 BCS/钉钉
+# provider，由 provider 在消息边界执行同样的语义；plugin 模式行为不变。
 _BCN_ONLY_FIELDS: tuple[str, ...] = (
     "group_chat_scope",
     "outbound_visibility",
@@ -53,12 +50,6 @@ def validate_mode_matrix(
         if not (robot_code or "").strip():
             raise ValueError(
                 "robot_code is required when binding_mode is 'bcn_gateway'"
-            )
-        rejected = sorted(set(_PLUGIN_ONLY_FIELDS) & fields_set)
-        if rejected:
-            raise ValueError(
-                "fields only valid for plugin channels were provided: "
-                + ", ".join(rejected)
             )
     else:
         rejected = sorted(set(_BCN_ONLY_FIELDS) & fields_set)

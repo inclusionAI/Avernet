@@ -58,6 +58,10 @@ def _binding_payload(channel: ChannelRecord) -> dict[str, Any]:
         send_mode: dict[str, Any] = {
             "mode": "streaming_card",
             "card_template_id": config.get("card_template_id") or "",
+            # 能力对齐：卡片变量 key 不再只属于 plugin 模式。BCS 的
+            # DingTalk provider 以 ``send_mode.card_template_key`` 渲染
+            # 流式卡片；省略时 provider 默认 content。
+            "card_template_key": config.get("card_template_key") or "content",
             "fallback_message_type": "markdown",
         }
     else:
@@ -84,6 +88,15 @@ def _binding_payload(channel: ChannelRecord) -> dict[str, Any]:
             "forward_sender_identity": bool(
                 config.get("forward_sender_identity", False)
             ),
+            # 能力对齐：以下六个字段原本只在 plugin 模式生效；bcn_gateway
+            # 现在把它们原样下发给 BCS，由钉钉 provider 在消息边界执行。
+            # 键始终显式发送（PATCH config 是全量替换），默认值与 plugin
+            # 契约保持一致。
+            "dm_policy": config.get("dm_policy", "open"),
+            "allowlist": config.get("allowlist", ["*"]),
+            "reply_to_message": bool(config.get("reply_to_message", True)),
+            "aix_enable": bool(config.get("aix_enable", True)),
+            "include_sender_name": bool(config.get("include_sender_name", True)),
             "send_mode": send_mode,
         },
     }

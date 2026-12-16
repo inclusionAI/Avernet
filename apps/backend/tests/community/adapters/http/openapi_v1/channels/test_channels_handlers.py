@@ -551,19 +551,34 @@ def test_create_requires_robot_code_for_bcn_gateway_mode():
     assert "robot_code" in str(exc.value)
 
 
-def test_create_rejects_plugin_fields_for_bcn_gateway_mode():
-    with pytest.raises(ValidationError) as exc:
-        ChannelCreate(
-            type="dingding",
-            binding_mode="bcn_gateway",
-            config={
-                "client_id": "client-1",
-                "client_secret": "secret-1",
-                "robot_code": "robot-1",
-                "dm_policy": "open",
-            },
-        )
-    assert "dm_policy" in str(exc.value)
+def test_create_accepts_capability_parity_fields_for_bcn_gateway_mode():
+    """The six plugin advanced fields are shared with bcn_gateway.
+
+    They are forwarded to BCS in ``_binding_payload`` so the DingTalk
+    provider can enforce them at the message boundary; validating them as
+    "plugin only" would make capability parity impossible to configure.
+    """
+    channel = ChannelCreate(
+        type="dingding",
+        binding_mode="bcn_gateway",
+        config={
+            "client_id": "client-1",
+            "client_secret": "secret-1",
+            "robot_code": "robot-1",
+            "card_template_key": "body",
+            "dm_policy": "open",
+            "allowlist": ["alice"],
+            "reply_to_message": False,
+            "aix_enable": False,
+            "include_sender_name": False,
+        },
+    )
+    assert channel.config.card_template_key == "body"
+    assert channel.config.dm_policy == "open"
+    assert channel.config.allowlist == ["alice"]
+    assert channel.config.reply_to_message is False
+    assert channel.config.aix_enable is False
+    assert channel.config.include_sender_name is False
 
 
 def test_create_rejects_bcn_fields_for_plugin_mode():
@@ -690,7 +705,7 @@ async def test_update_rejects_binding_mode_change():
 
 
 @pytest.mark.asyncio
-async def test_update_rejects_plugin_field_on_bcn_channel():
+async def test_update_accepts_capability_parity_fields_on_bcn_channel():
     service = _Channels(
         [
             _record(
@@ -711,6 +726,7 @@ async def test_update_rejects_plugin_field_on_bcn_channel():
                 "client_id": "client-2",
                 "client_secret": "secret-2",
                 "dm_policy": "open",
+                "include_sender_name": False,
             }
         ),
         request=_request(),
@@ -721,7 +737,11 @@ async def test_update_rejects_plugin_field_on_bcn_channel():
         locks=_Locks(),
         aix_config=AixConfig(),
     )
-    assert response.status_code == 422
+    assert response.data.config.dm_policy == "open"
+    assert response.data.config.include_sender_name is False
+    update_kwargs = next(c for name, c in service.calls if name == "update")
+    assert update_kwargs["config"]["dm_policy"] == "open"
+    assert update_kwargs["config"]["include_sender_name"] is False
 
 
 @pytest.mark.asyncio

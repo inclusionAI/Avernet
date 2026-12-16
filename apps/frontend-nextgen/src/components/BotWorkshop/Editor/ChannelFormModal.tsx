@@ -197,21 +197,71 @@ export function ChannelFormModal({
                   onChange={(event) => setForm({ ...form, cardTemplateId: event.target.value })}
                 />
               </label>
-              {isPlugin ? (
-                <label className="space-y-2 text-sm font-medium">
-                  <span>
-                    卡片变量 key 值 <span className="text-destructive">*</span>
-                  </span>
-                  <Input
-                    value={form.cardTemplateKey}
-                    className="h-11"
-                    placeholder="请输入卡片变量 key 值"
-                    onChange={(event) => setForm({ ...form, cardTemplateKey: event.target.value })}
-                  />
-                </label>
-              ) : null}
+              <label className="space-y-2 text-sm font-medium">
+                <span>
+                  卡片变量 key 值 <span className="text-destructive">*</span>
+                </span>
+                <Input
+                  value={form.cardTemplateKey}
+                  className="h-11"
+                  placeholder="请输入卡片变量 key 值"
+                  onChange={(event) => setForm({ ...form, cardTemplateKey: event.target.value })}
+                />
+              </label>
             </>
           ) : null}
+          <label className="space-y-2 text-sm font-medium">
+            <span>私聊策略</span>
+            <Select
+              value={form.dmPolicy}
+              onValueChange={(value) => setForm({ ...form, dmPolicy: value as 'open' | 'disabled' })}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="open">允许所有私聊</SelectItem>
+                <SelectItem value="disabled">关闭私聊</SelectItem>
+              </SelectContent>
+            </Select>
+          </label>
+          <label className="space-y-2 text-sm font-medium md:col-span-2">
+            <span>发送者白名单</span>
+            <Input
+              value={form.allowlist.join(',')}
+              className="h-11"
+              placeholder="* 表示允许所有；多个 StaffId 用逗号分隔"
+              onChange={(event) =>
+                setForm({
+                  ...form,
+                  allowlist: event.target.value
+                    .split(',')
+                    .map((item) => item.trim())
+                    .filter(Boolean),
+                })
+              }
+            />
+          </label>
+          <div className="md:col-span-2 xl:col-span-3">
+            <ChannelSwitch
+              label="回复关联原消息"
+              description="开启后 Bot 回复会关联到用户的原消息；关闭后以普通消息发送。"
+              checked={form.replyToMessage}
+              onChange={(replyToMessage) => setForm({ ...form, replyToMessage })}
+            />
+            <ChannelSwitch
+              label="启用 AIX 卡片扩展"
+              description="关闭后不启用 AIX 流式卡片，回退普通 Markdown 回复。"
+              checked={form.aixEnable}
+              onChange={(aixEnable) => setForm({ ...form, aixEnable })}
+            />
+            <ChannelSwitch
+              label="发送者名称进上下文"
+              description="开启后消息正文会带上钉钉发送者名称，便于 Bot 分辨不同用户。"
+              checked={form.includeSenderName}
+              onChange={(includeSenderName) => setForm({ ...form, includeSenderName })}
+            />
+          </div>
         </div>
         <ModalFooter>
           <Button variant="secondary" disabled={saving} onClick={() => onOpenChange(false)}>

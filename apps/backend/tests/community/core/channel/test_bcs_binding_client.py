@@ -70,6 +70,13 @@ async def test_ensure_active_posts_binding_and_returns_id():
         assert body["outbound_visibility"] == "full_transcript"
         assert body["config"]["robot_code"] == "robot-1"
         assert body["config"]["forward_sender_identity"] is False
+        # 能力对齐：六个 plugin 高阶字段随 bcn 绑定一起下发；默认值与
+        # plugin 契约一致，确保迁移后行为不缩水。
+        assert body["config"]["dm_policy"] == "open"
+        assert body["config"]["allowlist"] == ["*"]
+        assert body["config"]["reply_to_message"] is True
+        assert body["config"]["aix_enable"] is True
+        assert body["config"]["include_sender_name"] is True
         assert body["config"]["send_mode"] == {
             "mode": "normal",
             "message_type": "markdown",
@@ -98,12 +105,38 @@ async def test_ensure_active_maps_streaming_card_mode():
         assert body["config"]["send_mode"] == {
             "mode": "streaming_card",
             "card_template_id": "card-1",
+            "card_template_key": "body",
             "fallback_message_type": "markdown",
         }
         return httpx.Response(201, json=_ok({"id": "bcs-1"}))
 
-    record = _record(enable_streaming_cards=True, card_template_id="card-1")
+    record = _record(
+        enable_streaming_cards=True,
+        card_template_id="card-1",
+        card_template_key="body",
+    )
     await _client(handler).ensure_active(record)
+
+
+@pytest.mark.asyncio
+async def test_ensure_active_forwards_capability_parity_overrides():
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        assert body["config"]["dm_policy"] == "disabled"
+        assert body["config"]["allowlist"] == ["alice", "bob"]
+        assert body["config"]["reply_to_message"] is False
+        assert body["config"]["aix_enable"] is False
+        assert body["config"]["include_sender_name"] is False
+        return httpx.Response(201, json=_ok({"id": "bcs-3"}))
+
+    record = _record(
+        dm_policy="disabled",
+        allowlist=["alice", "bob"],
+        reply_to_message=False,
+        aix_enable=False,
+        include_sender_name=False,
+    )
+    assert await _client(handler).ensure_active(record) == "bcs-3"
 
 
 @pytest.mark.asyncio

@@ -49,7 +49,7 @@
 | 卡片变量 key 值 | `config.card_template_key` | |
 | 钉钉机器人 ID | `config.robot_code` | |
 | 生效环境（草稿/预发/线上，仅服务 Bot） | 顶层 `stage` | 忠实移植老选择器：`"draft"`（缺省）/`"verify"` /`"online"`；**verify/online 仅服务 Bot 可写**，个人 bot 传了 422；**创建后不可变**。见 §4.7 |
-| — | （新增可填）`dm_policy` / `allowlist` / `reply_to_message` / `aix_enable` / `include_sender_name` | 私聊策略、白名单、回复关联原消息、AIX 卡片、发送者姓名进上下文——老插件页没有、新契约支持的扩展，有交互需要可以自由补 |
+| — | （新增可填）`dm_policy` / `allowlist` / `reply_to_message` / `aix_enable` / `include_sender_name` | 私聊策略、白名单、回复关联原消息、AIX 卡片、发送者姓名进上下文——新契约支持的扩展；2026-12-16 起两种绑定方式都支持（见能力对齐说明） |
 
 ### 2.2 老 BCN 页（BcsChannelManageTab / BCS bindings）→ `binding_mode: "bcn_gateway"`
 
@@ -77,7 +77,7 @@
 | `config` 字段 | plugin | bcn_gateway |
 |---|---|---|
 | `client_id` / `client_secret` / `card_template_id` / `robot_code` / `enable_streaming_cards` | ✅ | ✅（`robot_code` **必填**） |
-| `card_template_key` / `dm_policy` / `allowlist` / `reply_to_message` / `aix_enable` / `include_sender_name` | ✅ | ❌ 422 |
+| `card_template_key` / `dm_policy` / `allowlist` / `reply_to_message` / `aix_enable` / `include_sender_name` | ✅ | ✅（2026-12-16 能力对齐后由 BCS provider 执行） |
 | `group_chat_scope` / `outbound_visibility` / `forward_sender_identity` | ❌ 422 | ✅ |
 | 顶层 `binding_mode` | 创建时可指定（缺省 `plugin`）；**创建后不可变**，更新请求里传值必须与存量一致 | 同左 |
 

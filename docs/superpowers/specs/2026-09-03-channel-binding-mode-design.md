@@ -52,7 +52,7 @@
 | 字段 | plugin | bcn_gateway |
 |---|---|---|
 | client_id / client_secret / card_template_id / robot_code / enable_streaming_cards | ✅ | ✅（robot_code **必填**） |
-| card_template_key / dm_policy / allowlist / reply_to_message / aix_enable / include_sender_name | ✅ | ❌ |
+| card_template_key / dm_policy / allowlist / reply_to_message / aix_enable / include_sender_name | ✅ | ✅（2026-12-16 能力对齐；见 `2026-12-16-bcn-dingtalk-capability-parity.md`） |
 | group_chat_scope / outbound_visibility / forward_sender_identity | ❌ | ✅ |
 | `binding_mode` 本身 | 创建时可指定，更新请求中传值必须与存量一致（否则 422） | 同左 |
 

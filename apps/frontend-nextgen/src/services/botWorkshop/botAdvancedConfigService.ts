@@ -48,6 +48,14 @@ export const botAdvancedConfigService = {
       robot_code: input.robotCode?.trim() ?? '',
       enable_streaming_cards: input.enableStreamingCards,
       card_template_id: input.cardTemplateId.trim() || null,
+      // 能力对齐：六个高阶字段在 plugin / bcn_gateway 两种模式下都提交；
+      // 后端会随 BCS 绑定下发给钉钉 provider 执行。
+      card_template_key: input.cardTemplateKey.trim() || null,
+      dm_policy: input.dmPolicy,
+      allowlist: input.allowlist,
+      reply_to_message: input.replyToMessage,
+      aix_enable: input.aixEnable,
+      include_sender_name: input.includeSenderName,
     };
     const config =
       input.bindingMode === 'bcn_gateway'
@@ -57,15 +65,7 @@ export const botAdvancedConfigService = {
             outbound_visibility: input.outboundVisibility ?? 'full_transcript',
             forward_sender_identity: input.forwardSenderIdentity ?? false,
           }
-        : {
-            ...common,
-            card_template_key: input.cardTemplateKey.trim() || null,
-            dm_policy: input.dmPolicy,
-            allowlist: input.allowlist,
-            reply_to_message: input.replyToMessage,
-            aix_enable: input.aixEnable,
-            include_sender_name: input.includeSenderName,
-          };
+        : common;
     return botEditorController.createChannel(
       botId,
       {
@@ -85,6 +85,12 @@ export const botAdvancedConfigService = {
       robot_code: input.robotCode?.trim() || null,
       enable_streaming_cards: input.enableStreamingCards,
       card_template_id: input.cardTemplateId.trim() || null,
+      card_template_key: input.cardTemplateKey.trim() || null,
+      dm_policy: input.dmPolicy,
+      allowlist: input.allowlist,
+      reply_to_message: input.replyToMessage,
+      aix_enable: input.aixEnable,
+      include_sender_name: input.includeSenderName,
     };
     const config =
       input.bindingMode === 'bcn_gateway'
@@ -94,15 +100,7 @@ export const botAdvancedConfigService = {
             outbound_visibility: input.outboundVisibility ?? 'full_transcript',
             forward_sender_identity: input.forwardSenderIdentity ?? false,
           }
-        : {
-            ...common,
-            card_template_key: input.cardTemplateKey.trim() || null,
-            dm_policy: input.dmPolicy,
-            allowlist: input.allowlist,
-            reply_to_message: input.replyToMessage,
-            aix_enable: input.aixEnable,
-            include_sender_name: input.includeSenderName,
-          };
+        : common;
     return botEditorController.updateChannel(
       botId,
       channelId,
