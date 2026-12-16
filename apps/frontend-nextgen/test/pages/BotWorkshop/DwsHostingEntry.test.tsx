@@ -95,9 +95,9 @@ test('路由没有 owner_id 时，MD 配置仍使用详情解析出的真实 own
   eligibility.mockResolvedValue(false);
   render(<Page />);
   await act(async () => { await Promise.resolve(); });
-  expect(useBotAdvancedConfig).toHaveBeenLastCalledWith('b', true, 'other-owner', true, false, 'draft');
+  expect(useBotAdvancedConfig).toHaveBeenLastCalledWith('b', true, 'other-owner', true, false, 'draft', true);
   fireEvent.click(screen.getByRole('button', { name: '渠道' }));
-  expect(useBotAdvancedConfig).toHaveBeenLastCalledWith('b', true, 'other-owner', true, true, 'draft');
+  expect(useBotAdvancedConfig).toHaveBeenLastCalledWith('b', true, 'other-owner', true, true, 'draft', true);
 });
 
 test('non-gray users never see the entry or mount the hosting panel', async () => {

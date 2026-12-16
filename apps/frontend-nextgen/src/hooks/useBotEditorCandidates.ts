@@ -1,11 +1,18 @@
 import type { BotEditorMcp, BotEditorSkill } from '@/domain/botEditor';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
+import type { BotEditorService } from '@/services/botWorkshop/editorReadonlyGate';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 export type McpCandidateQuery = { source: 'internal' | 'open-platform'; keyword?: string };
 
-export function useBotEditorCandidates(botId: string | null, spaceId?: string, ownerId?: string) {
+export function useBotEditorCandidates(
+  botId: string | null,
+  spaceId?: string,
+  ownerId?: string,
+  // 依赖注入的编辑 service(经 editorReadonlyGate 门控);默认原 service 仅兜底独立直挂场景。
+  service: BotEditorService = botEditorService,
+) {
   const [availableMcps, setAvailableMcps] = useState<BotEditorMcp[]>([]);
   const [marketSkills, setMarketSkills] = useState<BotEditorSkill[]>([]);
   const [skillCenterSkills, setSkillCenterSkills] = useState<BotEditorSkill[]>([]);
@@ -27,7 +34,7 @@ export function useBotEditorCandidates(botId: string | null, spaceId?: string, o
       const sequence = ++sequenceRef.current;
       setCandidatesLoading(true);
       try {
-        const candidates = await botEditorService.loadCapabilityCandidates(botId, spaceId, kind, mcpQuery, ownerId);
+        const candidates = await service.loadCapabilityCandidates(botId, spaceId, kind, mcpQuery, ownerId);
         if (sequence !== sequenceRef.current) return;
         if (kind === 'mcp') setAvailableMcps(candidates.availableMcps);
         else {
@@ -43,7 +50,7 @@ export function useBotEditorCandidates(botId: string | null, spaceId?: string, o
         if (sequence === sequenceRef.current) setCandidatesLoading(false);
       }
     },
-    [botId, ownerId, spaceId],
+    [botId, ownerId, spaceId, service],
   );
 
   return {

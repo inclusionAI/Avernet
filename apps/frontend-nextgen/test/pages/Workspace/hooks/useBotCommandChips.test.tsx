@@ -34,22 +34,22 @@ it('多选去重、移除、发送和切换作用域，保留扩展头和文件�
   expect(composer().header).toBe('KB');
 });
 
-it('懒加载、合并 MCP/CLI 请求、缓存过期、隔离作用域并允许失败后重试', async () => {
+it('懒加载、合并 MCP/CLI 在途请求、每次打开即拉新、隔离作用域并允许失败后重试', async () => {
   const load = jest.mocked(listActiveFlatResources);
   load.mockResolvedValue({ mcp: [{ key: '1', name: 'M' }], cli: [] });
   const { result, rerender } = renderHook((scope) => useBotCommandResources('b', 'owner', scope), { initialProps: 's1' });
   expect(load).not.toHaveBeenCalled();
   expect(await Promise.all([result.current('mcp'), result.current('cli')])).toEqual([[{ key: '1', name: 'M' }], []]);
-  await result.current('cli');
+  // 在途共享:同一次请求供 mcp 与 cli 复用。
   expect(load).toHaveBeenCalledTimes(1);
-  const now = Date.now();
-  const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 61000);
-  try { await result.current('mcp'); } finally { clock.mockRestore(); }
+  // 无时间缓存:已返回后再打开子菜单即重新发起。
+  await result.current('cli');
   expect(load).toHaveBeenCalledTimes(2);
   rerender('s2');
   load.mockRejectedValueOnce(new Error('failed'));
   await expect(result.current('cli')).rejects.toThrow('failed');
   await result.current('cli');
+  expect(load).toHaveBeenCalledTimes(4);
   rerender('');
   await result.current('mcp');
   expect(load).toHaveBeenCalledTimes(4);

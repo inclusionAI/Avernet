@@ -17,8 +17,8 @@ jest.mock('@/hooks/useBotWorkshopDetail', () => ({ useBotWorkshopDetail: () => (
   id: 'bot', name: 'Service', ownerId: 'owner', serviceMode: 'service',
   lifecycle: mockLifecycle, deployment: 'cloud', runtime: { engine: 'openclaw' },
 } }) }));
-jest.mock('@/hooks/useBotEditor', () => ({ useBotEditor: () => ({}) }));
-jest.mock('@/hooks/useBotAdvancedConfig', () => ({ useBotAdvancedConfig: () => ({}) }));
+jest.mock('@/hooks/useBotEditor', () => ({ useBotEditor: jest.fn(() => ({})) }));
+jest.mock('@/hooks/useBotAdvancedConfig', () => ({ useBotAdvancedConfig: jest.fn(() => ({})) }));
 jest.mock('@/hooks/useDesktopFolder', () => ({ useDesktopFolder: () => jest.fn() }));
 jest.mock('@/hooks/useSpaceContext', () => ({ useSpaceContext: () => undefined }));
 jest.mock('@/pages/BotWorkshop/Detail/useBotEditorPanels', () => ({
@@ -102,7 +102,7 @@ it('编辑模式与线上路由组合不触发调试输入禁用', async () => {
   expect(mockComposerDisabled).toBe(false);
 });
 
-it('查看模式下预发(prestable)不显示锁定横幅,配置面板可浏览不整页禁用', async () => {
+it('查看模式下预发(prestable)不显示锁定横幅,配置面板不整页禁用', async () => {
   mockLifecycle = 'prestable';
   mockSearch = '?id=bot&type=view&runtime_stage=verify';
   render(<Page />);
@@ -112,14 +112,33 @@ it('查看模式下预发(prestable)不显示锁定横幅,配置面板可浏览�
   expect(fieldset).not.toBeNull();
   expect((fieldset as HTMLFieldSetElement).disabled).toBe(false);
   expect(fieldset?.className).not.toContain('pointer-events-none');
+  expect(fieldset?.className).not.toContain('opacity-50');
 });
 
-it('编辑模式下预发(prestable)仍显示锁定横幅并整页禁用', async () => {
+it('试运行验证入口(prestable + edit)显示横幅且不整页禁用,editable=false 下传编辑 hook', async () => {
   mockLifecycle = 'prestable';
   mockSearch = '?id=bot&type=edit&runtime_stage=verify';
   render(<Page />);
   expect(await screen.findByText('试运行验证中，配置已锁定；请在右侧对话区验证 Bot。')).toBeInTheDocument();
-  const fieldset = document.querySelector('fieldset') as HTMLFieldSetElement;
-  expect(fieldset.disabled).toBe(true);
-  expect(fieldset.className).toContain('pointer-events-none');
+  // 锁的形式只剩横幅:fieldset 恒不禁用、无 pointer-events 蒙层,面板浏览交互与查看模式一致。
+  const fieldset = document.querySelector('fieldset');
+  expect(fieldset).not.toBeNull();
+  expect((fieldset as HTMLFieldSetElement).disabled).toBe(false);
+  expect(fieldset?.className).not.toContain('pointer-events-none');
+  expect(fieldset?.className).not.toContain('opacity-50');
+  const useBotEditor = jest.requireMock('@/hooks/useBotEditor').useBotEditor as jest.Mock;
+  const editorArgs = useBotEditor.mock.calls[useBotEditor.mock.calls.length - 1];
+  expect(editorArgs[editorArgs.length - 1]).toBe(false);
+  const useBotAdvancedConfig = jest.requireMock('@/hooks/useBotAdvancedConfig').useBotAdvancedConfig as jest.Mock;
+  const advancedArgs = useBotAdvancedConfig.mock.calls[useBotAdvancedConfig.mock.calls.length - 1];
+  expect(advancedArgs[advancedArgs.length - 1]).toBe(false);
+});
+
+it('试运行验证入口的调试文件通道不经编辑服务,按 verify 阶段请求会话文件', async () => {
+  mockLifecycle = 'prestable';
+  mockSearch = '?id=bot&type=edit&runtime_stage=verify';
+  render(<Page />);
+  await waitFor(() => expect(botSessionService.listSessions).toHaveBeenCalledWith(
+    expect.objectContaining({ runtimeStage: 'verify', ownerId: 'owner' }), 'viewer', false,
+  ));
 });
