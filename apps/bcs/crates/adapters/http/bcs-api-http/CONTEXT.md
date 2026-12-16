@@ -230,7 +230,9 @@ principal verification. Removed friendship routes are not restored.
 The existing A2A management boundary supplies JSON validation, request identity
 and the V1 envelope. The application derives Provider scope from the token;
 there is no caller-supplied Provider ID. The operation is distinct from URL
-refresh and does not accept an explicit Card or labels.
+refresh and does not accept an explicit Card or labels. Backfill alone permits
+legacy empty Bot Provider metadata to resolve through an active, same-environment
+Provider binding; this never overrides a nonempty foreign Provider ID.
 
 Results are ordered database outcomes under `data.items`. Partial failures use
 safe per-item codes and do not roll back committed items. No response claims

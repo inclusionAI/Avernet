@@ -31,7 +31,7 @@ pub struct OnboardRequest {
 pub struct AdminOnboardRequest {
     /// Opt-in template maintenance for this business profile request.
     #[serde(default, deserialize_with = "super::strict_bool::deserialize_default_false")]
-    pub is_support_a2a: bool,
+    pub a2a_supported: bool,
     /// Bot ID to onboard.
     pub bot_id: String,
     /// Bot display name.
@@ -129,13 +129,13 @@ mod agent_card_flag_tests {
         for (input, expected) in [(None, false), (Some(serde_json::json!(false)), false),
                                   (Some(serde_json::json!(true)), true)] {
             let mut value = base.clone();
-            if let Some(input) = input { value["is_support_a2a"] = input; }
-            assert_eq!(serde_json::from_value::<AdminOnboardRequest>(value).unwrap().is_support_a2a, expected);
+            if let Some(input) = input { value["a2a_supported"] = input; }
+            assert_eq!(serde_json::from_value::<AdminOnboardRequest>(value).unwrap().a2a_supported, expected);
         }
         for invalid in [serde_json::Value::Null, serde_json::json!(1),
                         serde_json::json!("true"), serde_json::json!({})] {
             let mut value = base.clone();
-            value["is_support_a2a"] = invalid;
+            value["a2a_supported"] = invalid;
             assert!(serde_json::from_value::<AdminOnboardRequest>(value).is_err());
         }
     }

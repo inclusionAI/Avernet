@@ -13,7 +13,7 @@ impl ProviderCore {
 
     pub(super) async fn create_with_initial_authority(
         &self, record: BotProviderRecord, capabilities: BotCapabilities,
-        auth_mode: ProviderAuthMode, initialization: OwnershipInitialization, is_support_a2a: bool,
+        auth_mode: ProviderAuthMode, initialization: OwnershipInitialization, a2a_supported: bool,
     ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
         let repo = self.bot_providers.as_ref().ok_or_else(|| ServiceError::InternalError(
             "atomic Provider authority registration is not configured".into()))?;
@@ -28,7 +28,7 @@ impl ProviderCore {
         };
         let now = now_ms();
         let owner = initialization.owner_user_id.clone();
-        if is_support_a2a {
+        if a2a_supported {
             let card = self.generated_card(&record.bot_uuid,
                 capabilities.name.as_deref().unwrap_or(&record.bot_uuid), capabilities.summary.as_deref())?;
             repo.create_provider_admin_bot_with_generated_card(record.clone(), capabilities,
@@ -46,7 +46,7 @@ impl ProviderCore {
 
     pub(super) async fn restore_with_initial_authority(
         &self, record: BotProviderRecord, capabilities: BotCapabilities,
-        auth_mode: ProviderAuthMode, initialization: OwnershipInitialization, is_support_a2a: bool,
+        auth_mode: ProviderAuthMode, initialization: OwnershipInitialization, a2a_supported: bool,
     ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
         let repo = self.bot_providers.as_ref().ok_or_else(|| ServiceError::InternalError(
             "Provider Bot reactivation is not configured".into()))?;
@@ -60,7 +60,7 @@ impl ProviderCore {
         };
         let now = now_ms();
         let owner = initialization.owner_user_id.clone();
-        if is_support_a2a {
+        if a2a_supported {
             let card = self.generated_card(&record.bot_uuid,
                 capabilities.name.as_deref().unwrap_or(&record.bot_uuid), capabilities.summary.as_deref())?;
             repo.restore_provider_bot_with_generated_card(record.clone(), capabilities,

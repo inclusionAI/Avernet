@@ -402,7 +402,7 @@ impl BotOnboardingService for BotOnboarding {
         let effective_name = Self::merge_name(command.name, Some(&existing_caps), first_onboard)?;
         // Opt-in profile updates preserve explicit description bytes, including
         // empty/whitespace strings. Omitted values retain normal merge semantics.
-        let effective_summary = if command.is_support_a2a {
+        let effective_summary = if command.a2a_supported {
             command.summary.or_else(|| existing_caps.summary.clone())
         } else {
             Self::merge_summary(command.summary, Some(&existing_caps))
@@ -432,7 +432,7 @@ impl BotOnboardingService for BotOnboarding {
         // never creates or resurrects a row. A target that slipped away
         // between the precheck and this write keeps the legacy
         // `onboarded=false` outcome and persists nothing.
-        let generated = if command.is_support_a2a {
+        let generated = if command.a2a_supported {
             let template = self.agent_card_template.as_ref().ok_or_else(||
                 ServiceError::InternalError("AgentCard template is not configured".into()))?;
             let name = effective_name.as_deref().ok_or_else(|| ServiceError::InvalidOperation {

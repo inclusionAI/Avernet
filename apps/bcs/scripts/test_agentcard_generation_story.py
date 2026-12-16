@@ -64,6 +64,32 @@ class AgentCardStoryHelpersTest(unittest.TestCase):
                     "bcs_http_access: http.request.started route=/x method=POST\n"
                     "[→BCS] GET /providers/example\n")
 
+    def test_offline_legacy_fixture_changes_only_canonical_affiliation(self):
+        import sqlite3
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "fixture.db"
+            with sqlite3.connect(database) as connection:
+                connection.execute("CREATE TABLE bcs_bots (bot_uuid TEXT, env TEXT, provider_id TEXT, "
+                    "provider_bot_ref TEXT, connection_mode TEXT, name TEXT, bot_info TEXT, "
+                    "agent_card_url TEXT, catalog_labels TEXT, visibility TEXT, status TEXT, "
+                    "user_visibility TEXT)")
+                connection.execute("CREATE TABLE bcs_provider_bot_bindings (bot_uuid TEXT, env TEXT, "
+                    "provider_id TEXT, provider_bot_ref TEXT, disabled INTEGER)")
+                for bot in ["null", "empty"]:
+                    connection.execute("INSERT INTO bcs_bots VALUES (?, 'local', 'provider', ?, "
+                        "'gateway', 'Legacy', '{}', NULL, '{}', 'private', 'hidden', 'protected')",
+                        (bot, bot))
+                    connection.execute("INSERT INTO bcs_provider_bot_bindings VALUES (?, 'local', "
+                        "'provider', ?, 0)", (bot, bot))
+            before = {bot: story.legacy_affiliation_snapshot(database, bot) for bot in ["null", "empty"]}
+            after = story.prepare_legacy_affiliations(database, [("null", None), ("empty", "")])
+            for bot, blank in [("null", None), ("empty", "")]:
+                self.assertEqual(before[bot]["binding"], after[bot]["binding"])
+                expected = before[bot]["profile"].copy()
+                expected.update(provider_id=blank, provider_bot_ref=blank, connection_mode=None)
+                self.assertEqual(expected, after[bot]["profile"])
+
     def test_envelope_helpers_read_success_and_protocol_errors(self):
         self.assertEqual(story.envelope_data({"data": {"total": 2}}), {"total": 2})
         self.assertEqual(story.envelope_error_code({"data": {"error_code": "invalid_request"}}), "invalid_request")

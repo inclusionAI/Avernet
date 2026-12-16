@@ -214,7 +214,7 @@ pub struct RegisterProviderBotRequest {
     pub summary: Option<String>,
     /// Explicit opt-in for server-owned Card template; explicit Card sources take precedence.
     #[serde(default, deserialize_with = "super::strict_bool::deserialize_default_false")]
-    pub is_support_a2a: bool,
+    pub a2a_supported: bool,
     #[serde(default)]
     /// Registration snapshot: first user is owner, remaining users are initial managers.
     /// Requires 1..=101 raw user IDs; replay never synchronizes existing authority.
@@ -474,13 +474,13 @@ mod agent_card_flag_tests {
         for (input, expected) in [(None, false), (Some(serde_json::json!(false)), false),
                                   (Some(serde_json::json!(true)), true)] {
             let mut value = base.clone();
-            if let Some(input) = input { value["is_support_a2a"] = input; }
-            assert_eq!(serde_json::from_value::<RegisterProviderBotRequest>(value).unwrap().is_support_a2a, expected);
+            if let Some(input) = input { value["a2a_supported"] = input; }
+            assert_eq!(serde_json::from_value::<RegisterProviderBotRequest>(value).unwrap().a2a_supported, expected);
         }
         for invalid in [serde_json::Value::Null, serde_json::json!(1),
                         serde_json::json!("true"), serde_json::json!({})] {
             let mut value = base.clone();
-            value["is_support_a2a"] = invalid;
+            value["a2a_supported"] = invalid;
             assert!(serde_json::from_value::<RegisterProviderBotRequest>(value).is_err());
         }
     }

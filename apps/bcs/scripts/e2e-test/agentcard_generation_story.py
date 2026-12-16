@@ -3,8 +3,9 @@
 
 The story deliberately drives the two existing Backend Bot-profile routes plus
 the AgentCard management backfill route. It never calls BCS domain code or the
-database for mutations from the client; read-only SQLite assertions inspect
-committed revisions, binding absence and Plugin Cards after HTTP writes.
+database for mutations while BCS is running. Historical affiliation fixtures
+are prepared in the isolated SQLite database between process starts; subsequent
+read-only assertions inspect the real REST writes and asynchronous Fuse output.
 """
 from __future__ import annotations
 
@@ -296,8 +297,32 @@ class Story:
         self.checks += 1
         return int(row[0])
 
-    def run(self, peer_base):
+    def legacy_binding_backfill(self, targets, before):
+        data = envelope_data(self.backfill([bot for bot, _ in targets]))
+        assert (data["total"], data["succeeded"], data["failed"]) == (3, 2, 1), data
+        for item, (bot, accepted) in zip(data["items"], targets, strict=True):
+            assert item["bot_id"] == bot and item["success"] is accepted, item
+            after = legacy_affiliation_snapshot(self.database, bot)
+            assert after == before[bot], "Card backfill must preserve raw affiliation/profile/binding"
+            with sqlite3.connect(self.database) as connection:
+                saved = connection.execute(
+                    "SELECT agent_card,agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?",
+                    (bot,)).fetchone()
+            if accepted:
+                assert saved[1] == 1, saved
+                expected = expected_template_card(bot, before[bot]["profile"]["name"],
+                    "Historical binding", self.peer.production_rpc_url)
+                assert json.loads(saved[0]) == expected
+                self.peer.wait_card(bot, lambda body: body["card"] == expected,
+                    "Fuse v2 publication after binding-only backfill")
+            else:
+                assert item["code"] == "BOT_NOT_ACCESSIBLE", item
+                assert saved == (None, 0), saved
+            self.checks += 1
+
+    def run(self, peer_base, legacy_targets, legacy_before):
         self.create_provider()
+        self.legacy_binding_backfill(legacy_targets, legacy_before)
 
         # Old Provider profile route: false/omitted does not generate, true does.
         omitted = self.card_fixture("omitted-" + uuid.uuid4().hex,
@@ -307,26 +332,26 @@ class Story:
 
         false_bot = self.card_fixture("false-" + uuid.uuid4().hex,
             name="False profile", summary="Explicit false")
-        self.onboard(false_bot, name="False profile", summary="Explicit false", is_support_a2a=False)
+        self.onboard(false_bot, name="False profile", summary="Explicit false", a2a_supported=False)
         self.assert_no_card(false_bot, "false flag must not generate a Card")
 
         generated = self.card_fixture("generated-" + uuid.uuid4().hex,
-            name="Generated profile", summary="", is_support_a2a=True)
+            name="Generated profile", summary="", a2a_supported=True)
         self.assert_generated_card(generated, "Generated profile", "", "provider true generation")
-        self.onboard(generated, name="Generated updated", summary="", is_support_a2a=True)
+        self.onboard(generated, name="Generated updated", summary="", a2a_supported=True)
         self.assert_generated_card(generated, "Generated updated", "", "onboard true update")
 
         # Explicit sources take priority even when the opt-in flag is true.
         inline_card = explicit_source_card("Inline source Card", peer_base + "/a2a/inline")
         inline = self.provider_bot("inline-" + uuid.uuid4().hex, name="Inline profile",
-            summary="Ignored summary", is_support_a2a=True, agent_card=inline_card)
+            summary="Ignored summary", a2a_supported=True, agent_card=inline_card)
         card = self.card(inline)
         assert card["agent_card"] == inline_card, "inline Card source must win over generation"
         assert card["agent_card_url"] is None
         self.checks += 1
 
         remote = self.provider_bot("remote-" + uuid.uuid4().hex, name="Remote profile",
-            summary="Ignored remote summary", is_support_a2a=True,
+            summary="Ignored remote summary", a2a_supported=True,
             agent_card_url=peer_base + REMOTE_CARD_PATH)
         card = self.card(remote)
         assert card["agent_card"] == self.peer.remote_card, "remote Card source must win over generation"
@@ -365,7 +390,7 @@ class Story:
         # binding.  Backfill must generate its Card without a store fixture.
         plugin = self.provider_bot("plugin-" + uuid.uuid4().hex,
             name="Allowlisted Plugin", summary="Backfilled Plugin profile",
-            is_support_a2a=False, connection_mode="plugin")
+            a2a_supported=False, connection_mode="plugin")
         self.assert_no_gateway_binding(plugin, "allow-listed Plugin registration")
         self.assert_no_card(plugin, "plugin registration without opt-in")
         data = envelope_data(self.backfill([plugin], status=200))
@@ -410,6 +435,31 @@ class Story:
             assert all(path.startswith("/api/v2/") for _, path, _ in self.peer.calls)
 
         print(f"AgentCard generation story: {self.checks} live HTTP assertions passed", flush=True)
+
+
+def legacy_affiliation_snapshot(database, bot):
+    fields = ("provider_id", "provider_bot_ref", "connection_mode", "name", "bot_info",
+              "agent_card_url", "catalog_labels", "visibility", "status", "user_visibility")
+    with sqlite3.connect(database) as connection:
+        row = connection.execute(
+            f"SELECT {','.join(fields)} FROM bcs_bots WHERE env='local' AND bot_uuid=?",
+            (bot,)).fetchone()
+        binding = connection.execute(
+            "SELECT provider_id,provider_bot_ref,disabled FROM bcs_provider_bot_bindings "
+            "WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
+    assert row is not None and binding is not None
+    return {"profile": dict(zip(fields, row, strict=True)), "binding": binding}
+
+
+def prepare_legacy_affiliations(database, values):
+    """Offline fixture only: preserve valid registrations' historical bindings."""
+    with sqlite3.connect(database) as connection:
+        for bot, blank in values:
+            cursor = connection.execute(
+                "UPDATE bcs_bots SET provider_id=?,provider_bot_ref=?,connection_mode=NULL "
+                "WHERE env='local' AND bot_uuid=?", (blank, blank, bot))
+            assert cursor.rowcount == 1, bot
+    return {bot: legacy_affiliation_snapshot(database, bot) for bot, _ in values}
 
 
 @contextmanager
@@ -500,12 +550,25 @@ def main():
         # restart the same isolated database with that id allow-listed so the
         # Plugin branch exercises the production admission gate without a fixture.
         with bcs_process(binary, root, config, peer, principal_key):
-            provider = Story(config["bcs_endpoint"], owner, peer,
-                root / "bcs.db").create_provider()
+            initial = Story(config["bcs_endpoint"], owner, peer, root / "bcs.db")
+            provider = initial.create_provider()
+            legacy_null = initial.provider_bot("legacy-null-" + uuid.uuid4().hex,
+                name="Legacy null affiliation", summary="Historical binding")
+            legacy_empty = initial.provider_bot("legacy-empty-" + uuid.uuid4().hex,
+                name="Legacy empty affiliation", summary="Historical binding")
+            foreign = Story(config["bcs_endpoint"], owner, peer, root / "bcs.db")
+            foreign.create_provider()
+            legacy_foreign = foreign.provider_bot("legacy-foreign-" + uuid.uuid4().hex,
+                name="Other Provider legacy affiliation", summary="Historical binding")
+        # Only this stopped, temporary test database is altered to reproduce rows
+        # written before canonical Bot Provider metadata existed.
+        legacy_before = prepare_legacy_affiliations(root / "bcs.db",
+            [(legacy_null, None), (legacy_empty, ""), (legacy_foreign, None)])
+        legacy_targets = [(legacy_null, True), (legacy_empty, True), (legacy_foreign, False)]
         config["allowed_switch_provider_ids"] = [provider["provider_id"]]
         with bcs_process(binary, root, config, peer, principal_key):
             Story(config["bcs_endpoint"], owner, peer, root / "bcs.db",
-                provider=provider).run(peer_base)
+                provider=provider).run(peer_base, legacy_targets, legacy_before)
 
 
 if __name__ == "__main__":

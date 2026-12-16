@@ -10,7 +10,11 @@ pub struct GeneratedCardSource {
     pub bot_uuid: String,
     pub provider_id: String,
     pub provider_bot_ref: String,
-    /// Snapshot of the canonical Bot Provider delivery mode; fenced on write.
+    /// Raw nullable affiliation columns are fenced and never repaired by backfill.
+    pub stored_provider_id: Option<String>,
+    pub stored_provider_bot_ref: Option<String>,
+    pub stored_connection_mode: Option<String>,
+    /// Effective mode; legacy binding-only rows may have no stored mode.
     pub connection_mode: crate::bot_provider::BotConnectionMode,
     pub name: String,
     pub bot_info: Option<String>,
@@ -34,14 +38,17 @@ pub trait A2aCatalogRepoPort: Send + Sync {
 
 #[async_trait]
 pub trait A2aBotRepoPort: Send + Sync {
-    /// Exact live Provider Bot in this environment. Gateway additionally
-    /// requires an active matching binding; Plugin uses Bot metadata alone.
+    /// Exact live Provider Bot in this environment. Nonempty Bot affiliation
+    /// takes precedence; absent Provider ID falls back to an active binding,
+    /// without overriding a conflicting nonempty Bot reference. Gateway always
+    /// requires that binding; canonical Plugin membership does not.
     /// Does not read or decode any existing Card, URL or credentials.
     async fn generated_card_source(&self, _provider_id: &str, _bot_uuid: &str) -> ServiceResult<Option<GeneratedCardSource>> {
         Err(crate::ServiceError::InternalError("generated Card source unavailable".into()))
     }
     /// Replace only agent_card and increment revision, with a CAS fence on
-    /// binding (for Gateway), mode, revision and raw profile. False on conflict.
+    /// binding (for Gateway or legacy fallback), raw affiliation/mode, revision
+    /// and raw profile. False on conflict; no affiliation columns are updated.
     async fn write_generated_card(&self, _source: &GeneratedCardSource, _card: &serde_json::Value) -> ServiceResult<bool> {
         Err(crate::ServiceError::InternalError("generated Card write unavailable".into()))
     }

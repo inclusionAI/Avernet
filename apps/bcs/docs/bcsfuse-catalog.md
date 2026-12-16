@@ -46,7 +46,7 @@ local context fusion service, since their API has no legacy Group-fusion route.
 ## Opt-in profile AgentCard generation
 
 `POST /providers/{provider_id}/bots` and `POST /admin/bots/onboard` accept
-an optional strict boolean `is_support_a2a` (default `false`). Omission or
+an optional strict boolean `a2a_supported` (default `false`). Omission or
 `false` does not generate a Card or delete an existing one. On Provider
 registration, an explicit `agent_card` or `agent_card_url` takes precedence:
 the flag is ignored, and invalid explicit input does not fall back to generation.
@@ -84,8 +84,20 @@ a replacement Card.
 Bearer authentication and the existing V1 response envelope. Its JSON body is
 `{"bot_ids":["default:39464"]}`: 1–1000 complete BCS UUIDs. Provider scope comes
 from the authenticated token, not request data. Each target must be a live Bot
-belonging to that Provider in the server environment. Plugin mode uses canonical
-Provider metadata; Gateway mode additionally requires a matching active binding.
+belonging to that Provider in the server environment. A nonempty
+`bcs_bots.provider_id` remains authoritative. If it is SQL NULL, empty or
+whitespace-only, an active `bcs_provider_bot_bindings` row for the same Bot and
+environment may supply the Provider identity and reference. A nonempty stored
+Bot reference must still match; contradictory metadata is not merged. Missing,
+disabled, foreign-Provider or other-environment bindings never authorize backfill.
+
+Canonical Plugin mode does not require a Gateway binding; Gateway mode does.
+Binding-only historical rows may also have a null/empty delivery mode: backfill
+accepts that legacy absence without persisting a mode or changing runtime
+admission. Unknown nonempty modes remain rejected. The write rechecks the active
+binding when it supplied affiliation, plus the exact raw nullable Bot Provider
+and mode fields. Concurrent binding removal/reassignment or canonical metadata
+changes fail the item rather than writing a Card using stale authority.
 Existing Gateway-only single-Card management admission is unchanged.
 
 Items are processed serially in input order, with 500 ms sleep after every ten

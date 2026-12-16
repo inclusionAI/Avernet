@@ -525,3 +525,46 @@ async fn cancel_during_throttle_preserves_committed_prefix_and_retry_rewrites_it
     assert_eq!(f.revision(&ids[10]).await, 1);
     assert_eq!(counter.writes.load(SeqCst), 21);
 }
+
+#[tokio::test]
+async fn binding_only_legacy_bots_obey_authenticated_provider_and_preserve_raw_metadata() {
+    let f = fixture().await;
+    for (id,provider) in [("binding-null","provider-a"),("binding-empty","provider-a"),
+        ("binding-foreign","provider-b"),("binding-disabled","provider-a"),
+        ("binding-conflict","provider-a"),("binding-absent","provider-a")] {
+        f.seed(id,provider,Some(r#"{"summary":"legacy","keep":[1]}"#)).await;
+    }
+    f.chain.db.execute(DbStatement::new(
+        "UPDATE bcs_bots SET provider_id=NULL,provider_bot_ref=NULL,connection_mode=NULL WHERE bot_uuid LIKE 'binding-%'"
+    )).await.unwrap();
+    f.chain.db.execute(DbStatement::new(
+        "UPDATE bcs_bots SET provider_id='',provider_bot_ref='',connection_mode='' WHERE bot_uuid='binding-empty'"
+    )).await.unwrap();
+    f.chain.db.execute(DbStatement::new(
+        "UPDATE bcs_provider_bot_bindings SET disabled=1 WHERE bot_uuid='binding-disabled'"
+    )).await.unwrap();
+    f.chain.db.execute(DbStatement::new(
+        "UPDATE bcs_bots SET provider_id='provider-b',provider_bot_ref='binding-conflict',connection_mode='gateway' WHERE bot_uuid='binding-conflict'"
+    )).await.unwrap();
+    f.chain.db.execute(DbStatement::new(
+        "DELETE FROM bcs_provider_bot_bindings WHERE bot_uuid='binding-absent'"
+    )).await.unwrap();
+    let result = f.api().backfill(command(&["binding-null","binding-empty","binding-foreign",
+        "binding-disabled","binding-conflict","binding-absent"],TOKEN)).await.unwrap();
+    assert_eq!((result.total,result.succeeded,result.failed),(6,2,4));
+    for item in &result.items[2..] {
+        assert_eq!(item.code.as_deref(),Some("BOT_NOT_ACCESSIBLE"));
+        assert_eq!(f.revision(&item.bot_id).await,0);
+        assert_eq!(f.field(&item.bot_id,"agent_card").await,None);
+    }
+    for (id,raw) in [("binding-null",None),("binding-empty",Some(""))] {
+        assert_eq!(f.revision(id).await,1);
+        for field in ["provider_id","provider_bot_ref","connection_mode"] {
+            assert_eq!(f.field(id,field).await.as_deref(),raw,"{id}: {field}");
+        }
+        assert_eq!(f.field(id,"bot_info").await.as_deref(),Some(r#"{"summary":"legacy","keep":[1]}"#));
+        let card: Value = serde_json::from_str(&f.field(id,"agent_card").await.unwrap()).unwrap();
+        assert_eq!(card["description"],"legacy");
+        assert_eq!(card["supportedInterfaces"][0]["tenant"],id);
+    }
+}

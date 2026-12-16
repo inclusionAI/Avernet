@@ -207,7 +207,7 @@ impl ProviderCore {
         provider_admin_token: &str,
         params: RegisterProviderBotParams,
         initial_managers: Vec<String>,
-        is_support_a2a: bool,
+        a2a_supported: bool,
     ) -> ServiceResult<(ProviderBotBinding, Option<String>)> {
         let RegisterProviderBotParams {
             webhook_url,
@@ -248,7 +248,7 @@ impl ProviderCore {
             },
         };
         bcs_service_api::types::bot_authority::validate_initial_managers(&initialization)?;
-        let atomic_authority = is_support_a2a || !initialization.initial_manager_user_ids.is_empty();
+        let atomic_authority = a2a_supported || !initialization.initial_manager_user_ids.is_empty();
         if atomic_authority && initial_caller.is_some() {
             return Err(ServiceError::InvalidOperation { message: "initial caller configuration requires a separate configuration write".into(), request_id: None });
         }
@@ -294,7 +294,7 @@ impl ProviderCore {
                     provider_bot_ref = %provider_bot_ref,
                     "register_provider_bot: provider bot ref already registered; returning existing binding"
                 );
-                if is_support_a2a {
+                if a2a_supported {
                     self.update_existing_generated_card(&existing_binding.bot_uuid, &bot_name, summary.as_deref()).await?;
                 }
                 return Ok((existing_binding, None));
@@ -368,7 +368,7 @@ impl ProviderCore {
             return self.restore_with_initial_authority(BotProviderRecord {
                 bot_uuid, provider_id: provider.provider_id, provider_bot_ref,
                 connection_mode, webhook_url, is_deleted: false,
-            }, capabilities, provider_auth_mode, initialization, is_support_a2a).await;
+            }, capabilities, provider_auth_mode, initialization, a2a_supported).await;
         }
 
         if atomic_authority {
@@ -376,10 +376,10 @@ impl ProviderCore {
                 return self.create_with_initial_authority(BotProviderRecord {
                     bot_uuid, provider_id: provider.provider_id, provider_bot_ref,
                     connection_mode, webhook_url, is_deleted: false,
-                }, capabilities, provider_auth_mode, initialization, is_support_a2a).await;
+                }, capabilities, provider_auth_mode, initialization, a2a_supported).await;
             }
             self.require_initialized_snapshot_replay(&bot_uuid).await?;
-            if is_support_a2a {
+            if a2a_supported {
                 // Existing Plugin re-registration: keep its real token and authority.
                 // The existing affiliation/name/owner checks above have succeeded.
                 self.update_existing_generated_card(&bot_uuid,

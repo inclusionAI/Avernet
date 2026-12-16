@@ -329,7 +329,7 @@ mod tests {
             .await
             .expect("register provider");
         let bot = provider_management
-            .register_provider_bot(bcs_service_api::RegisterProviderBotCommand { is_support_a2a: false,
+            .register_provider_bot(bcs_service_api::RegisterProviderBotCommand { a2a_supported: false,
                 webhook_url: None,
                 provider_id: registered.provider_id.clone(),
                 provider_admin_token: registered.provider_admin_token.clone(),

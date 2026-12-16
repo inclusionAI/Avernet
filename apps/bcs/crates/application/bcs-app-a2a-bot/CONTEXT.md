@@ -157,3 +157,10 @@ catalog queue. Errors are per-item safe codes; processing remains sequential
 with a pause after each ten items, outside transactions. The result describes
 DB commits only. Explicit Card registration remains a separate source path and
 has priority over the optional profile-generation flag.
+
+Legacy backfill affiliation is resolved by the repository: empty canonical
+Provider ID may use a same-environment active binding, but conflicting nonempty
+metadata cannot authorize the request. The authenticated Provider remains the
+scope for every item. Binding changes and raw nullable affiliation/mode changes
+are CAS-fenced; no metadata repair is performed. Native management and runtime
+admission policies are unchanged.

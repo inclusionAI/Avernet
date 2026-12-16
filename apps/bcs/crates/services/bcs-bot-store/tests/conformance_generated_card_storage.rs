@@ -234,3 +234,25 @@ async fn catalog_snapshot_preserves_complete_card_and_rejects_bad_nonnull_labels
         .await.unwrap();
     assert!(store.catalog_snapshot("a").await.is_err(), "malformed Card must not be published as plain Bot");
 }
+
+#[path="support/generated_card_binding.rs"]
+mod generated_card_binding;
+
+#[tokio::test]
+async fn legacy_binding_affiliation_and_cas_contract() {
+    let (db,_) = fixture().await;
+    generated_card_binding::verify(db,bcs_db_api::DbSqlFlavor::Sqlite).await;
+}
+
+#[tokio::test]
+async fn binding_fallback_still_uses_one_keyed_read_and_one_guarded_write() {
+    use std::sync::atomic::{AtomicUsize,Ordering};
+    let (db,_) = fixture().await;
+    db.execute(DbStatement::new("UPDATE bcs_bots SET provider_id=NULL,provider_bot_ref=NULL,connection_mode=NULL WHERE bot_uuid='a' AND env='test'")).await.unwrap();
+    let counted = Arc::new(CountedDb {inner:db,reads:AtomicUsize::new(0),writes:AtomicUsize::new(0)});
+    let store = DbA2aBotStore::sqlite(counted.clone(),"test".into());
+    let source = store.generated_card_source("provider","a").await.unwrap().unwrap();
+    assert!(store.write_generated_card(&source,&json!({})).await.unwrap());
+    assert_eq!(counted.reads.load(Ordering::SeqCst),1);
+    assert_eq!(counted.writes.load(Ordering::SeqCst),1);
+}

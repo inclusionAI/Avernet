@@ -49,7 +49,7 @@ impl Fixture {
             token: provider.provider_admin_token, _dir: dir }
     }
     fn command(&self, owners: &[&str]) -> RegisterProviderBotCommand {
-        RegisterProviderBotCommand { is_support_a2a: false,
+        RegisterProviderBotCommand { a2a_supported: false,
             provider_id: self.provider_id.clone(), provider_admin_token: self.token.clone(),
             name: "Managed Bot".into(), owners: owners.iter().map(|id| (*id).into()).collect(),
             provider_bot_ref: "managed-ref".into(), webhook_url: None, summary: None,
@@ -341,7 +341,7 @@ async fn generated_card_create_and_replay_are_atomic_in_memory_file() {
     for mode in [ProviderBotConnectionMode::Gateway, ProviderBotConnectionMode::Plugin] {
         let f = Fixture::with_template(true).await;
         let mut command = f.command(&["alice", "bob"]);
-        command.is_support_a2a = true;
+        command.a2a_supported = true;
         command.connection_mode = mode;
         command.bot_uuid = Some("example-bot:alice".into());
         command.summary = Some("original".into());

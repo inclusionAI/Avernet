@@ -88,7 +88,7 @@ async fn agent_http_persistence_retry_restart_and_full_payload(){
     let group_id=created["data"]["group_id"].as_str().unwrap();let group_url=format!("{groups_url}/{group_id}");
     assert_eq!(created["data"]["catalog_labels"],json!({"stage":["trial"]}));
     // A legacy create must not be a second, unauthorized update surface for an existing ID.
-    let unrelated=state.services.a2a_bot_management.as_ref().unwrap().register_provider_bot(bcs_service_api::RegisterProviderBotCommand { is_support_a2a: false,
+    let unrelated=state.services.a2a_bot_management.as_ref().unwrap().register_provider_bot(bcs_service_api::RegisterProviderBotCommand { a2a_supported: false,
         provider_id:provider.provider_id.clone(),provider_admin_token:token.clone(),provider_bot_ref:"other-owner-ref".into(),name:String::new(),
         owners:vec!["other-owner".into()],summary:None,webhook_url:None,domains:vec![],skills:vec![],scopes:vec![],bot_uuid:None,
         reject_existing_bot_uuid:true,connection_mode:bcs_service_api::ProviderBotConnectionMode::Gateway,

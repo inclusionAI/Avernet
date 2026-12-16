@@ -339,7 +339,7 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
             domains:vec![],skills:vec![],scopes:vec![],bot_uuid:None,reject_existing_bot_uuid:false,
             connection_mode:bcs_service_api::ProviderBotConnectionMode::Plugin,
             avatar:bcs_service_api::types::bot_profile::AvatarChange::Keep,
-            is_support_a2a:supports_a2a,
+            a2a_supported:supports_a2a,
         }).await.unwrap();
         let published = wait_call(&catalog_state,0,Method::PUT,&bot.bot_uuid).await;
         assert_eq!(published["resource_type"],"agent");

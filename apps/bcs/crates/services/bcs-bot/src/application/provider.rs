@@ -417,7 +417,7 @@ impl ProviderManagementService for ProviderManagement {
             .get_provider_bot_binding_by_ref(&command.provider_id, &identity.provider_bot_ref)
             .await?
             .is_some_and(|binding| !binding.disabled);
-        let register = if command.is_support_a2a {
+        let register = if command.a2a_supported {
             ProviderBotRegistration::Generated
         } else { ProviderBotRegistration::Plain };
         let params = RegisterProviderBotParams {

@@ -43,7 +43,7 @@ fn validated() -> ValidatedA2aCard {
             binding:A2aBinding::HttpJson,update_mode:A2aUpdateMode::Stream}}
 }
 fn command() -> RegisterProviderBotCommand {
-    RegisterProviderBotCommand { is_support_a2a: false,provider_id:"provider-a".into(),provider_admin_token:"test-admin".into(),
+    RegisterProviderBotCommand { a2a_supported: false,provider_id:"provider-a".into(),provider_admin_token:"test-admin".into(),
         name:"A2A Provider Bot".into(),provider_bot_ref:"remote".into(),owners:vec!["delegated-owner".into()],
         webhook_url:None,summary:None,domains:vec![],skills:vec![],scopes:vec![],bot_uuid:None,
         reject_existing_bot_uuid:false,connection_mode:ProviderBotConnectionMode::Gateway,

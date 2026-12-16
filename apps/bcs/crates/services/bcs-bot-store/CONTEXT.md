@@ -538,3 +538,25 @@ with absent/plain/full identities and expected Card/labels prepared by each
 caller. Backend-specific corruption and management-rejection cases remain in
 store-local tests; the read-only memory adapter does not implement the full
 A2A management repository contract.
+
+
+## Generated Card legacy affiliation
+
+`generated_card_source` reads one live Bot and its same-environment active
+binding through a keyed LEFT JOIN (both tables have unique Bot/environment
+keys). Nonempty canonical Provider ID takes precedence. SQL NULL, empty or
+whitespace-only Provider ID can use the binding identity, provided any nonempty
+canonical reference agrees. Canonical Gateway mode requires a matching binding;
+canonical Plugin mode does not. Binding-only legacy rows may have no delivery
+mode. Unknown nonempty modes, inactive/missing bindings, foreign identities and
+cross-environment rows fail closed. This is backfill-only compatibility, not a
+change to native Card management or runtime admission.
+
+The snapshot carries both resolved affiliation and raw nullable Provider/ref/mode
+columns. Card-only CAS fences the raw columns byte-for-byte, name, bot_info,
+revision and live lifecycle, and rechecks the resolved binding for Gateway or
+legacy fallback. It writes only Card/revision; it never repairs affiliation or
+binding rows. Cost remains one bounded joined read and one guarded UPDATE per
+successful item, with no transaction held across throttling or Fuse delivery.
+`tests/support/generated_card_binding.rs` supplies the same membership and race
+matrix to SQLite conformance and the existing real-MySQL full-chain gate.

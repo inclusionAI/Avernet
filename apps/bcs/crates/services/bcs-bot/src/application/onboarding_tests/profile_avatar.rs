@@ -12,7 +12,7 @@ use bcs_service_api::types::bot_profile::AvatarChange;
 use super::*;
 
 fn admin_command(bot_uuid: &str, avatar: AvatarChange) -> AdminBotOnboardCommand {
-    AdminBotOnboardCommand { is_support_a2a: false,
+    AdminBotOnboardCommand { a2a_supported: false,
         bot_uuid: bot_uuid.to_string(),
         name: Some("Admin Bot".to_string()),
         summary: None,
@@ -173,7 +173,7 @@ async fn admin_opt_in_generates_card_in_profile_write_and_preserves_existing_onl
         Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
     );
     let mut req = admin_command("target:owner", AvatarChange::Keep);
-    req.is_support_a2a = true;
+    req.a2a_supported = true;
     req.name = Some("New Name".into());
     req.summary = None;
     assert!(service.admin_onboard_bot(req).await.unwrap().onboarded);
@@ -185,7 +185,7 @@ async fn admin_opt_in_generates_card_in_profile_write_and_preserves_existing_onl
     assert_eq!(card["supportedInterfaces"][0]["tenant"], "target:owner");
     assert_eq!(writes[0].1.capabilities.summary.as_deref(), Some("old summary"));
     assert!(!service.admin_onboard_bot(AdminBotOnboardCommand {
-        bot_uuid: "missing:owner".into(), is_support_a2a: true, name: Some("Absent".into()),
+        bot_uuid: "missing:owner".into(), a2a_supported: true, name: Some("Absent".into()),
         summary: None, domains: vec![], skills: vec![], scopes: vec![],
         binding_channels: None, actor_identity: None, avatar: AvatarChange::Keep,
     }).await.unwrap().onboarded);
@@ -197,7 +197,7 @@ async fn admin_opt_in_without_template_fails_before_profile_mutation() {
     let registry = Arc::new(StaticRegistry::new(vec![bot("target", BotCapabilities::default())]));
     let service = avatar_service(registry.clone());
     let mut req = admin_command("target", AvatarChange::Keep);
-    req.is_support_a2a = true;
+    req.a2a_supported = true;
     assert!(service.admin_onboard_bot(req).await.is_err());
     assert!(registry.profile_writes().await.is_empty());
 }
@@ -213,7 +213,7 @@ async fn admin_opt_in_preserves_explicit_summary_bytes_and_can_clear_description
             Arc::new(bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy::disabled()),
         );
         let mut req = admin_command("target:owner", AvatarChange::Keep);
-        req.is_support_a2a = true;
+        req.a2a_supported = true;
         req.summary = Some(summary.into());
         assert!(service.admin_onboard_bot(req).await.unwrap().onboarded);
         let writes = registry.profile_writes().await;

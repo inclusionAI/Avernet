@@ -154,7 +154,7 @@ async fn admin_avatar_update_preserves_provider_parent_identity() {
         let id = &registered.record.bot_uuid;
         let parent = registered.identity.agent_code;
         let onboarding = BotOnboarding::new(f.registry.clone(), f.relations.clone(), true, None);
-        let result = onboarding.admin_onboard_bot(AdminBotOnboardCommand { is_support_a2a: false,
+        let result = onboarding.admin_onboard_bot(AdminBotOnboardCommand { a2a_supported: false,
             bot_uuid: id.clone(),
             name: None,
             summary: None,

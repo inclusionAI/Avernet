@@ -98,7 +98,7 @@ async fn register_provider_bot_request(
         .map_err(provider_error)?;
     let command = RegisterProviderBotCommand {
             webhook_url: req.webhook_url,
-            is_support_a2a: req.is_support_a2a && source.is_none(),
+            a2a_supported: req.a2a_supported && source.is_none(),
             provider_id,
             provider_admin_token,
             name: req.name.unwrap_or_default(),
