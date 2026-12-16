@@ -2,7 +2,7 @@ import { validateRecoveryTeamConfiguration } from "../repair/session-recovery/bo
 import type { RecoveryAppConfigStore } from "../repair/session-recovery/configuration-contracts.js";
 import { MonitoringError } from './contracts.js';
 import { parseSpaceId } from './browser-validation.js';
-import { validBotConfiguration, type BotDiagnosisRecoveryConfig, type BotDiagnosisRecoveryConfigStore } from './bot-config-contracts.js';
+import { isRecoveryRelease, validBotConfiguration, type BotDiagnosisRecoveryConfig, type BotDiagnosisRecoveryConfigStore } from './bot-config-contracts.js';
 import type { DirectoryBot, MonitoringBotDirectory, MonitoringPrincipal, MonitoringReferences, MonitoringSpaceSettings } from './directory-contracts.js';
 
 export type BotEnabledNotifier = (bots: readonly DirectoryBot[]) => Promise<void>;
@@ -42,6 +42,10 @@ export async function replaceBotConfiguration(store: BotDiagnosisRecoveryConfigS
     || typeof version !== 'number' || !Number.isSafeInteger(version) || version < 0
     || typeof configJson !== 'string' || Buffer.byteLength(configJson) > 8192 || !validBotConfiguration(configJson)) {
     throw new MonitoringError('INVALID_EVENT', '配置参数或通知配置无效。');
+  }
+  const release: unknown = JSON.parse(configJson).recovery_release;
+  if (release !== undefined && !isRecoveryRelease(release)) {
+    throw new MonitoringError('INVALID_EVENT', 'recovery_release 必须为 clawevolve-session-recovery-gray- 加 14 位时间戳。');
   }
   try { await validateRecoveryTeamConfiguration(configJson, app); }
   catch { throw new MonitoringError('NOT_READY', '诊断自愈团队配置暂不可用，请检查团队配置。'); }

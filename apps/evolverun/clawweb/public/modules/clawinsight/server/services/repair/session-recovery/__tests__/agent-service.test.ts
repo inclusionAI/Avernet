@@ -1,4 +1,6 @@
 import Database from "better-sqlite3";
+import { enableRecoveryFixture } from "./bot-config-fixture.js";
+import { BotDiagnosisRecoveryConfigRepository } from "../../../../repositories/bot-diagnosis-recovery-config-repository.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
@@ -232,6 +234,43 @@ it("compacts only bootstrap index excerpts, preserving audit, evidence reference
   expect((await tasks.listForMaintenance(200)).every(value => !Object.hasOwn(value, "trajectoryIndexReads"))).toBe(true);
   expect(await tasks.find(saved.taskId)).not.toHaveProperty("trajectoryIndexReads");
   expect(read).toHaveBeenCalledTimes(65); expect(runtime.sendMessage).not.toHaveBeenCalled();
+});
+
+it("pins a Bot release through duplicate creation and resumed dispatch, including after rollback", async () => {
+  await enableRecoveryFixture(db);
+  const configs = new BotDiagnosisRecoveryConfigRepository(db);
+  const gray = "clawevolve-session-recovery-gray-20261216152030";
+  const bot = { botId: "default", entityId: "owner", env: "prod" };
+  const configure = (expectedVersion: number, release?: string) => configs.replaceConfiguration(bot, {
+    expectedVersion, updatedBy: "admin", diagnosisEnabled: true, recoveryEnabled: true,
+    configJson: JSON.stringify({ team_key: "default", recovery_release: release }),
+  });
+  vi.mocked(ais.execute).mockResolvedValueOnce("job-3");
+  const submitted = (id: string, jobId: string) => vi.waitFor(async () => {
+    expect((await tasks.find(id))?.execution).toMatchObject({ jobId, dispatchState: "submitted" });
+  });
+  await configure(1, gray);
+  service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, botConfigurations: configs,
+    notifier: { notify: vi.fn() }, reporter: { report: vi.fn() }, observationMs: 3600000,
+    resolveTarget: async () => recoveryTargetSnapshot(target) });
+  const ack = await service.create(request, actor);
+  await submitted(ack.task_id, "job-1");
+  const frozen = (await tasks.find(ack.task_id))!;
+  expect(frozen.recoveryRelease).toBe(gray);
+  await configure(2);
+  expect(await service.create(request, actor)).toEqual(ack);
+  await agent.release(frozen);
+  await agent.start((await tasks.find(ack.task_id))!);
+  await submitted(ack.task_id, "job-2");
+  await agent.release((await tasks.find(ack.task_id))!);
+  const restored = await service.create({ ...request, event_id: "after-rollback", delivery_key: "next" }, actor);
+  await submitted(restored.task_id, "job-3");
+  const envelopes = vi.mocked(ais.execute).mock.calls.map(([, params]) => JSON.parse(params["${clawevolve_params}"]));
+  expect(envelopes.map(value => value.runtime.package.packageId)).toEqual([gray, gray, "clawevolve-session-recovery"]);
+  for (const value of envelopes) {
+    expect(value.input).not.toHaveProperty("simulation");
+    expect(value.runtime.llm).toEqual({ max_tokens: 16384 });
+  }
 });
 
 it.each([null, "TC.MCP.PERMISSION"])("sends only the task output-token override on initial and resumed dispatches (%s)", async tc_fault_label => {
