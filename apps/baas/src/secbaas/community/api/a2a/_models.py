@@ -8,9 +8,8 @@ from typing import Any
 class A2aGatewayRequest:
     """One inbound A2A task after transport envelope decoding.
 
-    ``task_id`` is protocol correlation data supplied by the transport.  BaaS
-    does not use it as a persistence primary key; the run dispatcher always
-    generates its own run/task ID and retains this value as metadata.
+    For new tasks, ``task_id`` is assigned by the server transport, or empty
+    when the dispatcher should generate it. Never take it from caller metadata.
     """
 
     tenant: str
@@ -41,8 +40,7 @@ class A2aTarget:
 class A2aTaskResult:
     """Terminal result of a BaaS-backed A2A task.
 
-    ``task_id`` is the external protocol task ID; the corresponding BaaS run
-    is addressed by ``run_id`` internally.
+    ``task_id`` is the BaaS run ID.
     """
 
     task_id: str
@@ -63,7 +61,7 @@ class A2aGatewayConfig:
 class A2aRunReceipt:
     """Queue receipt returned after an A2A task is accepted by BaaS.
 
-    ``run_id`` is BaaS-owned; ``task_id`` is the external protocol task ID.
+    ``run_id`` and ``task_id`` carry the same server-assigned ID.
     """
 
     run_id: str
