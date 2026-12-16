@@ -282,6 +282,57 @@ describe("Bot-restricted run visibility across knowledge endpoints", () => {
     expect(await other.json()).toMatchObject({ error: "Forbidden" });
   });
 
+  it("keeps unattributed (origin-less) runs readable in run-list parity", async () => {
+    // flow-run-repository's run list always includes NULL/empty origin rows when
+    // any bot is allowed; knowledge views must not regress runs the list shows
+    // into 403/hidden — they cannot be attributed to any other Bot.
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await seedAnalysis("flow-unattributed", null, "legacy-timeout");
+    await seedAnalysis("flow-other-analysis", originOf("bot-2", "owner-c"), "quota");
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const legacy = await knowledgeGet("/runs/flow-unattributed/analysis-result", "collab-user");
+    expect(legacy.status).toBe(200);
+    const other = await knowledgeGet("/runs/flow-other-analysis/analysis-result", "collab-user");
+    expect(other.status).toBe(403);
+
+    // The run scope a Bot-restricted viewer rebuilds issue groups from keeps the
+    // same parity: unattributed sources stay in, other Bots' sources stay out.
+    await seedAnalysis("flow-shared-own", originOf("bot-1", "bot-owner-b"), "shared-timeout");
+    await seedAnalysis("flow-shared-unattributed", null, "shared-timeout");
+    await seedAnalysis("flow-shared-other", originOf("bot-2", "owner-c"), "shared-timeout");
+    const restricted = await fetch(`${baseUrl}/issue-groups?workflowId=wf&page=1&pageSize=20`, {
+      headers: { "X-User-Id": "collab-user" },
+    });
+    expect(restricted.status).toBe(200);
+    const body = await restricted.json() as { groups: Array<{ signature: string; sources: Array<{ flowId: string }> }> };
+    const group = body.groups.find(item => item.signature === "shared-timeout");
+    expect(group?.sources.map(source => source.flowId).sort()).toEqual(["flow-shared-own", "flow-shared-unattributed"]);
+  });
+
+  it("validates POST /group-repairs against the caller's scoped digest, not the unscoped group", async () => {
+    // Edit-only Bot grant over a mixed group: one own-Bot source, one other-Bot
+    // source. GET serves the scoped rebuild's digest, so POST must validate the
+    // client payload against that same scoped group — validating against the
+    // unscoped group would make selectRepairCandidates reject every restricted
+    // editor's digest with a perpetual group_changed.
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_view, can_edit, can_execute)
+      VALUES ('bot-1', 'bot-owner-b', 'wf', 0, 1, 0)`);
+    await seedAnalysis("flow-mixed-own", originOf("bot-1", "bot-owner-b"), "mixed-repair");
+    await seedAnalysis("flow-mixed-other", originOf("bot-2", "owner-c"), "mixed-repair");
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const get = await (await knowledgeGet("/group-repairs?workflowId=wf&signature=mixed-repair", "collab-user")).json() as { inputDigest: string | null };
+    expect(get.inputDigest).not.toBeNull();
+    const post = await fetch(`${baseUrl}/group-repairs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-User-Id": "collab-user" },
+      body: JSON.stringify({ workflowId: "wf", signature: "mixed-repair", inputDigest: get.inputDigest, candidateIds: [] }),
+    });
+    // The scoped digest passes the group gate: the request proceeds and stops at
+    // selection shape (no candidates posted) — never at a perpetual group_changed.
+    expect(post.status).toBe(409);
+    expect(await post.json()).toMatchObject({ error: "invalid_selection" });
+  });
+
   it("scopes /group-repairs group reads to readable runs for restricted editors", async () => {
     // Edit-only Bot grant: the editor gate passes, run visibility stays Bot-scoped.
     await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_view, can_edit, can_execute)
