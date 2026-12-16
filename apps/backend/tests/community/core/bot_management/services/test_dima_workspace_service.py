@@ -723,3 +723,55 @@ class TestCreateWorkspaceThenAddAdmins:
         )
 
         client.add_admin_members.assert_not_called()
+
+    def test_read_timeout_chains_to_default_department_and_successful_create(self):
+        """端到端串联断言：staff-info 读超时 → query 返回 None → 回落默认部门
+        → 仍成功创建空间。真实 DI service + 真实 client 代码路径，仅替换
+        transport（staff-info session 抛 ReadTimeout，主 session 应答成功）；
+        fail-fast 时长经 staff-info 调用的显式 (connect, read) 短超时断言。"""
+        client = _make_dima_client()
+
+        # staff-info 专用 session：真实 query_staff_department 会在该调用上
+        # 观测到 read 超时（线上故障形态）并走兜底返回 None。
+        staff_session = MagicMock()
+        staff_session.request.side_effect = requests.exceptions.ReadTimeout(
+            "HTTPSConnectionPool(host='aixcore.teamclaw.com', port=443): "
+            "Read timed out. (read timeout=5.0)"
+        )
+        # 主 API session：create_workspace（以及后续 add_admin_members）应答成功。
+        create_session = MagicMock()
+        create_response = MagicMock()
+        create_response.status_code = 200
+        create_response.json.return_value = {
+            "success": True,
+            "data": {"workspaceId": "WS-CHAIN"},
+        }
+        create_session.request.return_value = create_response
+        client.staff_info_session = staff_session
+        client.session = create_session
+
+        svc = _make_workspace_service(client)
+
+        template_config = {}
+        result = svc.create_workspace_for_bot(
+            staff_id="100000",
+            bot_id="bot_chain",
+            bot_name="ChainBot",
+            template_config=template_config,
+        )
+
+        # 串联结果：建空间成功且空间号写入 template_config
+        assert result == "WS-CHAIN"
+        assert template_config["dima_space_id"] == "WS-CHAIN"
+
+        # 串联链第一段：真实 query 调用带显式 (connect, read) 短超时（fail-fast）
+        staff_session.request.assert_called_once()
+        staff_kwargs = staff_session.request.call_args[1]
+        assert staff_kwargs["timeout"] == (5.0, 5.0)
+        assert staff_kwargs["url"] == "https://aixcore.teamclaw.com/api/staffInfo/queryEmpInfo"
+
+        # 串联链第二段：create 请求体回落到默认部门 52146
+        create_kwargs = create_session.request.call_args_list[0][1]
+        create_payload = json.loads(create_kwargs["data"])
+        assert create_payload["departmentId"] == _DEFAULT_DEPARTMENT_ID
+        assert create_payload["name"] == "ChainBot_bot_chain"
