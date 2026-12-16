@@ -1,0 +1,146 @@
+import React from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { runtimeRepairApi, type RuntimeRepairTask } from '../api/runtime-repair'
+import { formatStepTime } from './evolve/helpers'
+
+type Fields = Record<string, unknown>
+const fields = (value: unknown): Fields =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Fields : {}
+const list = (value: unknown): unknown[] => Array.isArray(value) ? value : []
+const text = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+const maskedFields = /password|passwd|token|secret|credential|authorization|cookie|api[-_]?key|private[-_]?key|access[-_]?key|^(headers|env|args)$/i
+
+function mask(value: string) {
+  return value.replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-]*PRIVATE KEY-----|$)/g, '••••')
+    .replace(/(https?:\/\/)[^/\s@]+@/gi, '$1')
+    .replace(/\b(Bearer|Basic)\s+[^\s"']+/gi, '$1 ••••')
+    .replace(/((?:password|passwd|token|secret|api[-_]?key|authorization|cookie)["']?\s*[:=]\s*).*/gi, '$1••••')
+}
+
+function pretty(value: string) {
+  try {
+    const data = JSON.parse(value)
+    if (data && typeof data === 'object') {
+      return JSON.stringify(data, (key, v) => {
+        if (maskedFields.test(key)) return '••••'
+        if (typeof v !== 'string') return v
+        return mask(v.replace(/(https?:\/\/[^?\s]+)\?\S+/gi, '$1'))
+      }, 2)
+    }
+  } catch {
+    // Incomplete structured output may end mid-secret. Do not render it as plain text.
+    if (/^\s*(?:\{|"?\[\s*[{"\]])/.test(value)) return '内容不完整，无法安全展示。'
+  }
+  return mask(value)
+}
+
+function messageText(value: unknown): string {
+  return Array.isArray(value) ? value.map(part => text(fields(part).text)).filter(Boolean).join('\n') : text(value)
+}
+
+function Messages({ rows }: { rows: unknown[] }) {
+  const roles: Record<string, string> = { user: '用户', assistant: '助手', toolResult: '工具结果', tool: '工具结果', system: '系统' }
+  return <>{rows.map((row, i) => {
+    const record = fields(fields(row).record ?? row)
+    const msg = fields(record.message ?? record)
+    const content = messageText(msg.content) || text(msg.text)
+    const time = record.timestamp ?? msg.timestamp ?? record.at_ms
+    if (!content) return <p key={i} className="text-muted-foreground">此条记录没有可展示的文本</p>
+    return <div key={i} className="border-l-2 border-border pl-3">
+      <div className="flex items-center gap-3 text-xs text-muted-foreground">
+        <strong>{roles[text(msg.role)] || '记录'}</strong>
+        {(typeof time === 'number' || typeof time === 'string') && <time>{formatStepTime(time)}</time>}
+      </div>
+      <p className="mt-1 whitespace-pre-wrap">{pretty(content)}</p>
+    </div>
+  })}</>
+}
+
+const output = 'max-h-80 overflow-auto whitespace-pre-wrap break-all text-xs leading-5'
+
+function FileContents({ body }: { body: string }) {
+  const formatted = pretty(body)
+  let services: [string, unknown][] = []
+  try {
+    services = Object.entries(fields(fields(JSON.parse(formatted)).mcpServers))
+  } catch { /* Non-JSON files are displayed as text. */ }
+  if (!services.length) return <div>
+    <p className="mb-1 text-muted-foreground">文件内容</p>
+    <pre className={output}>{formatted}</pre>
+  </div>
+  return <div>
+    <p className="text-muted-foreground">MCP 服务（{services.length}）</p>
+    <ul className="my-2 max-h-72 divide-y divide-border overflow-auto rounded-md border border-border bg-card px-3">
+      {services.map(([name, service]) => <li key={name} className="py-2">
+        <p className="font-medium">{text(fields(service).description) || name}</p>
+        {text(fields(service).description) && <code className="break-all text-muted-foreground">{name}</code>}
+      </li>)}
+    </ul>
+    <details>
+      <summary className="cursor-pointer text-primary">查看脱敏配置</summary>
+      <pre className={output}>{formatted}</pre>
+    </details>
+  </div>
+}
+
+function Contents({ data, source }: { data: Fields; source: string }) {
+  const file = data.operation === 'fs_read'
+  const path = file && text(list(data.evidenceLocators)[0])
+  const trace = fields(data.trace)
+  const content = text(data.content)
+  let messages = list(data.messages)
+  if (source === 'trajectory_read' && content) {
+    try {
+      const parsed = JSON.parse(content)
+      const rows = list(fields(parsed).messages ?? parsed)
+      if (rows.some(row => fields(row).role || fields(row).record)) messages = rows
+      else if (fields(parsed).role) messages = [parsed]
+    } catch { /* A trace may also be a plain text fragment. */ }
+  }
+  if (!messages.length && !content && list(data.observations).length) {
+    messages = list(data.observations).map(row => {
+      const step = fields(row)
+      return { timestamp: step.startTimeMs, content: text(step.name) || text(step.type) }
+    })
+  }
+  const errors = text(data.stderr) || text(data.error) || text(fields(data.error).message)
+  const body = text(data.stdout) || content || text(data.summary) || text(data.message) || text(data.output)
+  const logs = list(data.entries)
+  const traceTime = trace.startTimeMs
+  const coverage = fields(data.readCoverage)
+  const partial = data.truncated || data.has_more || data.hasMore || data.outputTruncated || Number(data.content_offset) > 0 || coverage.hasMore || coverage.outputTruncated || coverage.completeFile === false ||
+    data.next_content_offset != null && data.next_content_offset !== -1
+  return <>
+    {path && <div><p className="mb-1 text-muted-foreground">文件路径</p><code className="break-all">{mask(path)}</code></div>}
+    {errors && <p className="whitespace-pre-wrap text-destructive">{mask(errors)}</p>}
+    {Boolean(partial) && <p className="text-warning-foreground">仅展示部分内容</p>}
+    {messages.length ? <Messages rows={messages} /> : source === 'logs_search' ?
+      <div><p>本次读取 {logs.length} 条日志</p>
+        {logs.map((row, i) => <pre className={output} key={i}>{pretty(text(row) || text(fields(row).message) || text(fields(row).content))}</pre>)}
+      </div> : file && body ? <FileContents body={body} /> : body ? <div>
+        <p className="mb-1 text-muted-foreground">{source === 'trajectory_read' ? '轨迹片段' : '执行结果'}</p>
+        {source === 'trajectory_read' && typeof traceTime === 'number' && <time>{formatStepTime(traceTime)}</time>}
+        <pre className={output}>{pretty(body)}</pre>
+      </div> : trace.inputPreview || trace.outputPreview ?
+        <Messages rows={[{ role: 'user', timestamp: trace.startTimeMs, content: trace.inputPreview },
+          { role: 'assistant', timestamp: trace.endTimeMs, content: trace.outputPreview }]} /> :
+        !errors && <p>本次检查没有返回可展示的内容</p>}
+  </>
+}
+
+export function RepairEvidence({ taskId, item, excerpt }: {
+  taskId: string; item: RuntimeRepairTask['evidence'][number]; excerpt: unknown
+}) {
+  const incomplete = (typeof excerpt === 'string' && /^\s*[{[]/.test(item.excerpt)) || item.excerpt.length >= 2000
+  const full = useQuery({
+    queryKey: ['repair-evidence', taskId, item.tool_call_id],
+    queryFn: () => runtimeRepairApi.toolCall(taskId, item.tool_call_id),
+    enabled: incomplete && Boolean(item.tool_call_id), retry: false, staleTime: Infinity,
+  })
+  const result = incomplete ? fields(full.data).result : excerpt
+  return <div className="mt-2 space-y-3 rounded-lg border border-border bg-muted/40 p-4 text-xs leading-5">
+    {incomplete && full.isFetching ? <p>正在读取证据…</p> :
+      incomplete && result == null ? <p>证据摘要不完整，暂时无法读取详细内容。</p> :
+      <Contents source={item.source} data={typeof result === 'string' ? { content: result } : fields(result)} />}
+  </div>
+}

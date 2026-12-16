@@ -26,11 +26,11 @@ const task = {
   evidence: [{ evidence_id: 'ev', tool_call_id: 'tool', location: 'location', excerpt: '检查结果', source: '日志' }],
   timeline: [],
 }
-function show(data: object) {
+function show(data: object, result: unknown = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   vi.mocked(fetchJson).mockImplementation(async (url, init) => {
     if (init?.method === 'POST') return { ok: true }
-    return url === path ? data : { value: '原始结果' }
+    return url === path ? data : { result }
   })
   render(<MemoryRouter><QueryClientProvider client={client}><RuntimeRepair taskId={taskId} /></QueryClientProvider></MemoryRouter>)
 }
@@ -82,9 +82,8 @@ it('shows goal evidence without mutation controls for a read-only viewer', async
   expect(screen.getByText('环境修复')).toBeTruthy()
   expect(screen.queryByRole('textbox')).toBeNull()
   expect(screen.queryByText(/V2|自愈/)).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '查看调用记录' }))
-  await waitFor(() => expect(fetchJson).toHaveBeenCalledWith(path + '/tool-calls/tool'))
-  await screen.findByText(/原始结果/)
+  expect(screen.queryByText(/查看调用记录|任务标识|任务 ID|事件 ID|^会话 /)).toBeNull()
+  expect(fetchJson).toHaveBeenCalledTimes(1)
 })
 
 it('posts repair feedback against the displayed result', async () => {
@@ -147,12 +146,13 @@ it.each([
   for (const role of ['checkbox', 'textbox', 'combobox']) expect(screen.queryByRole(role)).toBeNull()
 })
 
-it('keeps runtime-only results free of session details even when the request included context', async () => {
+it('shows the supplied session key without claiming a session repair', async () => {
   show({ ...task, status: 'completed', request: { ...task.request, session_key: 'context-only' },
     judgment: { summary: '环境恢复', goals: { runtime: { effect: 'recovered', evidence_ids: ['ev'] } } } })
   await screen.findByText('环境修复')
   expect(screen.getByText('已恢复')).toBeTruthy()
-  expect(screen.queryByText(/context-only|会话|对话修复|交付|回复/)).toBeNull()
+  expect(screen.getByText('会话 context-only')).toBeTruthy()
+  expect(screen.queryByText(/对话修复|交付|回复/)).toBeNull()
 })
 
 it('shows a direct original conversation link even when only the environment was repaired', async () => {
@@ -197,10 +197,11 @@ it('shows one linked history entry per check and keeps truncated output off the 
   expect(document.getElementById('evidence-ev')).toBeTruthy()
   expect(screen.queryByText(/tool-call:|workspace\//)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '查看证据 1' }))
-  expect(screen.getByText(excerpt)).toBeTruthy()
+  await screen.findByText('证据摘要不完整，暂时无法读取详细内容。')
+  expect(screen.queryByText(/tool-call:|workspace\//)).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '收起证据 1' }))
   expect(screen.queryByText(excerpt)).toBeNull()
-  expect(fetchJson).toHaveBeenCalledTimes(1)
+  expect(fetchJson).toHaveBeenCalledTimes(2)
 })
 
 it.each([['unknown', '调用结果未知'], ['canceled', '调用已取消']])('shows the recorded %s tool status', async (status, label) => {
@@ -218,7 +219,43 @@ it('keeps orphan evidence accessible and selects the pending permission instead 
   await screen.findByText('启用服务')
   expect(screen.getByRole('link', { current: 'step' }).getAttribute('href')).toBe('#permission')
   expect(screen.getByText('检查文件或目录')).toBeTruthy()
-  expect(screen.getByText('17 ms')).toBeTruthy()
+  expect(screen.queryByText('17 ms')).toBeNull()
   expect(screen.queryByText(/private output/)).toBeNull()
   expect(screen.queryByRole('textbox')).toBeNull()
+})
+
+it('reads a clipped configuration on demand and shows services without credentials or protocol fields', async () => {
+  const endpoint = new URL('https://example.invalid/')
+  endpoint.searchParams.set('token', 'private-value')
+  const stdout = JSON.stringify({ mcpServers: { chart: { description: '图表查询', headers: { Authorization: 'private-value' },
+    url: endpoint.href, env: { KEY: 'private-value' } } } })
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'runtime_inspect', excerpt: '{"stdout":"{' }] },
+    { operation: 'fs_read', evidenceLocators: ['/config/mcporter.json'], stdout, readCoverage: { completeFile: false } })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  await screen.findByText('图表查询')
+  expect(screen.getByText('/config/mcporter.json')).toBeTruthy()
+  expect(screen.getByText('仅展示部分内容')).toBeTruthy()
+  fireEvent.click(screen.getByText('查看脱敏配置'))
+  expect(screen.getByText(/"mcpServers"/)).toBeTruthy()
+  expect(document.body.textContent).not.toMatch(/private-value|stdout|evidenceLocators|readCoverage/)
+  expect(fetchJson).toHaveBeenCalledWith(path + '/tool-calls/tool')
+})
+
+it('renders conversation roles, timestamps and text directly from complete evidence', async () => {
+  const messages = [{ record: { timestamp: 1797410000000, message: { role: 'user', content: [{ text: '查询图表' }] } } }]
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'session_read', excerpt: JSON.stringify({ messages }) }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  expect(screen.getByText('用户')).toBeTruthy()
+  expect(screen.getByText('查询图表')).toBeTruthy()
+  expect(document.querySelector('time')).toBeTruthy()
+  expect(fetchJson).toHaveBeenCalledTimes(1)
+})
+
+it('distinguishes a trajectory fragment from complete session history', async () => {
+  const content = JSON.stringify([{ role: 'assistant', content: '已检查配置' }])
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'trajectory_read', excerpt: JSON.stringify({ content, content_offset: 42 }) }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  expect(screen.getByText('助手')).toBeTruthy()
+  expect(screen.getByText('已检查配置')).toBeTruthy()
+  expect(screen.getByText('仅展示部分内容')).toBeTruthy()
 })
