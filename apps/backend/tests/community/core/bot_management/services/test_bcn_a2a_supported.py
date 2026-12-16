@@ -144,6 +144,37 @@ class TestRegisterProviderBotA2aPayload:
 
         assert "a2a_supported" not in http.post.call_args.kwargs["json"]
 
+    @pytest.mark.parametrize(
+        "summary, supported, sends_summary",
+        [
+            ("", True, False),
+            (" \t\n", True, False),
+            ("s", True, True),
+            ("", False, True),
+            ("", None, True),
+        ],
+    )
+    @patch(_ENV_PATCH, return_value="pre")
+    def test_register_blank_summary_omitted_only_when_opted_in(
+        self, _env, summary, supported, sends_summary
+    ):
+        # BCS re-registration with the opt-in overwrites the stored summary
+        # with any explicit value, so a blank one is left out.
+        service, http = self._service()
+
+        service.register_provider_bot(
+            teamclaw_bot_uuid="b",
+            owner_workno="100000",
+            name="Bot",
+            summary=summary,
+            a2a_supported=supported,
+        )
+
+        payload = http.post.call_args.kwargs["json"]
+        assert ("summary" in payload) is sends_summary
+        if sends_summary:
+            assert payload["summary"] == summary
+
     @patch(_ENV_PATCH, return_value="dev")
     def test_register_dev_skip_is_unchanged(self, _env):
         http = Mock(spec=HttpClient)
