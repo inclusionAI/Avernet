@@ -16,6 +16,7 @@ import { useResourcePathClipboard } from '@/hooks/useResourcePathClipboard';
 import { useRoutineActivation } from '@/hooks/useRoutineActivation';
 import { useResourceListState } from '@/hooks/useResourceListState';
 import { useSkillSetActivation } from '@/hooks/useSkillSetActivation';
+import { bumpBotCapabilityVersion } from '@/stores/botCapabilityVersionStore';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import {
   createEditorGate,
@@ -137,7 +138,11 @@ export function useBotEditor(
     loading,
     reload: load,
     toggleSkill: (skill: BotEditorSkill) =>
-      act(() => editorService.toggleSkill(botId!, skill, ownerId), skill.active ? 'Skill 已停用' : 'Skill 已启用'),
+      act(async () => {
+        await editorService.toggleSkill(botId!, skill, ownerId);
+        // 本地 Skill 启用态可能改变 /skill 菜单可见性(成员基础上叠加 Installation),bump 让命令菜单即时失效。
+        bumpBotCapabilityVersion(botId!);
+      }, skill.active ? 'Skill 已停用' : 'Skill 已启用'),
     deleteSkill: (id: string) =>
       act(
         async () => {
@@ -201,18 +206,22 @@ export function useBotEditor(
     deleteSkillSet: (id: string) => act(() => editorService.deleteSkillSet(botId!, id, ownerId), '能力集已删除'),
     setSkillSetActive: skillSetActivation.setSkillSetActive,
     setSkillSetSkill: (setId: string, skillId: string, active: boolean) =>
-      act(
-        () => editorService.setSkillSetSkill(botId!, setId, skillId, active, ownerId),
-        active ? 'Skill 已加入能力集' : 'Skill 已移出能力集',
-      ),
+      act(async () => {
+        await editorService.setSkillSetSkill(botId!, setId, skillId, active, ownerId);
+        // 集内成员增删改变 /skill 菜单可见性,bump 让命令菜单即时失效(openspec link-capability-disable-to-chat-composer)。
+        bumpBotCapabilityVersion(botId!);
+      }, active ? 'Skill 已加入能力集' : 'Skill 已移出能力集'),
     addSkillCenterReferences: (setId: string, skillCodes: string[]) =>
-      act(() => editorService.addSkillCenterReferences(botId!, setId, skillCodes, ownerId), 'SkillCenter Skill 已加入能力集'),
+      act(async () => {
+        await editorService.addSkillCenterReferences(botId!, setId, skillCodes, ownerId);
+        bumpBotCapabilityVersion(botId!);
+      }, 'SkillCenter Skill 已加入能力集'),
     uploadSkillFolder,
     setSkillSetMcp: (setId: string, serverCode: string, active: boolean) =>
-      act(
-        () => editorService.setSkillSetMcp(botId!, setId, serverCode, active, ownerId),
-        active ? 'MCP 已加入能力集' : 'MCP 已移出能力集',
-      ),
+      act(async () => {
+        await editorService.setSkillSetMcp(botId!, setId, serverCode, active, ownerId);
+        bumpBotCapabilityVersion(botId!);
+      }, active ? 'MCP 已加入能力集' : 'MCP 已移出能力集'),
     mcpCallTypes,
     callerContextEditable,
     updatingCallType,
