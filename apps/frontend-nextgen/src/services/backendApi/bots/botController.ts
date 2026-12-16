@@ -10,6 +10,24 @@ import type {
   BotEngineVersionDto,
 } from './botEngineVersionDtos';
 
+/** Optional restart extension is absent on older deployments and non-Coding Bots. */
+export interface BotRestartStatusDto {
+  status: string;
+  is_ready: boolean;
+  device_id?: string | null;
+  ext?: {
+    aicoding?: {
+      restart?: {
+        operation_id?: unknown;
+        status?: unknown;
+        phase?: unknown;
+        message?: unknown;
+        warning?: unknown;
+      };
+    };
+  };
+}
+
 export type BotDto = BackendUnknownRecord;
 export type MutateBotRequest = BackendUnknownRecord;
 
@@ -235,10 +253,11 @@ export function pollBotAuthStatus(bot_id: string, body: MutateBotRequest) {
 }
 
 // 查询 Bot 详情。
-export function getBot(bot_id: string, owner_id?: string) {
+export function getBot(bot_id: string, owner_id?: string, target?: { signal: AbortSignal; userId: string }) {
   return backendRequest<BackendApiEnvelope<BotDto>>(BOT_ENDPOINTS.detail(bot_id), {
     method: 'GET',
-    params: userScopedParams({ owner_id }),
+    ...(target ? { signal: target.signal, suppressErrorNotification: true } : {}),
+    params: userScopedParams({ owner_id, ...(target ? { user_id: target.userId } : {}) }),
   });
 }
 
@@ -279,10 +298,11 @@ export function restartBot(bot_id: string, target?: BotEngineRuntimeRequestOptio
 
 /** Poll the Bot-level restart lifecycle; readiness alone is not version confirmation. */
 export function getBotRestartStatus(bot_id: string, target: BotEngineRuntimeRequestOptions) {
-  return backendRequest<BackendApiEnvelope<{ status: string; is_ready: boolean; device_id?: string | null }>>(
+  return backendRequest<BackendApiEnvelope<BotRestartStatusDto>>(
     BOT_ENDPOINTS.status(bot_id),
     {
       method: 'GET',
+      suppressErrorNotification: true,
       params: userScopedParams({ user_id: target.userId, entity_id: target.ownerId }),
       signal: target.signal,
     },

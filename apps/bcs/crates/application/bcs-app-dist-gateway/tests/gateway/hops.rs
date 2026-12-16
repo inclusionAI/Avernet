@@ -21,6 +21,21 @@ async fn append(ports: &Ports, sid: &Sid, event: OutputEvent) {
     ports.model.append(&key, AppendId::Explicit(id), &fields).await.unwrap();
 }
 
+async fn mixed_page_events(stream: &mut TaskSubscription) -> Vec<FormattedOutputEvent> {
+    let expected = [eid(2, 1), eid(3, 1), eid(4, 1)];
+    let mut collected = Vec::new();
+    // A single storage read can be delivered across several subscription items.
+    for _ in &expected {
+        let TaskStreamItem::Events { events, .. } = next(stream).await else { panic!("expected events") };
+        collected.extend(events);
+        if collected.len() >= expected.len() {
+            break;
+        }
+    }
+    assert_eq!(collected.iter().map(|event| event.id).collect::<Vec<_>>(), expected);
+    collected
+}
+
 #[tokio::test]
 async fn a_mixed_page_times_only_live_rows_at_the_same_read_boundary() {
     let ports = ports();
@@ -54,17 +69,16 @@ async fn a_mixed_page_times_only_live_rows_at_the_same_read_boundary() {
         event.hop = hop.clone();
         append(&ports, &receipt.sid, event).await;
     }
-    let TaskStreamItem::Events { events, .. } = next(&mut stream).await else { panic!() };
-    assert_eq!(events.len(), 3);
+    let events = mixed_page_events(&mut stream).await;
     assert_eq!(events[0].read_at_ms, None);
     assert_eq!(events[1].hop, hop);
+    assert_eq!(events[2].hop, hop);
     assert!(events[1].read_at_ms.is_some());
     assert_eq!(events[1].read_at_ms, events[2].read_at_ms);
     let mut replay = gateway.subscribe(&me(), SubscribeTask {
         target: grp(), tid: tid.clone(), mode: SubscribeMode::Resume(cursor),
     }).await.unwrap();
     assert!(matches!(next(&mut replay).await, TaskStreamItem::ResumeAccepted { .. }));
-    let TaskStreamItem::Events { events, .. } = next(&mut replay).await else { panic!() };
-    assert_eq!(events.len(), 3);
+    let events = mixed_page_events(&mut replay).await;
     assert!(events.iter().all(|event| event.read_at_ms.is_none()));
 }

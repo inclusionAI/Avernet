@@ -12,6 +12,7 @@ from agentclaw.community.core.engine_runtime.errors import (
     EngineRuntimeError,
     EngineStageNotLiveError,
     EngineStageReadOnlyError,
+    EngineRestartConflictError,
     EngineUpstreamError,
 )
 from agentclaw.community.core.engine_runtime.connection import EngineConnectionService
@@ -38,6 +39,7 @@ __all__ = [
     "EngineRuntimeError",
     "EngineStageNotLiveError",
     "EngineStageReadOnlyError",
+    "EngineRestartConflictError",
     "EngineUpstreamError",
     "SocketInfo",
 ]

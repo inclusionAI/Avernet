@@ -92,6 +92,9 @@ def record_run_failure(
 ) -> None:
     """Persist run failure as RATE_LIMIT for rate-limit errors, else FAILED."""
     code = exception_ws_error_code(error)
+    if code == "BOT_RUN_ABORTED":
+        repo.update_aborted(run_id, str(error))
+        return
     if is_rate_limit_error(error):
         repo.update_rate_limit(run_id=run_id, error=str(error), error_code=code)
         return
@@ -124,9 +127,12 @@ class StreamRunOutcomeTracker:
         self.final_content: str = ""
         self.error_chunk: StreamChunk | None = None
         self.rate_limit_chunk: StreamChunk | None = None
+        self.aborted_chunk: StreamChunk | None = None
 
     def observe(self, chunk: StreamChunk) -> None:
-        if chunk.type == "rate_limit":
+        if chunk.type == "aborted":
+            self.aborted_chunk = chunk
+        elif chunk.type == "rate_limit":
             self.rate_limit_chunk = chunk
         elif chunk.type == "final":
             self.final_content = chunk.content
@@ -141,7 +147,9 @@ class StreamRunOutcomeTracker:
         extra: dict[str, Any] | None,
         update_error_fn: Callable[[str, str, str | None], None] | None = None,
     ) -> None:
-        if self.rate_limit_chunk is not None:
+        if self.aborted_chunk is not None:
+            repo.update_aborted(run_id, self.aborted_chunk.content or "aborted")
+        elif self.rate_limit_chunk is not None:
             meta = self.rate_limit_chunk.metadata or {}
             error_code = meta.get("error_code") or LLM_RATE_LIMIT_ERROR_CODE
             repo.update_rate_limit(

@@ -112,18 +112,6 @@ test('按需读取状态，直接选择操作并确认升级，刷新列表且�
   expect(rowClick).not.toHaveBeenCalled();
 });
 
-test('查看发布单同时传递发布单号、状态和服务版本号', async () => {
-  const viewProgress = jest.fn();
-  render(
-    <BotStatusPublicationMenu bot={bot} onPublicationChanged={jest.fn()} onViewPublishProgress={viewProgress}>
-      运行中
-    </BotStatusPublicationMenu>,
-  );
-  await openMenu();
-  fireEvent.click(screen.getByRole('button', { name: '查看发布单' }));
-  expect(viewProgress).toHaveBeenCalledWith(bot, 17, 'success', 2);
-});
-
 test('加载失败允许重试，空操作显示原因', async () => {
   load.mockRejectedValueOnce(new Error('network'));
   setup();
@@ -535,10 +523,9 @@ test('failed 生命周期：加载到 failed 发布单时露出「查看发布�
   const { onViewPublishProgress } = setupWithViewProgress(failedBot, [failedItem]);
   fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
   const viewButton = await screen.findByRole('button', { name: '查看发布单' });
-  // 失败原因置顶：errorMessage 在 DOM 位序上先于「查看发布单」（验收反馈 2026-12-14）。
-  const failureNote = screen.getByText('Hook failed');
-  expect(failureNote.compareDocumentPosition(viewButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  // 置顶渲染不改变点击行为。
+  // 失败信息在状态菜单已下线（2026-12-15）：errorMessage 只在「查看发布单」弹窗里
+  // 以逐台明细展示，菜单里不得再渲染同一原因。
+  expect(screen.queryByText('Hook failed')).not.toBeInTheDocument();
   fireEvent.click(viewButton);
   expect(onViewPublishProgress).toHaveBeenCalledTimes(1);
   const [passedBot, publicationId, internalStatus, version] = onViewPublishProgress.mock.calls[0];

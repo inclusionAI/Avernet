@@ -162,6 +162,21 @@ The HTTP proxy must allow `x-iam-token` on the A2A RPC preflight without
 changing its origin or token validation. A2A SSE responses carry
 `X-Accel-Buffering: no` so reverse proxies do not batch streaming output.
 
+## Engine restart conflicts
+
+A non-forced restart can be refused while connections remain in use. The relay
+maps only a `POST /api/engine/restart` conflict to `EngineRestartConflictError`;
+the public adapter returns 409 with a fixed message. Other upstream failures
+remain 502 and transport deadlines remain 504. The public engine restart route
+accepts an optional JSON body `{"force": true}` to explicitly interrupt existing
+connections. Omitted bodies and omitted `force` continue to send `false`.
+
+The daemon waits for process shutdown, startup health and plugin activation
+before returning. The public restart request therefore gives its device call
+a 180-second budget rather than the ordinary 30-second request deadline;
+callers must allow the same budget and may then confirm engine status. A
+transport timeout is still a failure, not proof that the restart completed.
+
 ## Session ID path transport
 
 The public HTTP session routes accept raw IDs by default. IDs containing `/`,

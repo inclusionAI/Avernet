@@ -28,6 +28,8 @@ explicit_acceptance_targets=()
 coverage_modules=()
 reporter_command=()
 phase_timing_file=""
+startup_pid=""
+bcs_prebuild_pid=""
 bcs_companion_pid=""
 backend_report_pid=""
 baas_report_pid=""
@@ -64,6 +66,33 @@ timed_python_coverage_report() {
     "$component" "$start_epoch" "$end_epoch" "$((end_epoch - start_epoch))" "$status" \
     >> "$timing_file"
   return "$status"
+}
+
+run_startup_command() {
+  local status=0
+  # Bash's wait builtin is interruptible; a foreground external command would
+  # defer TERM traps until setup/start completed and leave Cargo running.
+  python3 "$script_dir/bcs_coverage_prebuild.py" --keep-success-descendants "$report_dir/startup-command.status" "$@" &
+  startup_pid=$!
+  wait "$startup_pid" || status=$?
+  startup_pid=""
+  return "$status"
+}
+
+stop_startup_command() {
+  if [[ -n "$startup_pid" ]]; then
+    kill -TERM "$startup_pid" 2>/dev/null || true
+    wait "$startup_pid" 2>/dev/null || true
+    startup_pid=""
+  fi
+}
+
+stop_bcs_prebuild() {
+  if [[ -n "$bcs_prebuild_pid" ]]; then
+    kill -TERM "$bcs_prebuild_pid" 2>/dev/null || true
+    wait "$bcs_prebuild_pid" 2>/dev/null || true
+    bcs_prebuild_pid=""
+  fi
 }
 
 start_bcs_companions() {
@@ -296,6 +325,8 @@ run_real_singlebox() {
   echo "acceptance_targets: ${acceptance_targets[*]}"
   echo "model_config_mode: $model_config_mode"
   cleanup_real_singlebox() {
+    stop_bcs_prebuild
+    stop_startup_command
     reap_python_coverage_reports
     stop_bcs_companions
     flush_coverage_processes || true
@@ -312,29 +343,42 @@ run_real_singlebox() {
   trap 'exit 143' TERM
   trap 'exit 130' INT
   bcs_e2e_mock_start "$coverage_root/mock-services"
+  # One forced build per run, with an owned process group for cancellation.
+  local prebuild_status="$report_dir/bcs-prebuild.status"
+  local prebuild_log="$report_dir/bcs-prebuild.log"
+  env -u BCS_COVERAGE_PREBUILD_STATUS BCS_COVERAGE_FORCE_REBUILD=1 \
+    OCB_SKIP_GIT_HOOKS=1 SINGLEBOX_MODEL_CONFIG_MODE="$model_config_mode" \
+    STANDALONE_OPENCLAW_ROOT="$coverage_standalone_root" \
+    STANDALONE_RUNTIME_DIR="$coverage_standalone_runtime" \
+    python3 "$script_dir/bcs_coverage_prebuild.py" "$prebuild_status" \
+    bash "$repo_root/singlebox/singlebox.sh" --standalone prebuild-bcs-coverage \
+    > "$prebuild_log" 2>&1 &
+  bcs_prebuild_pid=$!
   # BCS_SKIP_DEBUG_BUILD=1: `setup all` would otherwise compile the
   # non-instrumented bcs/bcs-cli/bcs-admin into src/bcs/target/debug, a full
   # cargo build (~2 minutes in CI) that nothing in this run uses. The
-  # `--with-bcs-coverage start all` below builds the instrumented binaries
+  # The prebuild above builds the instrumented binaries
   # under src/bcs/target/cov-e2e and exports BCS_BIN/BCS_CLI_BIN; the BCS e2e
   # reads the same instrumented bcs-cli.
-  timed_phase "stack_setup" env OCB_SKIP_GIT_HOOKS=1 BCS_SKIP_DEBUG_BUILD=1 SINGLEBOX_MODEL_CONFIG_MODE="$model_config_mode" \
+  timed_phase "stack_setup" run_startup_command env BCS_COVERAGE_PREBUILD_STATUS="$prebuild_status" OCB_SKIP_GIT_HOOKS=1 BCS_SKIP_DEBUG_BUILD=1 SINGLEBOX_MODEL_CONFIG_MODE="$model_config_mode" \
     STANDALONE_OPENCLAW_ROOT="$coverage_standalone_root" \
     STANDALONE_RUNTIME_DIR="$coverage_standalone_runtime" \
     bash "$repo_root/singlebox/singlebox.sh" --standalone setup all
   launch_coverage_stack() {
     # Gateway, BCS, and Backend use different env var names for the same HMAC
     # principal contract. All three ends must receive the same coverage key.
-    env SINGLEBOX_COVERAGE=1 SINGLEBOX_COVERAGE_DIR="$coverage_root/raw" OCB_SKIP_GIT_HOOKS=1 SINGLEBOX_MODEL_CONFIG_MODE="$model_config_mode" \
+    run_startup_command env SINGLEBOX_COVERAGE=1 SINGLEBOX_COVERAGE_DIR="$coverage_root/raw" OCB_SKIP_GIT_HOOKS=1 SINGLEBOX_MODEL_CONFIG_MODE="$model_config_mode" \
     principal_signing_key="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
     AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
     BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
     AGENTCLAW_SECRET_GATEWAY_PRINCIPAL_SIGNING_KEY_VALUE="$SINGLEBOX_GATEWAY_PRINCIPAL_SIGNING_KEY" \
-    BCS_E2E_APP_IDENTITY=1 BCS_DEBUG=true BCS_COVERAGE_FORCE_REBUILD="${BCS_COVERAGE_FORCE_REBUILD:-1}" \
+    BCS_E2E_APP_IDENTITY=1 BCS_DEBUG=true BCS_COVERAGE_FORCE_REBUILD=0 \
+    BCS_COVERAGE_PREBUILD_STATUS="$prebuild_status" BCS_COVERAGE_PREBUILD_PID="$bcs_prebuild_pid" \
+    BCS_COVERAGE_PREBUILD_LOG="$prebuild_log" \
     BCS_BIN="$bcs_coverage_dir/llvm-cov-target/debug/bcs" \
     BCS_CLI_BIN="$bcs_coverage_dir/llvm-cov-target/debug/bcs-cli" \
     LLVM_PROFILE_FILE="$bcs_coverage_dir/llvm-cov-target/bcs-%m-%p.profraw" \
-    BACKEND_READY_ATTEMPTS="${BACKEND_READY_ATTEMPTS:-120}" \
+    BACKEND_READY_ATTEMPTS="${BACKEND_READY_ATTEMPTS:-240}" \
     STANDALONE_OPENCLAW_ROOT="$coverage_standalone_root" \
     STANDALONE_RUNTIME_DIR="$coverage_standalone_runtime" \
     SINGLEBOX_ACCEPTANCE_REPAIR_PROVIDER_FILE="$repair_provider_fixture" \
@@ -344,6 +388,11 @@ run_real_singlebox() {
     bash "$repo_root/singlebox/singlebox.sh" --standalone --with-bcs-coverage "$@"
   }
   timed_phase "stack_start" launch_coverage_stack start all
+  local prebuild_rc=0
+  wait "$bcs_prebuild_pid" || prebuild_rc=$?
+  bcs_prebuild_pid=""
+  cat "$prebuild_log"
+  [[ "$prebuild_rc" -eq 0 ]] || return "$prebuild_rc"
   timed_phase "repair_provider_provision" env SINGLEBOX_COVERAGE=1 "${reporter_command[@]}" \
     "$script_dir/collaboration_repair_provider.py" provision \
     --bcs-url "http://127.0.0.1:${BCS_PORT:-21000}" \
@@ -406,6 +455,8 @@ run_real_singlebox() {
       "$report_dir/python-baas-timing.tsv" >> "$phase_timing_file"
   report_phase_end="$(date +%s)"
   record_phase_timing "python_coverage_reports" "$report_phase_start" "$report_phase_end" "$((backend_coverage_status || baas_coverage_status))"
+  awk -F '\t' '{printf "[phase] %s: exit=%s elapsed=%ss\n", $1, $5, $4}' \
+    "$report_dir/python-backend-timing.tsv" "$report_dir/python-baas-timing.tsv"
 
   if [[ "$bcs_e2e_status" -eq 0 ]]; then
     bcs_e2e_status="$companion_status"
@@ -466,6 +517,7 @@ flush_coverage_processes() {
 }
 
 run_acceptance_smoke() {
+  local timing_start
   local acceptance_log="$report_dir/acceptance.log"
   local junit_report="$report_dir/acceptance-junit.xml"
   local owner_target="tests/community/acceptance/bot_ownership_sync"
@@ -496,6 +548,7 @@ run_acceptance_smoke() {
   (
     cd "$repo_root/apps/backend"
     if [ "$owner_selected" -eq 0 ]; then
+      timing_start=$SECONDS
       RUN_ACCEPTANCE=1 \
         SINGLEBOX_ACCEPTANCE_REUSE_LIVE=1 \
         SINGLEBOX_ACCEPTANCE_KEEP_ARTIFACTS=1 \
@@ -503,8 +556,10 @@ run_acceptance_smoke() {
         SINGLEBOX_ACCEPTANCE_BCS_ADMIN_BIN="$bcs_coverage_dir/llvm-cov-target/debug/bcs-admin" \
         SINGLEBOX_ACCEPTANCE_BCS_CONFIG_DIR="$coverage_standalone_runtime/bcs-config" \
         uv run pytest "${acceptance_targets[@]}" -q --junitxml "$junit_report" || rc=$?
+      echo "[phase] acceptance_serial_pytest: exit=$rc elapsed=$((SECONDS - timing_start))s"
     else
       if [ "${#serial_targets[@]}" -gt 0 ]; then
+        timing_start=$SECONDS
         echo "Running non-owner acceptance targets serially"
         RUN_ACCEPTANCE=1 \
           SINGLEBOX_ACCEPTANCE_REUSE_LIVE=1 \
@@ -513,8 +568,10 @@ run_acceptance_smoke() {
           SINGLEBOX_ACCEPTANCE_BCS_ADMIN_BIN="$bcs_coverage_dir/llvm-cov-target/debug/bcs-admin" \
           SINGLEBOX_ACCEPTANCE_BCS_CONFIG_DIR="$coverage_standalone_runtime/bcs-config" \
           uv run pytest "${serial_targets[@]}" -q --junitxml "$serial_junit" || serial_status=$?
+        echo "[phase] acceptance_serial_pytest: exit=$serial_status elapsed=$((SECONDS - timing_start))s"
       fi
 
+      timing_start=$SECONDS
       echo "Running owner handoff acceptance with ${owner_workers} worker(s)"
       RUN_ACCEPTANCE=1 \
         SINGLEBOX_ACCEPTANCE_REUSE_LIVE=1 \
@@ -523,6 +580,9 @@ run_acceptance_smoke() {
         SINGLEBOX_ACCEPTANCE_BCS_ADMIN_BIN="$bcs_coverage_dir/llvm-cov-target/debug/bcs-admin" \
         SINGLEBOX_ACCEPTANCE_BCS_CONFIG_DIR="$coverage_standalone_runtime/bcs-config" \
         uv run pytest "$owner_target" -q -n "$owner_workers" --dist=load --junitxml "$owner_junit" || owner_status=$?
+      echo "[phase] acceptance_owner_pytest: exit=$owner_status elapsed=$((SECONDS - timing_start))s"
+
+      timing_start=$SECONDS
 
       if [ "${#serial_targets[@]}" -gt 0 ] && [ -s "$serial_junit" ] && [ -s "$owner_junit" ]; then
         "${reporter_command[@]}" "$script_dir/merge_junit_reports.py" \
@@ -532,6 +592,7 @@ run_acceptance_smoke() {
       elif [ -s "$serial_junit" ]; then
         cp "$serial_junit" "$junit_report" || rc=$?
       fi
+      echo "[phase] acceptance_junit_merge: exit=$rc elapsed=$((SECONDS - timing_start))s"
       if [ "$serial_status" -ne 0 ] || [ "$owner_status" -ne 0 ]; then
         rc=1
       fi

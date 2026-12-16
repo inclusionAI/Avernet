@@ -164,6 +164,22 @@ enum Retirement<'a> {
 }
 
 impl Retirement<'_> {
+    /// New migrations appended after the retirement tail also apply on the
+    /// SQLite chain; MySQL stops at the selected 050 target.
+    fn tail_applied(&self) -> usize {
+        match self {
+            Self::Sqlite => 2,
+            Self::Mysql(_) => 1,
+        }
+    }
+
+    fn history_tail(&self) -> usize {
+        match self {
+            Self::Sqlite => 1,
+            Self::Mysql(_) => 0,
+        }
+    }
+
     async fn finish(&self, db: &dyn DbPlugin, expected_applied: usize) -> Result<()> {
         match self {
             Self::Mysql(global) => {
@@ -288,23 +304,37 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
         .await?;
     assert!(recorded.is_empty(), "no success record before the tail runs");
 
-    target.finish(raw, 1).await?;
+    target.finish(raw, target.tail_applied()).await?;
     verify_no_legacy_tables(raw, flavor).await?;
     target.finish(raw, 0).await?;
 
     // Pre-retirement history names/checksums and every active row are
-    // byte-identical; the tail only appended its own record.
+    // byte-identical; the tail only appended its own records.
     let after = snapshot_active(raw).await?;
-    assert_eq!(after.history.len(), before.history.len() + 1);
+    assert_eq!(after.history.len(), before.history.len() + target.tail_applied());
     assert_eq!(
         &after.history[..before.history.len()],
         &before.history[..],
         "pre-retirement migration history must be untouched"
     );
-    assert_eq!(after.history.len(), version);
-    let last = after.history.last().expect("retirement record");
-    assert_eq!(last.get_i64("version")?, Some(version as i64));
-    assert_eq!(last.get_string("name")?.as_deref(), Some("retire_legacy_friendship"));
+    assert_eq!(after.history.len(), version + target.history_tail());
+    let retirement = after
+        .history
+        .iter()
+        .find(|record| record.get_i64("version").ok().flatten() == Some(version as i64))
+        .expect("retirement record");
+    assert_eq!(
+        retirement.get_string("name")?.as_deref(),
+        Some("retire_legacy_friendship")
+    );
+    if target.history_tail() == 1 {
+        let last = after.history.last().expect("post-retirement migration record");
+        assert_eq!(last.get_i64("version")?, Some(version as i64 + 1));
+        assert_eq!(
+            last.get_string("name")?.as_deref(),
+            Some("collaboration_checkpoint_progress_version")
+        );
+    }
     for ((table, old_rows), (_, new_rows)) in before.tables.iter().zip(&after.tables) {
         assert!(old_rows == new_rows, "{table} content must be unchanged by the retirement apply");
     }

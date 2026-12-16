@@ -31,7 +31,10 @@ from secbaas.community.api.bot_interaction import (
     BotInteractionService,
     InteractionResolution,
 )
-from secbaas.community.api.bot_runtime import BotChatContext, BotRunner
+from secbaas.community.api.bot_runtime import (
+    BotChatContext,
+    BotRunner,
+)
 from secbaas.community.api.sse import StreamChunk
 from secbaas.community.core.repository.api_gateway import APIKeyRepository
 from secbaas.community.core.repository.bot_run import BotRunRepository
@@ -42,6 +45,8 @@ from secbaas.community.core.service.bot_run import (
     record_deliver_failure,
 )
 from secbaas.community.logger import get_logger
+
+from ._bcn_attachments import to_runtime_attachments
 
 logger = get_logger("core-service")
 
@@ -319,7 +324,7 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
         )
         metadata["timeout"] = chat_send_input.timeout_ms / 1000
         message_text = _extract_message_text(chat_send_input.message)
-        attachments = chat_send_input.attachments
+        attachments = to_runtime_attachments(chat_send_input.attachments)
 
         async def _async_deliver() -> None:
             try:
@@ -357,8 +362,7 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
         return ChatSendResult(ok=True)
 
     async def handle_chat_send_stream(
-        self,
-        chat_send_input: ChatSendInput,
+        self, chat_send_input: ChatSendInput
     ) -> AsyncIterator[StreamChunk]:
         """处理 chat.send 流式请求
 
@@ -383,7 +387,7 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
         metadata["timeout"] = chat_send_input.timeout_ms / 1000
         metadata["stream"] = "true"
         message_text = _extract_message_text(chat_send_input.message)
-        attachments = chat_send_input.attachments
+        attachments = to_runtime_attachments(chat_send_input.attachments)
 
         (
             _run_id,
@@ -570,13 +574,11 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
         extensions: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """构造 BCN 场景的 metadata
-
         Args:
             session_id: 会话 ID
             bcn_group_id: BCN group ID
             tags: Bot 标签列表，用于提取 lifecycle_stage
             extensions: 已验证的 chat.send 扩展字段；caller 凭据只在内存 metadata 流转
-
         Returns:
             metadata 字典
         Raises:
@@ -591,7 +593,6 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
                 if tag in valid_stages:
                     lifecycle_stage = tag
                     break
-
         ignore_result = bool(
             extensions and extensions.get("caller_wait_mode") == "detached"
         )

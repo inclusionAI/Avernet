@@ -24,6 +24,7 @@ make_fake_repo() {
     "${tmp}/apps/baas" \
     "${tmp}/apps/bcs/scripts/e2e-test"
   cp "$SCRIPT" "${tmp}/singlebox/ci/singlebox_coverage.sh"
+  cp "${ROOT}/singlebox/ci/bcs_coverage_prebuild.py" "${tmp}/singlebox/ci/bcs_coverage_prebuild.py"
   cp "$REPORTER" "${tmp}/singlebox/ci/singlebox_coverage_report.py"
   cp "$MANIFEST_CHECKER" "${tmp}/singlebox/ci/singlebox_coverage_manifest_check.py"
   cat > "${tmp}/singlebox/ci/singlebox_coverage_modules.yaml" <<'YAML'
@@ -282,6 +283,7 @@ SH
 test_default_mode_runs_real_singlebox() {
   local tmp log bcs_log
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   log="${tmp}/singlebox.log"
   bcs_log="${tmp}/bcs-e2e.log"
   uv_log="${tmp}/uv.log"
@@ -338,6 +340,7 @@ PY
 test_failed_restart_trap_removes_provider_fixture() {
   local tmp log uv_log rc
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   log="${tmp}/singlebox.log"
   uv_log="${tmp}/uv.log"
   make_fake_repo "$tmp"
@@ -362,6 +365,7 @@ test_failed_restart_trap_removes_provider_fixture() {
 test_model_config_mode_can_use_home() {
   local tmp log uv_log summary
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   log="${tmp}/singlebox.log"
   uv_log="${tmp}/uv.log"
   summary="${tmp}/singlebox/.dependencies/coverage/singlebox/reports/summary.json"
@@ -390,6 +394,7 @@ PY
 test_bcs_e2e_failure_preserves_reports_and_fails_gate() {
   local tmp log bcs_log uv_log output rc
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   log="${tmp}/singlebox.log"
   bcs_log="${tmp}/bcs-e2e.log"
   uv_log="${tmp}/uv.log"
@@ -421,6 +426,7 @@ test_bcs_e2e_failure_preserves_reports_and_fails_gate() {
 test_bcs_e2e_failure_without_artifacts_preserves_original_status() {
   local tmp log uv_log output rc summary
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   log="${tmp}/singlebox.log"
   uv_log="${tmp}/uv.log"
   make_fake_repo "$tmp"
@@ -456,6 +462,7 @@ PY
 test_bcs_e2e_failure_with_malformed_artifacts_preserves_original_status() {
   local tmp log uv_log output rc summary
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   log="${tmp}/singlebox.log"
   uv_log="${tmp}/uv.log"
   make_fake_repo "$tmp"
@@ -488,6 +495,7 @@ PY
 test_mock_mode_is_not_supported() {
   local tmp output rc
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   make_fake_repo "$tmp"
 
   set +e
@@ -503,6 +511,7 @@ test_mock_mode_is_not_supported() {
 test_module_mode_reports_device_metrics() {
   local tmp log uv_log summary
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   log="${tmp}/singlebox.log"
   uv_log="${tmp}/uv.log"
   make_fake_repo "$tmp"
@@ -537,6 +546,7 @@ PY
 test_relative_coverage_root_is_absolutized() {
   local tmp output
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   make_fake_repo "$tmp"
 
   (
@@ -556,6 +566,7 @@ test_relative_coverage_root_is_absolutized() {
 test_reporter_selection_failure_is_preserved() {
   local tmp output rc
   tmp="$(mktemp -d)"
+  tmp="$(cd "$tmp" && pwd -P)"
   make_fake_repo "$tmp"
   cat > "${tmp}/singlebox/ci/singlebox_coverage_modules.yaml" <<'YAML'
 modules:

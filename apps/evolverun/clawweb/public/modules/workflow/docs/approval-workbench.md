@@ -301,3 +301,5 @@ GET 列表与详情默认同源读取，仅可按上述宿主验证合同显式�
 `web/components/workflow-workspace/ApprovalWorkbench.tsx`；内部写入兼容性见
 [internal-version-contract.md](internal-version-contract.md)，身份与旧审批流程见
 [dingtalk-approval-auth.md](dingtalk-approval-auth.md)。此功能仍待评审和端到端验收，不作为已部署能力声明。
+
+管理员人工清理无流程卡、补入漏记待办，见[待办管理](approval-todo-admin.md)。它独立于用户审批、Bot 轮询和消费确认。

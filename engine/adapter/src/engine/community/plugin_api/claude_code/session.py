@@ -44,7 +44,8 @@ class ClaudeCodeSessionPort(Protocol):
         """Call ``sessions.list`` and return raw session dicts.
 
         ``agent_id`` filtering and exact, non-blank ``session_key`` filtering
-        are applied locally before pagination. Returns ``[]`` on gateway error.
+        are applied locally before pagination. Raises ``RuntimeError`` on
+        gateway errors or malformed payloads; transport/RPC failures propagate.
 
         Args:
             token: MCP token for per-token pool routing; None -> default client.

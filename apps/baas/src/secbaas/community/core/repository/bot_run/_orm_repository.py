@@ -84,6 +84,25 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
         log.info("[bot-run:update_status] result: done")
 
     @with_orm_session
+    def mark_running(self, run_id: str) -> bool:
+        log.info("mark_running: run_id=%s", run_id)
+        from sqlalchemy import func
+
+        updated = (
+            self._session.query(BotRunModel)
+            .filter(
+                BotRunModel.run_id == run_id,
+                BotRunModel.status.in_(("PENDING", "RUNNING")),
+            )
+            .update(
+                {"status": "RUNNING", "error_code": None, "gmt_modified": func.now()},
+                synchronize_session=False,
+            )
+        )
+        log.info("[bot-run:mark_running] result: updated=%s", updated)
+        return updated > 0
+
+    @with_orm_session
     def update_result(
         self,
         run_id: str,
@@ -184,6 +203,65 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
             )
         else:
             log.info("[bot-run:update_aborted] result: done")
+
+    @with_orm_session
+    def begin_abort(self, run_id: str, reason: str) -> None:
+        log.info("begin_abort: run_id=%s", run_id)
+        from sqlalchemy import func
+
+        row = (
+            self._session.query(BotRunModel)
+            .filter(
+                BotRunModel.run_id == run_id,
+                BotRunModel.status.in_(("PENDING", "RUNNING")),
+            )
+            .with_for_update()
+            .first()
+        )
+        if row is None:
+            return
+        extra = json.loads(row.result_extra) if row.result_extra else {}
+        # RUNNING is published only inside execution, after session serialization.
+        # Persist ownership together with ABORTED so a restarted notifier can retry.
+        extra["abort_requires_engine"] = row.status == "RUNNING"
+        updated = (
+            self._session.query(BotRunModel)
+            .filter(
+                BotRunModel.run_id == run_id,
+                BotRunModel.status == row.status,
+            )
+            .update(
+                {
+                    "status": "ABORTED",
+                    "result_extra": json.dumps(extra, ensure_ascii=False),
+                    "error_code": None,
+                    "error": reason,
+                    "completed_at": func.now(),
+                    "gmt_modified": func.now(),
+                },
+                synchronize_session=False,
+            )
+        )
+        if updated == 0:
+            log.warning(
+                "[bot-run:update_aborted] skipped (already terminal) run_id=%s", run_id
+            )
+        else:
+            log.info("[bot-run:update_aborted] result: done")
+
+    @with_orm_session
+    def mark_abort_dispatched(self, run_id: str) -> None:
+        row = (
+            self._session.query(BotRunModel)
+            .filter(BotRunModel.run_id == run_id, BotRunModel.status == "ABORTED")
+            .with_for_update()
+            .first()
+        )
+        if row is None:
+            return
+        extra = json.loads(row.result_extra) if row.result_extra else {}
+        extra["abort_dispatched"] = True
+        row.result_extra = json.dumps(extra, ensure_ascii=False)
 
     @with_orm_session
     def update_timeout(self, run_id: str, error: str) -> None:

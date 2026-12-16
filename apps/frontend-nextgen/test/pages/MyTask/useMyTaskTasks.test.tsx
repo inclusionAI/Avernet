@@ -39,6 +39,26 @@ describe('useMyTaskTasks enabled gate', () => {
       user_id: '900003',
       status: undefined,
       keyword: 'primary',
+      sort_by: 'create_time',
+      page: 1,
+      page_size: 10,
+    });
+  });
+
+  it('把排序方式传输给服务端任务列表查询', async () => {
+    mockedListMyTasks.mockResolvedValueOnce({
+      code: 0,
+      message: 'ok',
+      data: { items: [], total: 0, page: 1, pageSize: 10 },
+    });
+
+    const { result } = renderHook(() => useMyTaskTasks('900003', 1, 10, 'all', true, '', 'finish_time'));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(mockedListMyTasks).toHaveBeenCalledWith({
+      user_id: '900003',
+      status: undefined,
+      keyword: undefined,
+      sort_by: 'finish_time',
       page: 1,
       page_size: 10,
     });

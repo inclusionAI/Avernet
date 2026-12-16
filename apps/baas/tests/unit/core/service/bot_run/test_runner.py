@@ -99,6 +99,7 @@ def mock_run_repo():
     repo = MagicMock()
     repo.insert_run = MagicMock()
     repo.update_status = MagicMock()
+    repo.mark_running = MagicMock(return_value=True)
     repo.update_result = MagicMock()
     repo.update_error = MagicMock()
     repo.update_session_id = MagicMock()

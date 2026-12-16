@@ -36,7 +36,7 @@ export function listBotSkills(params?: BackendUnknownRecord) {
 // 查询某个 Bot 的 Skill 列表（按 bot_id）。
 export function listBotSkillsByBot(
   botId: string,
-  params: BotRequestParams & { page?: number; page_size?: number },
+  params: BotRequestParams & { page?: number; page_size?: number; active?: boolean },
   options?: Pick<BackendRequestOptions, 'suppressErrorNotification'>,
 ) {
   return backendRequest<BackendApiEnvelope<BackendApiPage<BotSkillDto>>>(BOT_SKILL_ENDPOINTS.listByBot(botId), {

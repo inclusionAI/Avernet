@@ -399,8 +399,8 @@ export const botEditorService = {
     botEditorController.updateRenderScreen(botId, id, { name: input.name, cdn_url: input.cdnUrl }, ownerId),
   deleteScreen: (botId: string, id: number, ownerId?: string) =>
     botEditorController.deleteRenderScreen(botId, id, ownerId),
-  async listLifecycle(botId: string, ownerId?: string) {
-    return (await botEditorController.getLifecycle(botId, ownerId)).data?.items.map(mapPublication) ?? [];
+  async listLifecycle(botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) {
+    return (await botEditorController.getLifecycle(botId, ownerId, options)).data?.items.map(mapPublication) ?? [];
   },
   upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string) =>
     botEditorController.upgradeLifecycle(botId, publicationId, ownerId),

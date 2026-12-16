@@ -837,7 +837,9 @@ function resolveRequestUserId(req: Request): string | null {
   const host = req.get("host") ?? "";
   return host.includes("localhost") || host.includes("127.0.0.1") ? "dev_local" : null;
 }
-function stepView(row: EvolveStepRow, includeOutput = false) {
+function stepView(row: EvolveStepRow, includeOutput = false, canReadDiagnosis = false) {
+  const progress = includeOutput && row.step_type === "hardening"
+    ? (parseJson(row.ext_json) as Record<string, unknown> | null)?.hardening_progress : null;
   const loop = stageLoopLineage(row);
   return {
     stepId: row.step_id,
@@ -861,19 +863,27 @@ function stepView(row: EvolveStepRow, includeOutput = false) {
     gmtModified: row.gmt_modified,
     summary: row.summary,
     ...(includeOutput ? { output: parseJson(row.output_json) } : {}),
+    // A shared link grants visibility into the phase, never the model's private notes.
+    ...(isRecord(progress) && Number.isSafeInteger(progress.attempt) ? {
+      hardeningProgress: {
+        attempt: progress.attempt,
+        phase: progress.diagnosis ? "executing" : "diagnosing",
+        ...(canReadDiagnosis && typeof progress.diagnosis === "string" ? { diagnosis: progress.diagnosis } : {}),
+      },
+    } : {}),
     error: row.error_code || row.error_message ? {
       code: row.error_code, message: row.error_message, retryable: row.retryable == null ? null : Boolean(row.retryable),
     } : null,
   };
 }
-function publicTask(task: Record<string, unknown>, steps?: EvolveStepRow[], includeStepOutput = false) {
+function publicTask(task: Record<string, unknown>, steps?: EvolveStepRow[], includeStepOutput = false, canReadDiagnosis = false) {
   const config = parseJson(String(task.config_json ?? "{}"));
   const rest = { ...task };
   delete rest.config_json;
   const status = config && typeof config === "object" && "status" in config ? config.status : undefined;
   if (task.task_type === "session_recovery" && task.status === "settling"
     && ["completed", "failed", "canceled"].includes(String(status))) rest.status = status;
-  return { ...rest, config, steps: steps?.map((item) => stepView(item, includeStepOutput)) };
+  return { ...rest, config, steps: steps?.map((item) => stepView(item, includeStepOutput, canReadDiagnosis)) };
 }
 function taskLogArchiveView(row: import("../repositories/evolve-repository.js").EvolveTaskLogArchiveRow) {
   return {
@@ -1650,6 +1660,9 @@ async function stageRuntimeInput(
     const frozen = await repo.freezeStageInput(inputRootId, input);
     return {
       ...frozen,
+      ...(task.task_type === "hardening" && step.step_type === "hardening" ? {
+        hardening_attempt: latestAnswer?.step_id === step.step_id ? latestAnswer.attempt_no : 0,
+      } : {}),
       ...(mode === "replace" ? { command: step.command } : {}),
       ...(humanInput ? { human_input: humanInput } : {}),
       ...(loopInput ? { loop: loopInput } : {}),
@@ -3685,10 +3698,12 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     if (!await canReadTask(req, task)) { res.status(403).json({ code: "TASK_NOT_SHARED", error: "权限不足，请联系任务 Owner 开启分享" }); return; }
     const initialPack = (await repo.listPacks(task.user_id, task.bot_id)).find((pack) =>
       pack.source_task_id === task.task_id && pack.source_kind === "baseline" && pack.status === "available");
+    const canManageSkillTask = isSkillTask(task) && await canManageTask(req, task);
     const taskView = publicTask(
         task as unknown as Record<string, unknown>,
         await repo.listSteps(task.task_id),
         true,
+        canManageSkillTask,
       );
     const view = await withTaskSource(
       taskView,
@@ -3703,7 +3718,6 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const implementations = new Map(await Promise.all([...implementationIds]
       .map(async (implementationId) => [implementationId, await stageSkillRepo?.findImplementation(implementationId)] as const)));
     const extensionByStep = new Map(extensionRuns.map((run) => [run.step_id, run]));
-    const canManageSkillTask = isSkillTask(task) && await canManageTask(req, task);
     res.json({
       ...view,
       ...(isSkillTask(task) ? {
@@ -5392,6 +5406,15 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     let loopRequest: StageLoopRequest | undefined;
     let loopRawResult: Record<string, unknown> | undefined;
     if (!status) { res.status(400).json({ error: "status 为必填项" }); return; }
+    if (step.step_type === "hardening" && aisTask?.task_type === "hardening" && status === "hardening_progress") {
+      const { attempt, diagnosis } = req.body.progress ?? {};
+      if (!Number.isSafeInteger(attempt) || attempt < 0 ||
+          (diagnosis !== undefined && (typeof diagnosis !== "string" || !diagnosis.trim() || diagnosis.length > 2000))) {
+        res.status(400).json({ error: "加固进度无效" }); return;
+      }
+      const recorded = await repo.recordHardeningProgress(step.task_id, stepId, attempt, diagnosis?.trim());
+      res.json({ ok: true, recorded }); return;
+    }
     if (!ALLOWED_STATUSES.has(String(status))) { res.status(400).json({ error: `不支持的状态: ${status}` }); return; }
     const reportTask = await repo.findTask(step.task_id);
     const reportCoreBinding = reportTask ? coreStageBinding(reportTask, step.step_type) : null;

@@ -27,6 +27,7 @@ from agentclaw.community.plugins.local.agentswarm.factory import (
     DefaultSubagentFactory,
 )
 from agentclaw.community.di.modules.config_module import _block
+from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.core.agentswarm.repository.audit.impl import (
     AgentSwarmAuditWriter,
 )
@@ -576,13 +577,15 @@ class AgentSwarmModule(Module):
         run_repo: RunRepository,
         guard_repo: GuardEventRepository,
         attempt_repo: AgentAttemptRepository,
+        cache: CachePlugin,
     ) -> AgentSwarmWorker:
         # run_repo/guard_repo host the maintenance reaper (async-run-and-
         # resume 4.1): the DI root always passes both, so production
         # workers sweep; constructor defaults keep embedded uses opt-out.
-        # attempt_repo backs the terminal-cleanup reconciliation leg.
+        # attempt_repo backs the terminal-cleanup reconciliation leg; cache
+        # serializes the reaper's sweeps fleet-wide (one per env at a time).
         return AgentSwarmWorker(
             config=config, handler=handler, dispatch_repo=dispatch_repo,
             run_repo=run_repo, guard_repo=guard_repo,
-            attempt_repo=attempt_repo,
+            attempt_repo=attempt_repo, cache=cache,
         )

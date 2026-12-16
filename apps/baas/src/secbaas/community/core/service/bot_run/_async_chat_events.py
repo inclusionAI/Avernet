@@ -302,6 +302,16 @@ class AsyncChatEvents:
                     logger.info(
                         f"[chat] final: sessionKey={session_key}, state={chat_state}"
                     )
+        elif chat_state == "aborted":
+            apply_terminal_event(
+                state,
+                session_key,
+                payload.get("errorMessage", "aborted"),
+                "chat",
+                self._emit_stream_chunk,
+                tracer=get_tracer_plugin(),
+                terminal_state="aborted",
+            )
         elif chat_state == "rate_limit":
             self._handle_terminal_rate_limit(state, session_key, payload)
         elif chat_state == "error":

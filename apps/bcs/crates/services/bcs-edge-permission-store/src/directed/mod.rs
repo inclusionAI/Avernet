@@ -35,11 +35,12 @@ impl DbDirectedEdgeStore {
         match self.flavor { DbSqlFlavor::Mysql => " FOR UPDATE", DbSqlFlavor::Sqlite => "" }
     }
 
-    fn db_error(&self, c: &DirectedEdgeCommand, operation: &str, error: &DbError) -> ServiceError {
-        // Never publish raw SQL/driver errors or bound values to callers/logs.
+    fn db_error(&self, c: &DirectedEdgeCommand, operation: &str, action: DirectedEdgeAction, error: &DbError) -> ServiceError {
+        // Failure diagnostics stay in the ordinary warning log, never relationship audit.
         let context = current_edge_log_context();
-        tracing::warn!(target: "bcs_edge_grants", operation, env = %self.env, from_id = %c.from_bot_id, to_id = %c.to_bot_id,
-            traceId = %super::logging::edge_trace_id(&context), request_id = context.request_id(),
+        tracing::warn!(target: "bcs_business_warning", operation, action = action.as_str(), env = %self.env,
+            from_id = %c.from_bot_id, to_id = %c.to_bot_id,
+            request_id = context.request_id(), traceId = %super::logging::edge_trace_id(&context),
             actor_id = %context.actor_id(), caller_type = context.caller_type(), providerId = %context.provider_id(),
             error_kind = %db_error_kind(error), result = "failed", "directed edge storage failed");
         ServiceError::InternalError("directed relationship storage operation failed".into())
@@ -85,7 +86,7 @@ impl DbDirectedEdgeStore {
                  WHERE g.from_id = ? AND g.to_id = ? AND g.env = ? AND g.grant_kind = 'permission_profile'{edge_exact} \
                    AND ({invalid_ref} OR (p.is_default = 1 AND p.status = 'active')) LIMIT 2"), edge_params)),
         ];
-        let results = self.db.transaction(steps).await.map_err(|e| self.db_error(c, "read", &e))?;
+        let results = self.db.transaction(steps).await.map_err(|e| self.db_error(c, "read", action, &e))?;
         let bots = rows(&results, 0)?;
         if bots.len() != 2 { return Err(endpoint_unavailable()); }
         // Check both scopes before lifecycle/integrity details of either endpoint.
@@ -155,21 +156,23 @@ impl DirectedEdgeRepoPort for DbDirectedEdgeStore {
             match self.db.transaction(steps).await {
                 Ok(_) => {
                     let (state, outcome) = outcome(action, snapshot.state);
-                    let context = current_edge_log_context();
-                    tracing::info!(target: "bcs_edge_grants", operation = action.as_str(),
-                        from_id = %c.from_bot_id, to_id = %c.to_bot_id, env = %self.env,
-                        providerId = %context.provider_id(), actor_id = %context.actor_id(), caller_type = context.caller_type(),
-                        request_id = context.request_id(), traceId = %super::logging::edge_trace_id(&context),
-                        previous_status = snapshot.state.as_str(), status = state.as_str(), change = outcome.as_str(),
-                        default_created = (action == DirectedEdgeAction::Grant && snapshot.profile.is_none()),
-                        result = "committed", "directed edge transaction committed");
+                    if matches!(outcome, DirectedEdgeOutcome::Created | DirectedEdgeOutcome::Reactivated | DirectedEdgeOutcome::Revoked) {
+                        let context = current_edge_log_context();
+                        tracing::info!(target: "bcs_edge_grants", operation = action.as_str(),
+                            from_id = %c.from_bot_id, to_id = %c.to_bot_id, env = %self.env,
+                            providerId = %context.provider_id(), actor_id = %context.actor_id(), caller_type = context.caller_type(),
+                            request_id = context.request_id(), traceId = %super::logging::edge_trace_id(&context),
+                            previous_status = snapshot.state.as_str(), status = state.as_str(), change = outcome.as_str(),
+                            default_created = (action == DirectedEdgeAction::Grant && snapshot.profile.is_none()),
+                            result = "committed", "directed edge transaction committed");
+                    }
                     return Ok(DirectedEdgeResult { env: self.env.clone(), state, outcome: Some(outcome) });
                 }
                 // Query-result guards report InvalidInput when the expected row is
                 // absent. Like authority::managers, retry these local rollbacks,
                 // not Timeout/backend errors whose commit outcome may be unknown.
                 Err(e) if attempt < 2 && (matches!(e, DbError::ConditionFailed { .. } | DbError::InvalidInput(_)) || e.is_duplicate_key()) => continue,
-                Err(e) => return Err(self.db_error(c, "mutate", &e)),
+                Err(e) => return Err(self.db_error(c, "mutate", action, &e)),
             }
         }
         Err(ServiceError::InternalError("directed relationship concurrent update".into()))

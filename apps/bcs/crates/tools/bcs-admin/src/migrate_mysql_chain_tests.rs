@@ -72,13 +72,13 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     let prefix = records.iter().filter(|record| record.version <= 20).cloned().collect();
     let before = build_mysql_migration_report("bcs".into(), plans.clone(), prefix, true)?;
     assert_eq!(before.current_version, Some(20));
-    assert_eq!(before.target_version, Some(51));
+    assert_eq!(before.target_version, Some(52));
     assert_eq!(before.pending_versions.iter().map(|plan| plan.version).collect::<Vec<_>>(),
-        (21..=51).collect::<Vec<_>>());
+        (21..=52).collect::<Vec<_>>());
 
     let after = build_mysql_migration_report("bcs".into(), plans, records, true)?;
     let report = format_mysql_apply_report(&after, &before.pending_versions);
-    assert!(report.contains("applied_versions=31\npending_versions=0"), "{report}");
+    assert!(report.contains("applied_versions=32\npending_versions=0"), "{report}");
     assert!(report.contains("- 044 actor_identity_no_pad checksum="), "{report}");
     assert!(report.contains("- 045 delivery_session_lookup checksum="), "{report}");
     assert!(report.contains("- 046 group_context_preset checksum="), "{report}");
@@ -87,6 +87,7 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     assert!(report.contains("- 049 dist_immutable_objects checksum="), "{report}");
     assert!(report.contains("- 050 retire_legacy_friendship checksum="), "{report}");
     assert!(report.contains("- 051 retire_legacy_friendship_etl_views checksum="), "{report}");
+    assert!(report.contains("- 052 collaboration_checkpoint_progress_version checksum="), "{report}");
     let repeated = format_mysql_apply_report(&after, &[]);
     assert!(repeated.contains("applied_versions=0\npending_versions=0"), "{repeated}");
     Ok(())
@@ -217,9 +218,9 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
     let result: Result<()> = async {
         println!("[phase 1/4] applying the fresh MySQL migration chain");
         let report = apply_mysql_migrations(&args, global).await?;
-        assert!(report.contains("applied_versions=51\npending_versions=0"), "{report}");
+        assert!(report.contains("applied_versions=52\npending_versions=0"), "{report}");
         let versions = load_applied_mysql_migrations(db).await?.into_iter().map(|record| record.version).collect::<Vec<_>>();
-        assert_eq!(versions, (1..=51).collect::<Vec<_>>());
+        assert_eq!(versions, (1..=52).collect::<Vec<_>>());
         // The 001 baseline replays the legacy friendship tables into
         // existence on the full-chain path; the tail migration must retire
         // them on a fresh deployment.
@@ -348,9 +349,11 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         retire_chain_contract::verify_predecessor_upgrade_interrupt_and_mirroring_gap(migrated_db.clone(), global).await?;
         retire_chain_contract::verify_mysql_decision_fencing(migrated_db.clone()).await?;
         retire_chain_contract::verify_retained_collation_friend_exactness(migrated_db.clone()).await?;
-        etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 1, async {
+        // The retirement predecessor stops at 050, so this apply records both
+        // the 051 ETL cleanup and the later 052 checkpoint version.
+        etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 2, async {
             let report = apply_mysql_migrations(&args, global).await?;
-            assert!(report.contains("applied_versions=1\npending_versions=0"), "{report}");
+            assert!(report.contains("applied_versions=2\npending_versions=0"), "{report}");
             Ok(())
         }).await?;
         assert!(apply_mysql_migrations(&args, global).await?.contains("applied_versions=0\npending_versions=0"));

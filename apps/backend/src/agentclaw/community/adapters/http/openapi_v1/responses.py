@@ -237,6 +237,7 @@ from agentclaw.community.core.engine_runtime.errors import (
     EngineRuntimeError,
     EngineStageNotLiveError,
     EngineStageReadOnlyError,
+    EngineRestartConflictError,
     EngineUpstreamError,
 )
 from agentclaw.community.core.gateway_principal import PrincipalVerificationError
@@ -798,6 +799,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     EngineResourceNotFoundError: (404, "Not found"),
     EngineSessionCursorError: (422, "Invalid session source cursor or window"),
     EngineSessionScanDepthError: (422, "Session source scan depth limit reached; more sessions may exist"),
+    EngineRestartConflictError: (409, "Engine restart conflicts with existing connections"),
     EngineUpstreamError: (502, "Engine service error"),
     # Base of the Engine* errors above — LAST of its group.
     EngineRuntimeError: (500, "Internal error"),

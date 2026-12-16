@@ -9,6 +9,14 @@ pub enum A2aBinding { HttpJson, JsonRpc, Grpc, Custom }
 #[serde(rename_all = "snake_case")]
 pub enum A2aUpdateMode { Stream, Poll }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnectorAuthMode {
+    #[default]
+    AgentCard,
+    ProviderDownlink,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatRoute {
     Legacy,

@@ -91,6 +91,7 @@ from agentclaw.community.core.service_bot.types import (
     PublishStage,
     can_reset_to_draft_from_records,
     can_upgrade_publication_from_records,
+    retreat_stage_for_status,
 )
 from agentclaw.community.plugin_api.service_bot_eval import (
     ServiceBotEvalContext,
@@ -913,6 +914,11 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin):
             raise ServicePublicationStaleVersionError(reason)
         expected_ext = copy.deepcopy(record.ext)
         ext = copy.deepcopy(record.ext or {})
+        # 复位坑位:只清 publish/restart 中对应 stage(source_status=online_pub
+        # → online,否则 verify)的引用,防再推进时进度查询读老发布id;binding 保留。
+        stage = retreat_stage_for_status((record.ext or {}).get("source_status") or "")
+        ext.get("publish", {}).pop(stage, None)
+        ext.get("restart", {}).pop(stage, None)
         ext["source_status"] = ""
         try:
             updated = self._publish_service.update_publish_status_with_ext(

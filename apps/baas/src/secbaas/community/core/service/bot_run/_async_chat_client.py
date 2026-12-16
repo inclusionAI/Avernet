@@ -41,6 +41,7 @@ from ._chat_errors import (
 from ._chat_errors import NotConnectedError as NotConnectedError
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
+from ._stream_disconnect import disconnect_current_stream
 from ._ws_failure import WsErrorChunk, ack_error_code
 
 logger = get_logger("core-bot-run")
@@ -356,27 +357,7 @@ class AsyncChatClient(AsyncChatEvents):
 
                 # 6. 检查是否以 error 状态终止（带上引擎侧真实错误，
                 #    否则上游 error 字段只剩 "error state" 外壳）
-                if state.state == "error":
-                    detail = (
-                        f", error={state.error_message}" if state.error_message else ""
-                    )
-                    error_code = None
-                    if state.ws_error is not None:
-                        error_code = state.ws_error.resolve_code(
-                            state.ws_ack, session_key
-                        )
-                    raise BotSessionError(
-                        f"session ended with error state: "
-                        f"session_key={session_key}{detail}",
-                        ws_error_code=error_code,
-                    )
-
-                if state.state == "rate_limit":
-                    raise BotSessionRateLimitError(
-                        state.error_message or "rate limit",
-                        ws_error_code=state.error_code
-                        or "LLM_CALL_RATE_LIMIT_EXCEEDED",
-                    )
+                self._raise_terminal_error(state, session_key)
 
                 return state.content, state.agent_payloads
 
@@ -391,6 +372,30 @@ class AsyncChatClient(AsyncChatEvents):
             # 8. 释放并发信号量
             if self._concurrency_sem is not None:
                 self._concurrency_sem.release()
+
+    @staticmethod
+    def _raise_terminal_error(state: SessionState, session_key: str) -> None:
+        if state.state == "error":
+            detail = f", error={state.error_message}" if state.error_message else ""
+            error_code = None
+            if state.ws_error is not None:
+                error_code = state.ws_error.resolve_code(state.ws_ack, session_key)
+            raise BotSessionError(
+                f"session ended with error state: session_key={session_key}{detail}",
+                ws_error_code=error_code,
+            )
+
+        if state.state == "aborted":
+            raise BotSessionError(
+                state.error_message or "aborted",
+                ws_error_code="BOT_RUN_ABORTED",
+            )
+
+        if state.state == "rate_limit":
+            raise BotSessionRateLimitError(
+                state.error_message or "rate limit",
+                ws_error_code=state.error_code or "LLM_CALL_RATE_LIMIT_EXCEEDED",
+            )
 
     async def chat_abort(
         self,
@@ -425,13 +430,7 @@ class AsyncChatClient(AsyncChatEvents):
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
     ) -> AsyncIterator[StreamChunk]:
-        """流式发送消息，逐 chunk 产出 StreamChunk。
-
-        与 send_message 相同的并发控制和 session 注册逻辑，
-        但不等 chat_complete Event，而是从 state.stream_queue 消费。
-
-        终止 chunk（type=final/error/agent_end）之后迭代器自然结束。
-        """
+        """Reserve the session through terminal output or direct-stream abort."""
         if session_key is None:
             session_key = f"{uuid.uuid4().hex}"
 
@@ -503,6 +502,9 @@ class AsyncChatClient(AsyncChatEvents):
                         )
                     yield chunk
 
+            except asyncio.CancelledError:
+                await disconnect_current_stream()
+                raise
             finally:
                 async with self._condition:
                     self._active_sessions.discard(session_key)
@@ -637,7 +639,7 @@ class AsyncChatClient(AsyncChatEvents):
         total timeout（timeout）：整个流的最大持续时间（秒），None 表示不限制。
         超时后 yield error chunk 并结束流。
         """
-        terminal_types = {"final", "error", "rate_limit"}
+        terminal_types = {"final", "error", "rate_limit", "aborted"}
         deadline = None
         if timeout:
             deadline = asyncio.get_event_loop().time() + timeout

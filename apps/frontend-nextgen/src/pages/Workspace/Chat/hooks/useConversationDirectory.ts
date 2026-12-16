@@ -110,9 +110,12 @@ export function useConversationDirectory(userId: string | null): ConversationDir
     return team.teamBots.filter((view) => !managedIds.has(view.bot.botId));
   }, [state.managedBots, team.teamBots]);
   const friendBots = useMemo(() => {
-    const primaryIds = new Set([...state.managedBots, ...teamBots].map((view) => view.bot.botId));
-    return state.friendBots.filter((view) => !primaryIds.has(view.bot.botId));
-  }, [state.managedBots, state.friendBots, teamBots]);
+    // 好友关系(ac_bot_friend)与项目成员关系(bcs_friendships)是两套独立数据体系:
+    // 同一 Bot 同时具备两种关系时,好友组也必须保留入口,不能因它同时出现在团队组而
+    // 被去重隐藏(双关系展示需求)。管理组仍优先去重,避免 owner 与好友身份重复展示。
+    const managedIds = new Set(state.managedBots.map((view) => view.bot.botId));
+    return state.friendBots.filter((view) => !managedIds.has(view.bot.botId));
+  }, [state.managedBots, state.friendBots]);
 
   return {
     ...team,

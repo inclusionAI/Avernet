@@ -28,6 +28,7 @@ impl StoreTaskFeed {
             permit: None,
             done: false,
         };
+        let cursors = self.clone();
         futures::stream::unfold(state, |mut state| async move {
             if state.done {
                 return None;
@@ -83,6 +84,30 @@ impl StoreTaskFeed {
                 state.task = None;
             }
             Some((result, state))
+        })
+        .flat_map(move |page| match page {
+            Ok(FollowItem::Events { items, next, read_at_ms, replay_through }) if items.len() > 1 => {
+                // The store owns opaque replay tokens. A consumer can disconnect
+                // after *any* event in a bounded read, not just the last one.
+                let last = items.len() - 1;
+                let cursors = cursors.clone();
+                futures::stream::iter(items.into_iter().enumerate().map(move |(i, event)| {
+                    let after = if i == last {
+                        // Preserve scan progress past unrelated tasks in this page.
+                        next.clone()
+                    } else {
+                        cursors.cursor(&next.sid, &next.tid, Some(event.id), replay_through)?
+                    };
+                    Ok(FollowItem::Events {
+                        items: vec![event],
+                        next: after,
+                        read_at_ms,
+                        replay_through,
+                    })
+                }))
+                .left_stream()
+            }
+            single => futures::stream::once(std::future::ready(single)).right_stream(),
         })
         .boxed()
     }

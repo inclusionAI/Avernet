@@ -95,7 +95,9 @@ not measured deployment capacity or the maintenance profile from SPEC §8.2.
 Follow admits at most 128 subscriptions and retains at most 256 KiB of Task
 metadata per subscription. Native pages remain at most 1 MiB. Resolved delivery batches target 1 MiB
 plus 64 KiB for the event/cursor envelope; a single larger output is delivered
-alone. Output units, complete snapshots and cumulative output have no semantic
+alone. The provider emits each matching event with its own safe resume cursor from
+that buffered page, without another storage read per event. The last delivered
+cursor retains progress past scanned sibling tasks. Output units, complete snapshots and cumulative output have no semantic
 byte quota. Immutable Blob resolution verifies digests without an output size
 cap. Pagination never skips an event that did not fit. A Gap,
 terminal event, error or dropped stream releases the subscription. List cursors

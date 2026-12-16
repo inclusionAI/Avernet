@@ -116,6 +116,7 @@ async def test_approvals_set_sends_mode():
 async def test_chat_abort_returns_raw_dict():
     impl, client = _impl()
     client._chat_abort_result = {"success": True, "payload": {"runId": "r1", "aborted": True}}
+    client._send_request_response = ResponseFrame.ok_response("cancel-note", {"messageId": "note"})
     out = await impl.chat_abort("s1", "r1", token="tok")
     assert out == {"success": True, "payload": {"runId": "r1", "aborted": True}}
     assert client.chat_abort_calls == [{"session_key": "s1", "run_id": "r1"}]

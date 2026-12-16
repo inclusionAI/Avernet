@@ -153,6 +153,41 @@ describe('ConversationSidebar', () => {
     expect(sessions.toggleBot).toHaveBeenCalledWith('bot-team:2088', 'team');
   });
 
+  it('同一 Bot 同时在团队组与好友组时渲染两个入口，并各自走对应 section', () => {
+    const sharedBot = botOf('shared:2088', '双关系 Bot');
+    const sharedTeamBot = { ...sharedBot, section: 'team' as const };
+    const sharedFriendBot = {
+      ...sharedBot,
+      section: 'friend' as const,
+      bot: { ...sharedBot.bot, isFriendBot: true },
+    };
+    const sessions = sessionsModel();
+    render(
+      <ConversationSidebar
+        {...sidebarProps({
+          managedBots: [],
+          teamBots: [sharedTeamBot],
+          friendBots: [sharedFriendBot],
+          sessions,
+          directory: directoryModel({
+            managedBots: [],
+            teamBots: [sharedTeamBot],
+            friendBots: [sharedFriendBot],
+          }),
+        })}
+      />,
+    );
+    const teamGroup = screen.getByRole('group', { name: '我协作的 Bot' });
+    const friendGroup = screen.getByRole('group', { name: '好友 Bot' });
+    expect(within(teamGroup).getByText('双关系 Bot')).toBeInTheDocument();
+    expect(within(friendGroup).getByText('双关系 Bot')).toBeInTheDocument();
+
+    fireEvent.click(within(teamGroup).getByRole('button', { name: '双关系 Bot' }));
+    expect(sessions.toggleBot).toHaveBeenCalledWith('shared:2088', 'team');
+    fireEvent.click(within(friendGroup).getByRole('button', { name: '双关系 Bot' }));
+    expect(sessions.toggleBot).toHaveBeenCalledWith('shared:2088', 'friend');
+  });
+
   it('filters both Bot groups by search and shows a search-empty state', () => {
     render(<ConversationSidebar {...sidebarProps({ managedBots: [managedBotA, managedBotB] })} />);
     const search = screen.getByRole('textbox', { name: '搜索 Bot' });
@@ -242,9 +277,9 @@ describe('ConversationSidebar', () => {
       />,
     );
     fireEvent.click(screen.getByText('会话 s-a'));
-    expect(sessions.selectMineSession).toHaveBeenCalledWith('bot-a:2088', 's-a');
+    expect(sessions.selectMineSession).toHaveBeenCalledWith('bot-a:2088', 's-a', 'managed');
     fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
-    expect(sessions.createSession).toHaveBeenCalledWith('bot-a:2088');
+    expect(sessions.createSession).toHaveBeenCalledWith('bot-a:2088', 'managed');
   });
 
   it('hides Browse-only managed Coding Bot session actions but keeps the Bot row + create entry', () => {
@@ -306,7 +341,7 @@ describe('ConversationSidebar', () => {
     const createButton = within(botBRow).getByRole('button', { name: '新建会话' });
     expect(createButton).toBeInTheDocument();
     fireEvent.click(createButton);
-    expect(sessions.createSession).toHaveBeenCalledWith(codingBotB.bot.botId);
+    expect(sessions.createSession).toHaveBeenCalledWith(codingBotB.bot.botId, 'managed');
   });
 
   it('shows managed Coding Bot session actions when it is the current runtime Bot', () => {
@@ -448,7 +483,7 @@ describe('ConversationSidebar', () => {
   });
 
   it.each([false, true])('renders flat readonly others sessions, team=%s', (team) => {
-    const view = team ? teamBot : managedBotA;
+    const view: ConversationBotView = team ? { ...teamBot, section: 'team' } : managedBotA;
     const botId = view.bot.botId;
     const store = seedStore((s) => {
       s.setExpandedBot(botId, true);
@@ -459,11 +494,11 @@ describe('ConversationSidebar', () => {
         friendDirectory: { items: [], loading: false, error: null }, friendGroups: {},
       });
     });
-    const props = sidebarProps({ store, managedBots: team ? [] : [managedBotA], friendBots: [], teamBots: team ? [teamBot] : [] });
+    const props = sidebarProps({ store, managedBots: team ? [] : [managedBotA], friendBots: [], teamBots: team ? [view] : [] });
     render(<ConversationSidebar {...props} />);
     const row = screen.getByRole('button', { name: /^会话 s-o/ });
     fireEvent.click(row);
-    expect(props.sessions.selectMineSession).toHaveBeenCalledWith(botId, 's-o');
+    expect(props.sessions.selectMineSession).toHaveBeenCalledWith(botId, 's-o', team ? 'team' : 'managed');
     expect(screen.queryByText('风太')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新建会话' })).not.toBeInTheDocument();
   });

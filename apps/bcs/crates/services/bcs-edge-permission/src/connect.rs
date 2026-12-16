@@ -3,6 +3,8 @@
 //! Moved verbatim from `lib.rs` during the crate split; see the
 //! crate-level module docs for the D3 edge rules and spec links.
 
+mod audit;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -709,7 +711,8 @@ impl DbConnectService {
             });
         }
         let request_ids = requests.iter().map(|request| request.request_id.clone()).collect();
-        let outcome = self.requests.create_connect_requests(requests, approval_edges).await?;
+        let outcome = audit::relationship_change("create_connect",
+            self.requests.create_connect_requests(requests, approval_edges)).await?;
         Ok(creation_result(outcome, request_ids, true))
     }
 }

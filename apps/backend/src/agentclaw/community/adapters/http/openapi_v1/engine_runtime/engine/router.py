@@ -43,6 +43,7 @@ from agentclaw.community.adapters.http.openapi_v1.engine_runtime.engine.schemas 
     EngineCapabilities,
     EngineDefaultConfig,
     EngineInfo,
+    EngineRestartRequest,
     EngineRestartResult,
     EngineStatus,
 )
@@ -271,6 +272,7 @@ async def restart_bot_engine(
     user_id: UserIdDep,
     owner_id: OwnerIdDep,
     request: Request,
+    body: EngineRestartRequest | None = None,
     stage: StageQuery = RuntimeStage.DRAFT,
     device_uuid: DeviceUuidQuery = None,
     relay: EngineRuntimeRelayProtocol = Injected(EngineRuntimeRelayProtocol),
@@ -283,7 +285,9 @@ async def restart_bot_engine(
     addressed bot, checks the caller is its operator, and forwards the call,
     mirroring the three read routes in this group. The restart is in-flight by
     the time the response returns; confirm completion via the engine status
-    endpoint.
+    endpoint. The optional JSON body accepts `force` (default false). A
+    non-forced restart returns 409 when the engine refuses existing connections;
+    callers can explicitly opt in to interrupt them with `force: true`.
 
     This is NOT the bot-level restart endpoint: that one re-provisions the
     whole container via BaaS and drops sessions; this one restarts only the
@@ -301,12 +305,11 @@ async def restart_bot_engine(
         bot_id=bot_id, owner_id=owner_id, facts=facts, stage=stage.value,
         **({"device_uuid": device_uuid} if device_uuid is not None else {}),
         method="POST", path="/api/engine/restart",
-        # The device endpoint is typed ``engine_restart(request:
-        # EngineRestartRequest)``: FastAPI rejects a bodyless POST with 422
-        # (which the relay would flatten into a public 502) however optional
-        # the model's fields are. Always carry the JSON envelope; force stays
-        # off until a public contract exposes it.
-        body={"force": False},
+        # Keep bodyless clients compatible and force opt-in explicit.
+        body={"force": body.force if body is not None else False},
+        # The daemon awaits process shutdown, startup health and plugin activation.
+        # Its synchronous restart exceeds the ordinary 30-second device budget.
+        timeout=180.0,
     )
     raw = result.data if isinstance(result.data, dict) else {}
     return envelope(

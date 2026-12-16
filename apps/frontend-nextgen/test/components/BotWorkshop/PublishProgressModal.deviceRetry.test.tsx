@@ -52,6 +52,9 @@ jest.mock('@/components/BotWorkshop/PublishProgressSection', () => ({
 jest.mock('sonner', () => ({
   toast: { success: jest.fn(), error: jest.fn(), warning: jest.fn(), info: jest.fn() },
 }));
+// 功能开关置真：入口当前因联调期服务端问题整体隐藏（deviceRetryFeature.ts=2026-12-15），
+// 交互回归照常覆盖——隐藏态由独立 canary（deviceRetryFeature.test.ts）锁定。
+jest.mock('@/components/BotWorkshop/deviceRetryFeature', () => ({ deviceRetryEnabled: true }));
 
 const svc = jest.requireMock('@/services/botWorkshop/botEditorService').botEditorService;
 

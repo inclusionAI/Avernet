@@ -2374,7 +2374,6 @@ dependencies = [
  "futures",
  "hex",
  "metrics",
- "regex",
  "serde",
  "serde_json",
  "sha2",
@@ -2553,7 +2552,6 @@ dependencies = [
  "bcs-security-gateway-local",
  "bcs-service-api",
  "bcs-test-support",
- "regex",
  "thiserror 2.0.20",
  "tokio",
  "tokio-test",
@@ -2635,7 +2633,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "11.0.0"
+version = "11.1.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",
