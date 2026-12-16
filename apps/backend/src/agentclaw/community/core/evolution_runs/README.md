@@ -74,12 +74,15 @@ A state transition consumes the current random fence. Hard expiry, cancellation 
 When the deployment explicitly enables ClawEvolve on its admitted test Bot, the
 owner can start a manual `clawevolve/bot-evolution@2.1.1` run. Only the fixed
 `clawevolve/native-bench@1.0.0` and `clawevolve-delegate@1` pair is accepted.
-The service pins the native executor and a single goal. No plugin image runs in
+The service pins the native executor and validates parameters against the registered schema. No plugin image runs in
 Backend. The target Bot can change immediately, without a Genome candidate or
 promotion. Check for drift before using image strategies on the same Bot.
 
 The simulator launches a disposable strategy container to submit a task with
-a deterministic ID. After the container exits, the Run remains running.
+a deterministic ID. The trusted dispatcher derives that ID from the frozen
+assignment before launch. The service checks the receipt against that ID and
+persists the association once. Early callbacks must wait and cannot bind a task.
+After the container exits, the Run remains running.
 ClawWeb waits for Backend to confirm the task ID before starting the Bot.
 ClawWeb posts versioned snapshots to the internal external-events route and
 retries transient errors. Backend never polls ClawWeb. Only the final snapshot

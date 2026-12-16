@@ -9,21 +9,21 @@ from agentclaw.community.api.evolution_run_service import (
     RunConflict,
     key,
 )
-from agentclaw.community.core.evolution_bindings.clawevolve import PROFILE, task_id
+from agentclaw.community.core.evolution_bindings.clawevolve import PROFILE
 from agentclaw.community.di import Injected
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 from agentclaw.community.utils.env_utils import get_current_env
 from fastapi import APIRouter, HTTPException, Request
 from injector import ProviderOf
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 router = APIRouter(prefix="/api/internal/evolution/v1", include_in_schema=False)
 
 
 class Snapshot(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    task_id: str = Field(pattern=r"^EV-RSI-[0-9a-f]{24}$")
+    task_id: str = Field(min_length=1, max_length=128)
     version: int = Field(gt=0, le=2**53 - 1)
     status: Literal["running", "completed", "failed", "cancelled"]
     stage: str = Field(pattern=r"^[a-z_]{1,64}$")
@@ -31,33 +31,33 @@ class Snapshot(BaseModel):
     bench_decision: Literal["passed", "not_improved", "bench_failed"] | None = None
     effect: Literal["retained", "baseline", "incomplete"] | None = None
 
+    @model_validator(mode="after")
+    def validate_evidence(self):
+        if self.status == "completed":
+            if not self.step_id or not self.bench_decision or not self.effect:
+                raise ValueError("missing completion evidence")
+        elif self.effect or self.bench_decision:
+            raise ValueError("unexpected completion evidence")
+        return self
+
 
 def receive(journal, scope, run_id, event):
     row = journal.get(scope, run_id)
-    if (
-        not row
-        or row["payload"].get("profile") != PROFILE
-        or task_id(row) != event.task_id
-    ):
+    if not row or row["payload"].get("profile") != PROFILE:
         raise HTTPException(404)
     p = row["payload"]
     previous = p.get("native_task", {})
+    if previous and previous["task_id"] != event.task_id:
+        raise HTTPException(404)
     snapshot = event.model_dump(exclude_none=True)
     if row["state"] != "running":
         return "ack" if event.status == row["state"] and previous == snapshot else "stop"
     if not previous:
         return "wait"
-    if previous["task_id"] != event.task_id:
-        raise HTTPException(409)
     if event.version <= previous["version"]:
         if event.version == previous["version"] and previous != snapshot:
             raise HTTPException(409)
         return "continue"
-    if event.status == "completed":
-        if not event.step_id or not event.bench_decision or not event.effect:
-            raise HTTPException(422)
-    elif event.effect or event.bench_decision:
-        raise HTTPException(422)
     try:
         journal.move(row, event.status, p | {"native_task": snapshot})
     except RunConflict:

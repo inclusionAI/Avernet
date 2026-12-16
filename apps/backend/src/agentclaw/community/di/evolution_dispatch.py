@@ -138,14 +138,25 @@ class EvolutionDispatcher(LifecycleBase):
             reason = "assignment_refused"
             try:
                 bots, collaborators = self.bots.get(), self.collaborators.get()
+                delegated = row["payload"].get("executor") == "clawevolve"
                 await asyncio.to_thread(
                     self._authorize,
                     row,
                     bots,
                     collaborators,
-                    write=row["payload"].get("executor") == "clawevolve",
+                    write=delegated,
                 )
                 claim = await asyncio.to_thread(service.assignment, row)
+                if delegated:
+                    # Only the trusted dispatcher supplies the expected ID, never sandbox output.
+                    identify = getattr(provider, "delegated_task_id", None)
+                    if not callable(identify):
+                        raise ValueError("delegation unsupported by dispatcher")
+                    expected = identify(claim["job"])
+                    if not isinstance(expected, str) or not expected or len(expected) > 128:
+                        raise ValueError("invalid delegated task identity")
+                    row = row | {"expected_task_id": expected}
+                    claim["job"]["task_id"] = expected
                 reason = "execution_unconfirmed"
                 output = await asyncio.to_thread(provider.execute, claim)
                 reason = "result_refused"

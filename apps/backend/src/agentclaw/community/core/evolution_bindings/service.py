@@ -65,12 +65,14 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
             if previous and entry in previous["bindings"] and ident in previous["pins"]:
                 pins[ident] = clawevolve.normalize_pins(previous["pins"][ident])
                 continue
-            if not native_image or not any(
-                f"{item.id}@{item.version}" == clawevolve.STRATEGY
-                for item in self.catalog.list_strategy_releases(tenant).strategies
-            ):
+            release = next(
+                (item for item in self.catalog.list_strategy_releases(tenant).strategies
+                 if f"{item.id}@{item.version}" == clawevolve.STRATEGY),
+                None,
+            )
+            if not native_image or release is None:
                 raise ValueError("ClawEvolve unavailable")
-            clawevolve.validate_native(entry)
+            clawevolve.validate_native(entry, release.params_schema)
             pins[ident] = clawevolve.selection(native_image).to_pin_dict()
         revision = self.repo.replace(
             get_current_env(),

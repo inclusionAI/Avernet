@@ -108,7 +108,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
                 != native_pins
             ):
                 raise ValueError("ClawEvolve unavailable")
-            clawevolve.validate_native(binding)
+            clawevolve.validate_native(binding, release.get("params_schema"))
             parent = self.registry.get_revision(bot, "active")
             payload = dict(
                 **native_pins,
@@ -122,7 +122,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
                 operator=operator,
                 budget=binding["budget"],
                 space=native_space,
-                goal=binding["params"]["goal"],
+                params=binding["params"],
                 scores=None,
                 events=[],
                 stage="strategy",
@@ -281,11 +281,11 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         if p["profile"] == clawevolve.PROFILE:
             job = {
                 k: p[k]
-                for k in ("profile", "stage", "goal", "space", "operator", "bot_env")
+                for k in ("profile", "stage", "space", "operator", "bot_env")
             }
             job.update(
                 run_id=row["id"],
-                task_id=clawevolve.task_id(row),
+                params=p["params"] if "params" in p else {"goal": p["goal"]},
                 ref=clawevolve.STRATEGY,
                 bot={k: p["bot"][k] for k in ("owner_id", "bot_id")},
                 deadline=row["deadline"],
@@ -381,8 +381,8 @@ class OfflineRuns(EvolutionRunServiceProtocol):
             event["details"]["job_id"] += "_" + p["case_id"].split("/")[-1]
         p["events"] = [*p["events"], event]
         if p["profile"] == clawevolve.PROFILE:
-            tid = clawevolve.task_id(row)
-            if result != {"kind": "delegated", "task_id": tid}:
+            tid = row.get("expected_task_id")
+            if not tid or p.get("native_task") or result != {"kind": "delegated", "task_id": tid}:
                 raise ValueError("invalid delegated receipt")
             p["native_task"] = {"task_id": tid, "status": "accepted", "version": 0}
             return await asyncio.to_thread(self.journal.move, row, "running", p)

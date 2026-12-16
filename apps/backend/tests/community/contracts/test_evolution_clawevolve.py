@@ -32,7 +32,7 @@ from tests.community.factories.evolution_control import (
 )
 
 
-@pytest.mark.parametrize("scenario", ["complete", "cancel"])
+@pytest.mark.parametrize("scenario", ["complete", "cancel", "wrong_receipt"])
 def test_native(world, app_with_testing_modules, monkeypatch, scenario):
     seed_control(world)
     token = token_hex(32)
@@ -60,6 +60,12 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         id="clawevolve/bot-evolution",
         version="2.1.1",
         entrypoint="strategy:Strategy",
+        params_schema={
+            "type": "object",
+            "properties": {"goal": {"type": "string", "minLength": 1}, "max_rounds": {"const": 1}},
+            "required": ["goal"],
+            "additionalProperties": False,
+        },
     )
     assert (
         client.post(
@@ -94,6 +100,10 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
     for bad in (
         {"verification_profile": "eval-only/test"},
         {"params": {}},
+        {"params": {"goal": " "}},
+        {"params": {"goal": "hello", "max_rounds": 1.0}},
+        {"params": {"goal": "hello", "operator": "other"}},
+        {"params": {"goal": "hello", "max_rounds": 2}},
         {"evaluator": "other@1"},
     ):
         assert (
@@ -129,19 +139,34 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
     rid = submit()
     assert submit() == rid
 
+    endpoint = "/api/internal/evolution/v1/runs/" + rid + "/external-events"
+
+    def send(event):
+        return client.post(endpoint, json=event, headers={"X-RSI-Callback": token})
+
     class Provider:
+        def delegated_task_id(self, job):
+            assert job["params"] == binding["params"]
+            assert "task_id" not in job
+            return "opaque-task"
+
         def execute(self, claim):
             self.job = claim["job"]
+            early = dict(task_id="other", version=1, status="running", stage="plan")
+            self.early = send(early).json()
             return {
                 "sandbox": "local",
-                "result": {"kind": "delegated", "task_id": self.job["task_id"]},
+                "result": {"kind": "delegated", "task_id": "wrong" if scenario == "wrong_receipt" else self.job["task_id"]},
             }
 
     provider = Provider()
     dispatcher = world.get(EvolutionDispatcher)
     assert asyncio.run(dispatcher.dispatch_once(provider))
     assert not asyncio.run(dispatcher.dispatch_once(provider))
-    endpoint = "/api/internal/evolution/v1/runs/" + rid + "/external-events"
+    if scenario == "wrong_receipt":
+        assert call("GET", "/runs/" + rid).json()["data"]["run"]["status"] == "failed"
+        return
+    assert provider.early == {"action": "wait"}
     data = {
         "task_id": provider.job["task_id"],
         "version": 1,
@@ -149,9 +174,6 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         "stage": "plan",
     }
     assert client.post(endpoint, json=data).status_code == 401
-
-    def send(event):
-        return client.post(endpoint, json=event, headers={"X-RSI-Callback": token})
 
     assert send(data).json() == {"action": "continue"}
     assert send(data).json() == {"action": "continue"}
