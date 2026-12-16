@@ -324,8 +324,12 @@ impl ConnectorEngine {
                 tracing::error!(?error, "command feed unavailable");
                 failed("command_feed_unavailable")
             })?;
-        // A renewal may have found the registration lost while the feed
-        // opened: never report ready for it.
+        // A drain or a lost registration may have come while the feed
+        // opened: report ready for neither. A drain wins, as in the loop
+        // below (`run` is `Ok` after a drain, even if a renewal then failed).
+        if inner.draining.load(Ordering::SeqCst) {
+            return Ok(());
+        }
         if inner.lost.load(Ordering::SeqCst) {
             return Err(failed("membership_lost"));
         }

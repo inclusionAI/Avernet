@@ -245,6 +245,8 @@ struct ExpiringMembership {
     renewals: AtomicUsize,
     retired: AtomicUsize,
     lost: AtomicUsize,
+    /// Every renewal from now on answers `Lost`.
+    lose: std::sync::atomic::AtomicBool,
 }
 #[async_trait]
 impl MembershipPort for ExpiringMembership {
@@ -255,7 +257,7 @@ impl MembershipPort for ExpiringMembership {
     async fn renew(&self, _: &MembershipLease, ttl: Duration) -> Result<Renewal, StoreError> {
         self.renewals.fetch_add(1, Ordering::SeqCst);
         let mut expires = self.expires.lock().unwrap();
-        if expires.is_none_or(|at| Instant::now() >= at) {
+        if self.lose.load(Ordering::SeqCst) || expires.is_none_or(|at| Instant::now() >= at) {
             self.lost.fetch_add(1, Ordering::SeqCst);
             return Ok(Renewal::Lost);
         }
@@ -379,4 +381,29 @@ async fn a_drain_while_the_feed_opens_retires_and_stops_the_heartbeat() {
     assert!(renewals >= 4, "renewed while the drain waited for the feed");
     tokio::time::sleep(Duration::from_secs(10)).await;
     assert_eq!(membership.renewals.load(Ordering::SeqCst), renewals, "no renewal after retire");
+}
+
+/// A drain, then a lost registration, both while the feed opens: the drain
+/// wins (`run` is `Ok` after a drain), as it does inside the main loop.
+#[tokio::test(start_paused = true)]
+async fn a_registration_lost_after_a_drain_during_the_feed_open_still_ends_ok() {
+    use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
+    let mut rig = rig::Rig::new().await;
+    let (engine, membership, queue) = slow_open(&mut rig, Duration::from_secs(5), false);
+    let runner = engine.clone();
+    let run = tokio::spawn(async move { runner.run().await });
+    queue.entered.notified().await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let drainer = engine.clone();
+    let drain = tokio::spawn(async move { drainer.drain(Duration::from_secs(8)).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(engine.snapshot().await.unwrap().draining);
+    membership.lose.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(membership.lost.load(Ordering::SeqCst) >= 1, "a renewal found the registration lost during the open");
+    assert!(!run.is_finished(), "the feed is still opening");
+    let result = run.await.unwrap();
+    assert!(result.is_ok(), "a drain takes precedence over a later loss: {result:?}");
+    assert!(drain.await.unwrap().is_ok());
+    assert!(!engine.snapshot().await.unwrap().ready);
 }
