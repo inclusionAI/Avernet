@@ -91,7 +91,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         )
         if binding and clawevolve.reserved(binding):
             image = profiles.get(clawevolve.PROFILE, ("", "", ""))[0]
-            native_pins = asdict(clawevolve.selection(image))
+            native_pins = clawevolve.selection(image).to_pin_dict()
             release = self.releases.lookup(
                 env, tenant, "strategy", *clawevolve.STRATEGY.split("@")
             )

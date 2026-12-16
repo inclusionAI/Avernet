@@ -69,12 +69,18 @@ def refusal(request, status, domain_code):
 
 async def admitted_scope(request, bot, operator, caller, config):
     env, tenant = get_current_env(), get_current_avernet_tenant()
-    if not config.smoke_env or (env, tenant, bot.entity_id, bot.bot_id) != (
-        config.smoke_env,
-        config.builtin_data_tenant,
-        config.smoke_entity,
-        config.smoke_bot,
-    ):
+    bot_admitted = (
+        (env, tenant) == (config.smoke_env, config.builtin_data_tenant)
+        if getattr(config, "allow_all_bots_in_smoke_env", False)
+        else (env, tenant, bot.entity_id, bot.bot_id)
+        == (
+            config.smoke_env,
+            config.builtin_data_tenant,
+            config.smoke_entity,
+            config.smoke_bot,
+        )
+    )
+    if not config.smoke_env or not bot_admitted:
         raise HTTPException(503, "Backend evolution execution is not enabled")
     scope = key(env, tenant, bot.entity_id, bot.bot_id)
     write = request.method == "POST"

@@ -71,7 +71,7 @@ class EvolutionBindingService(EvolutionBindingServiceProtocol):
             ):
                 raise ValueError("ClawEvolve unavailable")
             clawevolve.validate_native(entry)
-            pins[ident] = asdict(clawevolve.selection(native_image))
+            pins[ident] = clawevolve.selection(native_image).to_pin_dict()
         revision = self.repo.replace(
             get_current_env(),
             tenant,
