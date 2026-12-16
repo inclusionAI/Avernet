@@ -57,3 +57,22 @@ Durable behavior is documented in the owning [service domain](../../../apps/back
 [inventory domain](../../../apps/backend/src/agentclaw/community/core/bot_inventory/README.md#team-space-personal-bot-lock-projection),
 [HTTP contract](../../../apps/backend/docs/openapi-v1/service-bot-openapi-contract.zh-CN.md#团队空间普通个人-bot-的编辑锁扩展)
 and [Nextgen README](../../../apps/frontend-nextgen/README.md#personal-bot-collaboration-in-team-spaces).
+
+## CI follow-up: inventory response compatibility (2026-12-16)
+
+The supplied Backend CI log reported one failure after 9,729 passing tests:
+`test_app_only_listings.py::test_workshop_inventory_serializes_batched_edit_lock`.
+Adding caller-specific `can_edit` to the shared response model had also added
+an uncomputed `can_edit=false` to inventory cards. The original inventory wire
+shape assertion correctly detected that regression and remains unchanged.
+
+The common fields now live in `EditLockState`, which inventory consumes.
+The standalone lock endpoint retains `EditLock` with its caller-specific
+`can_edit` field. Inventory continues to advertise permissions through actions
+and ownership. Its schema test now checks that separation explicitly.
+
+Final local verification: 268 tests passed across application listings, inventory
+handlers/core, service lock handlers, signed-HTTP collaboration integration,
+OpenAPI error/schema checks and module boundaries. Ruff and `git diff --check`
+also passed. The complete remote CI job has not been rerun by this correction;
+no CI gate was disabled or relaxed, and no commit/push is claimed here.

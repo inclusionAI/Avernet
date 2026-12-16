@@ -93,3 +93,8 @@ Space-only members still receive view/chat actions; lock visibility never grants
 editing. An approved personal editor retains `view_config` standing when its
 current lifecycle has no `edit` action, preventing duplicate applications.
 Personal-space Bots and service-card lifecycle rules are unchanged.
+
+The inventory `edit_lock` schema contains lock state only. Caller-specific
+`can_edit` belongs to the standalone edit-lock endpoint response; inventory
+consumers continue to derive permissions from `actions` and ownership. Sharing
+lock state fields must not add an uncomputed `can_edit=false` to inventory cards.

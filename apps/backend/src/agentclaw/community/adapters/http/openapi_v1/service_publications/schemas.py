@@ -191,10 +191,8 @@ class LifecycleRestartRequest(BaseModel):
     )
 
 
-class EditLock(BaseModel):
-    """Current collaborative edit-lock state."""
-
-    can_edit: bool = Field(default=False, description="Caller has explicit editor standing; lock ownership is separate.")
+class EditLockState(BaseModel):
+    """Shared lock state; inventory permissions are conveyed by its actions."""
 
     locked: bool = Field(description="Whether an edit lock currently exists.")
     acquired: bool | None = Field(
@@ -215,6 +213,15 @@ class EditLock(BaseModel):
     )
     need_lock: bool = Field(
         description="Whether collaborative Bot writes require an edit lock."
+    )
+
+
+class EditLock(EditLockState):
+    """Caller-specific lock endpoint response, separate from inventory state."""
+
+    can_edit: bool = Field(
+        default=False,
+        description="Caller has explicit editor standing; lock ownership is separate.",
     )
 
 
