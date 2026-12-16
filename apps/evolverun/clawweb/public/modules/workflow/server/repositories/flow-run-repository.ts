@@ -50,6 +50,15 @@ function isMissingLaunchOriginColumn(error: unknown): boolean {
   return (code === 'ER_BAD_FIELD_ERROR' || errno === 1054) && /Unknown column 'launch_origin_json' in 'field list'/i.test(error.message);
 }
 
+/** The flow_id primary key makes the raw INSERT the engine launch idempotence
+ * point. Only unique-key violations duplicate an existing registration; every
+ * other write failure stays a real failure. */
+function isDuplicateFlowRunInsert(error: unknown, dbType: IDatabase['dbType']): boolean {
+  const { code, errno } = (typeof error === 'object' && error !== null ? error : {}) as { code?: unknown; errno?: unknown };
+  if (dbType === 'sqlite') return code === 'SQLITE_CONSTRAINT_PRIMARYKEY' || code === 'SQLITE_CONSTRAINT_UNIQUE';
+  return code === 'ER_DUP_ENTRY' || errno === 1062;
+}
+
 /** Internal selection for execution-record guards; state is never part of the callback DTO. */
 export type ExecutionRecordSnapshot = ExecutionRecordFlowRun & {
   state_json: string | null;
@@ -486,6 +495,34 @@ export class FlowRunRepository {
   // ── Write methods ──
 
   async insert(run: FlowRunInsert, options?: { engineLaunch: true }): Promise<boolean> {
+    return (await this.insertWithOutcome(run, options)).status === 'created';
+  }
+
+  /** Trusted-engine root launches must tolerate at-least-once delivery, matching
+   * the registration transaction's documented idempotence: a duplicate native
+   * flow reconciles the existing row; a competing root identity is rejected;
+   * only a genuine write failure reports itself as failed. The origin routing
+   * tuple is part of that identity: launch evidence must never be claimable by
+   * replaying a flow id from another session. */
+  async insertEngineLaunch(run: FlowRunInsert): Promise<'created' | 'existing' | 'conflict' | 'failed'> {
+    const outcome = await this.insertWithOutcome(run, { engineLaunch: true });
+    if (outcome.status !== 'duplicate') return outcome.status;
+    // A unique violation without the flow row present is not a replay; keep the
+    // legacy failure classification so foreign constraint errors stay visible.
+    const row = (await this.db.query<{
+      workflow_id: string; parent_flow_id: string | null; root_flow_id: string | null;
+      origin_bot_id: string | null; origin_session_id: string | null; origin_session_key: string | null;
+    }>('SELECT workflow_id, parent_flow_id, root_flow_id, origin_bot_id, origin_session_id, origin_session_key FROM flow_runs WHERE flow_id = ?', [run.flowId]))[0];
+    if (!row) return 'failed';
+    const lineage = normalizeFlowRunLineage(run);
+    return row.workflow_id === run.workflowId && row.parent_flow_id === lineage.parent_flow_id
+      && row.root_flow_id === lineage.root_flow_id
+      && row.origin_bot_id === (run.originBotId ?? null) && row.origin_session_id === (run.originSessionId ?? null)
+      && row.origin_session_key === (run.originSessionKey ?? null) ? 'existing' : 'conflict';
+  }
+
+  private async insertWithOutcome(run: FlowRunInsert, options?: { engineLaunch: true }):
+      Promise<{ status: 'created' } | { status: 'duplicate' | 'failed' }> {
     try {
       const markers = normalizeFlowRunMarkers(run);
       const lineage = normalizeFlowRunLineage(run);
@@ -557,13 +594,14 @@ export class FlowRunRepository {
         }
         await new WorkflowSnapshotRepository(tx).associateRun(run.flowId);
         await syncReadyForBooleanWrite(tx, run.flowId);
-        return true;
+        return { status: 'created' as const };
       });
     } catch (error) {
       if (error instanceof ReadySyncFailure) throw error.cause;
       const msg = error instanceof Error ? error.message : String(error);
+      if (isDuplicateFlowRunInsert(error, this.db.dbType)) return { status: 'duplicate' };
       console.warn(`[db] FlowRunRepository.insert failed: ${msg}`);
-      return false;
+      return { status: 'failed' };
     }
   }
 

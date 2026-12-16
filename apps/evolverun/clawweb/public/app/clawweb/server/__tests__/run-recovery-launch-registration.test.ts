@@ -191,7 +191,13 @@ it.each(['legacy', 'record'] as const)('cannot create or change trusted launch e
   const payload = { flow_id: FLOW, workflow_id: WORKFLOW, data_json: '{"digest":"forged"}' };
   expect((await f.request('POST', '/events', { ...payload, event_id: 'generic', event_type: RECOVERY_LAUNCH_EVENT })).ok).toBe(false);
   expect((await f.request('POST', '/events', { ...payload, event_id: 'CORTEX-LAUNCH-ORIGIN:V1:forged', event_type: 'node_progress' })).ok).toBe(false);
-  expect((await f.register({ origin_session_id: forgedKey, origin_session_key: forgedKey })).ok).toBe(false);
+  // A replayed registration reconciles the existing row as a read-back: it reconciles
+  // the row as it exists after the ordinary session rewrite instead of failing the
+  // duplicate, and it must stay a no-op for launch evidence. The evidence equality
+  // below owns that invariant; the reconciliation writes neither row nor event.
+  const replay = await f.register({ origin_session_id: forgedKey, origin_session_key: forgedKey });
+  expect(replay.status).toBe(200);
+  expect(await f.evidence()).toEqual(before);
   expect((await f.failedNode()).status).toBe(201);
   expect((await f.complete()).status).toBe(200);
   expect(await f.evidence()).toEqual(before);

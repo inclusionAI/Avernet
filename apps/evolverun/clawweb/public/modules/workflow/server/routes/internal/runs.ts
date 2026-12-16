@@ -287,15 +287,23 @@ export function createInternalRunsRouter(
       const registered = await flowRunRepo.insertForRequest(req.body, run);
       // Only the trusted engine's direct root registration can capture launch origin.
       // The repository derives it from the same routing fields as the insert.
-      const ok = registered !== null || await flowRunRepo.insert(run, { engineLaunch: true });
-      if (!ok) {
+      // Idempotence is owned by the raw INSERT: a replayed native run reconciles
+      // the existing row; a competing root identity is rejected as a conflict.
+      const launch = registered === 'created' || registered === 'existing' ? registered
+        : await flowRunRepo.insertEngineLaunch(run);
+      if (launch === 'failed') {
         apiLog("WRITE", "/runs", { status: 500, error: "Failed to insert flow run", flow_id, workflow_id }, undefined, res);
         res.status(500).json({ success: false, error: "Internal Server Error", message: "Failed to insert flow run" });
         return;
       }
+      if (launch === 'conflict') {
+        apiLog("WRITE", "/runs", { status: 409, error: "Flow run already registered with a different identity", flow_id, workflow_id }, undefined, res);
+        res.status(409).json({ success: false, error: "Conflict", message: "Flow run already registered with a different identity" });
+        return;
+      }
       const row = await flowRunRepo.findFullByFlowId(flow_id);
-      apiLog("WRITE", "/runs", { status: 201, flow_id, workflow_id, status_field: status });
-      res.status(registered === 'existing' ? 200 : 201).json({ success: true, data: row });
+      apiLog("WRITE", "/runs", { status: launch === 'existing' ? 200 : 201, flow_id, workflow_id, status_field: status });
+      res.status(launch === 'existing' ? 200 : 201).json({ success: true, data: row });
     } catch (error) {
       if (error instanceof FlowRunMarkerError || error instanceof FlowRunLineageError) {
         res.status(400).json({ success: false, error: 'Bad Request', message: error.message }); return;
