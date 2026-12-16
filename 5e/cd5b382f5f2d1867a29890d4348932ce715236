@@ -1,0 +1,115 @@
+apps/agentclawscs/docs/arch/deployment-runtime.md
+  s_57159e56923eaf::t_642d94b98a36a7 1-131
+apps/backend/specs/2026-11-18-antcr-default-review/user-guide.md
+  s_57159e56923eaf::t_dc05c6baf124d3 1-218
+apps/backend/specs/2026-11-18-antcr-default-review/evaluation.md
+  s_57159e56923eaf::t_13dd46171e63bf 1-206
+apps/baas/docs/GETTING-STARTED.md
+  s_57159e56923eaf::t_7386f8e2154e59 3-4
+apps/backend/docs/agents/existing-knowledge.md
+  s_57159e56923eaf::t_854c9773804e2e 30-32,35,37-38
+apps/baas/docs/diagnostics/README.md
+  s_57159e56923eaf::t_53db9e8b627860 10-11
+apps/agentclawscs/docs/diagnostics/README.md
+  s_57159e56923eaf::t_412fe25843c442 10-11,13,16-26
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_57159e56923eaf::t_6e5079b8d5e544 14,16-22,144-153,183-186,193-198,221-283,300-334
+CONTEXT-MAP.md
+  s_57159e56923eaf::t_aae81a297b7ad2 20,70
+apps/baas/docs/API.md
+  s_57159e56923eaf::t_3c5a87bf63dc0b 3-4
+apps/baas/docs/openapi/overview/versioning.md
+  s_57159e56923eaf::t_db99429c814d49 3-4,27
+apps/baas/docs/E2E.md
+  s_57159e56923eaf::t_8f6fd861a35d34 3-4
+apps/backend/src/agentclaw/corp/core/caller_identity/README.md
+  s_57159e56923eaf::t_8edebb488af802 112-115,132-136,150-162
+autocoding/skills/teamclaw-clarify/references/cdo-investigation.md
+  s_57159e56923eaf::t_12f7bf0089fa82 14,33-34,37
+apps/agentclawscs/AGENTS.md
+  s_57159e56923eaf::t_02c1aab10a4609 26,37-57
+autocoding/skills/teamclaw-req-clarify/references/cdo-investigation.md
+  s_57159e56923eaf::t_513b17f72bef59 13
+tests/ci/test_check_agent_docs.py
+  s_57159e56923eaf::t_4c9597c9787d33 1-117
+docs/arch/ci.enforce.md
+  s_57159e56923eaf::t_1118ee2d9f75ca 303-311
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/README.md
+  s_57159e56923eaf::t_ba272d7f86d441 1-132
+docs/agents/knowledge-standard.md
+  s_57159e56923eaf::t_220274e809b51c 3
+apps/baas/.claude/skills/sofapy-developer/references/08_logger_usage.md
+  s_57159e56923eaf::t_c7d7800d9a6e03 87
+apps/baas/README.md
+  s_57159e56923eaf::t_b52c60a918b925 18-46
+apps/backend/src/agentclaw/corp/core/service_bot_eval/README.md
+  s_57159e56923eaf::t_c1afe157992440 1-161
+devops/hook/pre_push.sh
+  s_57159e56923eaf::t_b8ae1097e427b8 122-129
+apps/baas/docs/TESTING.md
+  s_57159e56923eaf::t_f6ddd490f23ea7 3-4
+scripts/check_agent_docs.py
+  s_57159e56923eaf::t_4fc38989c41a70 39-44,50-56
+apps/agentclawscs/docs/agents/existing-knowledge.md
+  s_57159e56923eaf::t_2b34eeaa957ef4 19-20,31-33,48-71,73-153,155-166,172-188,192-196
+apps/backend/src/agentclaw/corp/core/default_env_bot/README.md
+  s_57159e56923eaf::t_094cd174cfe1a6 1-117
+apps/baas/docs/DEPLOYMENT.md
+  s_57159e56923eaf::t_098a2c0b481809 3-4
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_57159e56923eaf::t_79b28a3b3acff7 9,15,17,21-22,97-102
+apps/backend/specs/README.md
+  s_57159e56923eaf::t_10b98358a0f1fe 74-81
+docs/create-bot-flow.md
+  s_57159e56923eaf::t_55b65bb223ed86 3-4,6,19-20,25,33-36,44-45,55,57-58,67,71,73,75,79,81,89,95,100-101,103,112,117,132,134,142-143,146,149,155,163,171,174,189,191-192,195-196,208
+apps/baas/docs/agents/existing-knowledge.md
+  s_57159e56923eaf::t_58e2a1ea2070f8 3-10,12-57,67-78,91,93
+apps/backend/scripts/README.md
+  s_57159e56923eaf::t_54d4b7224b235c 1-32
+apps/backend/README.md
+  s_57159e56923eaf::t_d6d436ee91d4df 16,18
+apps/baas/docs/openapi/overview/foundations.md
+  s_57159e56923eaf::t_5b6b2f3fc04058 3-4,103
+apps/baas/docs/diagnostics/arca-sdk-exception-boundaries.md
+  s_57159e56923eaf::t_407d94b62c5c6a 12,38-45,53-57,64-67,81-86,96-98
+apps/baas/docs/LOCAL_MNG_WEBSOCKET_PROTOCOL.md
+  s_57159e56923eaf::t_2422643755c3f1 3-4
+apps/baas/docs/diagnostics/investigation.md
+  s_57159e56923eaf::t_7685a57bef2730 9,12
+apps/baas/docs/openapi/overview/error-codes.md
+  s_57159e56923eaf::t_3623d82167d727 3-4,109
+CLAUDE.md
+  s_57159e56923eaf::t_382a3ada27c691 15-18
+apps/baas/docs/ARCHITECTURE.md
+  s_57159e56923eaf::t_a43422f55dda19 3-4
+apps/backend/specs/2026-11-18-antcr-default-review/spec.md
+  s_57159e56923eaf::t_a6de240227ece2 1-118
+apps/baas/.claude/skills/sofapy-developer/references/07_mcp_client_usage.md
+  s_57159e56923eaf::t_a3e35a15881f92 268
+apps/agentclawscs/docs/arch/README.md
+  s_57159e56923eaf::t_d45003c8dee235 21-23,32-44,47-51,56-67,71-75,81-88,93-186
+apps/baas/docs/diagnostics/arca-command-failures.md
+  s_57159e56923eaf::t_eb49283520ba64 1-225
+apps/backend/src/agentclaw/corp/adapters/http/connection_target/README.md
+  s_57159e56923eaf::t_3659ef277486e7 1-24
+apps/baas/docs/flows/changeflow-observe.md
+  s_57159e56923eaf::t_fd3ab794864a5c 50-51,53-54,101
+apps/baas/docs/DEVELOPMENT.md
+  s_57159e56923eaf::t_5a5f7423a1bb68 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5ecd5b382f5f2d1867a29890d4348932ce715236",
+  "prompts": {},
+  "sessions": {
+    "s_57159e56923eaf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d77-2a8f-7a31-9875-5c386ece64b4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
