@@ -383,3 +383,45 @@ it("starts explicit config discovery in the original working directory", async (
     expect(await readFile(f.calls + ".cwd", "utf8")).toBe(await realpath(cwd));
   }
 });
+
+it("discovers tool names without a tool hint or business invocation", async () => {
+  const f = await fixture({ mode: "server", name: "demo", status: "ok", tools: [
+    readTool, { name: "other", description: "x".repeat(20000), inputSchema: {} },
+  ] });
+  const result = await f.runtime.inspect(context, { operation: "mcp_list_tools", serverName: "demo" });
+  expect(result).toMatchObject({ status: "success", toolNames: ["read_item", "other"],
+    readCoverage: { complete: true, scope: "tool_names", outputTruncated: false } });
+  expect(result).not.toHaveProperty("stdout");
+  expect(JSON.stringify(result)).not.toContain("inputSchema");
+  expect(JSON.parse(await readFile(f.calls, "utf8"))).toEqual(["list", "demo", "--schema", "--json"]);
+});
+
+it.each([
+  { tools: [] }, { tools: [readTool, readTool] }, { tools: [{ name: null }] },
+  { status: "error" }, { name: "other" }, { nextCursor: "more" }, { truncated: true },
+  { tools: Array.from({ length: 1500 }, (_, i) => ({ name: "catalog_item_" + i })) },
+])("does not certify incomplete, ambiguous or invalid lists %#", async bad => {
+  const f = await fixture({ mode: "server", status: "ok", name: "demo", tools: [readTool], ...bad });
+  const result = await f.runtime.inspect(context, { operation: "mcp_list_tools", serverName: "demo" });
+  expect(result).toMatchObject({ status: "failed", readCoverage: { complete: false } });
+  expect(result).not.toHaveProperty("toolNames");
+});
+
+it("requires a registered server and rejects client-specified config and tool overrides", async () => {
+  const f = await fixture({ mode: "server", status: "ok", name: "demo", tools: [readTool] });
+  const request = { operation: "mcp_list_tools", serverName: "demo" } as const;
+  for (const override of [{ path: f.path }, { toolName: "read_item" }, { serverName: "--config" }]) {
+    await expect(f.runtime.inspect(context, { ...request, ...override })).rejects.toMatchObject({ status: 400 });
+  }
+  await writeFile(f.path, JSON.stringify({ mcpServers: { demo: { enabled: false } } }));
+  expect(await f.runtime.inspect(context, request)).toMatchObject({ status: "failed", error: "mcp_server_disabled" });
+  await expect(readFile(f.calls)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("uses the original explicit config only through the trusted invocation context", async () => {
+  const f = await fixture({ mode: "server", status: "ok", name: "demo", tools: [readTool] });
+  const result = await f.runtime.inspect(context, { operation: "mcp_list_tools", serverName: "demo" },
+    { mcpOrigin: { explicit: f.path, cwd: f.directory } });
+  expect(result).toMatchObject({ status: "success", toolNames: ["read_item"] });
+  expect(JSON.parse(await readFile(f.calls, "utf8"))).toEqual(["list", "demo", "--config", await realpath(f.path), "--schema", "--json"]);
+});

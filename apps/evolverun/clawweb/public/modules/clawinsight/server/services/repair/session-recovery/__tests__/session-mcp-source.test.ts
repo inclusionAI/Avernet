@@ -80,3 +80,18 @@ it("requires the original cwd for an explicit config and rejects conflicting dir
   expect(resolve(original("one"), output("one"))).toBeUndefined();
   expect(resolve(original("one", "/a"), output("one"), original("two", "/b"), output("two"))).toBeUndefined();
 });
+
+it("binds listing to the original failed plain list command and matching receipt", () => {
+  const original = (command: string) => page({ role: "assistant", content: [
+    { type: "toolCall", name: "exec", id: "list", arguments: { command } }] });
+  const failure = page({ role: "toolResult", toolName: "exec", toolCallId: "list", isError: true,
+    details: { cwd: "/project" }, content: [{ type: "text", text: "Unknown MCP server" }] });
+  const from = (command: string) => originalMcpOrigin([original(command), failure], "demo");
+  expect(from("mcporter list demo --schema")).toEqual({ cwd: "/project" });
+  expect(from("mcporter list demo --config /project/custom.json")).toEqual({ cwd: "/project", explicit: "/project/custom.json" });
+  expect(from("mcporter list other --schema")).toBeUndefined();
+  expect(from("mcporter list demo --http-url https://example.test")).toBeUndefined();
+  expect(from("mcporter list demo --schema && true")).toBeUndefined();
+  expect(from("mcporter call demo.search")).toEqual({ cwd: "/project" });
+  expect(originalMcpOrigin([original("mcporter list demo --schema")], "demo")).toBeUndefined();
+});

@@ -4,7 +4,7 @@ import { brotliCompressSync } from "node:zlib";
 import { agentToolValidation } from "./errors.js";
 import type { AgentRuntimeInspectInput } from "./contracts.js";
 
-type SchemaRequest = Extract<AgentRuntimeInspectInput, { operation: "mcp_schema" }>;
+type SchemaRequest = Extract<AgentRuntimeInspectInput, { operation: "mcp_schema" | "mcp_list_tools" }>;
 const namePattern = /^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,255}$/u;
 const outputLimit = 16 * 1024;
 
@@ -94,6 +94,22 @@ if (automatic) {
   try { if (catalog.source?.kind !== 'local' || fs.realpathSync(catalog.source.path) !== path) fail('mcp_config_changed'); }
   catch { fail('mcp_config_changed'); }
 }
+MCP_SELECT;
+const text = JSON.stringify(result);
+if (Buffer.byteLength(text, 'utf8') > 16384) fail('mcp_schema_too_large');
+process.stdout.write(text);
+`;
+
+const listTools = String.raw`
+if (catalog.name !== input.serverName || catalog.status !== 'ok' || catalog.mode !== 'server'
+    || catalog.error || catalog.nextCursor || catalog.truncated) fail('mcp_catalog_invalid');
+const toolNames = catalog.tools.map(tool => tool?.name);
+if (!toolNames.length) fail('mcp_catalog_empty');
+const result = { ok: true, serverName: input.serverName, toolNames,
+  source: { path, cwd: process.cwd(), kind: 'current_runtime_mcporter' } };
+`;
+
+const selectTool = String.raw`
 const matches = catalog.tools.filter(tool => tool && tool.name === input.toolName);
 if (!matches.length) fail('mcp_tool_not_found');
 if (matches.length !== 1) fail('mcp_tool_ambiguous');
@@ -104,35 +120,38 @@ const tool = { name: selected.name, description: selected.description || '', inp
 for (const key of ['annotations', 'outputSchema']) if (Object.hasOwn(selected, key)) tool[key] = selected[key];
 const result = { ok: true, serverName: input.serverName, toolName: input.toolName, tool,
   source: { path, cwd: process.cwd(), kind: 'current_runtime_mcporter' } };
-const text = JSON.stringify(result);
-if (Buffer.byteLength(text, 'utf8') > 16384) fail('mcp_schema_too_large');
-process.stdout.write(text);
 `;
 
 export function buildMcpSchemaCommand(request: SchemaRequest, origin?: McpSchemaOrigin): string {
-  if (typeof request.path === "string" && /^\/api\/mcp(?:\/|$)/u.test(request.path)) {
+  const listing = request.operation === "mcp_list_tools";
+  const configPath = listing ? origin?.explicit : request.path;
+  if (listing && Object.keys(request).some(key => !["operation", "serverName", "clientRequestId", "purpose"].includes(key))) {
+    agentToolValidation("invalid_mcp_list_arguments", "列举工具只接受已注册的服务名");
+  }
+  if (typeof configPath === "string" && /^\/api\/mcp(?:\/|$)/u.test(configPath)) {
     agentToolValidation("invalid_mcp_config_path", "API 地址不能作为配置文件；请省略 path 并读取原会话目录回执");
   }
-  if (request.path !== undefined && (typeof request.path !== "string" || !request.path.startsWith("/") || request.path.length > 1024
-    || /[\r\n\0]/u.test(request.path) || request.path.split("/").some(part => part === "." || part === ".."))) {
+  if (configPath !== undefined && (typeof configPath !== "string" || !configPath.startsWith("/") || configPath.length > 1024
+    || /[\r\n\0]/u.test(configPath) || configPath.split("/").some(part => part === "." || part === ".."))) {
     agentToolValidation("invalid_mcp_config_path", "path 仅接受已核实的 mcporter 配置文件绝对路径；可省略，由目标 mcporter 定位配置来源");
   }
   if (typeof request.serverName !== "string" || !namePattern.test(request.serverName)
-    || typeof request.toolName !== "string" || !namePattern.test(request.toolName)) {
+    || !listing && (typeof request.toolName !== "string" || !namePattern.test(request.toolName))) {
     agentToolValidation("invalid_mcp_tool_name", "需要实际注册的 MCP 服务名和精确工具名");
   }
   const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
   // Compress the fixed program and arguments together before host user wrapping.
   // A single payload preserves headroom for long Unicode paths and tool names.
-  const discovery = request.path === undefined ? discoverConfig : String.raw`
+  const discovery = configPath === undefined ? discoverConfig : String.raw`
 try { if (input.cwd) process.chdir(input.cwd); } catch { fail('mcp_config_unresolved'); }
 `;
-  const source = reader.replace("MCP_CONFIG_DISCOVERY;", discovery)
-    .replace("MCP_CONFIG_POLICY;", request.path === undefined ? checkEffectivePolicy : "")
+  const source = reader.replace("MCP_SELECT;", listing ? listTools : selectTool)
+    .replace("MCP_CONFIG_DISCOVERY;", discovery)
+    .replace("MCP_CONFIG_POLICY;", configPath === undefined ? checkEffectivePolicy : "")
     .replace(/^\s*\/\/[^\n]*$/gm, ""); // Only fixed-source comments; user arguments stay separate JSON.
   const payloadJson = JSON.stringify({ source,
-    input: { path: request.path, source: origin?.cwd ? undefined : origin?.source, cwd: origin?.cwd,
-      sourceHash: origin?.cwd && origin.source ? createHash("sha256").update(origin.source).digest("hex") : undefined, serverName: request.serverName, toolName: request.toolName } });
+    input: { path: configPath, source: origin?.cwd ? undefined : origin?.source, cwd: origin?.cwd,
+      sourceHash: origin?.cwd && origin.source ? createHash("sha256").update(origin.source).digest("hex") : undefined, serverName: request.serverName, toolName: listing ? undefined : request.toolName } });
   // JSON Unicode escapes compress long paths without changing their contents.
   const asciiJson = payloadJson.replace(/[^\x00-\x7f]/g, char => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"));
   const payload = brotliCompressSync(Buffer.from(asciiJson)).toString("base64");
@@ -149,6 +168,14 @@ export function mcpSchemaResult(request: SchemaRequest, runtime: Record<string, 
   try { result = JSON.parse(stdout); } catch { return failed("mcp_schema_output_invalid"); }
   if (!result || typeof result !== "object" || result.ok !== true) {
     return failed(typeof result?.error_code === "string" ? result.error_code : "mcp_schema_output_invalid");
+  }
+  if (request.operation === "mcp_list_tools") {
+    const names = result.toolNames;
+    if (result.serverName !== request.serverName || !Array.isArray(names) || !names.length
+      || names.some(name => typeof name !== "string" || !namePattern.test(name))
+      || new Set(names).size !== names.length) return failed("mcp_catalog_invalid");
+    return { ...metadata, serverName: request.serverName, toolNames: names, source: result.source,
+      readCoverage: { complete: true, scope: "tool_names", outputTruncated: false } };
   }
   const tool = result.tool as Record<string, unknown> | undefined;
   if (result.serverName !== request.serverName || result.toolName !== request.toolName || tool?.name !== request.toolName
