@@ -23,11 +23,11 @@ fn selected_file_alone_controls_both_addresses_including_explicit_shared_endpoin
         let name = env.as_str();
         let template = load(dir.path(), env).unwrap().unwrap();
         let card = template.build("bot:owner", "Bot", None).unwrap();
-        assert_eq!(card["supportedInterfaces"][0]["url"], format!("https://runtime-{name}.example.test/a2a/agents/bot:owner"));
+        assert_eq!(card["supportedInterfaces"][0]["url"], format!("https://runtime-{name}.example.test/a2a/agents/bot%3Aowner"));
         assert_eq!(card["supportedInterfaces"][1]["url"], format!("https://rpc-{name}.example.test/a2a/rpc"));
         write(dir.path(), env, &endpoints("prod"));
         let shared = load(dir.path(), env).unwrap().unwrap().build("bot:owner", "Bot", None).unwrap();
-        assert_eq!(shared["supportedInterfaces"][0]["url"], "https://runtime-prod.example.test/a2a/agents/bot:owner");
+        assert_eq!(shared["supportedInterfaces"][0]["url"], "https://runtime-prod.example.test/a2a/agents/bot%3Aowner");
         assert_eq!(shared["supportedInterfaces"][1]["url"], "https://rpc-prod.example.test/a2a/rpc");
     }
 }

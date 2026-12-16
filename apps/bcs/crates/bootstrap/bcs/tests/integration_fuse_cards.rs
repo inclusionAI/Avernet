@@ -354,7 +354,7 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
         assert_eq!(published["labels"]["visibility"],json!(["protected"]));
         if supports_a2a {
             assert_eq!(published["card"]["supportedInterfaces"], json!([{
-                "url":format!("https://runtime.example.org/a2a/agents/{}",bot.bot_uuid),
+                "url":format!("https://runtime.example.org/a2a/agents/{}",bot.bot_uuid.replace(':', "%3A")),
                 "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
             }, {
                 "url":"https://selected.example.org/a2a/rpc", "tenant":bot.bot_uuid,

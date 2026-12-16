@@ -47,10 +47,9 @@ pub fn valid_agent_runtime_origin(raw: &str) -> bool {
         && raw.strip_suffix('/').unwrap_or(raw) == url.origin().ascii_serialization()
 }
 
-/// A generated Card preserves the literal ID separator, while still encoding
-/// path delimiters, percent signs and non-ASCII bytes as one segment.
-pub fn agent_runtime_card_path(bot_id: &str) -> String {
-    crate::a2a_card_bcs_interfaces::expand_url("/a2a/agents/{bot_id}", bot_id).replace("%3A", ":")
+/// One escaped Bot ID segment, shared by generated Cards and chat routing.
+pub fn agent_runtime_path(bot_id: &str) -> String {
+    crate::a2a_card_bcs_interfaces::expand_url("/a2a/agents/{bot_id}", bot_id)
 }
 
 impl ChatGatewayConfig {
@@ -66,7 +65,7 @@ impl ChatGatewayConfig {
     }
 
     pub fn endpoint(&self, bot_id: &str) -> String {
-        let path = crate::a2a_card_bcs_interfaces::expand_url("/a2a/agents/{bot_id}", bot_id);
+        let path = agent_runtime_path(bot_id);
         format!("{}{path}", self.base_url.trim_end_matches('/'))
     }
 }

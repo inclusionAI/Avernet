@@ -79,17 +79,18 @@ interfaces. For Bot `default:39464`:
 ```json
 {
   "supportedInterfaces": [
-    {"url":"https://runtime.example.com/a2a/agents/default:39464","protocolBinding":"JSONRPC","protocolVersion":"1.0"},
+    {"url":"https://runtime.example.com/a2a/agents/default%3A39464","protocolBinding":"JSONRPC","protocolVersion":"1.0"},
     {"url":"https://business.example.com/a2a/rpc","protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":"default:39464"}
   ]
 }
 ```
 
 The runtime interface has **no tenant**. Its final URL segment is the complete
-BCS `bot_uuid` with literal `:` separators and escaped path delimiters. The
-business RPC interface has the unmodified UUID as `tenant`. The existing
-chat gateway can match this literal separator to the same Bot's encoded `%3A`
-path; its configured destination and credential checks remain authoritative.
+BCS `bot_uuid` encoded once as one path segment using the chat gateway's
+encoder: ASCII letters, digits, `-`, `_` and `~` stay literal; all other UTF-8
+bytes are percent-encoded (`:` becomes `%3A`, `.` becomes `%2E`, `%` becomes
+`%25`). The business RPC `tenant` remains the unmodified UUID. Gateway matching
+stays exact; it does not decode or normalize Card-supplied URLs.
 
 Bootstrap reads only `agent-card-template-<env>.toml` beside the selected BCS
 config. Suffixes are `local`, `dev`, `pre`, `prod` and `gray`, resolved as for

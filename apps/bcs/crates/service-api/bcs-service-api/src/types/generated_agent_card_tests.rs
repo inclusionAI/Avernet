@@ -37,7 +37,7 @@ fn template_preserves_tenant_and_description() {
             assert_eq!(card["description"], summary.unwrap_or(""));
             assert_eq!(card["version"], "1.0.0");
             assert_eq!(card["supportedInterfaces"], json!([{
-                "url":format!("https://runtime.example.test/a2a/agents/{id}"),
+                "url":format!("https://runtime.example.test/a2a/agents/{}", id.replace(':', "%3A")),
                 "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
             }, {
                 "url":"https://rpc.example.test/a2a/rpc", "tenant":id,
@@ -66,7 +66,28 @@ fn runtime_origin_and_bot_segment_are_separate_from_the_rpc_tenant() {
     let id = "part/other:42?x#%3A";
     let card = template.build(id, "Bot", None).unwrap();
     assert_eq!(card["supportedInterfaces"][0]["url"],
-        "https://runtime.example.test/a2a/agents/part%2Fother:42%3Fx%23%253A");
+        "https://runtime.example.test/a2a/agents/part%2Fother%3A42%3Fx%23%253A");
     assert_eq!(card["supportedInterfaces"][1]["tenant"], id);
     for id in [".", ".."] { assert!(template.build(id, "Bot", None).is_err()); }
+}
+
+#[test]
+fn generated_runtime_url_matches_chat_gateway_without_decoding_or_rewriting_tenant() {
+    let gateway = bcs_domain::a2a::ChatGatewayConfig {
+        base_url: "https://runtime.example.test".into(), token_secret: "fixture".into(),
+    };
+    let template = AgentCardTemplate::new(gateway.base_url.clone(), "https://rpc.example.test/a2a/rpc".into()).unwrap();
+    for (id, segment) in [
+        ("20261216_ut51cowh:197262", "20261216_ut51cowh%3A197262"),
+        ("a:b:c", "a%3Ab%3Ac"), ("a%3Ab", "a%253Ab"),
+        ("a.b+@~_-/ x", "a%2Eb%2B%40~_-%2F%20x"),
+        ("中:42", "%E4%B8%AD%3A42"),
+    ] {
+        let card = template.build(id, "Bot", None).unwrap();
+        let interfaces = &card["supportedInterfaces"];
+        assert_eq!(interfaces[0]["url"], format!("https://runtime.example.test/a2a/agents/{segment}"));
+        assert_eq!(interfaces[0]["url"], gateway.endpoint(id));
+        assert!(interfaces[0].get("tenant").is_none());
+        assert_eq!(interfaces[1]["tenant"], id);
+    }
 }

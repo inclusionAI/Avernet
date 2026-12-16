@@ -17,7 +17,7 @@ class AgentCardStoryHelpersTest(unittest.TestCase):
         self.assertEqual(card["description"], "")
         self.assertEqual(card["version"], "1.0.0")
         self.assertEqual(card["supportedInterfaces"], [{
-            "url": "http://127.0.0.1:8/a2a/agents/tenant:39464",
+            "url": "http://127.0.0.1:8/a2a/agents/tenant%3A39464",
             "protocolBinding": "JSONRPC",
             "protocolVersion": "1.0",
         }, {

@@ -57,7 +57,7 @@ def expected_template_card(bot_uuid, name, summary, runtime_base_url, rpc_url):
         "description": summary,
         "version": "1.0.0",
         "supportedInterfaces": [{
-            "url": f"{runtime_base_url}/a2a/agents/{urllib.parse.quote(bot_uuid, safe=':').replace('.', '%2E')}",
+            "url": f"{runtime_base_url}/a2a/agents/{urllib.parse.quote(bot_uuid, safe='').replace('.', '%2E')}",
             "protocolBinding": "JSONRPC",
             "protocolVersion": "1.0",
         }, {

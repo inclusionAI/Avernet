@@ -5,7 +5,7 @@
 [AgentCardTemplate](src/types/generated_agent_card.rs) takes a runtime origin
 and a business RPC URL. Both are required by its Rust constructor, a breaking
 change for embedding callers. The first JSONRPC 1.0 interface addresses the
-Bot via the runtime path and has no tenant. The second carries the original
+Bot via a single percent-encoded path segment and has no tenant. The second carries the original
 Bot UUID as tenant. Explicitly supplied Cards do not use this template.
 
 ## Version 11.1.0 — Connector target resolution

@@ -76,7 +76,7 @@ async fn historical_shapes_empty_description_and_corrupt_old_card_are_overwritte
         let raw = f.field(id, "agent_card").await.expect("committed Card");
         let card: Value = serde_json::from_str(&raw).unwrap();
         assert_eq!(card["description"], description);
-        assert_eq!(card["supportedInterfaces"][0]["url"], format!("https://runtime.example.test/a2a/agents/{id}"));
+        assert_eq!(card["supportedInterfaces"][0]["url"], format!("https://runtime.example.test/a2a/agents/{}", id.replace(':', "%3A")));
         assert!(card["supportedInterfaces"][0].get("tenant").is_none());
         assert_eq!(card["supportedInterfaces"][1]["tenant"], id);
         assert_eq!(card["supportedInterfaces"][0]["protocolBinding"], "JSONRPC");

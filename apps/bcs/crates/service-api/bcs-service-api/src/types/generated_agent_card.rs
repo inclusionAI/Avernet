@@ -30,7 +30,7 @@ impl AgentCardTemplate {
             "description": summary.unwrap_or(""),
             "version": "1.0.0",
             "supportedInterfaces": [{
-                "url": format!("{}{}", self.runtime_origin, bcs_domain::a2a::agent_runtime_card_path(bot_uuid)),
+                "url": format!("{}{}", self.runtime_origin, bcs_domain::a2a::agent_runtime_path(bot_uuid)),
                 "protocolBinding": "JSONRPC",
                 "protocolVersion": "1.0",
             }, {
