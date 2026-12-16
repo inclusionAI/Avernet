@@ -358,10 +358,65 @@ class Story:
             self.peer.production_rpc_url)
         self.ordinary_updates_preserve_card(bot, expected, registered["bot_token"])
 
+    def generated_registration_replays(self):
+        # W-before-P: attach a real pre-existing Bot through the allow-listed
+        # Provider path, keeping its runtime token and initialized authority.
+        token = self.request("GET", "/register/token")["token"]
+        query = urllib.parse.urlencode({"token": token, "bot-name": "Before Provider"})
+        registered = self.request("POST", "/register?" + query, {})
+        bot = registered["bot_uuid"]
+        with sqlite3.connect(self.database) as connection:
+            authority = connection.execute(
+                "SELECT created_by,ownership_version FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
+        assert authority[1] > 0, "W-before-P fixture must already have authority"
+        # The allow-listed HTTP contract derives bot_uuid from provider_bot_ref;
+        # it does not accept a separate bot_uuid field.
+        attached = self.provider_bot(bot, name="Attached Plugin",
+            summary="First attachment", connection_mode="plugin", a2a_supported=True)
+        assert attached == bot
+        with sqlite3.connect(self.database) as connection:
+            saved = connection.execute(
+                "SELECT provider_id,connection_mode,created_by,ownership_version,agent_card FROM bcs_bots "
+                "WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
+        assert saved[:2] == (self.provider["provider_id"], "plugin"), saved
+        assert saved[2:4] == authority, "attachment must not replace authority"
+        assert json.loads(saved[4])["name"] == "Attached Plugin"
+        self.assert_no_gateway_binding(bot, "W-before-P Plugin attachment")
+        self.request("POST", "/bots/onboard", {"name": "Attached Plugin", "summary": "Token preserved"},
+            bot_token=registered["bot_token"])
+        self.peer.wait_card(bot, lambda body: body["card"]["name"] == "Attached Plugin",
+            "Fuse v2 publication after first Plugin attachment")
+        self.checks += 1
+
+        for mode in ("gateway", "plugin"):
+            reference = "replay-" + uuid.uuid4().hex
+            name = mode + " replay original"
+            occupied = mode + " replay occupied"
+            bot = self.provider_bot(reference, name=name, summary="Original",
+                connection_mode=mode, a2a_supported=True)
+            self.provider_bot("peer-" + uuid.uuid4().hex, name=occupied, summary="Peer",
+                connection_mode=mode, a2a_supported=True)
+            # Excluding this Bot permits an unchanged name on an affiliated replay.
+            assert self.provider_bot(reference, name=name, summary="Same name",
+                connection_mode=mode, a2a_supported=True) == bot
+            with sqlite3.connect(self.database) as connection:
+                before = connection.execute(
+                    "SELECT name,agent_card,agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
+            self.request("POST", "/providers/" + self.provider["provider_id"] + "/bots", {
+                "name": occupied, "summary": "Must not commit", "owners": [self.owner],
+                "provider_bot_ref": reference, "connection_mode": mode,
+                "a2a_supported": True}, bearer=self.admin_token, status=409)
+            with sqlite3.connect(self.database) as connection:
+                after = connection.execute(
+                    "SELECT name,agent_card,agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
+            assert after == before, "name conflict must not change profile, Card or revision"
+            self.checks += 1
+
     def run(self, peer_base, legacy_targets, legacy_before):
         self.create_provider()
         self.legacy_binding_backfill(legacy_targets, legacy_before)
         self.unbound_bot_profile_updates()
+        self.generated_registration_replays()
 
         # Old Provider profile route: false/omitted does not generate, true does.
         omitted = self.card_fixture("omitted-" + uuid.uuid4().hex,

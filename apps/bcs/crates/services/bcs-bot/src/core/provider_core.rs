@@ -18,7 +18,6 @@ use bcs_service_api::{
 use bcs_service_api::core::RetireProviderBotParams;
 use bcs_service_api::types::generated_agent_card::AgentCardTemplate;
 use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy;
-use bcs_service_api::types::bot_profile::{AvatarChange, ExistingProfileUpdate, ProfileWrite};
 
 use super::ids::{new_bot_uuid, new_provider_id, new_session_token};
 use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
@@ -100,13 +99,6 @@ impl ProviderCore {
         self
     }
 
-    fn generated_card(&self, bot_uuid: &str, name: &str, summary: Option<&str>) -> ServiceResult<serde_json::Value> {
-        let template = self.agent_card_template.as_ref().ok_or_else(|| ServiceError::InternalError(
-            "AgentCard template is not configured".into()))?;
-        self.bcs_interfaces.normalize(bot_uuid, &template.build(bot_uuid, name, summary)?)
-            .map_err(Into::into)
-    }
-
     pub fn with_caller_config_store(
         mut self,
         store: Arc<dyn BotControlPlaneRepoPort>,
@@ -123,21 +115,6 @@ impl ProviderCore {
     pub fn with_organization_repo(mut self, repo: Arc<dyn OrganizationRepoPort>) -> Self {
         self.organizations = Some(repo);
         self
-    }
-
-    async fn update_existing_generated_card(&self, bot_uuid: &str, name: &str, summary: Option<&str>) -> ServiceResult<()> {
-        let existing = self.registry.try_get(bot_uuid).await?
-            .ok_or_else(|| ServiceError::BotNotFound(bot_uuid.into()))?;
-        let mut capabilities = existing.capabilities;
-        if !name.trim().is_empty() { capabilities.name = Some(name.to_owned()); }
-        if let Some(summary) = summary { capabilities.summary = Some(summary.to_owned()); }
-        let card_name = capabilities.name.as_deref().unwrap_or(bot_uuid);
-        let card = self.generated_card(bot_uuid, card_name, capabilities.summary.as_deref())?;
-        let write = self.registry.update_profile_existing(bot_uuid, ExistingProfileUpdate {
-            capabilities, avatar: AvatarChange::Keep, agent_card: Some(card),
-        }).await?;
-        if write == ProfileWrite::Missing { return Err(ServiceError::BotNotFound(bot_uuid.into())); }
-        Ok(())
     }
 
     async fn authenticated_provider(
@@ -295,7 +272,7 @@ impl ProviderCore {
                     "register_provider_bot: provider bot ref already registered; returning existing binding"
                 );
                 if a2a_supported {
-                    self.update_existing_generated_card(&existing_binding.bot_uuid, &bot_name, summary.as_deref()).await?;
+                    self.update_existing_generated_card(provider_id, &existing_binding.bot_uuid, &bot_name, summary.as_deref(), None).await?;
                 }
                 return Ok((existing_binding, None));
             }
@@ -380,10 +357,15 @@ impl ProviderCore {
             }
             self.require_initialized_snapshot_replay(&bot_uuid).await?;
             if a2a_supported {
-                // Existing Plugin re-registration: keep its real token and authority.
-                // The existing affiliation/name/owner checks above have succeeded.
-                self.update_existing_generated_card(&bot_uuid,
-                    capabilities.name.as_deref().unwrap_or(&bot_uuid), capabilities.summary.as_deref()).await?;
+                // An existing Bot can still be a first Provider attachment.
+                // Affiliated replays do not rewrite metadata, tokens or authority.
+                let first_attachment = existing_provider_bot.is_none().then(|| BotProviderRecord {
+                    bot_uuid: bot_uuid.clone(), provider_id: provider.provider_id.clone(),
+                    provider_bot_ref: provider_bot_ref.clone(), connection_mode,
+                    webhook_url: webhook_url.clone(), is_deleted: false,
+                });
+                self.update_existing_generated_card(provider_id, &bot_uuid,
+                    capabilities.name.as_deref().unwrap_or(&bot_uuid), capabilities.summary.as_deref(), first_attachment).await?;
                 let now = now_ms();
                 return Ok((ProviderBotBinding { bot_uuid, provider_id: provider.provider_id,
                     provider_bot_ref, webhook_url, disabled: false, created_at: now, updated_at: now }, None));
@@ -948,3 +930,6 @@ mod bots;
 
 #[path = "provider_core/initial_authority.rs"]
 mod initial_authority;
+
+#[path = "provider_core/generated_card.rs"]
+mod generated_card;
