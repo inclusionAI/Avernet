@@ -1,0 +1,61 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8008ef063565a38a8eecba03f649759a2f8553fd",
+  "prompts": {},
+  "humans": {
+    "h_39e1cf567fe571": {
+      "author": "乔一凡 <qyf437240@antgroup.com>"
+    },
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_0f8229759e02c5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272e5-00a3-7773-8166-5855fa9627fa",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_447c3cdbab046f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27357-bb55-7492-929b-553ddcd3cace",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    },
+    "s_5305c047a9b192": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27296-8598-7c82-a47e-f7632b329711",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_76875b0b9d693b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27389-6dbb-7452-8ea1-ad315fe6c919",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_b06d7c3c0e378b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273eb-0e47-75c1-91b0-c95c885112ac",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6450a85b76b94d": 1,
+    "t_de379305b723e4": 1
+  }
+}
