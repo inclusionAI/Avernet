@@ -1085,10 +1085,12 @@ def test_local_two_round_aicoding_rsi_eval_fail_feedback_then_pass_and_deliver(
         conditions_sha256=_COND,
         ceiling="none",
         operator="owner-1",
+        max_rounds=3,
+        max_no_improve_rounds=2,
     )
 
-    # === ROUND 1: Strategy -> Poolab FAIL (score regressed) -> DO_NOT_PROMOTE ===
-    r1_id = loop.submit(sub, request_key="round-1")
+    # === ROUND 1: Submit ONCE -> Strategy -> Poolab FAIL -> Auto-enqueue Round 2 ===
+    r1_id = loop.submit(sub, request_key="auto-loop-1")
     r1 = loop.step_scope("aicoding-2round", driver=driver, store=store, now=1000.0)
     assert r1 is not None and r1["payload"]["phase"] == "strategy_running"
 
@@ -1104,15 +1106,20 @@ def test_local_two_round_aicoding_rsi_eval_fail_feedback_then_pass_and_deliver(
     assert r1_done is not None and r1_done["state"] == "completed"
     assert r1_done["payload"]["gate"]["verdict"] == "FAIL"
     assert r1_done["payload"]["promotion"]["action"] == "do_not_promote"
-    assert r1_done["payload"]["phase"] == "completed"  # NOT promoted!
+    assert r1_done["payload"]["loop_status"] == "continued_next_round"
+    r2_id = r1_done["payload"]["next_round_run_id"]
+    assert r2_id and r2_id != r1_id
 
-    # === ROUND 2: Continue after FAIL feedback -> Skip Judge -> Revised Candidate 2 -> PASS ===
-    r2_id = loop.submit(sub, request_key="round-2")
+    # === ROUND 2 (Auto-enqueued!): Skip Judge -> Revised Candidate 2 -> PASS ===
     r2 = loop.step_scope("aicoding-2round", driver=driver, store=store, now=2000.0)
-    assert r2 is not None and r2["payload"]["phase"] == "strategy_running"
+    assert r2 is not None and r2["id"] == r2_id
+    assert r2["payload"]["phase"] == "strategy_running"
+    assert r2["payload"]["round_index"] == 2
     assert r2["payload"]["prior_evaluation_run_id"] == r1_id
-    # Confirm control plane staged Round 1 eval feedback into Round 2 OSS input!
-    assert store.read_bytes(f"rsi/runs/{r2_id}/input/state/evaluations/latest.json") is not None
+    # Confirm control plane staged Round 1 eval feedback + history into Round 2 OSS input!
+    eval_fb_raw = store.read_bytes(f"rsi/runs/{r2_id}/input/state/evaluations/latest.json")
+    assert eval_fb_raw is not None
+    assert len(json.loads(eval_fb_raw.decode("utf-8"))["history"]) == 1
 
     _run_mounted_strategy_locally(r2_id, round_no=2)
     r2 = loop.step_scope("aicoding-2round", driver=driver, store=store, now=2020.0)
@@ -1182,3 +1189,52 @@ def test_local_two_round_aicoding_rsi_eval_fail_feedback_then_pass_and_deliver(
         assert baselines.get_active("aicoding-2round").baseline_id == "rsi-base-2round-v2"
     finally:
         shutil.rmtree(delivered_dir, ignore_errors=True)
+
+    # === CIRCUIT BREAKER CHECK: stop at max_no_improve_rounds=1 (never infinite-loop) ===
+    baselines.record_baseline(
+        BaselineRecord(
+            baseline_id="rsi-base-cb",
+            scope="aicoding-cb",
+            status="active",
+            source_run_id="bootstrap_cb",
+            conditions_sha256=_COND,
+            target_revision=base_sha,
+            target_meta={"repos": {"ocb": base_sha}},
+            bundle_sha256=None,
+            knowledge_overlay_sha256=None,
+            scheduled=2,
+            scored=2,
+            resolved=1,
+            unknown=0,
+            baseline_artifact_uri="rsi/runs/bootstrap_cb/eval/baseline.json",
+        )
+    )
+    cb_sub = MountRunSubmission(
+        scope="aicoding-cb",
+        profile="aicoding-rsi@1",
+        strategy_ref="examples/aicoding-rsi@1.0.0",
+        strategy_image="registry.test/rsi/base@sha256:" + "a" * 64,
+        evaluator_ref="examples/aicoding-benchmark@1.0.0",
+        oss_mount_id="OSS_test_bucket",
+        plugin_remote_dir="/rsi/plugins/strategy/examples/aicoding-rsi/1.0.0/bundle",
+        plugin_sha256=plugin_sha,
+        repo_allowlist=("ocb:autocoding/skills/**/*.md",),
+        params={"max_themes": 1},
+        requested_mode="after_only",
+        conditions_sha256=_COND,
+        ceiling="none",
+        operator="owner-1",
+        max_rounds=5,
+        max_no_improve_rounds=1,
+    )
+    cb_id = loop.submit(cb_sub, request_key="cb-1")
+    loop.step_scope("aicoding-cb", driver=driver, store=store, now=3000.0)
+    _run_mounted_strategy_locally(cb_id, round_no=1)
+    loop.step_scope("aicoding-cb", driver=driver, store=store, now=3020.0)
+    _write_poolab_comparison(cb_id, regressions=1, asset_touched_reg=1, delta=-1)
+    cb_done = loop.step_scope("aicoding-cb", driver=driver, store=store, now=3060.0)
+    assert cb_done is not None and cb_done["state"] == "completed"
+    assert cb_done["payload"]["loop_status"] == "stopped:max_no_improve_rounds_reached"
+    assert "next_round_run_id" not in cb_done["payload"]
+    # No further queued run exists for this scope.
+    assert loop.step_scope("aicoding-cb", driver=driver, store=store, now=3100.0) is None

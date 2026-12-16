@@ -68,8 +68,14 @@ class MountRunSubmission:
     max_wall_clock_s: int = 3600
     eval_timeout_s: int = 21600
     auto_bootstrap: bool = True
+    max_rounds: int = 1
+    max_no_improve_rounds: int = 2
 
     def to_payload_spec(self) -> dict[str, Any]:
+        if self.max_rounds < 1:
+            raise ValueError("max_rounds must be >= 1")
+        if self.max_no_improve_rounds < 1:
+            raise ValueError("max_no_improve_rounds must be >= 1")
         return {
             "scope": self.scope,
             "profile": self.profile,
@@ -98,6 +104,8 @@ class MountRunSubmission:
             "max_wall_clock_s": self.max_wall_clock_s,
             "eval_timeout_s": self.eval_timeout_s,
             "auto_bootstrap": self.auto_bootstrap,
+            "max_rounds": self.max_rounds,
+            "max_no_improve_rounds": self.max_no_improve_rounds,
         }
 
 
@@ -200,6 +208,9 @@ class MountRunLoopService:
             "phase": "pending",
             "spec": spec_dict,
             "operator": submission.operator,
+            "loop_key": request_key,
+            "round_index": 1,
+            "consecutive_no_improve": 0,
         }
         total_seconds = max(
             60, submission.max_wall_clock_s + submission.eval_timeout_s + 300
@@ -280,6 +291,7 @@ class MountRunLoopService:
 
     @staticmethod
     def _latest_evaluation_feedback(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+        history: list[dict[str, Any]] = []
         for row in rows:
             payload = row.get("payload") or {}
             if payload.get("io_mode") != "mount_v1":
@@ -287,20 +299,29 @@ class MountRunLoopService:
             gate = payload.get("gate")
             if not isinstance(gate, dict):
                 continue
-            return {
-                "run_id": row.get("id"),
-                "gate": gate,
-                "promotion": payload.get("promotion"),
-                "candidate": payload.get("candidate"),
-                "summary": payload.get("summary"),
-                "changed_paths": [
-                    f"{p.get('repo')}:{path}"
-                    for p in (payload.get("repo_patches") or [])
-                    if isinstance(p, dict)
-                    for path in (p.get("changed_paths") or [])
-                ],
-            }
-        return None
+            history.append(
+                {
+                    "run_id": row.get("id"),
+                    "round_index": int(payload.get("round_index") or 1),
+                    "gate": gate,
+                    "promotion": payload.get("promotion"),
+                    "candidate": payload.get("candidate"),
+                    "summary": payload.get("summary"),
+                    "changed_paths": [
+                        f"{p.get('repo')}:{path}"
+                        for p in (payload.get("repo_patches") or [])
+                        if isinstance(p, dict)
+                        for path in (p.get("changed_paths") or [])
+                    ],
+                }
+            )
+            if len(history) >= 5:
+                break
+        if not history:
+            return None
+        latest = dict(history[0])
+        latest["history"] = history
+        return latest
 
     def _start_claimed(
         self,
@@ -416,6 +437,55 @@ class MountRunLoopService:
                     ):
                         updated["phase"] = "await_human_pr_approval"
                         return self._journal.move(row, "completed", updated)
+
+                # When evaluation did not PASS, decide whether to auto-enqueue the next
+                # RSI round or stop cleanly at max_rounds / max_no_improve_rounds.
+                if (
+                    eval_settlement.gate is not None
+                    and eval_settlement.gate.verdict.value != "PASS"
+                ):
+                    spec_data = dict(payload["spec"])
+                    max_rounds = int(spec_data.get("max_rounds") or 1)
+                    max_no_improve = int(spec_data.get("max_no_improve_rounds") or 2)
+                    round_index = int(payload.get("round_index") or 1)
+                    no_improve = int(payload.get("consecutive_no_improve") or 0) + 1
+                    updated["consecutive_no_improve"] = no_improve
+                    if round_index < max_rounds and no_improve < max_no_improve:
+                        next_round = round_index + 1
+                        loop_key = str(payload.get("loop_key") or row["id"])
+                        next_req_key = f"{loop_key}:round-{next_round}"
+                        sub_key = key(
+                            spec.scope,
+                            str(payload.get("operator") or "system"),
+                            next_req_key,
+                        )
+                        next_payload = {
+                            "io_mode": "mount_v1",
+                            "phase": "pending",
+                            "spec": spec_data,
+                            "operator": str(payload.get("operator") or "system"),
+                            "loop_key": loop_key,
+                            "round_index": next_round,
+                            "consecutive_no_improve": no_improve,
+                            "parent_run_id": row["id"],
+                        }
+                        total_seconds = max(
+                            60, spec.max_wall_clock_s + spec.eval_timeout_s + 300
+                        )
+                        next_run_id = self._journal.submit(
+                            spec.scope,
+                            sub_key,
+                            key(next_payload),
+                            next_payload,
+                            total_seconds,
+                        )
+                        updated["next_round_run_id"] = next_run_id
+                        updated["loop_status"] = "continued_next_round"
+                    elif no_improve >= max_no_improve:
+                        updated["loop_status"] = "stopped:max_no_improve_rounds_reached"
+                    else:
+                        updated["loop_status"] = "stopped:max_rounds_reached"
+
                 updated["phase"] = "completed"
                 return self._journal.move(row, "completed", updated)
 
