@@ -118,6 +118,14 @@ pub(super) enum FlowFailure {
     InvalidOperation,
     SessionMissing,
     Internal,
+    BotMissing,
+    BotDisconnected,
+    BotHidden,
+    DeliveryFailed,
+    ProviderMissing,
+    ProviderDownlinkDown,
+    MessageLimit,
+    Conflict,
 }
 
 pub(super) struct ScriptedFlow {
@@ -175,6 +183,34 @@ impl MessageFlowService for ScriptedFlow {
             Some(FlowFailure::Internal) => {
                 Err(ServiceError::InternalError("delivery store down".to_string()))
             }
+            Some(FlowFailure::BotMissing) => {
+                Err(ServiceError::BotNotFound("ghost-bot".to_string()))
+            }
+            Some(FlowFailure::BotDisconnected) => {
+                Err(ServiceError::BotNotConnected("worker-bot".to_string()))
+            }
+            Some(FlowFailure::BotHidden) => {
+                Err(ServiceError::BotHidden("hidden-bot".to_string()))
+            }
+            Some(FlowFailure::DeliveryFailed) => Err(ServiceError::DeliveryNotSent {
+                code: "transport_closed",
+                retryable: true,
+            }),
+            Some(FlowFailure::ProviderMissing) => {
+                Err(ServiceError::ProviderNotFound("missing-provider".to_string()))
+            }
+            Some(FlowFailure::ProviderDownlinkDown) => {
+                Err(ServiceError::ProviderNotReadyForDownlink {
+                    provider_id: "provider-1".to_string(),
+                    reason: "downlink credential disabled".to_string(),
+                })
+            }
+            Some(FlowFailure::MessageLimit) => {
+                Err(ServiceError::MessageLimitReached("session message quota exhausted".to_string()))
+            }
+            Some(FlowFailure::Conflict) => Err(ServiceError::Conflict(
+                "chat result admission has no deliveries".to_string(),
+            )),
             None => Ok(GroupChatOutcome {
                 queue_admission: None,
                 group_id: "group-1".to_string(),
@@ -702,4 +738,124 @@ async fn session_chat_maps_internal_errors() {
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(body["error"], "Internal error: delivery store down");
+}
+
+async fn post_session_chat_with_failure(
+    failure: FlowFailure,
+) -> (StatusCode, serde_json::Value) {
+    let env = builder(GroupStrategy::Chat, None)
+        .await
+        .message_flow(ScriptedFlow::failing(failure))
+        .build();
+    call(
+        &env.app,
+        json_as(
+            "POST",
+            "/sessions/group-1:00000001/chat",
+            "bot-token",
+            json!({"message": "hi"}),
+        ),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn session_chat_maps_bot_missing_error() {
+    let (status, body) = post_session_chat_with_failure(FlowFailure::BotMissing).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(body["code"], "bot_not_found");
+    let error = body["error"].as_str().unwrap();
+    assert!(error.contains("Bot") && error.contains("ghost-bot"), "{error}");
+    assert_eq!(body["message"], body["error"]);
+}
+
+#[tokio::test]
+async fn session_chat_maps_bot_disconnected_error() {
+    let (status, body) = post_session_chat_with_failure(FlowFailure::BotDisconnected).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["code"], "bot_not_connected");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("worker-bot")
+    );
+}
+
+#[tokio::test]
+async fn session_chat_maps_bot_hidden_error() {
+    let (status, body) = post_session_chat_with_failure(FlowFailure::BotHidden).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(body["code"], "bot_hidden");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("hidden-bot")
+    );
+}
+
+#[tokio::test]
+async fn session_chat_maps_delivery_failed_error() {
+    let (status, body) = post_session_chat_with_failure(FlowFailure::DeliveryFailed).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(body["code"], "delivery_not_sent");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("transport_closed")
+    );
+}
+
+#[tokio::test]
+async fn session_chat_maps_provider_missing_error() {
+    let (status, body) = post_session_chat_with_failure(FlowFailure::ProviderMissing).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(body["code"], "provider_not_found");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("missing-provider")
+    );
+}
+
+#[tokio::test]
+async fn session_chat_maps_provider_downlink_error() {
+    let (status, body) = post_session_chat_with_failure(FlowFailure::ProviderDownlinkDown).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert_eq!(body["code"], "provider_not_ready_for_downlink");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("provider-1")
+    );
+}
+
+#[tokio::test]
+async fn session_chat_maps_message_limit_error() {
+    let (status, body) = post_session_chat_with_failure(FlowFailure::MessageLimit).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["code"], "message_limit_reached");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("quota exhausted")
+    );
+}
+
+#[tokio::test]
+async fn session_chat_maps_conflict_error() {
+    let (status, body) = post_session_chat_with_failure(FlowFailure::Conflict).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "conflict");
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("admission has no deliveries")
+    );
 }

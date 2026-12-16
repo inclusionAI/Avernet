@@ -320,6 +320,8 @@ jobs:
             apps/bcs/target/cov-e2e/endpoint_coverage.xml
             apps/bcs/target/cov-e2e/endpoint_coverage.txt
             apps/bcs/target/cov-e2e/cli_command_coverage.txt
+            apps/bcs/target/cov-e2e/session_chat_error_mapping.json
+            apps/bcs/target/cov-e2e/session_chat_error_mapping.log
             singlebox/.dependencies/coverage/singlebox/reports/phase-timings.tsv
             !**/node_modules/**
           if-no-files-found: ignore

@@ -648,7 +648,8 @@ run_bcs_e2e() {
     endpoint_coverage.txt \
     cli_command_coverage.txt \
     changed_line_coverage.json \
-    oauth_e2e.json; do
+    oauth_e2e.json \
+    session_chat_error_mapping.json; do
     if [[ -f "$bcs_coverage_dir/$artifact" ]]; then
       cp "$bcs_coverage_dir/$artifact" "$bcs_report_dir/$artifact"
     fi

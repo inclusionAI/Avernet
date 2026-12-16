@@ -268,6 +268,15 @@ if [[ "$aggregate_only" -eq 0 ]]; then
   : > "$cli_coverage_log"
   export BCS_CLI_COVERAGE_LOG="$cli_coverage_log"
   BCS_E2E_WORKER_COVERAGE=1 bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
+  # Router-contract coverage for the Session chat error mapping: the live stack
+  # cannot manufacture these defensive MessageFlowService variants, so run the
+  # bcs-http suite through its real router under the same instrumentation and
+  # merge its profile into this e2e report.
+  contract_status=0
+  bash "$bcs_dir/scripts/session_chat_error_mapping_coverage.sh" || contract_status=$?
+  if [[ "$e2e_status" -eq 0 ]]; then
+    e2e_status="$contract_status"
+  fi
   if [[ "$shared_tests_only" -eq 1 ]]; then
     # The parent still has independent producers running. Do not stop the
     # shared stack, merge profiles, or delete any evidence in this phase.
