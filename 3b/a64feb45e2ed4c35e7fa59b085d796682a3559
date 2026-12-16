@@ -1,0 +1,22 @@
+apps/baas/docs/adr/0020-a2a-gateway-http-server.md
+  h_a129abc57ede46 47-48
+apps/baas/src/secbaas/community/adapters/web/app.py
+  h_a129abc57ede46 135-136
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  h_a129abc57ede46 9-17,789-800,802-836,838,860
+apps/baas/tests/architecture/architecture-baseline.json
+  h_a129abc57ede46 56
+apps/baas/tests/unit/bootstrap/test_a2a_assembly.py
+  h_a129abc57ede46 87,91-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3ba64feb45e2ed4c35e7fa59b085d796682a3559",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
