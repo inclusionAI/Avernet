@@ -27,6 +27,7 @@ import type { SkillAssetRepository } from "../repositories/skill-asset-repositor
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { WorkflowEvolutionRepository } from "../repositories/workflow-evolution-repository.js";
 import { IssueAggregationRepository } from '../repositories/issue-aggregation-repository.js';
+import { ISSUE_AGGREGATION_INPUT_V2 } from '../services/evolution/issue-aggregation.js';
 import { repairCandidates, selectRepairCandidates, type RepairSelection } from '../services/evolution/group-repair.js';
 import {
   digestCanonicalJson,
@@ -6969,7 +6970,12 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const signature = typeof req.query.signature === 'string' ? req.query.signature : '';
     if (!workflowId || !signature) { res.status(400).json({ error: 'invalid_group' }); return; }
     if (!await requireWorkflowAccess(req, res, botWorkflowPermissionRepo, workflowId, 'edit')) return;
-    const group = (await new IssueAggregationRepository(db).list(workflowId)).find(group => group.signature === signature);
+    // workflow-access.md: repair candidates and group digests disclose run-derived
+    // proposals, so a Bot-restricted editor only reads their scoped rebuild.
+    const groupRepairRestriction = await resolveRunViewRestriction(req, res, botWorkflowPermissionRepo, workflowId);
+    if (!groupRepairRestriction) return;
+    const group = (await new IssueAggregationRepository(db).list(workflowId, ISSUE_AGGREGATION_INPUT_V2, undefined,
+      undefined, groupRepairRestriction.restricted ? groupRepairRestriction.scope : undefined)).find(group => group.signature === signature);
     const rows = await db.query<{ task_id: string; config_json: string; status: string; output_json: string | null; summary: string | null }>(
       `SELECT t.task_id, t.config_json, s.status, s.output_json, s.summary FROM ce_tasks t JOIN ce_steps s ON s.task_id = t.task_id
        WHERE t.remark = ? ORDER BY t.id DESC LIMIT 50`, [`group-repair:${workflowId}`]);
