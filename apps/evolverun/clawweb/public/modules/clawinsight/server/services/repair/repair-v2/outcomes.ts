@@ -71,6 +71,14 @@ function provesGoal(task: RepairTask, goal: string, ids: string[]) {
   });
 }
 
+/** A session hint does not make a runtime-only repair a conversation repair. */
+export function freshRuntimeReport(task: RepairTask, report: Record<string, unknown> | undefined) {
+  const goals = report?.goals as RepairGoals | undefined;
+  if (!goals?.runtime || goals.session || hasRepairDelivery(task) || !Array.isArray(report?.evidence_ids)) return false;
+  const { order, after } = verificationBoundary(task, "runtime", false);
+  return provesGoal(task, "runtime", report.evidence_ids.filter((id) => (order.get(id) ?? -1) > after));
+}
+
 /** Preserve all previously declared objectives. */
 export function validateRepairGoals(
   task: RepairTask,
