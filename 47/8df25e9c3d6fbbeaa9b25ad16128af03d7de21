@@ -1,0 +1,42 @@
+apps/baas/AGENTS.md
+  h_a129abc57ede46 13,34
+apps/baas/docs/adr/0020-a2a-gateway-http-server.md
+  h_a129abc57ede46 7-8
+apps/baas/docs/adr/0021-a2a-run-identity.md
+  h_a129abc57ede46 1-46
+apps/baas/docs/adr/README.md
+  h_a129abc57ede46 43,54,61
+apps/baas/docs/flows/a2a-gateway.md
+  h_a129abc57ede46 27-31,51
+apps/baas/sqls/baas_schema.sql
+  h_a129abc57ede46 99
+apps/baas/src/secbaas/community/api/a2a/_models.py
+  h_a129abc57ede46 11-12,43,64
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_model.py
+  h_a129abc57ede46 44
+apps/baas/src/secbaas/community/core/service/a2a/_dispatch.py
+  h_a129abc57ede46 31,41,68
+apps/baas/src/secbaas/community/core/service/a2a/_run_executor.py
+  h_a129abc57ede46 31
+apps/baas/src/secbaas/community/core/service/a2a/_task_engine.py
+  h_a129abc57ede46 36,79,87,100,109,114,122,137,143,146,148,152
+apps/baas/src/secbaas/community/spi/a2a/_protocols.py
+  h_a129abc57ede46 32
+apps/baas/tests/integration/core/service/test_a2a_run_identity.py
+  h_a129abc57ede46 1-37
+apps/baas/tests/unit/core/service/a2a/test_a2a_domain.py
+  h_a129abc57ede46 6,114-115,125,128,132-136,140,142,145,149,157,162,167,169
+apps/baas/tests/unit/core/service/a2a/test_a2a_run_executor.py
+  h_a129abc57ede46 70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "478df25e9c3d6fbbeaa9b25ad16128af03d7de21",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
