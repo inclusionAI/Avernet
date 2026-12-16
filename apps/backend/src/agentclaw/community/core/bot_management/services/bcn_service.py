@@ -141,7 +141,9 @@ class BcnService(BcnRosterMixin):
                 ``self._timeout``。
             a2a_supported: Bot 引擎是否支持 A2A (见
                 ``bcn_engine_capabilities.resolve_bcn_a2a_supported``)；``None``
-                不发送该字段（payload 与旧调用一致），布尔值原样发送。
+                不发送该字段（payload 与旧调用一致），布尔值原样发送。为 ``True``
+                且 ``summary`` 为空白时不发送 ``summary``，使 BCS 保留已有简介
+                （与未 opt-in 时空白简介的保留语义一致）。
 
         Returns:
             BCN 返回的结果，包含：
@@ -173,6 +175,11 @@ class BcnService(BcnRosterMixin):
             payload["avatar_url"] = avatar_url
         if a2a_supported is not None:
             payload["a2a_supported"] = a2a_supported
+        if a2a_supported and not (summary or "").strip():
+            # BCS keeps explicit summary bytes (even blank) once the AgentCard
+            # opt-in is set; omitting a blank summary preserves the legacy
+            # "blank keeps the existing BCS summary" semantics.
+            del payload["summary"]
 
         try:
             auth_headers = _build_auth_headers(request_headers)

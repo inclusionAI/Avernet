@@ -82,6 +82,28 @@ class TestOnboardBotA2aPayload:
             "summary": "D",
         }
 
+    @pytest.mark.parametrize("summary", ["", " \t\n"])
+    def test_opted_in_blank_summary_is_omitted_to_keep_bcs_summary(self, summary):
+        # BCS preserves explicit summary bytes once opted in; omitting a blank
+        # summary keeps the legacy "blank keeps the existing summary" rule.
+        service, http = self._service()
+
+        service.onboard_bot("b:e", "N", summary, a2a_supported=True)
+
+        assert http.post.call_args.kwargs["json"] == {
+            "bot_id": "b:e",
+            "name": "N",
+            "a2a_supported": True,
+        }
+
+    @pytest.mark.parametrize("supported", [False, None])
+    def test_blank_summary_without_opt_in_is_sent_unchanged(self, supported):
+        service, http = self._service()
+
+        service.onboard_bot("b:e", "N", "", a2a_supported=supported)
+
+        assert http.post.call_args.kwargs["json"]["summary"] == ""
+
 
 class TestRegisterProviderBotA2aPayload:
     def _service(self) -> tuple[BcnService, Mock]:
