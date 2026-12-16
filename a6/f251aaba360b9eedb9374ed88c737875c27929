@@ -1,0 +1,16 @@
+apps/baas/tests/unit/core/service/a2a/test_a2a_domain.py
+  h_a129abc57ede46 11,159-268,312-332
+apps/baas/tests/unit/core/service/a2a/test_a2a_run_executor.py
+  h_a129abc57ede46 70-90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a6f251aaba360b9eedb9374ed88c737875c27929",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
