@@ -112,8 +112,9 @@ describe("trusted engine launch registration", () => {
       await mount(fixture, repo);
       expect((await postRun(fixture, launchBody("flow-read", "demo"))).status).toBe(201);
       // Fault injection: the replay read-back collapses to "no row" (transient
-      // read failure). The registration is idempotent, so the caller retries.
-      repo.findFullByFlowId = async () => null;
+      // read failure) at the repository's single read-back seam. The registration
+      // is idempotent, so the caller retries instead of receiving a bare failure.
+      repo.findFullByFlowIdForResponse = async () => null;
       const replay = await postRun(fixture, launchBody("flow-read", "demo"));
       expect(replay.status).toBe(503);
       expect(replay.body).toMatchObject({ success: false, message: "Registered flow run could not be read back" });
@@ -143,25 +144,43 @@ describe("FlowRunRepository.insertEngineLaunch", () => {
     try {
       const repository = new FlowRunRepository(fixture.db);
       const run = { flowId: "flow-r", workflowId: "demo", status: "running", startedAt: 1_800_000_000 };
-      expect(await repository.insertEngineLaunch(run)).toBe("created");
-      // At-least-once deliveries reconcile to the existing row.
-      expect(await repository.insertEngineLaunch(run)).toBe("existing");
+      expect((await repository.insertEngineLaunch(run)).status).toBe("created");
+      // At-least-once deliveries reconcile to the existing row and hand the
+      // route the reconciled full row, so the route needs no second read-back.
+      const reconciled = await repository.insertEngineLaunch(run);
+      expect(reconciled.status).toBe("existing");
+      expect((reconciled as { row: { flow_id: string } }).row.flow_id).toBe("flow-r");
       // An origin drift from the mutable routing columns reconciles on the
       // immutable identity instead of conflicting.
-      expect(await repository.insertEngineLaunch({ ...run, originSessionId: "drifted-session" })).toBe("existing");
+      expect((await repository.insertEngineLaunch({ ...run, originSessionId: "drifted-session" })).status).toBe("existing");
       // The legacy boolean API must not resurrect a rejected duplicate.
       expect(await repository.insert(run)).toBe(false);
       // A competing root identity is a conflict, not a silent overwrite.
-      expect(await repository.insertEngineLaunch({ ...run, workflowId: "competing" })).toBe("conflict");
+      expect((await repository.insertEngineLaunch({ ...run, workflowId: "competing" })).status).toBe("conflict");
       // A replay that claims a different lineage is rejected too.
-      expect(await repository.insertEngineLaunch({ ...run, parentFlowId: "flow-z" })).toBe("conflict");
+      expect((await repository.insertEngineLaunch({ ...run, parentFlowId: "flow-z" })).status).toBe("conflict");
     } finally {
       close(fixture);
     }
   });
 
-  it("classifies a MySQL ER_DUP_ENTRY from the flow_runs insert as a replay", async () => {
-    // MySQL drivers surface the duplicate as ER_DUP_ENTRY on the INSERT
+  it("reports a duplicate whose row cannot be read back as uncertain, not as a write failure", async () => {
+    const fixture = launchFixture();
+    try {
+      const repository = new FlowRunRepository(fixture.db);
+      const run = { flowId: "flow-u", workflowId: "demo", status: "running", startedAt: 1_800_000_000 };
+      expect((await repository.insertEngineLaunch(run)).status).toBe("created");
+      // The duplicate proves the row exists; a read that observes nothing is a
+      // transient failure and must stay retryable, never degrade to a 500.
+      (repository as unknown as { findFullByFlowIdForResponse: () => Promise<null> })
+        .findFullByFlowIdForResponse = async () => null;
+      expect((await repository.insertEngineLaunch(run)).status).toBe("readback-unavailable");
+    } finally {
+      close(fixture);
+    }
+  });
+
+  it("classifies a MySQL ER_DUP_ENTRY from the flow_runs insert as a replay", async () => {    // MySQL drivers surface the duplicate as ER_DUP_ENTRY on the INSERT
     // statement; the repository must reconcile on the stored identity without
     // depending on SQLite-specific error codes.
     const duplicate = Object.assign(new Error("Duplicate entry 'flow-m' for key 'flow_runs.PRIMARY'"), { code: 'ER_DUP_ENTRY', errno: 1062 });
@@ -173,11 +192,12 @@ describe("FlowRunRepository.insertEngineLaunch", () => {
       dbType: 'mysql' as const,
       transaction: async (run: (tx: typeof tx) => Promise<unknown>) => run(tx),
       exec: async () => { throw new Error('unused outside transactions'); },
-      query: async () => [{ workflow_id: 'demo', parent_flow_id: null, root_flow_id: null,
+      query: async () => [{ flow_id: 'flow-m', workflow_id: 'demo', parent_flow_id: null, root_flow_id: null,
         origin_bot_id: null, origin_session_id: null, origin_session_key: null }],
     };
     const repository = new FlowRunRepository(db as never);
-    expect(await repository.insertEngineLaunch({ flowId: 'flow-m', workflowId: 'demo', status: 'running', startedAt: 1_800_000_000 })).toBe('existing');
+    const outcome = await repository.insertEngineLaunch({ flowId: 'flow-m', workflowId: 'demo', status: 'running', startedAt: 1_800_000_000 });
+    expect(outcome.status).toBe('existing');
     expect(await repository.insert({ flowId: 'flow-m', workflowId: 'demo', status: 'running', startedAt: 1_800_000_000 })).toBe(false);
   });
 });

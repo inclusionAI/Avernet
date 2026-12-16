@@ -78,6 +78,17 @@ export type ExecutionRecordSnapshot = ExecutionRecordFlowRun & {
   workflow_snapshot_json: string | null;
 };
 
+/** Trusted-engine root-launch outcome. `existing` carries the reconciled row so
+ * the route can answer from one read-back instead of re-SELECTing the full row;
+ * `readback-unavailable` means the duplicate-key row could not be observed and
+ * the idempotent registration must be retried (never answered as a write failure). */
+export type EngineLaunchOutcome =
+  | { status: 'created' }
+  | { status: 'existing'; row: FlowRunRow }
+  | { status: 'conflict' }
+  | { status: 'failed' }
+  | { status: 'readback-unavailable' };
+
 export type FlowRunRow = {
   id: number;
   flow_id: string;
@@ -332,6 +343,16 @@ export class FlowRunRepository {
     }
   }
 
+  /** Internal run registration's response read-back: storage failures propagate
+   * so the route can answer a retryable 503 instead of confirming with an empty
+   * payload, and the launch-evidence column never reaches a response. */
+  async findFullByFlowIdForResponse(flowId: string): Promise<FlowRunRow | null> {
+    const row = await this.readFullByFlowId(flowId);
+    if (!row) return null;
+    const { launch_origin_json: _launchOrigin, ...run } = row;
+    return run;
+  }
+
   /** Keep storage failures distinct from missing runs. Chat delivery also reads launch evidence. */
   async findFullByFlowIdStrict(flowId: string, { includeRecoveryLaunchEvidence = true, forBotRecovery = false } = {}): Promise<FlowRunRow | null> {
     const run = await this.readFullByFlowId(flowId);
@@ -525,26 +546,34 @@ export class FlowRunRepository {
    * origin drift is a diagnostic, not part of the verdict: launch evidence is
    * still captured only by the first INSERT and can never be rewritten by a
    * replay. */
-  async insertEngineLaunch(run: FlowRunInsert): Promise<'created' | 'existing' | 'conflict' | 'failed'> {
+  async insertEngineLaunch(run: FlowRunInsert): Promise<EngineLaunchOutcome> {
     const outcome = await this.insertWithOutcome(run, { engineLaunch: true });
-    if (outcome.status !== 'duplicate') return outcome.status;
-    // A unique violation without the flow row present is not a replay; keep the
-    // legacy failure classification so foreign constraint errors stay visible.
-    const row = (await this.db.query<{
-      workflow_id: string; parent_flow_id: string | null; root_flow_id: string | null;
-      origin_bot_id: string | null; origin_session_id: string | null; origin_session_key: string | null;
-    }>('SELECT workflow_id, parent_flow_id, root_flow_id, origin_bot_id, origin_session_id, origin_session_key FROM flow_runs WHERE flow_id = ?', [run.flowId]))[0];
-    if (!row) return 'failed';
+    if (outcome.status !== 'duplicate') return { status: outcome.status };
+    // One full-row read-back now serves both the replay verdict and the route's
+    // response payload, instead of a six-column verdict SELECT followed by the
+    // route's second full SELECT. Only the flow_runs INSERT's own primary-key
+    // duplicate reaches this branch, so the registered row exists: a read that
+    // cannot observe it is uncertain — never a write failure — and the
+    // idempotent registration is retried by the caller.
+    let row: FlowRunRow | null;
+    try {
+      row = await this.findFullByFlowIdForResponse(run.flowId);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[db] FlowRunRepository.insertEngineLaunch readback failed: flow_id=${run.flowId} ${msg}`);
+      return { status: 'readback-unavailable' };
+    }
+    if (!row) return { status: 'readback-unavailable' };
     const lineage = normalizeFlowRunLineage(run);
     if (row.workflow_id !== run.workflowId || row.parent_flow_id !== lineage.parent_flow_id
-      || row.root_flow_id !== lineage.root_flow_id) return 'conflict';
+      || row.root_flow_id !== lineage.root_flow_id) return { status: 'conflict' };
     if (row.origin_bot_id !== (run.originBotId ?? null) || row.origin_session_id !== (run.originSessionId ?? null)
       || row.origin_session_key !== (run.originSessionKey ?? null)) {
       // Expected after updateSessionInfo rewrote the routing columns: reconcile
       // the row as it exists now and surface the drift for diagnosis.
       console.warn(`[db] FlowRunRepository.insertEngineLaunch origin drift on replay: flow_id=${run.flowId} workflow_id=${run.workflowId}`);
     }
-    return 'existing';
+    return { status: 'existing', row };
   }
 
   private async insertWithOutcome(run: FlowRunInsert, options?: { engineLaunch: true }):

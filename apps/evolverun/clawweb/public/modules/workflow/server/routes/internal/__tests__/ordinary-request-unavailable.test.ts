@@ -7,8 +7,33 @@ import { sqliteDialect } from '@avernet/clawweb-shared/server/db/dialect';
 import { FlowRunRepository } from '../../../repositories/flow-run-repository.js';
 import { createInternalRunsRouter } from '../runs.js';
 
-const exec = vi.fn(async () => ({ affectedRows: 1 }));
-const query = vi.fn(async () => []);
+// The DB fixture mirrors a working store for the flow_runs table only: every
+// flow_runs INSERT registers its row and the registration read-back
+// (SELECT * FROM flow_runs WHERE flow_id = ?) returns it. All other queries —
+// association lookups, repair releases — stay unavailable, which is this
+// file's subject. `readBackUnavailable` simulates a transient read-back
+// failure for one flow id.
+const flowRunRows = new Map<string, Record<string, unknown>>();
+const readBackUnavailable = new Set<string>();
+const exec = vi.fn(async (sql: string, params: unknown[] = []) => {
+  const columnsMatch = /^INSERT INTO flow_runs \(([^)]*)\) VALUES/i.exec(String(sql).replace(/\s+/g, ' ').trim());
+  if (columnsMatch) {
+    const row: Record<string, unknown> = {};
+    columnsMatch[1].split(',').forEach((column, index) => { row[column.trim()] = params[index]; });
+    flowRunRows.set(String(row.flow_id), row);
+  }
+  return { affectedRows: 1 };
+});
+const query = vi.fn(async (sql: string, params: unknown[] = []) => {
+  if (/^SELECT \* FROM flow_runs WHERE flow_id = \?$/i.test(String(sql).trim())) {
+    const flowId = String(params[0]);
+    if (!readBackUnavailable.has(flowId)) {
+      const row = flowRunRows.get(flowId);
+      if (row) return [row];
+    }
+  }
+  return [];
+});
 const db = { dbType: 'sqlite', dialect: sqliteDialect, exec, query,
   transaction: async (fn: (tx: IDatabase) => Promise<unknown>) => fn(db as IDatabase), close: async () => {} } as IDatabase;
 let server: Server;
@@ -69,8 +94,22 @@ describe('unavailable ordinary request association fails closed', () => {
     exec.mockClear(); query.mockClear();
     const response = await post(run);
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ success: true });
+    expect(await response.json()).toMatchObject({ success: true, data: { flow_id: 'child', workflow_id: 'workflow' } });
     expect(exec).toHaveBeenCalled();
+  });
+  it('answers a retryable 503 when the registered legacy run cannot be read back', async () => {
+    exec.mockClear(); query.mockClear();
+    readBackUnavailable.add('child');
+    try {
+      const response = await post(run);
+      // The registration committed, but the read-back observes nothing: the
+      // contract is a retryable 503, never a success without data.
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ success: false, message: 'Registered flow run could not be read back' });
+      expect(exec).toHaveBeenCalled();
+    } finally {
+      readBackUnavailable.delete('child');
+    }
   });
   it.each([false, true])('rejects nested ordinary identity on the legacy route (auth configured: %s)', async (configured) => {
     for (const nested of [
