@@ -1,0 +1,32 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 387
+simulator/.simulator.conf.example
+  h_a129abc57ede46 133-134
+simulator/AGENTS.md
+  h_a129abc57ede46 1104-1105,1110-1113,1171-1172,1326-1329
+simulator/docs/database-providers.md
+  h_a129abc57ede46 179-181
+simulator/docs/lifecycle.md
+  h_a129abc57ede46 111-112,117,139-140
+simulator/docs/native-k3s.md
+  h_a129abc57ede46 377-379,493-495
+simulator/justfile
+  h_a129abc57ede46 255-264
+simulator/scripts/down.sh
+  h_a129abc57ede46 10-18,20-25,40-44,46-48,50,53-55,220,235,242,295,298-299,311-319,334
+simulator/scripts/help.sh
+  h_a129abc57ede46 30-31,34-36,308-310,313-314,319-321
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 3992,3995-3996,3999,4001-4002,4007-4021,4025,4891-4892
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "202498f97d75eca602db80b6c7dcddb2085d931c",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
