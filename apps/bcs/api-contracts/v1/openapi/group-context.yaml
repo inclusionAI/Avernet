@@ -1,0 +1,75 @@
+GroupContextHumanPath:
+  get:
+    operationId: get_group_context_human
+    tags: ["Collaboration / Group Context"]
+    summary: Return the verified BCS Human actor ID.
+    x-avernet-security:
+      user: required
+    responses:
+      "200":
+        description: The verified Human identity.
+        headers:
+          Cache-Control: { schema: { type: string, const: no-store } }
+        content:
+          application/json:
+            schema: { $ref: "#/GroupContextHumanEnvelope" }
+      "401":
+        description: A Human principal is required.
+      "403":
+        description: The caller was denied by the collaboration admission policy.
+
+GroupContextSessionEntryPath:
+  get:
+    operationId: get_session_group_context_entry
+    tags: ["Collaboration / Group Context"]
+    summary: Read a session entry with the current Human identity.
+    x-avernet-security:
+      user: required
+    parameters:
+      - name: session_id
+        in: query
+        required: true
+        schema: { type: string, minLength: 1 }
+      - name: name
+        in: query
+        required: true
+        schema: { type: string, minLength: 1 }
+    responses:
+      "200":
+        description: An entry readable by the verified Human.
+        headers:
+          Cache-Control: { schema: { type: string, const: no-store } }
+        content:
+          application/json:
+            schema: { $ref: "#/GroupContextEntryEnvelope" }
+      "400":
+        description: Invalid session or entry name.
+      "401":
+        description: A Human principal is required.
+      "403":
+        description: The caller cannot read the entry or was denied by the collaboration admission policy.
+      "404":
+        description: No matching session entry exists.
+
+GroupContextHumanEnvelope:
+  type: object
+  required: [code, data]
+  properties:
+    code: { type: integer }
+    data:
+      type: object
+      required: [actor_id]
+      properties:
+        actor_id: { type: string }
+
+GroupContextEntryEnvelope:
+  type: object
+  required: [code, data]
+  properties:
+    code: { type: integer }
+    data:
+      type: object
+      required: [actor_id, content]
+      properties:
+        actor_id: { type: string }
+        content: { type: string }

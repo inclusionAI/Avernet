@@ -18,6 +18,15 @@ bcs collaborate run ./phase.yaml \
 
 Public parameters include the complete original roster, explicit `seatNumber`, stable `seatOrder`, living `turnOrder`, referee node mappings, sanitized `publicHistory`, public rules, and eligible non-self vote candidates. They never include words, roles, raw speech, raw votes, or private reasoning.
 
+## Multiplayer words
+
+`privateWordEntries` maps each Human actor to a distinct session entry name. The
+panel resolves its actor with the same-origin `GET /groupcontext/me` endpoint
+behind the collaboration API prefix. It reads that actor's entry from
+`GET /groupcontext/session-entry`; Group Context enforces the ACL against the
+verified Human principal. Both responses use `Cache-Control: no-store`. The
+panel clears the word when the session panel changes or becomes hidden.
+
 ## Vote opening announcement
 
 `openingAnnouncement?: string` is an optional public, script-generated notice for
@@ -26,7 +35,8 @@ of earlier votes. The referee authorizes voting by submitting the run and ends
 that activation without an extra opening speech.
 
 The single entry `vote_start` is a neutral acknowledgement by a living player
-Bot, followed by parallel `vote_N` nodes and the referee's `tally`. Keep
+Bot, with an eliminated player Bot as the fallback. It starts the parallel
+`vote_N` nodes and the referee's `tally`. Keep
 `vote_start` out of `nodeActorMap`: its output is neither speech nor a vote and
 must not affect player completion counts. The panel displays the announcement
 only for the matching running run after `vote_start` completes. Before that it
@@ -52,6 +62,8 @@ The persistent Action Dock is independent of actor details:
 - recovery: confirmed `onAction({type:'send_message', content:'卡住了'})` through the existing host bridge.
 
 Server-side HumanInput validation remains authoritative. Expired/conflicting submissions become stale and trigger refresh. Vote targets and raw structured vote output remain hidden during active collection.
+
+Voting and PK panels can specify `voteTallyNodeId`, a host node in `nodeActorMap`. While that exact node is incomplete in the current run, the panel uses graph status for vote progress. Both refresh and the seat-detail dialog wait to request node details. Published history from earlier stages remains visible, including a regular ballot during PK. After tally completion the panel can show the current published history and host tally. Raw player artifacts still render only as completion markers. This setting governs the game panel; server node-detail and session-history access continue to follow the host's access policies.
 
 ## Runtime and accessibility
 

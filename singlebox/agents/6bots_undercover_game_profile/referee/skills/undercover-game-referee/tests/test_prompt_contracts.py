@@ -86,6 +86,21 @@ class PromptContractsTest(unittest.TestCase):
             undercover.cmd_status(argparse.Namespace(session=state["session_id"], full=False))
         self.assertIn("不要再 reveal", emit.call_args.args[0]["next_action"])
 
+    def test_tally_retry_after_reveal_reuses_saved_result(self) -> None:
+        result, state = self.vote([3, 3, 1, 3, 3, 3])
+        state["revealed_at"] = "recorded"
+        undercover.save_state(state)
+        args = argparse.Namespace(
+            session=state["session_id"], round=1, stage="regular", attempt=1,
+            json=json.dumps({seat: vote["raw"] for seat, vote in state["rounds"][0]["votes"].items()}),
+        )
+        with patch.object(undercover, "emit") as emit:
+            undercover.cmd_votes_set(args)
+        replay = emit.call_args.args[0]
+        self.assertEqual(replay["winner"], result["winner"])
+        self.assertTrue(replay["already_revealed"])
+        self.assertEqual(undercover.load_state(state["session_id"]), state)
+
     def test_continue_paths_keep_eulogy_human_elimination_and_tie(self) -> None:
         cases = [
             ([4, 1, 1, 1, 1, 1], 1, "eulogy"),

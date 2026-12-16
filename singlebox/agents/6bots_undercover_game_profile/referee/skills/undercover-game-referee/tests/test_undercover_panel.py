@@ -5,12 +5,14 @@ import json
 import os
 import re
 import shlex
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "undercover.py"
+sys.path.insert(0, str(SCRIPT.parent))
 spec = importlib.util.spec_from_file_location("undercover", SCRIPT)
 assert spec and spec.loader
 undercover = importlib.util.module_from_spec(spec)

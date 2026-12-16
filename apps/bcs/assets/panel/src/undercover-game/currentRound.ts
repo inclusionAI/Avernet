@@ -3,6 +3,7 @@ import type {
   PublicOutputEvent,
   StateMachineNode,
   StateMachineNodeDetailResponse,
+  StateMachineRunGraph,
   UndercoverGamePanelParams,
   UpstreamArtifact,
 } from './types';
@@ -39,6 +40,15 @@ export function normalizeCurrentRoundUpstream(
     const order = (turnIndex.get(left.actorId) ?? Infinity) - (turnIndex.get(right.actorId) ?? Infinity);
     return order || left.seatNumber - right.seatNumber || left.nodeId.localeCompare(right.nodeId);
   });
+}
+
+export function voteDetailsAvailable(
+  params: Pick<UndercoverGamePanelParams, 'runId' | 'voteTallyNodeId'>,
+  graph?: StateMachineRunGraph,
+): boolean {
+  if (!params.voteTallyNodeId) return true;
+  return graph?.run.run_id === params.runId
+    && Boolean(graph.nodes?.some((node) => node.node_id === params.voteTallyNodeId && node.status === 'completed'));
 }
 
 export function completedMappedNodes(
