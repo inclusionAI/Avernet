@@ -6,7 +6,7 @@ use bcs_service_api::core::a2a_delivery::{
 use bcs_service_api::port::repo::a2a_run::A2aRunRepoPort;
 use bcs_service_api::port::SecretAccessPort;
 use bcs_service_api::types::{
-    a2a::{A2aBinding, ChatGatewayConfig},
+    a2a::ChatGatewayConfig,
     a2a_auth::{ANONYMOUS, CHAT_GATEWAY},
     a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState},
 };
@@ -108,13 +108,9 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
     async fn bearer(&self, record: &A2aRunRecord) -> ServiceResult<Option<RedactedToken>> {
         if record.credential_kind == CHAT_GATEWAY {
             let (gateway, access) = self.gateway.as_ref().ok_or_else(|| invalid("chat gateway unavailable"))?;
-            if gateway.validate().is_err()
-                || matches!(record.scope.bot_id.trim(), "" | "." | "..")
-                || record.interface.binding != A2aBinding::JsonRpc
-                || record.interface.protocol_version != "1.0"
+            if !gateway.accepts_interface(&record.scope.bot_id, &record.interface)
                 || record.interface.tenant != record.scope.tenant
                 || record.interface.url != record.scope.interface_url
-                || record.interface.url != gateway.endpoint(&record.scope.bot_id)
             {
                 return Err(invalid("chat gateway destination mismatch"));
             }
