@@ -19,6 +19,7 @@ from secbaas.community.core.service.bot_run import (
     BotBindingResolver,
     binding_data_to_info,
     extract_lifecycle_stage,
+    extract_lifecycle_stage_from_tags,
     extract_session_id_from_record,
     parse_bot_id,
     parse_wait_result,
@@ -285,6 +286,35 @@ class TestExtractLifecycleStage:
         """Empty string lifecycle_stage defaults to 'online'."""
         metadata = {"bot_options": {"lifecycle_stage": ""}}
         assert extract_lifecycle_stage(metadata) == "online"
+
+
+# ==================== Tests: extract_lifecycle_stage_from_tags ====================
+
+
+class TestExtractLifecycleStageFromTags:
+    def test_extracts_online_tag(self):
+        assert extract_lifecycle_stage_from_tags(["online", "other"]) == "online"
+
+    def test_extracts_verify_tag(self):
+        assert extract_lifecycle_stage_from_tags(["other", "verify"]) == "verify"
+
+    def test_extracts_draft_tag(self):
+        assert extract_lifecycle_stage_from_tags(["draft"]) == "draft"
+
+    def test_first_matching_tag_wins(self):
+        assert extract_lifecycle_stage_from_tags(["draft", "online"]) == "draft"
+
+    def test_defaults_to_all_when_no_stage_tag(self):
+        assert extract_lifecycle_stage_from_tags(["other", "bcn"]) == "all"
+
+    def test_defaults_to_all_when_empty(self):
+        assert extract_lifecycle_stage_from_tags([]) == "all"
+
+    def test_defaults_to_all_when_none(self):
+        assert extract_lifecycle_stage_from_tags(None) == "all"
+
+    def test_ignores_unknown_and_case_mismatched_tags(self):
+        assert extract_lifecycle_stage_from_tags(["ONLINE", "eval"]) == "all"
 
 
 # ==================== Tests: parse_bot_id ====================
