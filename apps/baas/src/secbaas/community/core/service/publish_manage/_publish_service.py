@@ -336,6 +336,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
 
         reopened = 0
         touched_batch_ids: set[int] = set()
+        reopened_ids: set[int] = set()
         for record in record_repo.list_by_publish_id(publish_id, tenant, env):
             if record.result_status != PublishRecordResult.FAILED.value:
                 continue
@@ -349,6 +350,7 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 result_message=None,
                 modifier=operator,
             )
+            reopened_ids.add(record.id)
             if record.batch_id is not None:
                 touched_batch_ids.add(record.batch_id)
             reopened += 1
@@ -357,8 +359,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             batch = batch_repo.get_by_id(batch_id, tenant, env)
             if batch is None or batch.status != BatchStatus.FAILED.value:
                 continue
+            # Judge the batch against the state just written: any remaining
+            # non-PENDING record means this batch still owes work it cannot
+            # dispatch, so it must stay FAILED.
             if any(
                 r.result_status != PublishRecordResult.PENDING.value
+                and r.id not in reopened_ids
                 for r in record_repo.list_by_publish_id_and_batch_id(
                     publish_id, batch_id, tenant, env
                 )
