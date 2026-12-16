@@ -117,6 +117,13 @@ class AgentSwarmOrchestrationConfig:
     poll_interval: float = 2.0
     poll_jitter: float = 0.5
     batch_size: int = 10
+    # Dispatches this worker runs CONCURRENTLY. Each run now gets its own
+    # runtime, so overlapping runs share no execution state; the bound just
+    # stops one poll tick from opening unbounded work on a single pod. Each
+    # concurrent run can fan out to ``max_width`` agents, and that fan-out is
+    # what the platform thread pools must carry — so this multiplies into
+    # ``worker_concurrency * max_width`` platform calls in flight.
+    worker_concurrency: int = 8
     wall_clock_seconds: float = 86400.0
     no_progress_threshold: int = 3
     # Simulator-only fault injection: artificial delay inside each
@@ -146,6 +153,8 @@ class AgentSwarmOrchestrationConfig:
             poll_interval=_as_float(block, "poll_interval", d.poll_interval, exclusive=True),
             poll_jitter=_as_float(block, "poll_jitter", d.poll_jitter),
             batch_size=_as_int(block, "batch_size", d.batch_size, minimum=1),
+            worker_concurrency=_as_int(
+                block, "worker_concurrency", d.worker_concurrency, minimum=1),
             # Termination knobs (the TerminationEvaluator's budget): zero
             # wedges every run — an instant WALL_CLOCK / NO_PROGRESS at the
             # first evaluate — so both downgrade like other budget knobs.
@@ -318,7 +327,14 @@ class AgentSwarmExecutorConfig:
     # Threads for the SHORT platform legs (create / status / delete). These hold
     # a thread for seconds rather than minutes, so they get their own pool: a
     # saturated chat bridge must not starve bot creation.
-    max_platform_leg_workers: int = 32
+    #
+    # Sized against the spawn burst, not the steady state: every agent of every
+    # concurrently-executing run may call create at once, so the worst case is
+    # ``worker_concurrency * max_width`` (8 * 8 = 64 by default). A pool smaller
+    # than that queues creations behind each other and they time out in
+    # setup_timeout — the stall this pool exists to avoid. Raise it whenever
+    # either of those two limits is raised.
+    max_platform_leg_workers: int = 64
     # The bot persona chat leg's own deadline (host adapter): one engine
     # chat round trip may occupy the whole per-attempt task budget on
     # long-running coding/review turns, so the default follows

@@ -445,15 +445,24 @@ class AgentSwarmModule(Module):
             chat_transport=_build_chat_transport(injector, config),
         )
 
-    @provider
-    @singleton
-    @inject
-    def provide_runtime(
+    def build_runtime(
         self,
-        injector: Injector,
+        injector: "Injector",
         llm: LLMProvider,
         config: AgentSwarmConfig,
     ) -> SubagentRuntime:
+        """Build ONE SubagentRuntime.
+
+        Deliberately not a singleton. A runtime owns a work queue, an upstream
+        breaker and a claim epoch — all single-slice state. Sharing one runtime
+        across runs let a burst in one run trip the shared breaker and shed
+        another run's agents, and capped the pod at a single run's ``max_width``.
+        The worker builds one per run instead (``handler_factory`` below).
+
+        D28 is unchanged: a run still executes one slice at a time, because the
+        dispatch lease enforces that. What changes is that two *different* runs
+        no longer serialise behind each other.
+        """
         # The bot BotPlatform is a host binding, not an agentswarm one:
         # profiles that run the platform side bind BotPlatform (the
         # in-process seam); others resolve no platform and bot-kind
@@ -527,7 +536,20 @@ class AgentSwarmModule(Module):
     @provider
     @singleton
     @inject
-    def provide_handler(
+    def provide_runtime(
+        self,
+        injector: "Injector",
+        llm: LLMProvider,
+        config: AgentSwarmConfig,
+    ) -> SubagentRuntime:
+        """Compatibility singleton for callers that still inject a runtime.
+
+        The worker builds its own per run through ``build_runtime``; this keeps
+        embedded uses and tests that inject ``SubagentRuntime`` working.
+        """
+        return self.build_runtime(injector, llm, config)
+
+    def build_handler(
         self,
         config: AgentSwarmConfig,
         orchestrator: Orchestrator,
@@ -568,21 +590,75 @@ class AgentSwarmModule(Module):
     @provider
     @singleton
     @inject
-    def provide_worker(
+    def provide_handler(
         self,
         config: AgentSwarmConfig,
+        orchestrator: Orchestrator,
+        runtime: SubagentRuntime,
+        guards: GuardService,
+        run_repo: RunRepository,
+        agent_repo: AgentRepository,
+        message_repo: MessageRepository,
+        result_repo: AgentResultRepository,
+        round_repo: RoundRepository,
+        guard_repo: GuardEventRepository,
+        dispatch_repo: RunDispatchRepository,
+    ) -> SwarmRunHandler:
+        """Compatibility singleton; the worker builds one per run."""
+        return self.build_handler(
+            config=config, orchestrator=orchestrator, runtime=runtime,
+            guards=guards, run_repo=run_repo, agent_repo=agent_repo,
+            message_repo=message_repo, result_repo=result_repo,
+            round_repo=round_repo, guard_repo=guard_repo,
+            dispatch_repo=dispatch_repo,
+        )
+
+    @provider
+    @singleton
+    @inject
+    def provide_worker(
+        self,
+        injector: "Injector",
+        config: AgentSwarmConfig,
         handler: SwarmRunHandler,
+        orchestrator: Orchestrator,
+        guards: GuardService,
+        llm: LLMProvider,
         dispatch_repo: RunDispatchRepository,
         run_repo: RunRepository,
         guard_repo: GuardEventRepository,
         attempt_repo: AgentAttemptRepository,
+        agent_repo: AgentRepository,
+        message_repo: MessageRepository,
+        result_repo: AgentResultRepository,
+        round_repo: RoundRepository,
     ) -> AgentSwarmWorker:
         # run_repo/guard_repo host the maintenance reaper (async-run-and-
         # resume 4.1): the DI root always passes both, so production
         # workers sweep; constructor defaults keep embedded uses opt-out.
         # attempt_repo backs the terminal-cleanup reconciliation leg.
+        #
+        # handler_factory gives the worker a fresh runtime + handler per run.
+        # The injected ``handler`` stays as the fallback for the repo-only
+        # maintenance paths and for embedded uses.
+        def _handler_factory() -> SwarmRunHandler:
+            return self.build_handler(
+                config=config,
+                orchestrator=orchestrator,
+                runtime=self.build_runtime(injector, llm, config),
+                guards=guards,
+                run_repo=run_repo,
+                agent_repo=agent_repo,
+                message_repo=message_repo,
+                result_repo=result_repo,
+                round_repo=round_repo,
+                guard_repo=guard_repo,
+                dispatch_repo=dispatch_repo,
+            )
+
         return AgentSwarmWorker(
             config=config, handler=handler, dispatch_repo=dispatch_repo,
             run_repo=run_repo, guard_repo=guard_repo,
             attempt_repo=attempt_repo,
+            handler_factory=_handler_factory,
         )
