@@ -187,6 +187,7 @@ export type EvolveTaskLogArchiveRow = {
 };
 
 export type EvolveTaskPageQuery = {
+  repairOwnerUserId?: string;
   skillTeamSpaceIds?: string[];
   authorizedBots?: SpaceBot[];
   createdBy: string | null;
@@ -466,13 +467,15 @@ export class EvolveRepository {
     );
   }
 
-  async listEvolveOwnerUserIds(): Promise<string[]> {
+  async listEvolveOwnerUserIds(repairActor?: { userId: string; isAdmin: boolean } | null): Promise<string[]> {
     const rows = await this.db.query<{ owner_user_id: string }>(
       `SELECT owner_user_id FROM (
-         SELECT user_id AS owner_user_id FROM ce_tasks
+         SELECT user_id AS owner_user_id FROM ce_tasks WHERE task_type <> 'repair'
+           ${repairActor?.isAdmin ? "" : "AND (task_type <> 'runtime_repair' OR user_id = ?)"}
          UNION SELECT user_id AS owner_user_id FROM ce_packs
          UNION SELECT owner_user_id FROM cm_bench_domains
        ) owners WHERE owner_user_id IS NOT NULL AND owner_user_id <> '' ORDER BY owner_user_id`,
+      repairActor?.isAdmin ? [] : [repairActor?.userId ?? null],
     );
     return rows.map((row) => String(row.owner_user_id));
   }
@@ -1577,8 +1580,16 @@ export class EvolveRepository {
       const filter = spaceBotPredicate(input.authorizedBots, "", this.db.dbType === "sqlite");
       clauses.push(filter.sql); params.push(...filter.values);
     }
-    if (input.createdBy) {
+    const includes = (type: string) => !input.excludedTaskTypes?.includes(type)
+      && (!input.taskTypes || input.taskTypes.includes(type));
+    const includesRepair = includes("runtime_repair");
+    const repairOwner = includesRepair ? input.repairOwnerUserId ?? input.createdBy : null;
+    if (repairOwner && input.taskTypes?.length === 1) {
+      clauses.push("user_id = ?");
+      params.push(repairOwner);
+    } else if (input.createdBy) {
       const spaces = [...new Set(input.skillTeamSpaceIds ?? [])];
+      let otherTasks = "created_by = ?";
       if (spaces.length) {
         const config = "CASE WHEN JSON_VALID(config_json) THEN config_json ELSE '{}' END";
         const field = (name: string) => this.db.dbType === "sqlite"
@@ -1587,12 +1598,20 @@ export class EvolveRepository {
         const stringField = (name: string) => this.db.dbType === "sqlite"
           ? `JSON_TYPE(${config}, '$.targetSkill.${name}') = 'text'`
           : `JSON_TYPE(JSON_EXTRACT(${config}, '$.targetSkill.${name}')) = 'STRING'`;
-        clauses.push(`(created_by = ? OR (${field("spaceType")} = 'TEAM'
+        otherTasks = `(created_by = ? OR (${field("spaceType")} = 'TEAM'
           AND ${stringField("assetId")} AND ${stringField("spaceId")}
           AND COALESCE(${field("assetId")}, '') != ''
-          AND ${field("spaceId")} IN (${spaces.map(() => "?").join(",")})))`);
-        params.push(input.createdBy, ...spaces);
-      } else { clauses.push("created_by = ?"); params.push(input.createdBy); }
+          AND ${field("spaceId")} IN (${spaces.map(() => "?").join(",")})))`;
+      }
+      params.push(input.createdBy, ...spaces);
+      if (repairOwner) {
+        // Dispatch runs as a service. Only the Bot owner's identity grants visibility in "mine".
+        clauses.push(`((task_type <> 'runtime_repair' AND ${otherTasks}) OR (task_type = 'runtime_repair' AND user_id = ?))`);
+        params.push(repairOwner);
+      } else clauses.push(otherTasks);
+    } else if (repairOwner) {
+      clauses.push("(task_type <> 'runtime_repair' OR user_id = ?)");
+      params.push(repairOwner);
     }
     if (input.ownerUserId) { clauses.push("user_id = ?"); params.push(input.ownerUserId); }
     if (input.taskTypes && input.taskTypes.length === 0) return { rows: [], total: 0 };
@@ -1614,18 +1633,19 @@ export class EvolveRepository {
       params.push(...input.excludedTaskTypes);
     }
     if (input.statuses?.length) {
-      const includesRecovery = !input.excludedTaskTypes?.includes("session_recovery")
-        && (!input.taskTypes || input.taskTypes.includes("session_recovery"));
+      const includesRecovery = includes("session_recovery") || includesRepair;
       const terminal = includesRecovery ? input.statuses.filter(status => ["completed", "failed", "canceled"].includes(status)) : [];
       const statuses = terminal.length ? [...new Set([...input.statuses, "settling"])] : input.statuses;
       // Keep the indexed column predicate; inspect JSON only within the settling candidates.
-      clauses.push(`status IN (${statuses.map(() => "?").join(",")})`);
+      const waiting = includesRepair && statuses.includes("running")
+        ? " OR (task_type = 'runtime_repair' AND status IN ('waiting_owner', 'waiting_effect'))" : "";
+      clauses.push(`(status IN (${statuses.map(() => "?").join(",")})${waiting})`);
       params.push(...statuses);
       if (terminal.length) {
         const config = "CASE WHEN JSON_VALID(config_json) THEN config_json ELSE '{}' END";
         const businessStatus = this.db.dbType === "sqlite" ? `JSON_EXTRACT(${config}, '$.status')`
           : `JSON_UNQUOTE(JSON_EXTRACT(${config}, '$.status'))`;
-        clauses.push(`(status <> 'settling' OR (task_type = 'session_recovery' AND ${businessStatus} IN (${terminal.map(() => "?").join(",")})))`);
+        clauses.push(`(status <> 'settling' OR (task_type IN ('session_recovery', 'runtime_repair') AND ${businessStatus} IN (${terminal.map(() => "?").join(",")})))`);
         params.push(...terminal);
       }
     }

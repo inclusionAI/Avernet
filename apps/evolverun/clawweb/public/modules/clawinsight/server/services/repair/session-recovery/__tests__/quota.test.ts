@@ -18,7 +18,7 @@ const close: Array<() => Promise<void>> = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const end of close.splice(0)) await end(); });
 const limits = { normal: { bot: 1, total: 2 }, high: { bot: 2, total: 2 }, admission: { max_waiting: 100, wait_timeout_ms: 10000 } };
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
-function task(id: string, quotaPool: 'high' | 'normal' | 'repair' | undefined = 'normal', bot = 'bot'): RecoveryStoredTask {
+function task(id: string, quotaPool: 'high' | 'normal' | undefined = 'normal', bot = 'bot'): RecoveryStoredTask {
   return { schemaVersion: 'session-recovery-task/v1', taskId: id, level: 'approval', status: 'running', phase: 'assess', version: 1,
     controlPlaneEnvironment: 'pre', teamKey: quotaPool === 'high' ? '97' : 'default', quotaPool,
     request: { event_id: id, delivery_key: id, diagnosis: 'Original operation failed', tc_fault_label: 'TC.MCP.PERMISSION',
@@ -453,12 +453,115 @@ it('does not log an admission or capacity rejection when the final duplicate loo
   expect(events[0][3]).not.toHaveProperty('count');
 });
 
-it('keeps Repair and real-time recovery limits independent for the same Bot', async () => {
+it('counts only self-healing reservations on a shared schedule', async () => {
   const f = await fixture();
   await f.configure({ normal: { bot: 1, total: 1 }, high: limits.high });
-  await f.create(task('repair-a', 'repair'));
-  await expect(f.create(task('repair-b', 'repair'))).rejects.toMatchObject({ status: 429 });
+  await f.db.exec("INSERT INTO insight_session_recovery_schedule(task_id,task_type,owner_id,bot_id,target_env,control_plane_env,quota_pool,capacity_state) VALUES ('other','runtime_repair','owner','bot','prod','pre',NULL,'held')");
+  await f.db.exec("INSERT INTO ce_app_config(config_key,config_json,enabled,version) VALUES ('session_recovery_schedule',?,1,1)",[JSON.stringify({all:true,bots:[]})]);
   await f.create(task('diagnosis'));
   await expect(f.create(task('diagnosis-b'))).rejects.toMatchObject({ status: 429 });
-  expect(await f.count()).toBe(2);
+  expect(await f.count()).toBe(1);
+});
+
+import { SessionRecoveryAdmissionRepository } from '../../../../repositories/repair/session-recovery-admission-repository.js';
+import { RecoveryCreationQueue } from '../creation-queue.js';
+it('rechecks the final slot inside the committing transaction across independent creation queues',async()=>{
+  const f=await fixture(); await f.configure();
+  const release=deferred(); let waiting=0;
+  const prepare=async()=>{if(++waiting===2) release.resolve();await release.promise};
+  const results=await Promise.allSettled([f.db,f.other].map(async(db,i)=>{
+    await db.exec('PRAGMA busy_timeout=0');
+    const store=new SessionRecoveryAdmissionRepository(db,new RecoveryCreationQueue());
+    const value=task('independent-'+i);
+    return store.create(value,async tx=>{
+      await tx.exec("INSERT INTO ce_tasks(task_id,task_type,user_id,bot_id,status,config_json,task_name,created_by) VALUES(?, 'session_recovery','owner','bot','running',?,'test','test')",[value.taskId,JSON.stringify(value)]);
+    },prepare);
+  }));
+  expect(results.filter(item=>item.status==='fulfilled')).toHaveLength(1);
+  expect(results.find(item=>item.status==='rejected')).toMatchObject({reason:{status:429,reason:"bot_full"}});
+  expect(await f.count()).toBe(1);
+});
+
+function reserve(f: Awaited<ReturnType<typeof fixture>>, value: RecoveryStoredTask) {
+  return f.tasks.reserveExecution(value, current => ({ ...current, version: current.version + 1,
+    timeline: [...current.timeline, { event_id: 'start', at_ms: Date.now(), actor: 'service', kind: 'execution', summary: '启动执行', payload: {} }],
+    execution: { executionId: 'exec', state: 'launching' } as RecoveryStoredTask['execution'], executionNo: 1 }), 'exec');
+}
+it.each(['held', 'free'] as const)('admits another Bot while %s reservation is blocked on OSS reads and writes', async state => {
+  const f = await fixture();
+  await f.configure({ ...limits, admission: { max_waiting: 0, wait_timeout_ms: 1000 } });
+  await f.other.exec('PRAGMA busy_timeout=0');
+  await f.db.exec("INSERT INTO ce_app_config(config_key,config_json,enabled,version) VALUES ('session_recovery_schedule',?,1,1)",
+    [JSON.stringify({all:true,bots:[]})]);
+  const value = task('slow');
+  await f.create(value);
+  await f.db.exec('UPDATE insight_session_recovery_schedule SET capacity_state=? WHERE task_id=?',[state,value.taskId]);
+  const entered = deferred(), release = deferred(), read = f.artifacts.getObject.getMockImplementation()!;
+  f.artifacts.getObject.mockImplementationOnce(async key => { entered.resolve(); await release.promise; return read(key); });
+  const pending = reserve(f, value);
+  await entered.promise;
+  const write = holdNextArtifact(f);
+  try {
+    // Release the read, then pause the phase report upload. No capacity transaction may span either wait.
+    await f.other.exec("UPDATE ce_app_config SET version=version+1 WHERE config_key='session_recovery_quota'");
+    release.resolve();
+    await write.entered.promise;
+    await f.create(task('other', 'normal', 'other-bot'), f.worker);
+    expect(await f.count()).toBe(2);
+  } finally {
+    release.resolve(); write.release.resolve();
+    expect(await pending).toMatchObject({ version: 2, execution: { executionId: 'exec' } });
+  }
+});
+it('does not overwrite a newer unversioned phase audit while preparing a reservation', async () => {
+  const f = await fixture();
+  await f.configure();
+  await f.other.exec('PRAGMA busy_timeout=0');
+  await f.db.exec("INSERT INTO ce_app_config(config_key,config_json,enabled,version) VALUES ('session_recovery_schedule',?,1,1)",
+    [JSON.stringify({all:true,bots:[]})]);
+  const value = task('audit');
+  await f.create(value);
+  const write = holdNextArtifact(f);
+  const pending = reserve(f, value);
+  await write.entered.promise;
+  try {
+    await f.worker.appendNotification(value.taskId, { kind:'notification', event_id:'notice', actor:'service', at_ms:Date.now(), summary:'已通知', payload:{} });
+  } finally { write.release.resolve(); await pending; }
+  expect(await pending).toBeNull();
+  const current = await f.tasks.find(value.taskId);
+  expect(current?.version).toBe(1);
+  expect(current?.timeline.map(event => event.event_id)).toEqual(['notice']);
+});
+
+it('avoids the global quota transaction for a held reservation and revalidates the local slot', async () => {
+  const f = await fixture();
+  await f.configure();
+  await f.db.exec("INSERT INTO ce_app_config(config_key,config_json,enabled,version) VALUES ('session_recovery_schedule',?,1,1)",
+    [JSON.stringify({all:true,bots:[]})]);
+  const value = task('existing');
+  await f.create(value);
+  const query = vi.spyOn(SqliteDatabase.prototype, 'query');
+  expect(await reserve(f,value)).toMatchObject({ version: 2 });
+  const reads = query.mock.calls.filter(([sql,args])=>sql.includes('FROM ce_app_config') && args?.[0] === SESSION_RECOVERY_QUOTA_KEY);
+  expect(reads).toHaveLength(1); // Queue configuration only.
+});
+
+it('does not claim a released slot from a stale held snapshot', async () => {
+  const f = await fixture();
+  await f.configure();
+  await f.db.exec("INSERT INTO ce_app_config(config_key,config_json,enabled,version) VALUES ('session_recovery_schedule',?,1,1)",
+    [JSON.stringify({all:true,bots:[]})]);
+  const value = task('released');
+  await f.create(value);
+  const query = f.db.query.bind(f.db);
+  vi.spyOn(f.db, 'query').mockImplementation(async (sql, args) => {
+    const result = await query(sql,args);
+    if (sql.startsWith('SELECT * FROM insight_session_recovery_schedule WHERE task_id')) {
+      await f.other.exec("UPDATE insight_session_recovery_schedule SET capacity_state='free' WHERE task_id=?", [value.taskId]);
+    }
+    return result;
+  });
+  expect(await reserve(f,value)).toBeNull();
+  expect((await f.worker.find(value.taskId))?.version).toBe(1);
+  expect((await f.worker.schedule.row(value.taskId))?.capacity_state).toBe('free');
 });

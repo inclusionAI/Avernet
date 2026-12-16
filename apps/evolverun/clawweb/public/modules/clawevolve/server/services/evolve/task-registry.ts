@@ -1,7 +1,7 @@
 import type { NodeCommandKey } from "./command.js";
 
 export const EVOLVE_TASK_TYPES = [
-  "diagnose", "hardening", "optimize", "apply", "full", "bench", "bench_optimize", "pack", "pack_restore", "runtime_cleanup", "repair",
+  "diagnose", "hardening", "optimize", "apply", "full", "bench", "bench_optimize", "pack", "pack_restore", "runtime_cleanup",
   "suggestion_apply",
   "run_analysis",
   "stage_test",
@@ -10,7 +10,7 @@ export const EVOLVE_TASK_TYPES = [
 export type EvolveTaskType = typeof EVOLVE_TASK_TYPES[number];
 
 export const EVOLVE_STEP_TYPES = [
-  "skill_init", "diagnose", "hardening", "plan", "optimize", "apply", "bench", "bench_plan", "pack", "restore", "runtime_cleanup", "repair_plan", "repair_apply",
+  "skill_init", "diagnose", "hardening", "plan", "optimize", "apply", "bench", "bench_plan", "pack", "restore", "runtime_cleanup",
   "suggestion_apply",
   "run_analysis",
   "stage_extension",
@@ -59,7 +59,6 @@ export const EVOLVE_TASK_REGISTRY: Record<EvolveTaskType, EvolveTaskDefinition> 
   pack: { type: "pack", label: "创建Pack", initialStepType: "pack", supportsRetry: true, supportsCancel: true, nodes: [] },
   pack_restore: { type: "pack_restore", label: "应用Pack", initialStepType: "restore", supportsRetry: true, supportsCancel: true, nodes: [] },
   runtime_cleanup: { type: "runtime_cleanup", label: "任务清理", initialStepType: "runtime_cleanup", supportsRetry: true, supportsCancel: false, nodes: [] },
-  repair: { type: "repair", label: "Bot修复", initialStepType: "repair_plan", supportsRetry: false, supportsCancel: false, nodes: [] },
   suggestion_apply: { type: "suggestion_apply", label: "应用进化建议", initialStepType: "suggestion_apply", supportsRetry: true, supportsCancel: false, nodes: [] },
   run_analysis: { type: "run_analysis", label: "运行日志分析", initialStepType: "run_analysis", supportsRetry: true, supportsCancel: false, nodes: [] },
   stage_test: { type: "stage_test", label: "自定义 Stage 集成测试", initialStepType: "stage_extension", supportsRetry: true, supportsCancel: true, nodes: [] },
@@ -91,8 +90,6 @@ const EVOLVE_STEP_REGISTRY: Record<EvolveStepType, { baasStage: string; usesBaas
   pack: { baasStage: "clawevolve-pack", usesBaasRuntime: true },
   restore: { baasStage: "clawevolve-pack", usesBaasRuntime: true },
   runtime_cleanup: { baasStage: "runtime-cleanup", usesBaasRuntime: true },
-  repair_plan: { baasStage: "repair-plan", usesBaasRuntime: false },
-  repair_apply: { baasStage: "repair-apply", usesBaasRuntime: false },
   suggestion_apply: { baasStage: "suggestion-apply", usesBaasRuntime: false },
   run_analysis: { baasStage: "run-analysis", usesBaasRuntime: false },
   stage_extension: { baasStage: "stage-execute", usesBaasRuntime: true },

@@ -1,7 +1,7 @@
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
 import type { RecoveryNoRecoveryReason, RecoverySelfRecoveryTiming, RecoveryStoredTask } from "./task-contracts.js";
 import { SessionRecoveryError } from "./errors.js";
-import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "./session-identity.js";
+import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "../common/session-identity.js";
 
 /** Bounds from returned records only. They do not assert business success or complete coverage. */
 export type NoRecoveryReadFact = {

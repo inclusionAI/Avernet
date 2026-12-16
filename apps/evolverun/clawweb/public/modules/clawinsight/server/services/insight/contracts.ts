@@ -286,6 +286,8 @@ export type ImprovementView = {
   verificationLastRecurrenceAt: string | null;
   resolvedSource: string | null;
   latestEvolveTaskId: string | null;
+  latestEvolveTaskType: string | null;
+  latestRepairResult: { version: number; outcome: string; summary: string | null } | null;
   latestEvolveTaskStatus: string | null;
   appliedEvolveTaskId: string | null;
   appliedBy: string | null;
@@ -299,6 +301,7 @@ export type ImprovementView = {
 export type ImprovementEvolveLinkView = {
   evolveTaskId: string;
   requestId: string;
+  taskType: string | null;
   taskStatus: string | null;
   taskName: string | null;
   gmtCreate: number | string;

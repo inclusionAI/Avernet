@@ -718,4 +718,4 @@ export type EvolveTaskType =
   | 'pack'
   | 'pack_restore'
   | 'runtime_cleanup'
-  | 'repair'
+  | 'runtime_repair'

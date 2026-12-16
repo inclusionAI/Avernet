@@ -28,6 +28,8 @@ export const taskStatusText: Record<string, string> = {
   pending: '待运行',
   dispatched: '运行中',
   running: '运行中',
+  waiting_owner: '等待用户处理',
+  waiting_effect: '等待验证',
   waiting_approval: '等待批准方案',
   waiting_acceptance: '等待确认结果',
   waiting_context: '等待补充上下文',
@@ -48,15 +50,18 @@ export const taskStepText: Record<string, string> = {
   pack: '创建 Pack',
   pack_restore: '应用 Pack',
   session_ais: '会话诊断',
-  repair_plan: '生成修复方案',
-  repair_apply: '执行与验证',
+  runtime_repair_assess: '评估问题',
+  runtime_repair_observe: '调查原因',
+  runtime_repair_plan: '生成修复方案',
+  runtime_repair_apply: '执行修复',
+  runtime_repair_verify: '验证修复结果',
 }
 
 export function statusView(status: string): { type: 'running' | 'waiting' | 'done' | 'scheduled'; text: string } {
   if (status === 'completed' || status === 'succeeded') return { type: 'done', text: taskStatusText[status] ?? '已完成' }
   if (status === 'running' || status === 'accepted') return { type: 'running', text: taskStatusText[status] ?? '运行中' }
   if (status === 'dispatched') return { type: 'running', text: '运行中' }
-  if (['waiting_approval', 'waiting_acceptance', 'waiting_context'].includes(status)) return { type: 'waiting', text: taskStatusText[status] }
+  if (['waiting_approval', 'waiting_acceptance', 'waiting_context', 'waiting_owner', 'waiting_effect'].includes(status)) return { type: 'waiting', text: taskStatusText[status] }
   if (status === 'failed' || status === 'canceled') return { type: 'waiting', text: taskStatusText[status] ?? (status === 'failed' ? '失败' : '已取消') }
   return { type: 'scheduled', text: taskStatusText[status] ?? status }
 }
@@ -107,7 +112,7 @@ export function taskLifecycle(task: EvolveTask): {
 }
 
 export function taskDetailPath(task: EvolveTask): string {
-  if (task.task_type === 'repair') return `/evolve/repair-runs/${task.task_id}`
+  if (task.task_type === 'runtime_repair') return `/evolve/repair-runs/${task.task_id}`
   return task.task_type === 'session_analysis' || task.task_type === 'session_export'
     ? `/evolve/session-runs/${task.task_id}`
     : `/evolve/runs/${task.task_id}`

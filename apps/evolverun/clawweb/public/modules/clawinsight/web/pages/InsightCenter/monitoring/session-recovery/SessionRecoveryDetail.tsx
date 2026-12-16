@@ -500,7 +500,7 @@ function RecoveryPlan({ task, busy, ownerFeedback, cooperationDone, onFeedback, 
         <h4>确认完整方案</h4>
         <p>请核对上述分工、处理安排与验收标准，确认后 Agent 将继续执行。</p>
         {plan.owner_cooperation.length === 0 && <label>补充信息或处理说明<textarea maxLength={4000} value={ownerFeedback} onChange={(event) => onFeedback(event.target.value)} placeholder="填写补充信息" /></label>}
-        <div className="sr-actions"><button type="button" className="sr-button primary" disabled={busy || (plan.owner_cooperation.length > 0 && !cooperationDone)} onClick={() => onDecide(true)}>{busy ? '提交中…' : '确认完整方案'}</button><button type="button" className="sr-button" disabled={busy} onClick={() => onDecide(false)}>{task.request.ticket && ownerFeedback.trim() ? '退回并修改方案' : '拒绝方案'}</button></div>
+        <div className="sr-actions"><button type="button" className="sr-button primary" disabled={busy || (plan.owner_cooperation.length > 0 && !cooperationDone)} onClick={() => onDecide(true)}>{busy ? '提交中…' : '确认完整方案'}</button><button type="button" className="sr-button" disabled={busy} onClick={() => onDecide(false)}>拒绝方案</button></div>
       </div>}
       </div>
     </section>
@@ -791,10 +791,8 @@ export default function SessionRecoveryDetail({ taskId, onBack }: { taskId: stri
           </section>
           <section className="sr-card compact">
             <CardHeader title="原始诊断" description="上游提供的问题描述与错误定位。" />
-            {task.request.ticket && <><h4>Repair V2 · {task.request.ticket.ticketId}</h4>
-              {task.request.ticket.expected && <p>验收目标 · {task.request.ticket.expected}</p>}</>}
-            <p className="sr-diagnosis-preview">{task.request.ticket?.description ?? task.request.diagnosis}</p>
-            <details className="sr-disclosure"><summary>查看完整诊断与错误位置</summary><p className="sr-long-text">{task.request.ticket?.description ?? task.request.diagnosis}</p>{task.request.error_location && <div className="sr-note-box"><strong>错误位置</strong><p>{task.request.error_location}</p></div>}</details>
+            <p className="sr-diagnosis-preview">{task.request.diagnosis}</p>
+            <details className="sr-disclosure"><summary>查看完整诊断与错误位置</summary><p className="sr-long-text">{task.request.diagnosis}</p>{task.request.error_location && <div className="sr-note-box"><strong>错误位置</strong><p>{task.request.error_location}</p></div>}</details>
           </section>
           {task.canOperate && <AgentSessionLogs key={task.taskId} task={task} />}
         </aside>
