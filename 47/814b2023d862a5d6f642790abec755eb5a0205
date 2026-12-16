@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/HardeningTimeline.tsx
+  h_b601d8706f5d44 48,108,131,137
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/__tests__/hardening-timeline.test.tsx
+  h_b601d8706f5d44 72-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "47814b2023d862a5d6f642790abec755eb5a0205",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

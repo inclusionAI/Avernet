@@ -1,0 +1,22 @@
+tests/e2e/test_golden_support.py
+  s_f335df76573559::t_e148c4b3d8d165 81-82,84,86,128-132,141-146,152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "59c0d54f038fb51d0885bd8d138fe656adca5363",
+  "prompts": {},
+  "sessions": {
+    "s_f335df76573559": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d4-4141-7511-b23e-cc3e6ab6df4e",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e148c4b3d8d165": 1
+  }
+}

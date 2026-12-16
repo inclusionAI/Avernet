@@ -1,0 +1,30 @@
+apps/bcs/specs/2026-12-07-retire-legacy-friendship/plan.md
+  s_d0f149fcb5c36e::t_2c2171a7559fa1 83,110-114,126,196-247,253-255,257-263,265-294
+  s_d0f149fcb5c36e::t_a0c427f13cf678 13,127,248-252,256,264
+  s_d0f149fcb5c36e::t_e2ec1780018fb3 103-109,115-125,128-195
+  s_d0f149fcb5c36e::t_a7bef86cc96478 1-12,14-82,84-102
+apps/bcs/specs/README.md
+  s_d0f149fcb5c36e::t_2c2171a7559fa1 58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "303e929ca4d833b5703a6f351c21f8590c679ccb",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2c2171a7559fa1": 5,
+    "t_a0c427f13cf678": 5,
+    "t_a7bef86cc96478": 5,
+    "t_e2ec1780018fb3": 5
+  }
+}

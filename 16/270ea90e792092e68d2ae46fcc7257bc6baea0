@@ -1,0 +1,20 @@
+apps/backend/specs/2026-12-07-context-collab-multi-mode-dsl/implementation.md
+  h_059e888e5e4e82 378-416
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/README.md
+  h_059e888e5e4e82 19-24
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_dsl/parser.py
+  h_059e888e5e4e82 9,23-26,28-32,35
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_parser.py
+  h_059e888e5e4e82 1-129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "16270ea90e792092e68d2ae46fcc7257bc6baea0",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

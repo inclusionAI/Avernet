@@ -1,0 +1,74 @@
+apps/backend/docs/flows/bot-evolution-control.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 212
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_37d9b17345492b::t_2e05de4d9ba35c 4,6-999
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id_schema.py
+  s_37d9b17345492b::t_2e05de4d9ba35c 1-760
+apps/evolution/README.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 12,504
+docs/adr/0020-promotion-is-platform-owned.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 54
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_37d9b17345492b::t_4937df3ae5f1a2 582,1128
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_session_route_registration.py
+  s_37d9b17345492b::t_bccf068babba9e 1-43
+docs/adr/0020-promotion-is-platform-owned.zh-CN.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 47
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution_data.py
+  s_37d9b17345492b::t_2e05de4d9ba35c 69-70
+CONTEXT-MAP.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 31-112
+apps/backend/docs/openapi-v1/README.md
+  s_37d9b17345492b::t_4937df3ae5f1a2 790,2052
+apps/frontend-nextgen/config/config.local.ts
+  s_37d9b17345492b::t_2e05de4d9ba35c 68,70-105
+apps/backend/README.md
+  s_37d9b17345492b::t_4937df3ae5f1a2 179
+apps/backend/tests/community/adapters/http/openapi_v1/test_loadtest_endpoints.py
+  s_37d9b17345492b::t_4937df3ae5f1a2 93
+docs/specs/2026-11-17-evolution-service-migration/report.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 679
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/schemas.py
+  s_37d9b17345492b::t_6dd70ef6400bfd 5
+apps/frontend-nextgen/deploy/nginx/default.conf.template
+  s_37d9b17345492b::t_2e05de4d9ba35c 20,22-38
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_37d9b17345492b::t_4937df3ae5f1a2 9-11
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_37d9b17345492b::t_7baf415773bad9 350
+  s_37d9b17345492b::t_4937df3ae5f1a2 204-223
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/loadtest/router.py
+  s_37d9b17345492b::t_4937df3ae5f1a2 25
+apps/frontend-nextgen/README.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 578
+docs/adr/README.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 19
+apps/backend/docs/flows/bot-rsi-acceptance.zh-CN.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 220
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/sessions/router.py
+  s_37d9b17345492b::t_2e05de4d9ba35c 90,125-917
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/__init__.py
+  s_37d9b17345492b::t_4937df3ae5f1a2 135
+apps/backend/src/agentclaw/community/core/bot_genome/README.md
+  s_37d9b17345492b::t_2e05de4d9ba35c 231
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/org/router.py
+  s_37d9b17345492b::t_4937df3ae5f1a2 149
+apps/backend/src/agentclaw/community/adapters/http/harness/router.py
+  s_37d9b17345492b::t_3953925da4cdb4 890,1000
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "42016c9174d05790fc451d3bf94391ff47ba635b",
+  "prompts": {},
+  "sessions": {
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

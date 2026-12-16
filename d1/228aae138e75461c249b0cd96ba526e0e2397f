@@ -1,0 +1,19 @@
+submodules/avernet
+  s_e23b1aff6b7ee5::t_168b3ff386a884 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d1228aae138e75461c249b0cd96ba526e0e2397f",
+  "prompts": {},
+  "sessions": {
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  }
+}

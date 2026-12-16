@@ -1,0 +1,46 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 1024-1029,1036,1417
+simulator/docs-published-artifacts.md
+  h_a129abc57ede46 43,55
+simulator/kustomization.yaml
+  h_a129abc57ede46 58,71-72,74-75
+simulator/modules/baas/config/application-dev.yaml
+  h_a129abc57ede46 77
+simulator/modules/backend/config/application-local-k8s.yaml
+  h_a129abc57ede46 60,579
+simulator/modules/storage/kustomization.yaml
+  h_a129abc57ede46 13-14,20-25
+simulator/modules/storage/sql/backend-seed.sql
+  h_a129abc57ede46 8
+simulator/poolab/tools/bringup/apply-rendered.sh
+  h_a129abc57ede46 120
+simulator/poolab/tools/build/build-bcs-rust-kaniko.sh
+  h_a129abc57ede46 96
+simulator/reliability/AGENTS.md
+  h_a129abc57ede46 311
+simulator/reliability/chaoslab/src/chaoslab/integrations/bcs/_client.py
+  h_a129abc57ede46 11,43
+simulator/reliability/resources/a2a-registration.yaml
+  h_a129abc57ede46 5
+simulator/scripts/generate-bcs-seed-configmap.sh
+  h_a129abc57ede46 3,29
+simulator/scripts/tests/test-storage-bcs-seed.sh
+  h_a129abc57ede46 16,54
+simulator/scripts/tests/test_db_provider.py
+  h_a129abc57ede46 155-156,170
+simulator/scripts/tests/test_published_artifacts.py
+  h_a129abc57ede46 51,56-57,72,74,168
+simulator/tests/test_conf_user_id.py
+  h_a129abc57ede46 9,342-343,345,352,354,400-402,406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fcdf75fa19a47a15dff2d655047086cf5ff9ce87",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

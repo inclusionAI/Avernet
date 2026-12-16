@@ -1,0 +1,60 @@
+apps/backend/tests/community/adapters/http/service_bot/test_router_publish_coverage.py
+  s_0a9e7dff724ca7::t_c603340d6b6ddb 343-370,373-391
+  s_0a9e7dff724ca7::t_dc9f16b0972b8a 371-372
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/router.py
+  s_0a9e7dff724ca7::t_252ba6f90aa959 36
+  s_0a9e7dff724ca7::t_f4858de70c20cc 37
+  s_0a9e7dff724ca7::t_118d19cd509d91 340-348
+apps/backend/src/agentclaw/community/core/service_bot/errors.py
+  s_0a9e7dff724ca7::t_61ab9fa8b9d895 16-25
+apps/backend/src/agentclaw/community/api/bot_publish_service.py
+  s_0a9e7dff724ca7::t_5a773dc23f6893 26-27
+apps/backend/src/agentclaw/community/core/service_bot/types.py
+  s_0a9e7dff724ca7::t_d60b0da3b17963 27-58
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_publications/schemas.py
+  s_0a9e7dff724ca7::t_9dd6b94c61a114 91
+apps/backend/tests/community/adapters/http/openapi_v1/test_failed_publication_reset.py
+  s_0a9e7dff724ca7::t_bbb09304d2c0ab 123-202
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_0a9e7dff724ca7::t_2932df3ce32db4 3055-3065
+apps/backend/src/agentclaw/community/core/service_bot/services/bot_publish_service.py
+  s_0a9e7dff724ca7::t_45401a0fa3661c 50
+  s_0a9e7dff724ca7::t_8d345e5840fa69 1108-1110,1116-1126,1129,1131
+  s_0a9e7dff724ca7::t_95aed388318d9e 1111-1115,1127-1128,1130
+apps/backend/tests/community/core/service_bot/test_types_reset_guard.py
+  s_0a9e7dff724ca7::t_c67a3afe2c9101 11-12
+  s_0a9e7dff724ca7::t_dff3a56483548e 1-10,13-65
+apps/backend/src/agentclaw/community/adapters/http/service_bot/router_publish.py
+  s_0a9e7dff724ca7::t_84e317d257dcb1 757-768
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_0a9e7dff724ca7::t_b48971af23f5ed 320-326
+  s_0a9e7dff724ca7::t_17b29171163f76 62
+  s_0a9e7dff724ca7::t_164145ee0603bc 84
+  s_0a9e7dff724ca7::t_d2800529c1f33c 889-895
+  s_0a9e7dff724ca7::t_bf82589503689d 896
+apps/backend/tests/community/core/service_bot/services/test_service_publication_facade.py
+  s_0a9e7dff724ca7::t_e927660223e832 1368-1372,1374,1377-1379
+  s_0a9e7dff724ca7::t_4a59b2f202c8f8 319
+  s_0a9e7dff724ca7::t_5349a09221f658 645-646
+  s_0a9e7dff724ca7::t_540a51c9ee9444 1396-1426
+  s_0a9e7dff724ca7::t_ddccef55421b4e 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8738649493716ae4c7282c28121a2d213e2e629d",
+  "prompts": {},
+  "sessions": {
+    "s_0a9e7dff724ca7": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ff40b5d5-77ab-4212-a5c0-5ed5f6c9c182",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3f28267028e3f5": 10
+  }
+}

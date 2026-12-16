@@ -1,0 +1,68 @@
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 110,113,588,591,604
+  s_a9b9fd1d6aa760::t_a0a758da8bcfd1 392-394
+  s_a9b9fd1d6aa760::t_1fd4fb1354655e 607
+apps/backend/src/agentclaw/community/core/acli_clis/arca_port.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 79,82
+engine/adapter/src/engine/community/core/acli/tests/test_snapshot.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 44-45,210,215,229,466
+apps/backend/specs/2026-10-21-acli-cli-operations/spec.md
+  s_a9b9fd1d6aa760::t_a0a758da8bcfd1 145-148,185-188
+  s_a9b9fd1d6aa760::t_37cec439eeb221 283-288
+engine/adapter/src/engine/community/api/cli/acli.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 116,118
+apps/backend/src/agentclaw/community/core/acli_clis/tasks.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 141-143
+engine/adapter/src/engine/community/api/tests/test_cli_acli_router.py
+  s_a9b9fd1d6aa760::t_a0a758da8bcfd1 179-185
+  s_a9b9fd1d6aa760::t_2ed66a0c7a7576 190
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 60,177-178,186-189,191-192
+apps/backend/src/agentclaw/community/core/acli_clis/port.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 89
+engine/adapter/src/engine/community/core/acli/operations.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 195,358,411
+apps/backend/tests/community/core/acli_clis/fakes.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 161
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_a9b9fd1d6aa760::t_2ed66a0c7a7576 37-40
+engine/adapter/README.md
+  s_a9b9fd1d6aa760::t_2ed66a0c7a7576 88-90
+apps/backend/src/agentclaw/community/plugins/local/device_adapter_transport.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 140
+engine/adapter/src/engine/community/core/acli/runner.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 150,158,296
+apps/backend/tests/community/core/acli_clis/test_arca_port.py
+  s_a9b9fd1d6aa760::t_1aee919b831d5e 93,224-225,231
+  s_6eb0eee470519b::t_f0923e4c8962eb 227,230,235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "270bd7799e9b2ac98c87e4965656c1937b321a36",
+  "prompts": {},
+  "sessions": {
+    "s_6eb0eee470519b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253b2-e549-7b23-b028-e7b0bd655347",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_a9b9fd1d6aa760": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253b4-86d2-7762-ac4c-34a1cbbb9614",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1aee919b831d5e": 1,
+    "t_2ed66a0c7a7576": 1,
+    "t_a0a758da8bcfd1": 1,
+    "t_ee1931d806c0ce": 1,
+    "t_f0923e4c8962eb": 1
+  }
+}

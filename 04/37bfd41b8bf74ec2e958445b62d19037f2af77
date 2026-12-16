@@ -1,0 +1,51 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  s_ac7d6e0c9512bc::t_95a5da0072ef64 127
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_ac7d6e0c9512bc::t_25ed308baf8043 9-11,650,725-726,909-913,916
+  s_ac7d6e0c9512bc::t_95a5da0072ef64 20,156-159,443-444,722,789
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
+  s_ac7d6e0c9512bc::t_c023ac18a89ffa 135-143,164,166,406
+  s_ac7d6e0c9512bc::t_4ebb2266a69e8b 407
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_assessment_review.py
+  s_ac7d6e0c9512bc::t_8c4b5b3833d15b 1920-1945
+  s_ac7d6e0c9512bc::t_25ed308baf8043 1882-1919
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/assessment_review.py
+  s_ac7d6e0c9512bc::t_25ed308baf8043 278-279,286,322,327,332-335,370,385,428-429,471-472
+  s_ac7d6e0c9512bc::t_95a5da0072ef64 276,326,391,395,412,427,577-579,582,599-600
+  s_3f13fba17b5e09::t_0a6550cf8818a6 392-394
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/stage_output.py
+  s_ac7d6e0c9512bc::t_25ed308baf8043 1-117
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/SKILL.md
+  s_ac7d6e0c9512bc::t_c023ac18a89ffa 17,23,29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0437bfd41b8bf74ec2e958445b62d19037f2af77",
+  "prompts": {},
+  "sessions": {
+    "s_3f13fba17b5e09": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27476-5689-7f92-a332-e7b1669c6e2d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_ac7d6e0c9512bc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277d5-d5fa-7312-b62c-5ec28a648e4b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a6550cf8818a6": 110,
+    "t_25ed308baf8043": 7,
+    "t_8c4b5b3833d15b": 7,
+    "t_95a5da0072ef64": 7,
+    "t_c023ac18a89ffa": 7
+  }
+}

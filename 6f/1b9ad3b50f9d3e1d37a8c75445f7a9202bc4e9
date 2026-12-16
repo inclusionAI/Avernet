@@ -1,0 +1,16 @@
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/convert.rs
+  h_17d626b26a0ddc 91,101-104,533,537,540-541,544-550,555,560-564,581-584
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/stream.rs
+  h_17d626b26a0ddc 132,154-156,158-166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6f1b9ad3b50f9d3e1d37a8c75445f7a9202bc4e9",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,62 @@
+scripts/test_check_openapi_docs.py
+  s_8f492d6cfd3d28::t_49a68ea7e5843b 29-30,37-38
+  s_8f492d6cfd3d28::t_0560aee0a5d8f7 61
+  s_8f492d6cfd3d28::t_cb5a9e4289eaf3 82,86-88,91-106
+  s_8f492d6cfd3d28::t_9a9b4591b68431 107-127
+  s_8f492d6cfd3d28::t_78483e461e8455 83-85,89-90
+  s_8f492d6cfd3d28::t_39da22f1861864 1-28,31-36,39-60,62-81,128-172
+scripts/check_openapi_docs.py
+  s_8f492d6cfd3d28::t_3f017f9f579b8e 103-106
+  s_8f492d6cfd3d28::t_476decb5b3da40 8-9,20,26-31,68-71,73-75,79,87-90,92-101,107,131-132,141-144,163
+  s_8f492d6cfd3d28::t_438a2e0bf999d3 72
+  s_8f492d6cfd3d28::t_f560a47d1fefc9 82
+  s_8f492d6cfd3d28::t_cc444584350c33 133-140
+  s_8f492d6cfd3d28::t_c633ab11ecc641 35,50,52-61
+  s_8f492d6cfd3d28::t_92b909e9489c23 1-7,10-19,21-25,32-34,36-49,51,62-67,76-78,80-81,83-86,91,102,108-130,145-162,164-168
+.github/workflows/e2e-gates.yml
+  s_8f492d6cfd3d28::t_31f76a3058942b 73-76
+  s_8f492d6cfd3d28::t_faa1f9e6dbc850 77
+apps/backend/docs/openapi-v1/service-bot-openapi-contract.zh-CN.md
+  s_8f492d6cfd3d28::t_ef523f822bca0e 33-36
+  s_8f492d6cfd3d28::t_2e356f0ed62434 14
+  s_8f492d6cfd3d28::t_1c00e7dbab4835 218
+  s_8f492d6cfd3d28::t_68f6ac82cb1ea8 219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5fb21e70418b13e29f172f1f9b0bea0e1c24fa0f",
+  "prompts": {},
+  "sessions": {
+    "s_8f492d6cfd3d28": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fdfda5b9-0641-4f6c-b39c-bf8052fc5867",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0560aee0a5d8f7": 1,
+    "t_1c00e7dbab4835": 1,
+    "t_2e356f0ed62434": 1,
+    "t_31f76a3058942b": 1,
+    "t_39da22f1861864": 1,
+    "t_3f017f9f579b8e": 1,
+    "t_438a2e0bf999d3": 1,
+    "t_476decb5b3da40": 1,
+    "t_49a68ea7e5843b": 1,
+    "t_68f6ac82cb1ea8": 1,
+    "t_78483e461e8455": 1,
+    "t_92b909e9489c23": 1,
+    "t_9a9b4591b68431": 1,
+    "t_af94a5d1da64b1": 1,
+    "t_c07aa1ea2a357b": 1,
+    "t_c633ab11ecc641": 1,
+    "t_cb5a9e4289eaf3": 1,
+    "t_cc444584350c33": 1,
+    "t_ef523f822bca0e": 1,
+    "t_f560a47d1fefc9": 1
+  }
+}

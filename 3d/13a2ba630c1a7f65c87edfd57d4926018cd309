@@ -1,0 +1,23 @@
+apps/gateway/tests/unit/scripts/test_bcn_catalog_labels.py
+  s_fced0487396964::t_b7451ea724b4b2 2,20-23,46-48,52-61,63-65,70-78,80-82,99-102,104-107
+apps/gateway/tests/test_gateway_cors_config.py
+  s_fced0487396964::t_b7451ea724b4b2 59-74
+apps/gateway/tests/unit/plugins/authn/user_xoneid/test_resolver.py
+  s_fced0487396964::t_b7451ea724b4b2 283-285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3d13a2ba630c1a7f65c87edfd57d4926018cd309",
+  "prompts": {},
+  "sessions": {
+    "s_fced0487396964": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cd61fa52-1642-4bc7-aab8-45ad1ffe93d5",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

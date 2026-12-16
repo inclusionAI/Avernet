@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/core/task/task_context/relay_fallback.py
+  h_5b2ec9c12c4d18 1-139
+apps/backend/src/agentclaw/community/core/task/task_context/task_graph_service.py
+  h_5b2ec9c12c4d18 903-904,907-916
+apps/backend/src/agentclaw/community/di/modules/task/task_loop_skill_availability.py
+  h_5b2ec9c12c4d18 1-80
+apps/backend/src/agentclaw/community/di/modules/task_module.py
+  h_5b2ec9c12c4d18 776-778,780-782
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9e55522ba2215a4df9a81ff2ce9324a2a2d790ca",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
