@@ -1,0 +1,28 @@
+simulator/scripts/cluster/colima-start.sh
+  h_a129abc57ede46 141,144,151,153
+simulator/scripts/cluster/vm-dns-host.sh
+  h_a129abc57ede46 32
+simulator/scripts/deploy/plan.sh
+  h_a129abc57ede46 447,463-464,492
+simulator/scripts/image/build.sh
+  h_a129abc57ede46 349,471-472,474
+simulator/scripts/image/buildkit-worker.sh
+  h_a129abc57ede46 84-85,88-90,103,126
+simulator/scripts/tests/test_k3s_snapshotter.py
+  h_a129abc57ede46 106,111
+simulator/scripts/tests/test_ob_managed.py
+  h_a129abc57ede46 336
+simulator/scripts/tests/test_os_backend.py
+  h_a129abc57ede46 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c410d8fb2f8353b42179cf2a80d319e860e5d6d5",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}
