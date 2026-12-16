@@ -245,22 +245,26 @@ it("pins a Bot release through duplicate creation and resumed dispatch, includin
     expectedVersion, updatedBy: "admin", diagnosisEnabled: true, recoveryEnabled: true,
     configJson: JSON.stringify({ team_key: "default", recovery_release: release }),
   });
+  vi.mocked(ais.execute).mockResolvedValueOnce("job-3");
+  const submitted = (id: string, jobId: string) => vi.waitFor(async () => {
+    expect((await tasks.find(id))?.execution).toMatchObject({ jobId, dispatchState: "submitted" });
+  });
   await configure(1, gray);
   service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, botConfigurations: configs,
     notifier: { notify: vi.fn() }, reporter: { report: vi.fn() }, observationMs: 3600000,
     resolveTarget: async () => recoveryTargetSnapshot(target) });
   const ack = await service.create(request, actor);
-  await vi.waitFor(() => expect(ais.execute).toHaveBeenCalledTimes(1));
+  await submitted(ack.task_id, "job-1");
   const frozen = (await tasks.find(ack.task_id))!;
   expect(frozen.recoveryRelease).toBe(gray);
   await configure(2);
   expect(await service.create(request, actor)).toEqual(ack);
   await agent.release(frozen);
   await agent.start((await tasks.find(ack.task_id))!);
-  await vi.waitFor(() => expect(ais.execute).toHaveBeenCalledTimes(2));
+  await submitted(ack.task_id, "job-2");
   await agent.release((await tasks.find(ack.task_id))!);
-  await service.create({ ...request, event_id: "after-rollback", delivery_key: "next" }, actor);
-  await vi.waitFor(() => expect(ais.execute).toHaveBeenCalledTimes(3));
+  const restored = await service.create({ ...request, event_id: "after-rollback", delivery_key: "next" }, actor);
+  await submitted(restored.task_id, "job-3");
   const envelopes = vi.mocked(ais.execute).mock.calls.map(([, params]) => JSON.parse(params["${clawevolve_params}"]));
   expect(envelopes.map(value => value.runtime.package.packageId)).toEqual([gray, gray, "clawevolve-session-recovery"]);
   for (const value of envelopes) {
