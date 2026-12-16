@@ -25,8 +25,11 @@ impl BotCore {
             }
             caps.name = Some(name.into());
         } else if let Some(cards)=&self.a2a_cards {
-            if let Some(record)=cards.get(id).await? {
-                let name=bcs_service_api::types::a2a_names::card_bot_name(&record.agent_card)
+            // Profile identity needs the Card, not native Provider-management
+            // metadata: generated/backfilled Cards can have NULL affiliation.
+            // Keep this one keyed read strict for malformed Cards and DB errors.
+            if let Some(card)=cards.cards_for_bots(&[id.to_owned()]).await?.get(id) {
+                let name=bcs_service_api::types::a2a_names::card_bot_name(card)
                     .map_err(|_|failure("Stored AgentCard has an invalid name"))?;
                 if caps.name.as_deref().is_some_and(|requested|requested!=name) {
                     return Err(denied("A2A Bot name must be updated through AgentCard"));

@@ -204,8 +204,10 @@ class Story:
     def admin_token(self):
         return self.provider["provider_admin_token"]
 
-    def request(self, method, path, body=None, *, bearer=None, status=200, owner=None):
+    def request(self, method, path, body=None, *, bearer=None, bot_token=None, status=200, owner=None):
         headers = {"Content-Type": "application/json", "X-Mock-User-Id": owner or self.owner}
+        if bot_token:
+            headers["X-BCS-Bot-Token"] = bot_token
         if bearer:
             headers["Authorization"] = "Bearer " + bearer
         request = urllib.request.Request(self.base + path, method=method, headers=headers,
@@ -315,14 +317,51 @@ class Story:
                 assert json.loads(saved[0]) == expected
                 self.peer.wait_card(bot, lambda body: body["card"] == expected,
                     "Fuse v2 publication after binding-only backfill")
+                if before[bot]["profile"]["provider_id"] is None:
+                    self.ordinary_updates_preserve_card(bot, expected)
+                    assert legacy_affiliation_snapshot(self.database, bot)["binding"] == before[bot]["binding"]
             else:
                 assert item["code"] == "BOT_NOT_ACCESSIBLE", item
                 assert saved == (None, 0), saved
             self.checks += 1
 
+    def ordinary_updates_preserve_card(self, bot, expected, bot_token=None):
+        with sqlite3.connect(self.database) as connection:
+            before = connection.execute(
+                "SELECT agent_card,agent_card_revision,provider_id,provider_bot_ref,connection_mode "
+                "FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
+        assert before[2:4] == (None, None), before
+        for flag in ({}, {"a2a_supported": False}):
+            self.onboard(bot, name=expected["name"], summary="ordinary profile update", **flag)
+        if bot_token:
+            self.request("POST", "/bots/onboard", {
+                "name": expected["name"], "summary": "ordinary Bot onboarding"}, bot_token=bot_token)
+        with sqlite3.connect(self.database) as connection:
+            after = connection.execute(
+                "SELECT agent_card,agent_card_revision,provider_id,provider_bot_ref,connection_mode "
+                "FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
+            info = connection.execute("SELECT bot_info FROM bcs_bots WHERE env='local' AND bot_uuid=?",
+                (bot,)).fetchone()[0]
+        assert after == before, "ordinary updates must not rewrite Card/revision or repair affiliation"
+        assert json.loads(info)["summary"].startswith("ordinary"), info
+        self.peer.wait_card(bot, lambda body: body["card"] == expected,
+            "complete generated Card remains publishable after ordinary updates")
+        self.checks += 1
+
+    def unbound_bot_profile_updates(self):
+        token = self.request("GET", "/register/token")["token"]
+        query = urllib.parse.urlencode({"token": token, "bot-name": "Unbound Card Bot"})
+        registered = self.request("POST", "/register?" + query, {})
+        bot = registered["bot_uuid"]
+        self.onboard(bot, name="Unbound Card Bot", summary="generated description", a2a_supported=True)
+        expected = expected_template_card(bot, "Unbound Card Bot", "generated description",
+            self.peer.production_rpc_url)
+        self.ordinary_updates_preserve_card(bot, expected, registered["bot_token"])
+
     def run(self, peer_base, legacy_targets, legacy_before):
         self.create_provider()
         self.legacy_binding_backfill(legacy_targets, legacy_before)
+        self.unbound_bot_profile_updates()
 
         # Old Provider profile route: false/omitted does not generate, true does.
         omitted = self.card_fixture("omitted-" + uuid.uuid4().hex,

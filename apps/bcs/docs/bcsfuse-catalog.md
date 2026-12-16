@@ -47,7 +47,11 @@ local context fusion service, since their API has no legacy Group-fusion route.
 
 `POST /providers/{provider_id}/bots` and `POST /admin/bots/onboard` accept
 an optional strict boolean `a2a_supported` (default `false`). Omission or
-`false` does not generate a Card or delete an existing one. On Provider
+`false` does not generate a Card or delete an existing one. Ordinary same-name
+onboarding and capability/profile updates can still read generated Cards on
+Bots without canonical Provider metadata; they do not repair affiliation or
+rewrite the Card/revision. Card-name and Provider-parent identity protection
+remain in force. On Provider
 registration, an explicit `agent_card` or `agent_card_url` takes precedence:
 the flag is ignored, and invalid explicit input does not fall back to generation.
 Admin onboarding remains an existing-Bot operation, not a registration fallback.

@@ -423,3 +423,6 @@ async fn generated_profile_card_replaces_old_name_and_corrupt_card_without_relax
         assert!(core.update_profile_existing("generated:owner", update).await.is_err());
     }
 }
+
+#[path = "bot_profile/generated_card_identity.rs"]
+mod generated_card_identity;
