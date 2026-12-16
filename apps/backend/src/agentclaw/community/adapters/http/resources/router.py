@@ -18,6 +18,7 @@ Architecture constraints:
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import List as ListType, Optional
 from urllib.parse import quote
@@ -50,6 +51,7 @@ from agentclaw.community.core.resources.dependencies.resource import (
 )
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from agentclaw.community.api.channel_service import ChannelServiceProtocol
+from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
@@ -57,6 +59,11 @@ from agentclaw.community.di import Injected
 from agentclaw.community.di.modules.skill_center_module import DeviceFilesystemDispatcher
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.api.resource_service import ResourceServiceFactoryProtocol
+from agentclaw.community.core.devices.services import device_filesystem
+from agentclaw.community.adapters.http.resources.legacy_storage import (
+    read_device_file,
+    resolve_legacy_storage,
+)
 from agentclaw.community.core.resources.models import ResourceType
 from agentclaw.community.core.repository.protocols.platform import ResourceRepositoryProtocol
 from agentclaw.community.core.resources.yuque_resolve import YuqueResolveError, resolve_yuque_url
@@ -122,9 +129,14 @@ def _get_path_params(
     so the frontend doesn't need to know which engine a bot runs on.
     """
     effective_bot_id = bot_id or ctx.bot_id or "default"
-    owner_id_for_lookup = entity_id if entity_id else (ctx.user_id or "")
+    resolved_entity_id = entity_id
+    if not resolved_entity_id and effective_bot_id != "default":
+        bot = bot_repo.get_by_id(effective_bot_id)
+        if bot:
+            resolved_entity_id = bot.get("entity_id") or bot.get("owner_id")
+    owner_id_for_lookup = resolved_entity_id or ctx.user_id or ""
     return (
-        entity_id or ctx.user_id or "default",
+        resolved_entity_id or ctx.user_id or "default",
         effective_bot_id,
         resolve_runtime_engine_for_bot(
             bot_id=effective_bot_id,
@@ -556,9 +568,41 @@ async def update_link_resource(
 # ---- Legacy endpoints (backward compatibility — remove after frontend migration) ----
 
 
+async def _legacy_device_fs(
+    resolver: DeviceContextResolver,
+    dispatcher: DeviceFilesystemDispatcher,
+    bot_id: str,
+    user_id: str,
+) -> device_filesystem.DeviceFileSystem:
+    # BaaS connection discovery performs synchronous network I/O.
+    def resolve() -> device_filesystem.DeviceFileSystem:
+        return dispatcher.dispatch(resolver.resolve_for_bot(bot_id, user_id))
+
+    return await asyncio.to_thread(resolve)
+
+
+def _legacy_resource_permission_owner(
+    entity_id: str | None = Query(None),
+    ctx: RequestContext = Depends(get_request_context),
+    bot_repo: BotRepository = Injected(BotRepository),
+) -> str | None:
+    # An explicit workspace selector does not identify the Bot's owner.
+    # Preserve the interceptor's normal lookup for omitted selectors.
+    if not entity_id or ctx.bot_id == "default":
+        return entity_id
+    bot = bot_repo.get_by_id(ctx.bot_id)
+    return bot.get("owner_id") if bot else entity_id
+
+
 @router.get("/{resource_id}", response_model=ResourceDetailResponse)
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$ctx.bot_id", owner_id="$permission_owner", persist_audit_log=False
+    )
+)
 async def get_resource(
     resource_id: str,
+    permission_owner: str | None = Depends(_legacy_resource_permission_owner),
     entity_id: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
     bot_id: Optional[str] = Query(None),
@@ -578,12 +622,15 @@ async def get_resource(
 
 
 @router.delete("/{resource_id}", response_model=ResourceDeleteResponse)
-@with_interceptors(CollaboratorPermissionInterceptor(
-    bot_id="$bot_id",
-    owner_id="$entity_id",
-))
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$ctx.bot_id",
+        owner_id="$permission_owner",
+    )
+)
 async def delete_resource(
     resource_id: str,
+    permission_owner: str | None = Depends(_legacy_resource_permission_owner),
     entity_id: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
     bot_id: Optional[str] = Query(None),
@@ -601,21 +648,33 @@ async def delete_resource(
     logger.info(f"[resources.delete_resource] user_id={effective_user_id}, resource_id={resource_id}")
 
     eid, ebid, eeng, eetype = _get_path_params(ctx, entity_id, entity_type, bot_id, engine_type, bot_repo=bot_repo)
-    device_provider, sandbox_id = device_info_lookup.get_device_info(ebid, effective_user_id, bot_repo)
-    ctx_dev = resolver.resolve_for_bot(ebid, effective_user_id)
-    device_fs = device_fs_dispatcher.dispatch(ctx_dev)
+    try:
+        storage = await resolve_legacy_storage(
+            ebid, eid, bot_repo, resolver, device_fs_dispatcher, require_binding=True
+        )
+    except DeviceNotBoundError as exc:
+        # A mismatched workspace can also lack a binding. Preserve its 404.
+        storage = exc
 
     legacy_svc = get_legacy_resource_service(resource_repo, bot_repo, path_factory=path_factory, entity_id=eid, bot_id=ebid, engine_type=eeng, entity_type=eetype)
     resource = legacy_svc.get_resource(resource_id)
     if not resource:
         raise HTTPException(status_code=404, detail="Resource not found")
+    if isinstance(storage, DeviceNotBoundError):
+        raise storage
+    device_provider, sandbox_id, device_fs = storage
 
     is_yuque_link = (
         hasattr(resource, "is_link") and resource.is_link
         and hasattr(resource, "link_type") and resource.link_type == "yuque"
     )
 
-    success = legacy_svc.delete_resource(resource_id, device_provider=device_provider, sandbox_id=sandbox_id, device_fs=device_fs)
+    success = legacy_svc.delete_resource(
+        resource_id,
+        device_provider=device_provider,
+        sandbox_id=sandbox_id,
+        device_fs=device_fs,
+    )
     if not success:
         raise HTTPException(status_code=500, detail="Failed to delete resource")
 
@@ -648,8 +707,9 @@ async def upload_files_legacy(
 
     eid, ebid, eeng, eetype = _get_path_params(ctx, entity_id, entity_type, bot_id, engine_type, bot_repo=bot_repo)
     legacy_svc = get_legacy_resource_service(resource_repo, bot_repo, path_factory=path_factory, entity_id=eid, bot_id=ebid, engine_type=eeng, entity_type=eetype)
-    ctx_dev = resolver.resolve_for_bot(ebid, ctx.user_id)
-    device_fs = device_fs_dispatcher.dispatch(ctx_dev)
+    device_fs = await _legacy_device_fs(
+        resolver, device_fs_dispatcher, ebid, ctx.user_id
+    )
 
     results, errors = [], []
     for file in files:
@@ -780,8 +840,14 @@ async def create_folder(
 
 
 @router.get("/{resource_id}/download")
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$ctx.bot_id", owner_id="$permission_owner", persist_audit_log=False
+    )
+)
 async def download_resource(
     resource_id: str,
+    permission_owner: str | None = Depends(_legacy_resource_permission_owner),
     entity_id: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
     bot_id: Optional[str] = Query(None),
@@ -809,27 +875,27 @@ async def download_resource(
     filename = resource.name
     ext = filename.split('.')[-1].lower() if '.' in filename else ''
     file_path_str = resource.path
-    device_provider, sandbox_id = device_info_lookup.get_device_info(ebid, ctx.user_id, bot_repo)
+    device_provider, _, device_fs = await resolve_legacy_storage(
+        ebid, eid, bot_repo, resolver, device_fs_dispatcher
+    )
     data_dir = get_bot_data_dir(path_factory, eid, ebid, eeng, eetype)
 
     media_type = _MIME_TYPES.get(ext, 'application/octet-stream')
     disposition = 'inline' if ext in _INLINE_TYPES else 'attachment'
     content_disp = f"{disposition}; filename*=UTF-8''{quote(filename)}"
 
-    if device_provider == 'arca' and sandbox_id:
-        resource_path = file_path_str.lstrip('/') if file_path_str else ''
-        arca_path = str(data_dir) + "/" + resource_path
-        device_ctx = resolver.resolve_for_bot(ebid, ctx.user_id)
-        device_fs = device_fs_dispatcher.dispatch(device_ctx)
-        content_bytes = await device_fs.read_file(arca_path)
-        if content_bytes is None:
-            raise HTTPException(status_code=404, detail="File not found on Arca")
+    if device_fs is not None:
+        content_bytes = await read_device_file(
+            device_fs,
+            f"{data_dir}/{(file_path_str or '').lstrip('/')}",
+            device_provider,
+        )
 
-        async def arca_iter():
+        async def device_iter():
             yield content_bytes
 
         return StreamingResponse(
-            arca_iter(), media_type=media_type,
+            device_iter(), media_type=media_type,
             headers={'Content-Disposition': content_disp, 'Content-Length': str(len(content_bytes))},
         )
 
@@ -851,8 +917,14 @@ async def download_resource(
 
 
 @router.get("/{resource_id}/preview", response_model=PreviewResponse)
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$ctx.bot_id", owner_id="$permission_owner", persist_audit_log=False
+    )
+)
 async def preview_content(
     resource_id: str,
+    permission_owner: str | None = Depends(_legacy_resource_permission_owner),
     max_size: int = Query(1024 * 1024),
     entity_id: Optional[str] = Query(None),
     entity_type: Optional[str] = Query(None),
@@ -878,16 +950,16 @@ async def preview_content(
 
     file_path_str = resource.path
     data_dir = get_bot_data_dir(path_factory, eid, ebid, eeng, eetype)
-    device_provider, sandbox_id = device_info_lookup.get_device_info(ebid, ctx.user_id, bot_repo)
+    device_provider, _, device_fs = await resolve_legacy_storage(
+        ebid, eid, bot_repo, resolver, device_fs_dispatcher
+    )
 
-    if device_provider == 'arca' and sandbox_id:
-        resource_path = file_path_str.lstrip('/') if file_path_str else ''
-        arca_path = str(data_dir) + "/" + resource_path
-        device_ctx = resolver.resolve_for_bot(ebid, ctx.user_id)
-        device_fs = device_fs_dispatcher.dispatch(device_ctx)
-        content_bytes = await device_fs.read_file(arca_path)
-        if content_bytes is None:
-            raise HTTPException(status_code=404, detail="File not found on Arca")
+    if device_fs is not None:
+        content_bytes = await read_device_file(
+            device_fs,
+            f"{data_dir}/{(file_path_str or '').lstrip('/')}",
+            device_provider,
+        )
         if len(content_bytes) > max_size:
             raise HTTPException(status_code=413, detail=f"File too large for preview (max {max_size} bytes)")
         content = content_bytes.decode('utf-8', errors='replace')
