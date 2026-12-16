@@ -7,8 +7,8 @@ import { reconcileAgentExecutions } from "../agent-execution-monitor.js";
 
 it.each([
   { handler: "session_recovery", submittedBy: null, expected: "owner" },
-  { handler: "repair", submittedBy: null, expected: "creator" },
-  { handler: "repair", submittedBy: "retry-operator", expected: "retry-operator" },
+  { handler: "runtime_repair", submittedBy: null, expected: "owner" },
+  { handler: "runtime_repair", submittedBy: "retry-operator", expected: "retry-operator" },
 ])("stops $handler using its original submission identity ($expected)", async ({ handler, submittedBy, expected }) => {
   const contract = agentExecutionContract({ taskId: "task", executionId: "execution", executionNo: 1, handler });
   const task = { task_id: "task", task_type: handler, user_id: "owner", created_by: "creator", config_json: JSON.stringify({

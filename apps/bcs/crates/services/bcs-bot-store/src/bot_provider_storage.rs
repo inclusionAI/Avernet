@@ -137,6 +137,7 @@ impl DbProviderStore {
         token: &str,
         initialization: &bcs_service_api::types::bot_authority::OwnershipInitialization,
         card: Option<&bcs_service_api::port::repo::a2a_bot::A2aBotRecord>,
+        generated: Option<&serde_json::Value>,
         authority: RegistrationAuthority,
     ) -> ServiceResult<()> {
         validate_record(&record)?;
@@ -149,6 +150,7 @@ impl DbProviderStore {
             ));
         }
         if let Some(card) = card { crate::a2a::validate_registration_card(&record, card)?; }
+        if card.is_some() && generated.is_some() { return Err(ServiceError::InternalError("multiple Card sources".into())); }
         let env = resolve_env();
         if card.is_none() {
             crate::a2a::ensure_provider_name_available(self.db.as_ref(), self.flavor, &env,
@@ -177,6 +179,17 @@ impl DbProviderStore {
         }
         if let Some(card) = card {
             steps.extend(crate::a2a::registration_card_steps(card, &env, self.flavor)?);
+        }
+        if let Some(generated) = generated {
+            steps.push(DbTransactionStep::ExecuteChecked {
+                statement: DbStatement::with_params(
+                    "UPDATE bcs_bots SET agent_card = ?, agent_card_revision = 1, gmt_modified = CURRENT_TIMESTAMP \
+                     WHERE bot_uuid = ? AND env = ? AND provider_id = ? AND provider_bot_ref = ? \
+                     AND is_deleted = 0 AND agent_card IS NULL AND agent_card_revision = 0",
+                    vec![serde_json::to_string(generated).map_err(|_| ServiceError::InternalError("Card serialization failed".into()))?.into(),
+                        record.bot_uuid.as_str().into(), env.as_str().into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into()],
+                ), expected_affected_rows: 1,
+            });
         }
         // Ownership pieces share the same Bot-row-first lock order
         // (Human ACTOR row is a separate bcs_bots row after the
@@ -634,7 +647,7 @@ impl BotProviderRepoPort for DbProviderStore {
         token: &str,
         initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
     ) -> ServiceResult<()> {
-        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization, None, RegistrationAuthority::HumanToken).await
+        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization, None, None, RegistrationAuthority::HumanToken).await
     }
 
     async fn create_provider_admin_bot_with_ownership(
@@ -643,7 +656,7 @@ impl BotProviderRepoPort for DbProviderStore {
         initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
     ) -> ServiceResult<()> {
         self.create_provider_bot_composite(record, capabilities, owner, token, &initialization,
-            None, RegistrationAuthority::ProviderAdmin).await
+            None, None, RegistrationAuthority::ProviderAdmin).await
     }
 
     async fn restore_provider_bot_with_ownership(
@@ -651,7 +664,26 @@ impl BotProviderRepoPort for DbProviderStore {
         owner: &str, token: &str,
         initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
     ) -> ServiceResult<()> {
-        self.restore_provider_bot_composite(record, capabilities, owner, token, &initialization).await
+        self.restore_provider_bot_composite(record, capabilities, owner, token, &initialization, None).await
+    }
+
+    async fn create_provider_admin_bot_with_generated_card(
+        &self, record: BotProviderRecord, capabilities: BotCapabilities,
+        owner: &str, token: &str,
+        initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
+        card: serde_json::Value,
+    ) -> ServiceResult<()> {
+        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization,
+            None, Some(&card), RegistrationAuthority::ProviderAdmin).await
+    }
+
+    async fn restore_provider_bot_with_generated_card(
+        &self, record: BotProviderRecord, capabilities: BotCapabilities,
+        owner: &str, token: &str,
+        initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
+        card: serde_json::Value,
+    ) -> ServiceResult<()> {
+        self.restore_provider_bot_composite(record, capabilities, owner, token, &initialization, Some(&card)).await
     }
 
     async fn create_a2a_provider_bot_with_ownership(
@@ -659,7 +691,7 @@ impl BotProviderRepoPort for DbProviderStore {
         initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
         card: bcs_service_api::port::repo::a2a_bot::A2aBotRecord,
     ) -> ServiceResult<()> {
-        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization, Some(&card), RegistrationAuthority::HumanToken).await
+        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization, Some(&card), None, RegistrationAuthority::HumanToken).await
     }
 
     async fn create_provider_admin_a2a_bot_with_ownership(
@@ -668,7 +700,7 @@ impl BotProviderRepoPort for DbProviderStore {
         card: bcs_service_api::port::repo::a2a_bot::A2aBotRecord,
     ) -> ServiceResult<()> {
         self.create_provider_bot_composite(record, capabilities, owner, token, &initialization,
-            Some(&card), RegistrationAuthority::ProviderAdmin).await
+            Some(&card), None, RegistrationAuthority::ProviderAdmin).await
     }
 
     async fn retire_with_authority(

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { originalMcpOrigin } from "../session-mcp-source.js";
+import { originalMcpOrigin } from "../../common/session-mcp-source.js";
 
 const command = "mcporter list demo --schema --json";
 const source = "/projects/example/config/mcporter.json";

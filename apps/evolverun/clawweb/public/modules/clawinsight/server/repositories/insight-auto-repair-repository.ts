@@ -236,10 +236,11 @@ export class InsightAutoRepairRepository {
     ownerUserId: string,
     botId: string,
     rule: AutoRepairRuleSnapshot,
+    lock = false,
   ): Promise<AutoRepairGrantView | null> {
     const row = (await this.db.query<GrantRow>(
       `SELECT * FROM insight_auto_repair_grant
-       WHERE scope_fingerprint = ? AND status = 'ACTIVE' LIMIT 1`,
+       WHERE scope_fingerprint = ? AND status = 'ACTIVE' LIMIT 1${lock && this.db.dbType !== 'sqlite' ? ' FOR UPDATE' : ''}`,
       [grantScopeFingerprint(ownerUserId, botId, rule)],
     ))[0];
     return row ? grantView(row) : null;

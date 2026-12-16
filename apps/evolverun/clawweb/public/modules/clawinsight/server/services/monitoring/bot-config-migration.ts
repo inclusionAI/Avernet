@@ -7,7 +7,8 @@ import type { MonitoringTarget } from './contracts.js';
 import { targetKey } from './target.js';
 import { parseLegacyRecoveryAllowlist, SESSION_RECOVERY_ALLOWLIST_KEY } from '../repair/session-recovery/legacy-configuration.js';
 import { legacyOwnerNotificationEnabled, legacyWebhookConfig, SESSION_RECOVERY_NOTIFICATIONS_KEY, SESSION_RECOVERY_OWNER_NOTIFICATIONS_KEY } from '../repair/session-recovery/legacy-configuration.js';
-import { RECOVERY_NOTIFICATION_ROUTES_KEY, recoveryGroupRoute } from '../repair/session-recovery/bot-configuration.js';
+import { groupRoute } from '../repair/common/group-route.js';
+import { RECOVERY_NOTIFICATION_ROUTES_KEY } from '../repair/session-recovery/bot-configuration.js';
 
 /** Explicit administrative migration, never run at startup. Dry-run is the default; reports contain no webhook URLs. */
 export async function migrateBotDiagnosisRecoveryConfigs(db: IDatabase, directory: MonitoringBotDirectory, scope: DirectoryScope,
@@ -30,7 +31,7 @@ export async function migrateBotDiagnosisRecoveryConfigs(db: IDatabase, director
     const old = routes[id];
     if (old && (old.webhook !== webhook || old.timeout_seconds !== timeout)) throw new Error('Group route identity conflict');
     routes[id] = old ?? { name: '迁移群路由', webhook, timeout_seconds: timeout };
-    if (!recoveryGroupRoute(JSON.stringify({ routes }), id)) throw new Error('Invalid legacy group route');
+    if (!groupRoute(JSON.stringify({ routes }), id)) throw new Error('Invalid legacy group route');
     return id;
   };
   const planned: Array<MonitoringTarget & { diagnosisEnabled: boolean; recoveryEnabled: boolean; configJson: string }> = [];

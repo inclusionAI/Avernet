@@ -125,6 +125,7 @@ pub async fn admin_onboard_bot(
         .bot_onboarding
         .admin_onboard_bot(AdminBotOnboardCommand {
             bot_uuid: req.bot_id,
+            a2a_supported: req.a2a_supported,
             name: req.name,
             summary: req.summary,
             domains: req.domains,

@@ -619,6 +619,10 @@ describe("recovery result receiver HTTP contract", () => {
   const result = { event_id: alert.eventId, task_id: "SR-http", result_version: 3,
     status: "completed", phase: "verify", waiting_reason: null, effect: "recovered", result_text: "已恢复", evidence_ids: [] };
   const report = (body: Record<string, unknown>) => post(body, "session-recovery-results");
+  beforeEach(async () => {
+    await db.exec("CREATE TABLE ce_tasks(task_id TEXT PRIMARY KEY, task_type TEXT, config_json TEXT)");
+    await db.exec("INSERT INTO ce_tasks VALUES (?, 'session_recovery', ?)", [result.task_id, JSON.stringify({ request: { event_id: alert.eventId } })]);
+  });
   it.each(["none", "performed", "unknown"])("accepts and stores intervention_status=%s over HTTP with legacy results", async intervention_status => {
     await post(alert);
     expect((await report(result)).status).toBe(200);

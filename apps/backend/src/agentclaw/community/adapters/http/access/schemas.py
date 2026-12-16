@@ -1,5 +1,6 @@
 """Access control & user management — Pydantic Request/Response models."""
-from typing import Generic, Literal, TypeVar
+import json
+from typing import Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -52,14 +53,30 @@ class UserListCorrectionRequest(BaseModel):
         pattern=r"^[a-z][a-z0-9_.-]*$",
     )
     in_whitelist: bool
-    subject_type: Literal["user", "department"] = "user"
+    subject_type: Literal["user", "department", "bot"] = "user"
     bot_type: Literal["service", "personal", "all"] = "all"
+    business_ext: str | dict[str, Any] | None = None
 
     @model_validator(mode="after")
-    def validate_department_path(self):
+    def validate_scope_fields(self):
+        from agentclaw.community.core.user_list.rules import (
+            normalize_department_path,
+            validate_bot_subject_entity_id,
+            validate_business_ext,
+        )
+
         if self.subject_type == "department":
-            from agentclaw.community.core.user_list.rules import normalize_department_path
             self.entity_id = normalize_department_path(self.entity_id)
+        elif self.subject_type == "bot":
+            self.entity_id = validate_bot_subject_entity_id(self.entity_id)
+
+        if isinstance(self.business_ext, dict):
+            serialized = json.dumps(
+                self.business_ext, separators=(",", ":"), ensure_ascii=False
+            )
+            self.business_ext = validate_business_ext(serialized)
+        elif self.business_ext is not None:
+            self.business_ext = validate_business_ext(self.business_ext)
         return self
 
 

@@ -1,0 +1,165 @@
+// @vitest-environment jsdom
+import React from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { fetchJson, type EvolveTask } from '../api/client'
+import RuntimeRepair from '../pages/RuntimeRepair'
+import { TaskList } from '../pages/evolve/TaskList'
+import { statusView, taskDetailPath } from '../pages/evolve/helpers'
+import { taskDisplayType } from '../features/evolve/task-presentation'
+
+const listTasks = vi.hoisted(() => vi.fn())
+vi.mock('../api/client', () => ({ fetchJson: vi.fn(), api: { evolve: { listTasks } } }))
+vi.mock('../features/evolve/admin-scope', () => ({ useEvolveAdminScope: () => ({ enabled: false }) }))
+const taskId = 'RR-' + 'a'.repeat(48)
+const path = '/api/insight/v1/repairs/' + taskId
+const plan = {
+  digest: 'plan-1', approvedAt: null, summary: '恢复配置', scope: '测试 Bot', basis: '查到异常', verification: '复查',
+  actions: [{ actionId: '1', summary: '更新配置', risk: '短暂不可用', rollback: '还原', verification: '再次检查' }],
+  owner_cooperation: [{ request: '先保存文件', basis: '避免丢失' }],
+}
+const task = {
+  taskId, status: 'waiting_owner', phase: 'plan', canOperate: true, plan,
+  request: { description: '任务没有完成', event_id: 'event', target: { entity_id: 'owner', bot_id: 'bot', env: 'pre' } },
+  evidence: [{ evidence_id: 'ev', tool_call_id: 'tool', location: 'location', excerpt: '检查结果', source: '日志' }],
+  timeline: [],
+}
+function show(data: object) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.mocked(fetchJson).mockImplementation(async (url, init) => {
+    if (init?.method === 'POST') return { ok: true }
+    return url === path ? data : { value: '原始结果' }
+  })
+  render(<MemoryRouter><QueryClientProvider client={client}><RuntimeRepair taskId={taskId} /></QueryClientProvider></MemoryRouter>)
+}
+
+beforeEach(() => { vi.stubGlobal('React', React) })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.resetAllMocks() })
+
+it('opens only the dedicated repair detail with translated waiting states', () => {
+  const row = { task_type: 'runtime_repair', task_id: taskId, config: {} } as EvolveTask
+  expect(taskDisplayType(row).label).toEqual('任务修复')
+  expect(taskDetailPath(row)).toEqual('/evolve/repair-runs/' + taskId)
+  expect(statusView('waiting_owner')).toEqual({ type: 'waiting', text: '等待用户处理' })
+  expect(statusView('waiting_effect')).toEqual({ type: 'waiting', text: '等待验证' })
+})
+
+it('binds cooperation and approval to the visible plan digest', async () => {
+  show(task)
+  const approve = await screen.findByRole('button', { name: '确认完整方案' }) as HTMLButtonElement
+  expect(approve.disabled).toBe(true)
+  fireEvent.click(screen.getByRole('checkbox'))
+  fireEvent.click(approve)
+  await waitFor(() => expect(fetchJson).toHaveBeenCalledWith(path + '/decision', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ plan_digest: 'plan-1', approved: true, cooperation_done: true, feedback: '' }),
+  })))
+})
+
+it('returns plans with feedback for revision instead of rejecting silently', async () => {
+  show(task)
+  await screen.findByRole('button', { name: '拒绝方案' })
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '请补充回退步骤' } })
+  fireEvent.click(screen.getByRole('button', { name: '退回并修改方案' }))
+  await waitFor(() => expect(fetchJson).toHaveBeenCalledWith(path + '/decision', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ plan_digest: 'plan-1', approved: false, cooperation_done: false, feedback: '请补充回退步骤' }),
+  })))
+})
+
+it('resumes permission requests without approving any plan', async () => {
+  show({ ...task, ownerRequest: { requestId: 'p1', status: 'pending', summary: '缺权限', instructions: '补权限' } })
+  fireEvent.click(await screen.findByRole('button', { name: '已处理，继续任务' }))
+  expect(screen.queryByRole('button', { name: '确认完整方案' })).toBeNull()
+  await waitFor(() => expect(fetchJson).toHaveBeenCalledWith(path + '/owner-requests/p1/confirm', expect.objectContaining({ method: 'POST' })))
+})
+
+it('shows goal evidence without mutation controls for a read-only viewer', async () => {
+  show({ ...task, canOperate: false, status: 'completed', judgment: {
+    summary: '环境正常', goals: { runtime: { effect: 'recovered', evidence_ids: ['ev'] } },
+  } })
+  await screen.findByText('任务没有完成')
+  expect(screen.getByText('环境修复')).toBeTruthy()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByText(/V2|自愈/)).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '查看调用记录' }))
+  await waitFor(() => expect(fetchJson).toHaveBeenCalledWith(path + '/tool-calls/tool'))
+  await screen.findByText(/原始结果/)
+})
+
+it('posts repair feedback against the displayed result', async () => {
+  show({ ...task, status: 'failed', final_summary: '等待配合' })
+  fireEvent.change(await screen.findByRole('textbox'), { target: { value: '仍然异常' } })
+  expect((screen.getByRole('button', { name: '保存反馈' }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.change(screen.getByRole('combobox'), { target: { value: 'no' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存反馈' }))
+  await waitFor(() => expect(fetchJson).toHaveBeenCalledWith(path + '/annotations', expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ layer: 'effect', correct: false, reason: '仍然异常', evidence_ids: [] }),
+  })))
+})
+
+it('drops approval confirmation when a newer plan replaces the one being reviewed', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  vi.mocked(fetchJson).mockResolvedValueOnce(task)
+  render(<MemoryRouter><QueryClientProvider client={client}><RuntimeRepair taskId={taskId} /></QueryClientProvider></MemoryRouter>)
+  fireEvent.click(await screen.findByRole('checkbox'))
+  vi.mocked(fetchJson).mockResolvedValueOnce({ ...task, plan: { ...plan, digest: 'p2', summary: '更新后的方案' } })
+  await client.invalidateQueries({ queryKey: ['runtime-repair', taskId] })
+  await screen.findByText('更新后的方案')
+  expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(false)
+  expect((screen.getByRole('button', { name: '确认完整方案' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
+it('keeps older list responses out of the repair tab and labels completed handoffs accurately', async () => {
+  let resolveFirst!: (data: unknown) => void
+  listTasks.mockImplementationOnce(() => new Promise(resolve => { resolveFirst = resolve }))
+    .mockResolvedValueOnce({ tasks: [{ task_id: taskId, task_name: '转交任务', task_type: 'runtime_repair', status: 'completed', config: {} }], total: 1, totalPages: 1 })
+  render(<MemoryRouter><TaskList /></MemoryRouter>)
+  await waitFor(() => expect(listTasks).toHaveBeenCalledTimes(1))
+  fireEvent.click(screen.getByRole('button', { name: '修复' }))
+  await screen.findByText('转交任务')
+  await act(async () => resolveFirst({ tasks: [], total: 0, totalPages: 1 }))
+  expect(screen.getByText('转交任务')).toBeTruthy()
+  expect(screen.getByRole('button', { name: '已完成' })).toBeTruthy()
+  expect(screen.getByText(/共 1 条/)).toBeTruthy()
+})
+
+it('shows material instructions on a finished handoff without a permission resume button', async () => {
+  show({ ...task, status: 'completed', plan: null, final_summary: '缺少材料',
+    timeline: [{ event_id: 'end', at_ms: Date.now(), kind: 'termination', summary: '任务结束',
+      payload: { handoff: { reason: 'owner_material_needed', instructions: '请回原会话补充文档' } } }] })
+  await screen.findByText('请回原会话补充文档')
+  expect(screen.queryByRole('button', { name: '已处理，继续任务' })).toBeNull()
+})
+
+it.each([
+  { status: 'running' },
+  { status: 'waiting_owner' },
+  { status: 'waiting_owner', ownerRequest: { requestId: 'p1', status: 'pending', summary: '缺权限', instructions: '补权限' } },
+  { status: 'waiting_effect' },
+  { status: 'failed' },
+  { status: 'completed' },
+])('keeps a non-owner administrator read-only for %o', async data => {
+  show({ ...task, ...data, canOperate: false })
+  await screen.findByText('任务没有完成')
+  expect(screen.getByText('仅查看')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /停止任务|确认完整方案|拒绝方案|退回并修改方案|已处理，继续任务|保存反馈/ })).toBeNull()
+  for (const role of ['checkbox', 'textbox', 'combobox']) expect(screen.queryByRole(role)).toBeNull()
+})
+
+it('keeps runtime-only results free of session details even when the request included context', async () => {
+  show({ ...task, status: 'completed', request: { ...task.request, session_key: 'context-only' },
+    judgment: { summary: '环境恢复', goals: { runtime: { effect: 'recovered', evidence_ids: ['ev'] } } } })
+  await screen.findByText('环境修复')
+  expect(screen.getByText('已恢复')).toBeTruthy()
+  expect(screen.queryByText(/context-only|会话|对话修复|交付|回复/)).toBeNull()
+})
+
+it('retains session context and both goals when session repair was requested', async () => {
+  const goal = { effect: 'recovered', evidence_ids: ['ev'] }
+  show({ ...task, status: 'completed', request: { ...task.request, session_key: 'original' },
+    judgment: { summary: '已恢复', goals: { runtime: goal, session: goal } } })
+  await screen.findByText('环境修复')
+  expect(screen.getByText('对话修复')).toBeTruthy()
+  expect(screen.getByText(/会话 original/)).toBeTruthy()
+})

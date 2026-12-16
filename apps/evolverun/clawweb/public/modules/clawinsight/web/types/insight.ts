@@ -228,7 +228,9 @@ export type ImprovementView = {
   verificationLastRecurrenceAt: string | null
   resolvedSource: string | null
   latestEvolveTaskId: string | null
+  latestEvolveTaskType: string | null
   latestEvolveTaskStatus: string | null
+  latestRepairResult: { version: number; outcome: string; summary: string | null } | null
   appliedEvolveTaskId: string | null
   appliedBy: string | null
   appliedAt: number | string | null
@@ -239,6 +241,7 @@ export type ImprovementView = {
 }
 
 export type ImprovementEvolveLinkView = {
+  taskType: string | null
   evolveTaskId: string
   requestId: string
   taskStatus: string | null
@@ -280,17 +283,12 @@ export type AdminImprovementPage = {
 
 export type AdminExecuteOnceResult = {
   taskId: string
-  taskName: string
-  status: string
   improvementId: number
   executionMode: 'ADMIN_ONCE'
   operatorUserId: string
   targetUserId: string
   targetBotId: string
   persistentAuthorization: false
-  source: Record<string, unknown> | null
-  steps: Array<Record<string, unknown>>
-  idempotent?: boolean
 }
 
 export type ImprovementHandoff = {

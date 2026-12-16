@@ -60,6 +60,17 @@ def test_router_inventory_ignores_unmounted_and_commented_modules(tmp_path):
     assert [e.key() for e in parse_router(str(router))] == [("GET", "/mounted")]
 
 
+def test_default_inventory_includes_agentcard_backfill_once():
+    from scripts.adapters_endpoint_coverage import DEFAULT_ROUTER_SOURCES
+
+    expected = {
+        ("POST", "/api/v1/collaboration/a2a/agents/agent-card:backfill"),
+        ("POST", "/api/v1/collaboration/a2a/providers/{provider_name}/bots"),
+    }
+    endpoints = [endpoint for source in DEFAULT_ROUTER_SOURCES for endpoint in parse_router(str(source))]
+    actual = [endpoint.key() for endpoint in endpoints if endpoint.key() in expected]
+    assert actual == sorted(expected)
+
 def test_default_inventory_counts_the_five_versioned_delivery_routes_once():
     from scripts.adapters_endpoint_coverage import DEFAULT_ROUTER_SOURCES
 
