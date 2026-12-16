@@ -13,7 +13,7 @@ class FileCountQuery:
     stage: Literal["draft", "verify", "online"]
     path: str
     request_id: str
-    count_mode: Literal["raw", "effective"] = "raw"
+    count_mode: Literal["raw", "effective", "defaults"] = "raw"
     timeout_seconds: float = 2.0
 
 

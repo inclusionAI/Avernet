@@ -28,6 +28,7 @@ def service(provider):
         "dev",
         Mock(get=Mock(return_value=BuildIgnoreConfig(("workspace/private",), 3))),
         Mock(resolve=Mock(return_value=provider)),
+        Mock(return_value=None),
     )
 
 
@@ -130,3 +131,44 @@ async def test_coding_requires_matching_build_policy_receipt(echo):
     )
     assert result["status"] == ("success" if echo is True else "failed")
     assert result["file_count"] == (2 if echo is True else None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('reply', ['installed', 'offline', 'stale', 'malformed'])
+async def test_editor_defaults_opt_in_uses_only_current_draft_and_tolerates_old_runtime(reply):
+    from unittest.mock import AsyncMock
+    from agentclaw.community.core.service_bot.services.build_ignore_service import BuildIgnoreService
+    from agentclaw.community.kernel.build_ignore import BuildIgnoreQuery
+
+    counter = service(AICodingSandboxProvider(Mock()))
+    counter.bots.get_by_id_and_entity.return_value = dict(
+        bot_id='bot', owner_id='owner', active_engine='aicoding', bot_type='service',
+    )
+    counter.runtime_bindings.resolve.return_value = SimpleNamespace(binding_id=1)
+    counter.bindings.get_by_id.return_value = SimpleNamespace(id=1, device_provider='arca', device_id='draft')
+    http = Mock()
+    def post(url, *, json, **kwargs):
+        assert json['count_mode'] == 'defaults'
+        assert json['paths'] == []
+        if reply == 'offline':
+            return httpx.Response(404, json={'error': 'not found'})
+        return httpx.Response(200, json={'success': True, 'data': {
+            'build_policy_revision': 'stale' if reply == 'stale' else json['build_policy']['revision'],
+            'default_excludes': [42] if reply == 'malformed' else ['/workspace/.runtime-home/'],
+        }})
+    http.post.side_effect = post
+    counter.runtime = HttpFileCountRuntime(
+        Mock(), Mock(resolve_for_binding_invoke=Mock(return_value=SimpleNamespace(conn_info={'url': 'http://engine'}))),
+        AsyncMock(), http,
+    )
+    editor = BuildIgnoreService(counter.bots, Mock(), counter.rules, counter.sandbox_registry, 'dev',
+                                counter.load_template, counter.draft_defaults)
+    plain = await editor.query(BuildIgnoreQuery('bot', 'entity', 'r'), 'owner', is_admin=True)
+    http.post.assert_not_called()
+    result = await editor.query(BuildIgnoreQuery('bot', 'entity', 'r', include_runtime_defaults=True),
+                                'owner', is_admin=True)
+    http.post.assert_called_once()
+    assert counter.runtime_bindings.resolve.call_args.args[0].stage == 'draft'
+    assert result['paths'] == plain['paths'] == ['workspace/private']
+    assert result['default_excludes'] == (['/workspace/.runtime-home/'] if reply == 'installed' else plain['default_excludes'])
+    counter.rules.change.assert_not_called()

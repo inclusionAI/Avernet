@@ -607,6 +607,12 @@ including on budget expiry. Backend validates the nonnegative subset range and n
 constructs engine-specific filesystem paths. Invalid or unreadable configuration
 fails before scanning, and an old Engine cannot silently supply a raw count.
 
+After authorization, Coding previews and rule edits use the same template snapshot
+source as builds. The resolved runtime determines the rule key. Only when the
+template changes the runtime identity and the canonical key is absent may the
+legacy key for that same Bot and entity seed the snapshot. The first change writes
+the canonical key atomically. An explicitly empty canonical row wins over history.
+
 For Coding engines (`aicoding`, `claude_code`), effective counts also apply
 system build patterns. The rule editor reads those patterns separately as
 `default_excludes`; only user `paths` are persisted. Other engines retain their

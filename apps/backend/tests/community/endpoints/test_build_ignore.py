@@ -125,3 +125,32 @@ async def test_build_ignore_other_user_cannot_read_or_change(world, async_client
     owner_read = await async_client.get(_PATH, headers=_HEADERS, params=_PARAMS)
     assert owner_read.json()["data"]["paths"] == []
     assert owner_read.json()["data"]["revision"] == 0
+
+
+@pytest.mark.asyncio
+async def test_coding_editor_get_opt_in_is_read_only_and_scoped_to_draft(world, async_client, monkeypatch):
+    from unittest.mock import AsyncMock
+    from agentclaw.community.api.file_count_service import FileCountServiceProtocol
+
+    make_staff_user(world, user_id=_OWNER)
+    world.get(BotRepository).insert({
+        "bot_id": _BOT, "bot_name": "Coding", "owner_id": _OWNER, "owner_name": "Owner",
+        "entity_id": _OWNER, "entity_type": "staff", "creator_id": _OWNER,
+        "bot_type": "service", "status": "ACTIVE", "active_engine": "aicoding",
+    })
+    service = world.get(FileCountServiceProtocol)
+    defaults = ["/workspace/.runtime-home/"]
+    monkeypatch.setattr(service, "draft_defaults", AsyncMock(return_value=defaults))
+    initial = await async_client.get(_PATH, headers=_HEADERS, params=_PARAMS)
+    assert initial.json()["success"] is True
+    service.draft_defaults.assert_not_awaited()
+    response = await async_client.get(
+        _PATH, headers=_HEADERS, params={**_PARAMS, "include_runtime_defaults": True},
+    )
+    assert response.json()["data"]["default_excludes"] == defaults
+    assert response.json()["data"]["paths"] == []
+    assert service.draft_defaults.await_args.args[0].stage == "draft"
+    await async_client.post(_PATH, headers=_HEADERS, json={
+        **_PARAMS, "operation": "add", "path": "workspace/bin",
+    })
+    service.draft_defaults.assert_awaited_once()

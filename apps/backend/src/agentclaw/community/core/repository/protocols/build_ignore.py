@@ -11,7 +11,8 @@ if TYPE_CHECKING:
 class BuildIgnoreRepositoryProtocol(Protocol):
     @abstractmethod
     def get(
-        self, *, env: str, entity_id: str, bot_id: str, engine_type: str
+        self, *, env: str, entity_id: str, bot_id: str, engine_type: str,
+        legacy_engine_type: str | None = None,
     ) -> BuildIgnoreConfig | None: ...
 
     @abstractmethod
@@ -25,4 +26,5 @@ class BuildIgnoreRepositoryProtocol(Protocol):
         operation: Literal["add", "remove"],
         path: str,
         modifier: str,
+        legacy_engine_type: str | None = None,
     ) -> tuple[BuildIgnoreConfig, bool]: ...

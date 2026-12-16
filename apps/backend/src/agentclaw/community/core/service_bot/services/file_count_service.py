@@ -14,12 +14,16 @@ from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveErr
 from agentclaw.community.kernel.file_count import FileCountBinding, FileCountBuildPolicy, FileCountError, FileCountPolicy, FileCountQuery, safe_log_fields
 from agentclaw.community.log import get_logger
 
+from .build_ignore_rules import TemplateLoader, build_ignore_key, count_build_policy, preview_bot, preview_plan
+
 logger = get_logger()
 INSTANCE_CONCURRENCY = 2
 
 
 class FileCountService:
-    def __init__(self, bots, runtime_bindings, bindings, permissions, runtime, env, rules, sandbox_registry):
+    def __init__(self, bots, runtime_bindings, bindings, permissions, runtime, env, rules, sandbox_registry,
+                 load_template: TemplateLoader):
+        self.load_template = load_template
         self.bots, self.runtime_bindings, self.bindings = bots, runtime_bindings, bindings
         self.permissions, self.runtime, self.env = permissions, runtime, env
         self.rules, self.sandbox_registry = rules, sandbox_registry
@@ -78,10 +82,14 @@ class FileCountService:
                 raise FileCountError("permission_denied")
         if bot.get("bot_type") != "service":
             raise FileCountError("not_service_bot")
+        binding, targets = await self._current_targets(query, operator_id, bot["owner_id"])
+        return binding, targets, bot
+
+    async def _current_targets(self, query, operator_id, owner_id):
         try:
             resolved = await asyncio.to_thread(
                 self.runtime_bindings.resolve,
-                RuntimeBindingRequest(bot_id=query.bot_id, owner_id=bot["owner_id"],
+                RuntimeBindingRequest(bot_id=query.bot_id, owner_id=owner_id,
                                       actor_user_id=operator_id, stage=query.stage,
                                       environment=self.env, target=RuntimeBindingTarget.CALLER_SERVICE),
             )
@@ -96,24 +104,29 @@ class FileCountService:
         targets = await self.runtime.targets(value)
         if not targets:
             raise FileCountError("no_current_instances")
-        return value, targets, bot
+        return value, targets
+
+    async def draft_defaults(self, query: FileCountQuery, operator_id: str, owner_id: str,
+                             policy: FileCountBuildPolicy) -> list[str] | None:
+        """Editor only: the caller has authorized the Bot. Never guess across replicas."""
+        if query.count_mode != "defaults" or query.stage != "draft":
+            raise ValueError("expected draft defaults")
+        binding, targets = await self._current_targets(query, operator_id, owner_id)
+        if len(targets) != 1:
+            return None
+        result = await self.runtime.query(binding, targets[0], query, operator_id, FileCountPolicy((), 0, policy))
+        return result.get("default_excludes")
 
     async def _policy(self, query, bot):
+        bot = await preview_bot(bot, query.bot_id, self.load_template)
         provider = self.sandbox_registry.resolve(resolve_bot_engine(bot) or DEFAULT_ENGINE_TYPE)
-        from .build_ignore_rules import preview_plan
-
         plan = preview_plan(provider, bot)
         config = await asyncio.to_thread(
-            self.rules.get, env=self.env, bot_id=query.bot_id,
-            entity_id=query.entity_id, engine_type=plan.engine_type,
+            self.rules.get, **build_ignore_key(self.env, query.entity_id, query.bot_id, bot, plan),
         )
         if config is None:
             config = BuildIgnoreConfig()
         build_policy = None
         if plan.preview_build_excludes is True:
-            base_rules = set(provider.get_build_plan().rsync_excludes)
-            build_policy = FileCountBuildPolicy(
-                plan.engine_type, tuple(plan.rsync_excludes),
-                tuple(rule for rule in plan.rsync_excludes if rule not in base_rules),
-            )
+            build_policy = count_build_policy(provider, plan)
         return FileCountPolicy(config.paths, config.revision, build_policy)

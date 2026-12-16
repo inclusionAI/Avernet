@@ -68,7 +68,7 @@ async def test_domain_failures_do_not_scan(case, error):
     bindings = Mock(get_by_id=Mock(return_value=None if case == "binding" else SimpleNamespace(
         id=1, device_provider="unknown" if case == "provider" else "baas", device_id="d")))
     runtime = SimpleNamespace(targets=AsyncMock(return_value=[]), query=AsyncMock())
-    service = FileCountService(bots, resolver, bindings, permissions, runtime, "dev", Mock(), Mock())
+    service = FileCountService(bots, resolver, bindings, permissions, runtime, "dev", Mock(), Mock(), Mock(return_value=None))
     with pytest.raises(FileCountError, match=error):
         await service.query(FileCountQuery("bot", "owner", "online", ".", "r"), "actor", is_admin=False)
     runtime.query.assert_not_called()

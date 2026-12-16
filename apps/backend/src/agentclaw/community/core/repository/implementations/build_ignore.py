@@ -34,8 +34,18 @@ class BuildIgnoreRepository(BuildIgnoreRepositoryProtocol):
     def __init__(self, db: DatabasePlugin):
         self._db = db
 
+    @staticmethod
+    def _snapshot(db, row, env, entity_id, bot_id, legacy_engine_type) -> BuildIgnoreConfig | None:
+        # An empty canonical record wins. Never restore rules a user removed.
+        if row is None and legacy_engine_type:
+            row = db.query(BuildIgnoreModel).filter_by(
+                config_key=_key(env, entity_id, bot_id, legacy_engine_type)
+            ).one_or_none()
+        return BuildIgnoreConfig(tuple(row.paths), row.revision) if row else None
+
     def get(
-        self, *, env: str, entity_id: str, bot_id: str, engine_type: str
+        self, *, env: str, entity_id: str, bot_id: str, engine_type: str,
+        legacy_engine_type: str | None = None,
     ) -> BuildIgnoreConfig | None:
         with self._db.orm_session() as db:
             row = (
@@ -43,7 +53,7 @@ class BuildIgnoreRepository(BuildIgnoreRepositoryProtocol):
                 .filter_by(config_key=_key(env, entity_id, bot_id, engine_type))
                 .one_or_none()
             )
-            return BuildIgnoreConfig(tuple(row.paths), row.revision) if row else None
+            return self._snapshot(db, row, env, entity_id, bot_id, legacy_engine_type)
 
     def change(
         self,
@@ -55,6 +65,7 @@ class BuildIgnoreRepository(BuildIgnoreRepositoryProtocol):
         operation: Literal["add", "remove"],
         path: str,
         modifier: str,
+        legacy_engine_type: str | None = None,
     ) -> tuple[BuildIgnoreConfig, bool]:
         path = normalize_build_ignore_path(path)
         if operation not in {"add", "remove"}:
@@ -65,11 +76,8 @@ class BuildIgnoreRepository(BuildIgnoreRepositoryProtocol):
                 with self._db.orm_session() as db:
                     query = db.query(BuildIgnoreModel).filter_by(config_key=key)
                     row = query.one_or_none()
-                    old = (
-                        BuildIgnoreConfig(tuple(row.paths), row.revision)
-                        if row
-                        else BuildIgnoreConfig()
-                    )
+                    # First edit seeds the canonical key in this same transaction.
+                    old = self._snapshot(db, row, env, entity_id, bot_id, legacy_engine_type) or BuildIgnoreConfig()
                     paths = list(old.paths)
                     if operation == "add" and path not in paths:
                         paths.append(path)

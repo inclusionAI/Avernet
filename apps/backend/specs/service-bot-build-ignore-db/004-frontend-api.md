@@ -4,6 +4,8 @@
 
 新增接口管理数据库中的“下一次构建规则”，不需要连接运行容器。旧 `/api/service-bot/publish/ops/publish-ignore` 继续管理指定 stage 的实例文件，语义不变，两者不会自动同步。
 
+排除弹窗可在 GET 传 `include_runtime_defaults=true`：仅 Coding 的单一草稿实例尝试读取安装版默认策略，不扫描文件；离线、旧版本或超时仍可读取后端计划、编辑用户配置。普通 GET 和所有写请求不调用运行实例。只读 `default_excludes` 不写入 `paths`。
+
 规则按 Bot 当前引擎独立保存，服务端确定引擎；前端不传 `engine_type`、`stage` 或 `version`。修改后需重新构建发布物才生效；已构建版本的安装、原地重启和回滚不受影响。构建时固定一次规则快照，后续配置变更不会改变该次构建。
 
 沿用现有登录身份：平台管理员或有该 Bot 管理权限的用户可调用。不能通过提交 `entity_id` 获得其他 Bot 的权限。

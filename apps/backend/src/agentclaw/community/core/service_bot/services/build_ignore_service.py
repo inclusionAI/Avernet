@@ -1,6 +1,7 @@
-"""Manage next-build rules without contacting runtime containers."""
+"""Offline next-build rules with optional read-only draft display metadata."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from time import monotonic
 from typing import Any
 
@@ -22,7 +23,12 @@ from agentclaw.community.kernel.build_ignore import (
     BuildIgnoreError,
     normalize_build_ignore_path,
 )
+from agentclaw.community.kernel.file_count import FileCountBuildPolicy, FileCountQuery
 from agentclaw.community.log import get_logger
+
+from .build_ignore_rules import (
+    TemplateLoader, build_ignore_key, count_build_policy, preview_bot, preview_plan, validate_required_paths,
+)
 
 logger = get_logger()
 
@@ -35,7 +41,11 @@ class BuildIgnoreService:
         rules: BuildIgnoreRepositoryProtocol,
         sandbox_registry: EngineSandboxRegistry,
         env: str,
+        load_template: TemplateLoader,
+        draft_defaults: Callable[[FileCountQuery, str, str, FileCountBuildPolicy], Awaitable[list[str] | None]],
     ):
+        self.load_template = load_template
+        self.draft_defaults = draft_defaults
         self.bots, self.permissions, self.rules = bots, permissions, rules
         self.sandbox_registry, self.env = sandbox_registry, env
 
@@ -50,8 +60,6 @@ class BuildIgnoreService:
         return await self._execute(command, operator_id, is_admin)
 
     async def _execute(self, command, operator_id, is_admin):
-        from .build_ignore_rules import preview_plan, validate_required_paths
-
         started = monotonic()
         changing = isinstance(command, BuildIgnoreCommand)
         fields = dict(
@@ -94,17 +102,13 @@ class BuildIgnoreService:
                     raise BuildIgnoreError("permission_denied")
             if bot.get("bot_type") != "service":
                 raise BuildIgnoreError("not_service_bot")
+            bot = await preview_bot(bot, command.bot_id, self.load_template)
             provider = self.sandbox_registry.resolve(
                 resolve_bot_engine(bot) or DEFAULT_ENGINE_TYPE
             )
             plan = preview_plan(provider, bot)
             fields["engine_type"] = plan.engine_type
-            key = dict(
-                env=self.env,
-                bot_id=command.bot_id,
-                entity_id=command.entity_id,
-                engine_type=plan.engine_type,
-            )
+            key = build_ignore_key(self.env, command.entity_id, command.bot_id, bot, plan)
             changed = False
             if changing:
                 path = normalize_build_ignore_path(command.path)
@@ -138,7 +142,20 @@ class BuildIgnoreService:
                 request_id=command.request_id,
             )
             if plan.preview_build_excludes is True:
-                result["default_excludes"] = list(plan.rsync_excludes)
+                defaults = None
+                if not changing and command.include_runtime_defaults:
+                    # Display metadata is optional. An offline draft must not block rule management.
+                    try:
+                        async with asyncio.timeout(2):
+                            defaults = await self.draft_defaults(
+                                FileCountQuery(command.bot_id, command.entity_id, "draft", "workspace",
+                                               command.request_id, "defaults", 1.5),
+                                operator_id, bot["owner_id"], count_build_policy(provider, plan),
+                            )
+                    except Exception as exc:
+                        logger.info("backend.build_ignore.defaults_unavailable request_id=%s error_type=%s",
+                                    command.request_id, type(exc).__name__)
+                result["default_excludes"] = list(plan.rsync_excludes) if defaults is None else defaults
             log_result = dict(result)
             log_result.pop("default_excludes", None)
             if sum(len(p.encode()) for p in config.paths) > 4096:

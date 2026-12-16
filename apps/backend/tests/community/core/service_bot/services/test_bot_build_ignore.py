@@ -236,3 +236,20 @@ def test_other_engine_build_never_calls_container_transfer(tmp_path, monkeypatch
     assert service.build({'bot_id': 'b', 'entity_id': 'e'}, version=3)['success']
     coding.publish.assert_not_called()
     service._migrate_bot_instance.assert_called_once()
+
+
+def test_build_checks_legacy_key_only_for_template_runtime_switch(tmp_path, monkeypatch):
+    from agentclaw.community.core.workspace.engines import create_engine_sandbox_registry
+
+    service = build_service(tmp_path, monkeypatch, BuildIgnoreConfig(('workspace/private',), 3))
+    del service._resolve_sandbox_provider
+    service._sandbox_registry = create_engine_sandbox_registry(MagicMock())
+    result = service.build({
+        'bot_id': 'b', 'entity_id': 'e', 'active_engine': 'claude_code', 'template_type': 'normalCC',
+        'template_config': {'engine_form': 'aicoding'},
+    })
+    service._build_ignore_repository.get.assert_called_once_with(
+        env='test', entity_id='e', bot_id='b', engine_type='aicoding', legacy_engine_type='claude_code',
+    )
+    assert result['publish_ignore']['engine_type'] == 'aicoding'
+    assert service._migrate_bot_instance.call_args.kwargs['build_ignore_paths'] == ('workspace/private',)

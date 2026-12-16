@@ -155,6 +155,11 @@ of the actual rules (installed publisher defaults plus Bot-specific additions on
 fast disk). A missing policy capability or invalid receipt never yields a raw
 fallback. The build-ignore response optionally includes `default_excludes` for
 read-only display; do not add these patterns to the user's `paths` or POST them.
+The editor may request `include_runtime_defaults=true` on the internal build-ignore
+GET. For a single Coding draft it asks the installed publisher for display rules
+without scanning. Older or unavailable runtimes, ambiguous targets and timeouts
+fall back to the Backend plan for display only. Normal reads and all writes still
+work offline. Effective count failures do not use this display fallback.
 Other engines do not simulate default exclusions. Additional source roots,
 generated configuration and build-time copies are not simulated. Runtime installation publish-ignore rules
 are a separate configuration and do not participate. Multiple instances remain
