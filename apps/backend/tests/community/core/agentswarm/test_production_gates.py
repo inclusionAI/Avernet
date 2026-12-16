@@ -255,6 +255,11 @@ class TestLoadQueueSaturation:
                 if env.dispatch_repo.count_pending_dispatches() == 0:
                     break
                 await worker.run_once()
+                # run_once hands the slices off and returns; wait for them on
+                # this loop so the drain actually completes before the tally.
+                pending = set(worker._dispatch_tasks)
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
                 await asyncio.sleep(0.01)
             drained_in = time.monotonic() - started
             assert env.dispatch_repo.count_pending_dispatches() == 0
@@ -494,6 +499,11 @@ class TestUpstreamDegradation:
             )
             started = time.monotonic()
             await worker.run_once()
+            # The slice now runs as a background task; the elapsed time is only
+            # meaningful once it has actually finished.
+            pending = set(worker._dispatch_tasks)
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
             return time.monotonic() - started
 
         elapsed = asyncio.run(main())

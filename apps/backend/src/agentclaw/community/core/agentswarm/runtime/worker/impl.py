@@ -119,6 +119,10 @@ class AgentSwarmWorker(LifecycleBase):
         # run_id and released when the run's slice ends, so the map only ever
         # holds the runs this worker is executing right now.
         self._run_handlers: dict[str, SwarmRunHandler] = {}
+        # Dispatch coroutines running in the background. run_once no longer
+        # awaits them (see run_once), so drain has to: these are the slices
+        # whose leases the pod still holds.
+        self._dispatch_tasks: set[asyncio.Task] = set()
         # Dispatches this worker runs at once. Runs share no execution state —
         # each has its own runtime — so overlapping them is safe; the bound
         # only stops one poll tick from opening unbounded work on a pod.
@@ -244,6 +248,11 @@ class AgentSwarmWorker(LifecycleBase):
                         pass
             if loop_task.done():
                 self._consume(loop_task)
+        # Background dispatch tasks hold the pod's leases: the poll loop no
+        # longer awaits them, so drain must. Same ladder as the loop task —
+        # grace to finish, cooperative slice_lost to unwind, then cancel.
+        await self._await_dispatch_tasks(
+            grace=self._config.drain.grace_seconds)
         if self._heartbeat_task is not None:
             self._heartbeat_task.cancel()
             try:
@@ -274,45 +283,48 @@ class AgentSwarmWorker(LifecycleBase):
             pass
 
     async def run_once(self) -> int:
+        """Claim what is due and hand it off; return without waiting.
+
+        Awaiting the claimed dispatches here serialised the pod ACROSS polls as
+        well as within one: the poll loop could not start its next tick until
+        every slice of the previous tick had finished, so a run that became
+        ready one second later waited for the whole previous batch — and two
+        runs never overlapped no matter how wide the executor was.
+
+        Now the claim hands each dispatch to a background task and returns. The
+        loop ticks again on schedule and picks up whatever became ready since,
+        so slices genuinely overlap. Each run keeps its own runtime (see
+        _handler_for), so overlapping runs share no execution state.
+
+        Concurrency stays bounded: a dispatch is only claimed while fewer than
+        ``worker_concurrency`` background slices are live, so the pod cannot
+        accumulate unbounded work however fast dispatches arrive.
+        """
         lease = self._config.orchestration.lease_seconds
-        batch = self._config.orchestration.batch_size
+        live = len(self._dispatch_tasks)
+        headroom = self._max_concurrent_runs - live
+        if headroom <= 0:
+            return 0
+        batch = min(self._config.orchestration.batch_size, headroom)
         reclaimed = await asyncio.to_thread(
             self._dispatch_repo.reclaim_batch, self._worker_id, batch * 2, lease
         )
         claimed = await asyncio.to_thread(
             self._dispatch_repo.claim_batch, self._worker_id, None, batch, lease
         )
-        # Dispatches run CONCURRENTLY. Awaiting each in turn serialised the whole
-        # pod: one run parked in a long chat, a slow provisioning, or a breaker
-        # wait blocked every other run behind it, so pod throughput was the
-        # speed of its slowest run rather than its own capacity.
-        #
-        # This is now safe because each run gets its own SubagentRuntime (see
-        # _handler_for): its own work queue, upstream breaker and claim epoch.
-        # Runs share no execution state, so overlapping them cannot make one
-        # run's failure, shed or wake-up visible to another. _run_dispatch
-        # already catches everything and releases only its own _inflight entry.
-        #
-        # Bounded by ``worker_concurrency`` so one poll tick cannot open
-        # unbounded work on a single pod.
-        semaphore = asyncio.Semaphore(self._max_concurrent_runs)
-
-        async def _one(dispatch: dict, *, is_reclaim: bool) -> None:
-            async with semaphore:
-                await self._run_dispatch(dispatch, reclaimed=is_reclaim)
-
-        tasks = [
-            asyncio.create_task(_one(d, is_reclaim=True)) for d in reclaimed
+        queued = [
+            (d, True) for d in reclaimed
         ] + [
-            asyncio.create_task(_one(d, is_reclaim=False)) for d in claimed
+            (d, False) for d in claimed
         ]
-        if not tasks:
+        if not queued:
             return 0
-        # gather without raising: _run_dispatch swallows its own failures, and
-        # return_exceptions covers anything that escapes it, so one bad slice
-        # never cancels its siblings.
-        await asyncio.gather(*tasks, return_exceptions=True)
-        return len(tasks)
+        for dispatch, is_reclaim in queued:
+            task = asyncio.create_task(
+                self._run_dispatch(dispatch, reclaimed=is_reclaim))
+            self._dispatch_tasks.add(task)
+            task.add_done_callback(self._dispatch_tasks.discard)
+        return len(queued)
 
     async def _run_dispatch(self, dispatch: dict, *, reclaimed: bool) -> None:
         run_id = dispatch["run_id"]
@@ -375,6 +387,26 @@ class AgentSwarmWorker(LifecycleBase):
         if self._handler_factory is None:
             return self._handler
         return self._run_handlers.get(run_id) or self._handler
+
+    async def _await_dispatch_tasks(self, grace: float) -> None:
+        """Drain the background dispatch tasks before the pod leaves."""
+        pending = set(self._dispatch_tasks)
+        if not pending:
+            return
+        _, still = await asyncio.wait(pending, timeout=max(0.0, grace))
+        if not still:
+            return
+        for run_id in self._inflight_snapshot():
+            self._live_handler(run_id).set_slice_lost(True, run_id)
+        _, still = await asyncio.wait(
+            still, timeout=min(grace, _ABORT_JOIN_MAX_SECONDS))
+        if still:
+            logger.warning(
+                "[agentswarm][worker] drain cancelling %d dispatch task(s)",
+                len(still))
+            for task in still:
+                task.cancel()
+            await asyncio.gather(*still, return_exceptions=True)
 
     def _handler_for(self, run_id: str) -> SwarmRunHandler:
         """The handler bound to this run's own runtime.

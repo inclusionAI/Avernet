@@ -400,6 +400,10 @@ class DrainDispatchRepo:
         self.fails: list = []
         self.reschedules: list = []
         self.claim_ticks = 0
+        # How many times each run was handed to the worker. Stays 1 per run:
+        # the claim predicate only matches READY rows, so a dispatch already
+        # taken is never taken again on a later tick.
+        self.claimed_runs: list = []
         self.pending = pending
 
     def enqueue_dispatch(self, dispatch: dict) -> None:
@@ -414,7 +418,11 @@ class DrainDispatchRepo:
     def claim_batch(self, worker_id, tenant_filter, limit, lease_seconds):
         self.claim_ticks += 1
         claimed, self._dispatches = self._dispatches[:limit], []
+        self.claimed_runs.extend(d["run_id"] for d in claimed)
         return claimed
+
+    def claims_of(self, run_id: str) -> int:
+        return self.claimed_runs.count(run_id)
 
     def renew_lease(self, run_id, tenant, worker_id, lease_seconds, claim_epoch):
         self.leases.append((run_id, claim_epoch))
@@ -544,7 +552,12 @@ class TestWorkerDrain:
         # cancelled mid-slice and no dispatch was dropped on the floor.
         assert worker._task.done() and not worker._task.cancelled()
         assert repo.fails == []
-        assert repo.claim_ticks == 1
+        # The poll loop keeps ticking while a slice runs (run_once hands the
+        # dispatch off instead of awaiting it), so claim_ticks counts empty
+        # polls as well as the claiming one. What matters is that nothing was
+        # claimed twice: the claim predicate only matches READY rows.
+        assert repo.claim_ticks >= 1
+        assert repo.claims_of("drain-run-1") == 1
 
     def test_heartbeats_renew_while_draining(self):
         async def main():

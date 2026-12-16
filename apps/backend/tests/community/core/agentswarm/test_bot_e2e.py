@@ -654,6 +654,9 @@ class TestBotKindEndToEnd:
             # while leaving the task queue unpumped. This covers cross-slice
             # resume without making the test's outcome depend on whether a
             # loaded CI runner can finish provisioning inside a tiny deadline.
+            # run_once hands the dispatch to a background task and returns, so
+            # "the first slice" is that task, not run_once itself. Awaiting
+            # run_once would only wait for the claim.
             first_slice = asyncio.create_task(worker.run_once())
             seam = world.get(ManifestCreationSeam)
             for _ in range(500):
@@ -667,8 +670,15 @@ class TestBotKindEndToEnd:
                 await asyncio.sleep(0.01)
             else:
                 pytest.fail("first slice did not submit the bot creation job")
-            handler.set_slice_lost(True, dm.RunId(run_id))
             await asyncio.wait_for(first_slice, timeout=10)
+            handler.set_slice_lost(True, dm.RunId(run_id))
+            # The claim is only the hand-off: wait for the slice task that
+            # actually submitted the creation job before asserting its state.
+            running_slices = set(worker._dispatch_tasks)
+            if running_slices:
+                await asyncio.wait_for(
+                    asyncio.gather(*running_slices, return_exceptions=True),
+                    timeout=30)
             unfinished = repos["run"].get(dm.RunId(run_id), TENANT)
             assert unfinished is not None
             assert unfinished.status is dm.RunStatus.RUNNING
@@ -679,6 +689,11 @@ class TestBotKindEndToEnd:
             run = None
             for _ in range(400):
                 await worker.run_once()
+                # Let the slices this tick handed off actually run; _drive's
+                # terminal check reads their writes.
+                pending = set(worker._dispatch_tasks)
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
                 run = repos["run"].get(dm.RunId(run_id), TENANT)
                 if run is not None and run.status is not dm.RunStatus.RUNNING:
                     return run
