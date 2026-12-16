@@ -34,6 +34,7 @@ class EvolutionControlConfig:
     publisher_token_sha256: str = ""
     publisher_tenant: str = ""
     publisher_namespace: str = ""
+    publisher_extra_strategy_ids: tuple[str, ...] = ()
     publisher_image_prefix: str = ""  # registry/repository namespace, no trailing slash
 
     evaluator_publisher_token_sha256: str = ""
@@ -108,6 +109,14 @@ class EvolutionControlConfig:
     def __post_init__(self):
         if self.catalog_source not in {"backend", "disabled"}:
             raise ValueError("invalid evolution_control.catalog_source")
+        ids = self.publisher_extra_strategy_ids
+        if not isinstance(ids, (list, tuple)) or any(
+            not isinstance(item, str)
+            or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*", item)
+            for item in ids
+        ):
+            raise ValueError("invalid extra strategy publisher IDs")
+        object.__setattr__(self, "publisher_extra_strategy_ids", tuple(ids))
         strategy, evaluator = self.strategy_publisher, self.evaluator_publisher
         if strategy.token_sha256 and strategy.token_sha256 == evaluator.token_sha256:
             raise ValueError(

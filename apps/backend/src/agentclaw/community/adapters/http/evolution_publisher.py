@@ -45,7 +45,13 @@ CatalogDep = Annotated[
 async def publish_strategy(
     request: Request, config: ConfigDep, service: CatalogDep
 ) -> Response:
-    return await _publish(request, config.strategy_publisher, service, "strategy")
+    return await _publish(
+        request,
+        config.strategy_publisher,
+        service,
+        "strategy",
+        extra_strategy_ids=config.publisher_extra_strategy_ids,
+    )
 
 
 @router.post("/evaluators", status_code=201)
@@ -60,6 +66,8 @@ async def _publish(
     scope: PublisherScope,
     service: EvolutionCatalogServiceProtocol,
     kind: ReleaseKind,
+    *,
+    extra_strategy_ids: tuple[str, ...] = (),
 ) -> Response:
     if not scope.token_sha256:
         raise HTTPException(404)
@@ -87,10 +95,16 @@ async def _publish(
         payload = json.loads(data, object_pairs_hook=_unique)
         if not isinstance(payload, dict):
             raise ValueError
+        namespace = scope.namespace
+        record = payload.get("registration")
+        if kind == "strategy" and isinstance(record, dict):
+            strategy_id = record.get("id")
+            if isinstance(strategy_id, str) and strategy_id in extra_strategy_ids:
+                namespace = strategy_id.partition("/")[0]
         created = await run_in_threadpool(
             service.register,
             scope.tenant,
-            scope.namespace,
+            namespace,
             scope.image_prefix,
             kind,
             payload,

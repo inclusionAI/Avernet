@@ -7,6 +7,11 @@ a changed descriptor conflicts. Reads use only the authenticated tenant's scope.
 Registration is **not** execution admission. No plugin imports, image pulls,
 sandbox allocation, operator background loops or old Evolution DB are needed.
 
+The strategy publisher may register exact IDs listed in
+`publisher_extra_strategy_ids` alongside its default namespace. This list defaults
+to empty. Tenant, credential, image prefix, evaluator scope and run admission
+remain unchanged. Wildcards are rejected.
+
 ## Context Boundary
 
 ```yaml

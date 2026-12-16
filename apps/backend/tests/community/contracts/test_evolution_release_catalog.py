@@ -2,6 +2,9 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -11,6 +14,7 @@ from agentclaw.community.api.evolution_catalog_service import (
 from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionReleaseRepositoryProtocol,
 )
+from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
 from tests.community.factories.evolution_control import (
     BOT,
@@ -203,3 +207,29 @@ def test_independent_plugin_selection_pins_only_scoped_exact_versions(
         ).status_code
         == 503
     )
+
+
+def test_allow_exact_additional_strategy(world, app_with_testing_modules):
+    configure_publisher(world)
+    client = TestClient(app_with_testing_modules)
+    cfg = world.get(EvolutionControlConfig)
+    data = release()
+    record = data["registration"]
+    record["id"] = "clawevolve/bot-evolution"
+
+    def publish():
+        return client.post(PUBLISH, headers=AUTH, json=data).status_code
+
+    assert publish() == 403
+    with pytest.raises(ValueError):
+        replace(cfg, publisher_extra_strategy_ids=("clawevolve/*",))
+    enabled = replace(cfg, publisher_extra_strategy_ids=[record["id"]])
+    world.injector.binder.bind(EvolutionControlConfig, to=enabled)
+    assert publish() == 201
+    assert publish() == 200
+    assert client.post(PUBLISH, headers=AUTH, json=release()).status_code == 201
+    record["id"] = "clawevolve/other"
+    assert publish() == 403
+    record["id"] = "clawevolve/bot-evolution"
+    record["runtime"]["image"] = "other.test/plugins/ce@sha256:" + "a" * 64
+    assert publish() == 403
