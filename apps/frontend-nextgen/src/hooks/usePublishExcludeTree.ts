@@ -12,6 +12,7 @@
  *  - 受保护路径（引擎必需目录 / 系统 md）命中即禁止勾选，判定口径与
  *    protectedPaths（老版 PublishExcludeModal 名单）一致。
  */
+import { isDefaultBuildExcluded } from '@/services/botWorkshop/defaultBuildExcludes';
 import type { BotEditorResource } from '@/domain/botEditor';
 import { useResourceLazyTree } from '@/hooks/useResourceLazyTree';
 import {
@@ -54,6 +55,7 @@ export interface UsePublishExcludeTreeResult {
   checkState: (ruleKey: string, type: 'file' | 'folder') => ExcludeCheckState;
   /** 受保护（系统必需）路径判定；命中祖先目录同样视为受保护 */
   isProtected: (ruleKey: string) => boolean;
+  isDefaultExcluded: (ruleKey: string, type: 'file' | 'folder') => boolean;
 }
 
 /** 服务端 paths → 规则键集合（归一 + toRuleKey 双向收敛，兜平无前缀形态）。 */
@@ -66,10 +68,13 @@ function toRuleKeySet(paths: readonly string[]): Set<string> {
   return next;
 }
 
+const NO_DEFAULT_EXCLUDES: readonly string[] = [];
+
 export function usePublishExcludeTree(
   sourceBotId: string | undefined,
   sourceOwnerId?: string,
   engineType?: string,
+  defaultExcludes: readonly string[] = NO_DEFAULT_EXCLUDES,
 ): UsePublishExcludeTreeResult {
   const {
     resources,
@@ -145,19 +150,25 @@ export function usePublishExcludeTree(
     [protectedNames],
   );
 
+  const isDefaultExcluded = useCallback(
+    (ruleKey: string, type: 'file' | 'folder') =>
+      isDefaultBuildExcluded(ruleKey, type === 'folder', defaultExcludes),
+    [defaultExcludes],
+  );
+
   const toggle = useCallback(
     (ruleKey: string, type: 'file' | 'folder') => {
       // 受保护路径（系统必需目录 / 引擎系统 md）禁止勾选为排除
-      if (isProtectedPath(ruleKey, protectedNames)) return;
+      if (isProtectedPath(ruleKey, protectedNames) || isDefaultExcluded(ruleKey, type)) return;
       setDraftPaths((current) => toggleExclude(ruleResources, current, ruleKey, type));
     },
-    [ruleResources, protectedNames],
+    [ruleResources, protectedNames, isDefaultExcluded],
   );
 
   const checkState = useCallback(
     (ruleKey: string, type: 'file' | 'folder') =>
-      excludeCheckState(ruleResources, draftPaths, ruleKey, type),
-    [ruleResources, draftPaths],
+      isDefaultExcluded(ruleKey, type) ? 'checked' : excludeCheckState(ruleResources, draftPaths, ruleKey, type),
+    [ruleResources, draftPaths, isDefaultExcluded],
   );
 
   const expand = useCallback(
@@ -192,5 +203,6 @@ export function usePublishExcludeTree(
     toggle,
     checkState,
     isProtected,
+    isDefaultExcluded,
   };
 }

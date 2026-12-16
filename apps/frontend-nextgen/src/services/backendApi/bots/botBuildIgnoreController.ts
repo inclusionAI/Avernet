@@ -33,6 +33,8 @@ export interface BotBuildIgnoreData extends BackendUnknownRecord {
   entity_id?: string;
   /** 后端按 Bot 当前引擎解析，前端不要硬编码引擎枚举 */
   engine_type?: string;
+  /** 只读默认构建排除（rsync 模式，不是用户 paths）。旧后端可省略。 */
+  default_excludes?: string[];
   /** 保存后的完整规则集合；空配置为 [] */
   paths: string[];
   /** 配置修订号，实际增删时 +1 */
