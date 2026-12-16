@@ -23,7 +23,6 @@ class BotRunRepository(Protocol):
         api_key_prefix: str,
         message_long: str,
         metadata: dict[str, Any] | None,
-        external_task_id: str | None = None,
     ) -> str:
         """插入运行记录
 
@@ -37,10 +36,6 @@ class BotRunRepository(Protocol):
         Returns:
             run_id
         """
-        ...
-
-    def get_run_id_by_external_task_id(self, external_task_id: str) -> str | None:
-        """Resolve a protocol task ID to the BaaS-owned run ID."""
         ...
 
     def get_by_run_id(self, run_id: str) -> BotRunRecord | None:

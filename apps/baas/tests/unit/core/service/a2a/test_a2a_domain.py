@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
@@ -62,7 +63,6 @@ class FakeRunRepository:
         api_key_prefix: str,
         message_long: str,
         metadata: dict,
-        external_task_id: str | None = None,
     ) -> str:
         self.runs[run_id] = {
             "run_id": run_id,
@@ -70,20 +70,9 @@ class FakeRunRepository:
             "api_key_prefix": api_key_prefix,
             "message_long": message_long,
             "metadata": metadata,
-            "external_task_id": external_task_id,
             "status": "PENDING",
         }
         return run_id
-
-    def get_run_id_by_external_task_id(self, external_task_id: str) -> str | None:
-        return next(
-            (
-                values["run_id"]
-                for values in self.runs.values()
-                if values.get("external_task_id") == external_task_id
-            ),
-            None,
-        )
 
     def get_by_run_id(self, run_id: str):
         return self.runs.get(run_id)
@@ -122,7 +111,8 @@ class FakeQueueRepository:
 
 
 @pytest.mark.asyncio
-async def test_a2a_run_dispatcher_creates_run_and_queue_item() -> None:
+@pytest.mark.parametrize("task_id", ["server-task-123", ""])
+async def test_a2a_run_dispatcher_uses_one_id_for_task_and_run(task_id: str) -> None:
     run_repo = FakeRunRepository()
     queue_repo = FakeQueueRepository()
     chunk_repo = FakeChunkRepository()
@@ -132,29 +122,31 @@ async def test_a2a_run_dispatcher_creates_run_and_queue_item() -> None:
     receipt = await dispatcher.dispatch(
         A2aGatewayRequest(
             tenant="bot-123",
-            task_id="client-task-123",
+            task_id=task_id,
             context_id="session-123",
             message="hello",
-            metadata={},
+            metadata={"task_id": "not-the-id", "external_task_id": "not-the-id"},
         )
     )
 
-    assert receipt.task_id == "client-task-123"
-    assert receipt.run_id != "client-task-123"
+    assert receipt.task_id == receipt.run_id
+    if task_id:
+        assert receipt.run_id == task_id
+    else:
+        assert UUID(receipt.run_id).version == 4
     assert run_repo.runs[receipt.run_id]["status"] == "PENDING"
     assert run_repo.runs[receipt.run_id]["metadata"]["request_type"] == "a2a_task"
     assert run_repo.runs[receipt.run_id]["metadata"]["task_id"] == receipt.run_id
-    assert (
-        run_repo.runs[receipt.run_id]["metadata"]["external_task_id"]
-        == "client-task-123"
-    )
+    assert "external_task_id" not in run_repo.runs[receipt.run_id]["metadata"]
     assert queue_repo.queued[0]["run_id"] == receipt.run_id
+    assert queue_repo.queued[0]["meta"]["task_id"] == receipt.task_id
     assert queue_repo.queued[0]["bot_id"] == "bot-123"
     assert chunk_repo.chunks[0].run_id == receipt.run_id
+    assert json.loads(chunk_repo.chunks[0].content)["task_id"] == receipt.task_id
     assert chunk_repo.chunks[0].chunk_type == "A2A_TASK"
 
 
-def test_a2a_task_engine_maps_protocol_task_to_baas_run() -> None:
+def test_a2a_task_engine_looks_up_the_run_by_task_id() -> None:
     run = SimpleNamespace(
         run_id="baas-run-123",
         bot_id="bot-123",
@@ -162,22 +154,19 @@ def test_a2a_task_engine_maps_protocol_task_to_baas_run() -> None:
         completed_at=None,
     )
 
-    class MappingRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> str | None:
-            return run.run_id if external_task_id == "client-task-123" else None
-
+    class RunRepository:
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
     engine = A2aTaskEngine(
-        MappingRunRepository(),
+        RunRepository(),
         FakeQueueRepository(),
         A2aEventStore(FakeChunkRepository()),
     )
 
-    projected = engine.get("client-task-123")
+    projected = engine.get(run.run_id)
 
-    assert projected["task_id"] == "client-task-123"
+    assert projected["task_id"] == run.run_id
     assert projected["run_id"] == "baas-run-123"
     assert projected["status"] == "PENDING"
 
@@ -286,9 +275,6 @@ def test_a2a_task_engine_get_and_events_use_persisted_records() -> None:
     )
 
     class FakeTaskRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
@@ -340,9 +326,6 @@ async def test_a2a_task_engine_wait_result_is_bounded() -> None:
     )
 
     class TimeoutRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
@@ -396,9 +379,6 @@ async def test_a2a_task_engine_waits_for_terminal_result() -> None:
     )
 
     class RunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
@@ -418,9 +398,6 @@ async def test_a2a_task_engine_waits_for_terminal_result() -> None:
 
 def test_a2a_task_engine_rejects_missing_task() -> None:
     class FakeTaskRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return None
 
@@ -439,9 +416,6 @@ def test_a2a_task_engine_cancel_rejects_missing_and_terminal_tasks() -> None:
         run = SimpleNamespace(run_id="run-123", bot_id="bot-123", status=status)
 
         class RunRepository:
-            def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-                return None
-
             def get_by_run_id(self, run_id: str):
                 return run if run_id == run.run_id else None
 
@@ -481,9 +455,6 @@ async def test_a2a_task_engine_cancels_persisted_run() -> None:
     run = SimpleNamespace(run_id="run-123", bot_id="bot-123", status="RUNNING")
 
     class FakeTaskRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 

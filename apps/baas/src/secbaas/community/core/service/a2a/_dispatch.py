@@ -28,14 +28,8 @@ class A2aRunDispatcher:
         self._event_store = event_store
 
     async def dispatch(self, request: A2aGatewayRequest) -> A2aRunReceipt:
-        # The database primary key is BaaS-owned.  A client-supplied task ID is
-        # correlation metadata only, so a hostile or duplicated upstream ID can
-        # never occupy the bot_run primary key.
-        run_id = uuid.uuid4().hex
+        run_id = request.task_id or uuid.uuid4().hex
         request_metadata = request.metadata or {}
-        external_task_id = request.task_id or request_metadata.get("external_task_id")
-        if not isinstance(external_task_id, str):
-            external_task_id = None
         metadata = {
             **request_metadata,
             "request_type": "a2a_task",
@@ -44,8 +38,7 @@ class A2aRunDispatcher:
             "tenant": request.tenant,
             "message": request.message,
         }
-        if external_task_id:
-            metadata["external_task_id"] = external_task_id
+        metadata.pop("external_task_id", None)
 
         self._run_repository.insert_run(
             run_id=run_id,
@@ -53,7 +46,6 @@ class A2aRunDispatcher:
             api_key_prefix=str(request_metadata.get("api_key_prefix", "A2A")),
             message_long=request.message,
             metadata=metadata,
-            external_task_id=external_task_id,
         )
         self._queue_repository.insert_queue(
             run_id=run_id,
@@ -73,7 +65,7 @@ class A2aRunDispatcher:
 
         return A2aRunReceipt(
             run_id=run_id,
-            task_id=external_task_id or run_id,
+            task_id=run_id,
             context_id=request.context_id,
             bot_id=request.tenant,
         )

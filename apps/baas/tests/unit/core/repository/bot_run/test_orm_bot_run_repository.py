@@ -75,20 +75,6 @@ class TestInsertRun:
             {"source": "web"}, ensure_ascii=False
         )
         assert added_model.status == "PENDING"
-        assert added_model.external_task_id is None
-
-    def test_insert_with_external_task_id(self, repository, mock_session):
-        repository.insert_run(
-            run_id="run-external",
-            bot_id="bot-001",
-            api_key_prefix="ak_test",
-            message_long="User message here",
-            metadata={"source": "a2a"},
-            external_task_id="task-external",
-        )
-
-        added_model = mock_session.add.call_args[0][0]
-        assert added_model.external_task_id == "task-external"
 
     def test_insert_truncates_long_message(self, repository, mock_session):
         long_message = "x" * 300
@@ -134,22 +120,6 @@ class TestInsertRun:
 # ---------------------------------------------------------------------------
 # TestGetByRunId
 # ---------------------------------------------------------------------------
-
-
-class TestGetRunIdByExternalTaskId:
-    def test_found(self, repository, mock_session):
-        mock_session.query.return_value.filter.return_value.scalar.return_value = (
-            "run-123"
-        )
-
-        assert repository.get_run_id_by_external_task_id("task-123") == "run-123"
-        mock_session.query.assert_called_once()
-        mock_session.query.return_value.filter.assert_called_once()
-
-    def test_not_found(self, repository, mock_session):
-        mock_session.query.return_value.filter.return_value.scalar.return_value = None
-
-        assert repository.get_run_id_by_external_task_id("missing-task") is None
 
 
 class TestGetByRunId:
