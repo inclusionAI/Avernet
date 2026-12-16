@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
+from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2s_supported
 from agentclaw.community.core.bot_management.bcn_identity import provider_address_kwargs
 from agentclaw.community.core.bot_management.collaboration_repair.profile import (
     outbound_avatar_from_record,
@@ -152,6 +153,7 @@ class AicodingBaasPreparation:
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            a2s_supported=resolve_bcn_a2s_supported(active_engine),
             avatar_url=outbound_avatar_from_record(
                 bot, log_context="[bot_service._restart_bot_baas]"
             ),

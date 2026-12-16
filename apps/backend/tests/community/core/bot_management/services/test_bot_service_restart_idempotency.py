@@ -1290,6 +1290,7 @@ class TestRestartGuardOrchestration:
             summary="",
             provider_bot_ref="bot001:staff_user001",
             avatar_url="",
+            a2s_supported=False,
         )
         baas.upgrade_bot.assert_called_once()
         assert call_order == ["bcn", "upgrade"]

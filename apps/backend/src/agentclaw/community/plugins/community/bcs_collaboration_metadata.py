@@ -174,11 +174,12 @@ class BcnCollaborationMetadataAdapter(BcsCollaborationMetadataPlugin):
         *,
         timeout_seconds: float,
     ) -> None:
-        """One onboard send of the committed name/summary/avatar projection."""
+        """One onboard send of the committed name/summary/avatar/A2S projection."""
         # The daily up-link omits falsy request_headers, so an empty
         # profile_headers keeps the historical payload shape exactly.
         send_kwargs: dict[str, object] = {
             "avatar_url": snapshot.avatar_url,
+            "a2s_supported": snapshot.a2s_supported,
             "timeout_seconds": timeout_seconds,
         }
         if self._profile_headers:

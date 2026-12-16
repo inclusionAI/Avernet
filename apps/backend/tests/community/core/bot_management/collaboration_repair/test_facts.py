@@ -82,9 +82,26 @@ def test_read_facts_projects_saved_profile_and_owner(db: DatabasePlugin) -> None
             name="Bot",
             summary="Summary",
             avatar_url="https://example.com/a.png",
+            # Seeded rows keep the column default engine, openclaw.
+            a2s_supported=True,
         ),
         owner_user_id="B",
     )
+
+
+@pytest.mark.parametrize(
+    "engine, supported",
+    [("openclaw", True), ("claude_code", False), ("aicoding", False), ("teclaw", False)],
+)
+def test_read_facts_projects_a2s_support_from_saved_engine(
+    db: DatabasePlugin, engine: str, supported: bool
+) -> None:
+    key = seed_sync_facts(
+        db, tenant="t", env="dev", bot_pk=17, entity_id="stable", owner_id="B"
+    )
+    _update_bot(db, 17, active_engine=engine)
+
+    assert _reader(db).read_facts(key).profile.a2s_supported is supported
 
 
 def test_facts_re_read_after_avatar_and_owner_update(db: DatabasePlugin) -> None:
