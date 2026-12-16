@@ -123,6 +123,7 @@ function GovernanceCenter() {
       if (value === undefined || value === "") next.delete(key);
       else next.set(key, String(value));
     });
+    if (next.get("improvementId") !== searchParams.get("improvementId")) next.delete("adminConsent");
     setSearchParams(next, { replace });
   };
 

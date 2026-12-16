@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { nowForDb, type IDatabase } from "@avernet/clawweb-shared/server/db";
-import { SessionRecoveryError } from "../../services/repair/session-recovery/errors.js";
-import type { RecoveryStoredTask } from "../../services/repair/session-recovery/task-contracts.js";
+import { RuntimeTaskError } from "../../services/repair/common/runtime-error.js";
+import type { RepairTask } from "../../services/repair/repair-v2/contracts.js";
 import { forUpdate, resultDigest, serializePayload, terminalEnvelope, toToolCall, type AgentToolCallRow } from "./agent-tool-call-record.js";
 
 type Confirmation = {
@@ -10,18 +10,18 @@ type Confirmation = {
 };
 
 function conflict(): never {
-  throw new SessionRecoveryError(409, "write_reconciliation_conflict", "原写入或核实状态已变化，请核对回执");
+  throw new RuntimeTaskError(409, "write_reconciliation_conflict", "原写入或核实状态已变化，请核对回执");
 }
 
 /** Append a terminal audit record under the original task lock. No pending call or execution lease is issued. */
 export async function appendOwnerReconciliation(db: IDatabase, input: Confirmation) {
   return db.transaction(async tx => {
     const [row] = await tx.query<{ config_json: string }>(
-      "SELECT config_json FROM ce_tasks WHERE task_id = ? AND task_type = 'session_recovery'" + forUpdate(tx), [input.taskId]);
-    const sameTarget = (task: RecoveryStoredTask) => !task.simulation && task.controlPlaneEnvironment === input.plane
+      "SELECT config_json FROM ce_tasks WHERE task_id = ? AND task_type = 'runtime_repair'" + forUpdate(tx), [input.taskId]);
+    const sameTarget = (task: RepairTask) => !task.simulation && task.controlPlaneEnvironment === input.plane
       && task.request.target.entity_id === input.ownerId && task.request.target.bot_id === input.botId
       && task.runtimeTarget?.fingerprint === input.fingerprint;
-    const task: RecoveryStoredTask = row && JSON.parse(row.config_json);
+    const task: RepairTask = row && JSON.parse(row.config_json);
     if (!task || task.taskId !== input.taskId || !sameTarget(task) || !["canceled", "failed", "completed"].includes(task.status)
       || (task.execution && task.execution.state !== "ended")) conflict();
     const [sourceRow] = await tx.query<AgentToolCallRow>(
@@ -41,7 +41,7 @@ export async function appendOwnerReconciliation(db: IDatabase, input: Confirmati
     const [read] = await tx.query<AgentToolCallRow & { config_json: string }>(
       "SELECT r.*, t.config_json FROM ce_repair_tool_calls r JOIN ce_tasks t ON t.task_id = r.task_id" +
       " WHERE r.call_id = ? AND r.is_write = 0 AND r.tool_name = 'runtime_inspect' AND r.status = 'succeeded'" +
-      " AND t.task_type = 'session_recovery' AND r.id > ? AND r.gmt_create >" +
+      " AND t.task_type = 'runtime_repair' AND r.id > ? AND r.gmt_create >" +
       " (SELECT gmt_modified FROM ce_repair_tool_calls WHERE call_id = ?)", [input.evidenceToolCallId, source.id, source.callId]);
     const resultData = read && toToolCall(read).result as { status?: string; exitCode?: number; httpStatus?: number };
     const validRead = resultData?.status === "success" && (read.operation === "engine_read"
@@ -49,7 +49,7 @@ export async function appendOwnerReconciliation(db: IDatabase, input: Confirmati
       : resultData.exitCode === 0);
     if (!read || !validRead || read.call_id !== input.evidenceToolCallId || !sameTarget(JSON.parse(read.config_json))
       || read.task_id === task.taskId || !read.result_digest) {
-      throw new SessionRecoveryError(422, "invalid_write_evidence", "须引用原写入结果未知后，同一实例后续任务的成功现场读取回执");
+      throw new RuntimeTaskError(422, "invalid_write_evidence", "须引用原写入结果未知后，同一实例后续任务的成功现场读取回执");
     }
     const toolCallId = "tc-" + randomUUID();
     const result = serializePayload(terminalEnvelope({ status: "succeeded", errorCode: null, errorMessage: null,

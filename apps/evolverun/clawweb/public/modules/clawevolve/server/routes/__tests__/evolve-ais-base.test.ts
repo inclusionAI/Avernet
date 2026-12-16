@@ -69,7 +69,7 @@ describe("ClawEvolve AIS Base transport", () => {
     expect(createSignedUrl).not.toHaveBeenCalled();
   });
 
-  it.each(["repair", "session_recovery"])("handles %s Base archives and execution reports through the existing contract", async (taskType) => {
+  it.each(["runtime_repair", "session_recovery"])("handles %s Base archives and execution reports through the existing contract", async (taskType) => {
     const handler = vi.fn().mockResolvedValue({ applied: true });
     const { base, createAisSignedUrl, applyAisStatus } = await start("running", {
       taskType, handlerName: "custom", handler,

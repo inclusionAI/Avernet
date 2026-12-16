@@ -1,6 +1,6 @@
 export { createClawevolveModule } from "./create-module.js";
 export type { ClawevolveModule, ClawevolveModuleOptions } from "./create-module.js";
-export type { ClawInsightInternalApi, ClawEvolveInternalApi } from "./internal/module-api.js";
+export type { ClawInsightInternalApi } from "./internal/module-api.js";
 export type { IDatabase, ExecResult, Row } from "@avernet/clawweb-shared/server/db";
 export { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db";
 export {
