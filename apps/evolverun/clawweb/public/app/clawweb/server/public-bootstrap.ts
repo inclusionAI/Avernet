@@ -17,6 +17,7 @@ import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositor
 import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
+import { createReadyPollPolicyProvider } from "@avernet/workflow/server/config/approval-ready-poll-provider";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
 import { ApprovalCardRepository } from "@avernet/workflow/server/repositories/approval-card-repository";
 import {
@@ -339,7 +340,8 @@ export function createClawWebBootstrap(options: {
             : { ok: false, error: "未登录或登录状态已失效" };
         },
       }));
-      app.use("/api/approval-cards", internalEngineRateLimit, engineAuth, createInternalApprovalCardsRouter(approvalCardRepo));
+      const readyPollPolicy = createReadyPollPolicyProvider(new AppConfigRepository(db));
+      app.use("/api/approval-cards", internalEngineRateLimit, engineAuth, createInternalApprovalCardsRouter(approvalCardRepo, readyPollPolicy.current));
 
       // AutoHeal fallbacks only; the router resolves DB overrides on each save/deploy.
       const autoHealConfig = resolveAutoHealConfig();
@@ -483,9 +485,11 @@ export function createClawWebBootstrap(options: {
       const server = app.listen(port, "127.0.0.1", () => {
         console.info(`[clawweb] Public runner listening on http://127.0.0.1:${port}`);
       });
+      readyPollPolicy.start();
       return {
         stop: async () => {
           if (repairPoll) clearInterval(repairPoll);
+          readyPollPolicy.stop();
           await closeHttpServer(server);
           await callbackCompensation.stop();
           await runRecovery.stop();

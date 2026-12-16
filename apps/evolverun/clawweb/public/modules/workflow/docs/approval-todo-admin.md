@@ -2,6 +2,8 @@
 
 入口：任务护航左侧「工作台」下方的「待办管理」，或 `/workflows/workspace?tab=todo-admin`。面向已登录管理员，不用先选择某个工作流。**查看和预览都不改数据；只有确认提交才会写库。**
 
+「审批结果查询方式」只展示数据库中**已保存的全局开关**。开：所有 Bot（包括未指定 Bot 的轮询）查待办清单，清单未就绪返回可重试的 503；关：走原有查询。这里不是集群生效状态，也不认证待办清单已追平。要修改，请前往宿主提供的「应用配置 → 审批结果查询方式 → 使用审批待办清单」。没有管理页面的宿主不提供链接；读不到配置时显示未知，不影响清理或补偿。切换前请看[就绪检查与回退手册](approval-ready-rollout.md)。
+
 | 操作 | 哪些卡可以选 | 确认后做什么 |
 | --- | --- | --- |
 | 缺流程清理 | `approval_cards` 有卡，按同一 `flow_id` 在 `flow_runs` 中找不到行。即使流程状态或 Bot 为空，只要有流程行就不能删。 | 输入「删除」确认；只删除仍缺流程的原卡，不删流程，不可从本页面撤销。数据库查询出错不是「缺流程」。 |
@@ -12,6 +14,7 @@
 ## 操作和边界
 
 - API 在 `/api/approval/todo-admin` 下，只接受浏览器会话的 JSON POST。服务端验证管理员及可信 Origin，不使用调用方自报的用户或角色；不向签名的 Bot/引擎接口开放。内部宿主使用已验证的浏览器身份及管理员名单。公共自托管宿主默认不授权；必须由宿主明确提供可信的浏览器管理员身份验证器，回环开发账号不能代替登录。响应禁止缓存。
+- `POST /poll-policy`：客户端发送 `{}`，只读；不需要任何字段，解析为 `{}` 的空 JSON 请求体也接受。响应 `{enabled: boolean, configUrl: string | null}`；`enabled` 与轮询端使用同一套布尔值解析规则，**读库失败是 503，不是关**。`configUrl` 来自宿主配置的 ClawWeb 地址，不取自浏览器请求；未提供编辑页时为 `null`。接口不返回配置原文，不接受写入字段。
 - `POST /search`：`{mode, beforeId?, q?, status?, from?, to?}`，`mode` 为 `orphan` 或 `compensate`；`status` 可选 `approved`、`rejected`、`pending`；`from`、`to` 是 Unix 秒，左闭右开。返回 `{items, nextBeforeId}`。纯数字关键字精确查卡号，不必从第一页翻到历史卡；其他关键字在当前批次内查找。普通浏览按原卡 ID 从大到小，一页最多核对 50 张原卡，**不是**全库统计；即使 `items` 为空，只要有 `nextBeforeId` 仍可继续。无定时后台扫描。
 - `POST /preview`：`{mode, cardIds}`，最多 50 个不重复的正整数卡号。卡号和翻页游标支持有符号 `BIGINT` 的正数范围；大于 `9007199254740991` 的值以十进制字符串传递，不要转成 JavaScript `number`。返回 `{items}`，只含此刻仍可操作的卡。
 - `POST /apply`：`{mode, cardIds, confirmation}`，`confirmation` 分别为「删除」或「补入」。页面只提交预览中仍合格的 ID。数据库在写入时重新验证条件；已变化或已经处理的卡跳过。成功返回 `{results:[{cardId,outcome,reason}]}`，`outcome` 为 `applied` 或 `skipped`。网络中断或写入结果未知时，先刷新核对，不要据此判定成功或失败。

@@ -18,7 +18,7 @@ function fixture() {
   for (const ddl of migrations.find(m => m.version === 15)!.sql) raw.exec(db.dialect.renderDdl(ddl));
   raw.exec(db.dialect.renderDdl(approvalConsumptionColumnDdl));
   for (const ddl of approvalInputSnapshotDdl) raw.exec(db.dialect.renderDdl(ddl));
-  raw.exec('CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, params_json TEXT, input_json TEXT, state_json TEXT, credentials_json TEXT, origin_bot_id TEXT, status TEXT)');
+  raw.exec('CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, params_json TEXT, input_json TEXT, state_json TEXT, credentials_json TEXT, origin_bot_id TEXT, status TEXT, completed_at INTEGER)');
   const repo = new ApprovalCardRepository(db);
   const read = (id: number) => raw.prepare('SELECT params_json,input_json,input_snapshot_at,notification_ids,notification_names FROM approval_cards WHERE id = ?').get(id);
   return { raw, db, repo, read };
@@ -98,6 +98,7 @@ describe('approval snapshot persistence', () => {
 
   it('uses explicit old projections for EVERY legacy read, including bot-scoped polling', async () => {
     const { raw, db, repo } = fixture();
+    raw.exec("INSERT INTO flow_runs (flow_id) VALUES ('f')");
     const id = await repo.create({ ...card, notificationIds: ['private-recipient'] });
     raw.exec("UPDATE approval_cards SET params_json='\"private-param\"',input_json='\"private-input\"',input_snapshot_at=123");
     const query = vi.spyOn(db, 'query');

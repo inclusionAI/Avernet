@@ -66,7 +66,7 @@ describe("file-backed approval consumption survives restarts", () => {
         created_at INTEGER DEFAULT 100, resolved_at INTEGER DEFAULT 200,
         processed_at INTEGER, gmt_modified INTEGER DEFAULT 100
       );
-      CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
+      CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
     `);
     const insert = writer.raw.prepare(`INSERT INTO approval_cards
       (id, flow_id, status, approved_by, rejected_by) VALUES (?, ?, ?, ?, ?)`);
@@ -74,7 +74,7 @@ describe("file-backed approval consumption survives restarts", () => {
     insert.run(2, "flow-retry", "approved", "reviewer", "");
     insert.run(3, "flow-terminal", "rejected", "", "reviewer");
     writer.raw.exec(`UPDATE approval_cards SET resolved_at = 400 - id * 100;
-      INSERT INTO flow_runs VALUES
+      INSERT INTO flow_runs (flow_id, origin_bot_id, status) VALUES
       ('flow-acked', 'bot-a:owner', 'waiting'),
       ('flow-retry', NULL, 'waiting'),
       ('flow-terminal', 'bot-a:owner', 'succeeded');`);
