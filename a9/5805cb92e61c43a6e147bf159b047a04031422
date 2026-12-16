@@ -1,0 +1,54 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-cross-environment.test.ts
+  s_d7ab770ee6918c::t_9e1fe351a0da50 83-86,107
+  s_d7ab770ee6918c::t_8fff3363109ac1 1-82,87-106,108-261
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.test.ts
+  s_d7ab770ee6918c::t_037f5ef461cf9a 9,11-12,22,194
+  s_d7ab770ee6918c::t_bff5889451c93c 472,702,749
+  s_d7ab770ee6918c::t_9eb7c203dd8eb7 1-6,678,682,688-691,694,698-701,703-716
+  s_d7ab770ee6918c::t_a6854442ee8c9a 679,692-693
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-native-registry.fixture.ts
+  s_d7ab770ee6918c::t_a6854442ee8c9a 11-13,37-39,42,50-52,55
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-runtime.ts
+  s_d7ab770ee6918c::t_037f5ef461cf9a 112-114,116
+  s_d7ab770ee6918c::t_f3f7fbd5507e56 115,117
+  s_d7ab770ee6918c::t_15e7fd6cfc2cea 128-129
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.fixture.ts
+  s_d7ab770ee6918c::t_a6854442ee8c9a 31,58,172,256-257,281,293-294,308,311-312,319,323,334
+  s_d7ab770ee6918c::t_037f5ef461cf9a 1-30,32-57,59-64,66-140,145-170,173-212,216-249,254-255,258-259,265-277,279,282-292,295-297,300,302-307,309,313-314,316-318,320-322,324-333,335-347,350-357,363-373,376-386
+  s_d7ab770ee6918c::t_9e1fe351a0da50 348-349,374-375
+  s_d7ab770ee6918c::t_9eb7c203dd8eb7 65,141-144,171,213-215,250-253,260-264,278,280,298-299,301,310,315,358-362
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-device-proof.test.ts
+  s_d7ab770ee6918c::t_55ea720b5ac106 203-209,211-217
+apps/evolverun/clawweb/README.md
+  s_d7ab770ee6918c::t_96205a51355f12 51
+apps/evolverun/clawweb/docs/run-recovery.md
+  s_d7ab770ee6918c::t_b7d616c2e1f41e 70-97,268-272,352-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a95805cb92e61c43a6e147bf159b047a04031422",
+  "prompts": {},
+  "sessions": {
+    "s_d7ab770ee6918c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26447-429c-71f2-a6fe-16fe3cb9eb3f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_037f5ef461cf9a": 2,
+    "t_0aad552c3848c2": 31,
+    "t_55ea720b5ac106": 29,
+    "t_8fff3363109ac1": 4,
+    "t_9e1fe351a0da50": 27,
+    "t_9eb7c203dd8eb7": 2,
+    "t_a6854442ee8c9a": 4,
+    "t_bff5889451c93c": 1,
+    "t_ed9e219448f463": 5,
+    "t_f3f7fbd5507e56": 7
+  }
+}

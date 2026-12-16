@@ -1,0 +1,16 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  h_b601d8706f5d44 25-35,61
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_repair_v2.py
+  h_b601d8706f5d44 90-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f2fed4defd88bfad329e5d09ab0fd11ee1f05d31",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

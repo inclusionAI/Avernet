@@ -1,0 +1,19 @@
+submodules/avernet
+  s_7ebcc7e89eee1b::t_c5ce60080b50f8 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e8f78e2b5012ec4118e9133877ad4860fedf413f",
+  "prompts": {},
+  "sessions": {
+    "s_7ebcc7e89eee1b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_7ebcc7e89eee1b",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

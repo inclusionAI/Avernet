@@ -1,0 +1,23 @@
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/Cargo.toml
+  s_178d917498defc::t_02d867c5aa4318 25
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
+  s_178d917498defc::t_7e79bb7f0f8bc6 99
+apps/bcs-internal/crates/runtime/bcs-connector-runtime/tests/sdk_wire.rs
+  s_178d917498defc::t_f8630ef102d93d 198,201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7fecabb0d0195d3ee8c7d5216be7ab5d6b17b9a6",
+  "prompts": {},
+  "sessions": {
+    "s_178d917498defc": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c91f58b9-3a72-4db8-80f1-e2f29e91f177",
+        "model": "unknown"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
