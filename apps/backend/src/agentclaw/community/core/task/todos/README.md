@@ -258,11 +258,11 @@ ordered stage instances are the product workflow:
   a Todo bound to a Product Collet, cancel first persists one durable whole-Todo
   stop row with the stable id `todo_cancel:{todo_id}:v1`, then marks the local
   Todo `cancelled` and returns. The dedicated
-  `TodoProductCancellationScheduler` later claims that row, asks
-  `ProductProfileService.request_shutdown` for the actual runtime, and retries
-  internally until a stopped Collet or protocol `SHUTDOWN` is confirmed. A
-  runtime failure therefore does not reopen an already-cancelled Todo and is
-  not user-visible state; retries remain private to the durable stop queue.
+  `TodoProductCancellationScheduler` later claims that row and asks
+  `ProductProfileService.request_shutdown` to persist the actual Collet stop. The
+  scheduler retries only while that durable stop cannot be confirmed. The optional
+  runtime stop message is attempted at most once after the state commit; its result
+  or delivery failure does not reopen the Todo or keep the stop row retrying.
 
 `not_started` is only the never-dispatched initial state. Once the first stage
 has started, a Bot-to-Bot transition never regresses the Todo to `not_started`.

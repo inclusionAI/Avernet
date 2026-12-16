@@ -454,3 +454,39 @@ def test_decorator_does_not_treat_freeform_reason_as_a_diagnostic_code(caplog):
     assert '"collet_id": 31' in logs[0]
     assert "reason" not in "\n".join(logs)
     assert "private" not in "\n".join(logs)
+
+
+class OptInReasonError(RuntimeError):
+    """Model an exception type that publishes a code-composed reason."""
+
+    def __init__(self, message: str, *, collab_reason: str) -> None:
+        super().__init__(message)
+        self.collab_reason = collab_reason
+
+
+def test_failure_span_surfaces_only_opt_in_error_reasons(caplog):
+    from agentclaw.community.core.task.context_collab import runtime_logging
+
+    plain = RuntimeError("private provider reply")
+    opted_in = OptInReasonError(
+        "boundary failed", collab_reason="boundary failed: status=503"
+    )
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(RuntimeError):
+            with runtime_logging.runtime_span("outer.boundary"):
+                try:
+                    raise plain
+                except RuntimeError as error:
+                    raise opted_in from error
+    logs = messages(caplog)
+    assert "error_reason=boundary failed: status=503" in logs[-1]
+    assert "private" not in "\n".join(logs)
+
+
+@pytest.mark.asyncio
+async def test_failure_span_omits_reason_for_unmarked_provider_errors(caplog):
+    with caplog.at_level(logging.INFO, logger="start"):
+        with pytest.raises(RuntimeError):
+            await Runtime().advance(31, "private feedback", failure=RuntimeError("boom"))
+    logs = messages(caplog)
+    assert "error_reason=" not in logs[-1]

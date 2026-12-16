@@ -400,9 +400,7 @@ class TodoRepository(
         with self._db.orm_session() as db:
             return self._scoped_query(db).filter(
                 TodoModel.template_id == template_id,
-                TodoModel.status.in_(
-                    (TodoStatus.IN_PROGRESS.value, TodoStatus.PENDING_ACTION.value)
-                ),
+                TodoModel.status == TodoStatus.IN_PROGRESS.value,
             ).count()
 
     def list_product_todos_by_statuses(
