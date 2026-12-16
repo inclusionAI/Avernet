@@ -5,6 +5,7 @@ import { BotRuntimeError } from "@avernet/clawweb-shared/server/services/bot-run
 import { redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
 import { bindAssessmentReview, isReviewProgress } from "./assessment-review.js";
 export { recoveryTargetSnapshot } from "../common/runtime-target.js";
+import { isRecoveryRelease } from "../../monitoring/bot-config-contracts.js";
 import { recoveryModelCredentials } from "./bot-configuration.js";
 import { definitiveEffect, effectRecheckPhase, effectRecheckReadTools, recheckError, recheckUnavailable } from "./effect-recheck.js";
 import { effectResumeDispatchExpired } from "./effect-resume.js";
@@ -29,7 +30,12 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
   constructor(private readonly recovery: RecoveryDeps) {
     super(recovery, {
       type:"session_recovery", scope:"session-recovery", marker:"会话自愈", label:"自愈",
-      path:"session-recoveries", packageId: recovery.packageId ?? "clawevolve-session-recovery",
+      path:"session-recoveries",
+      packageId: task => {
+        if (task.recoveryRelease === undefined) return recovery.packageId ?? "clawevolve-session-recovery";
+        if (!isRecoveryRelease(task.recoveryRelease)) fail(503, "任务自愈灰度包配置无效");
+        return task.recoveryRelease;
+      },
       hasCustomKey:task => !!task.modelApiKeyRef, allowInitialVersionChange:true, credentials: task => recoveryModelCredentials(task,recovery.resolveModelApiKey),
       logIssue: (_, endMs) => {
         const end = Math.floor(endMs / 1000);

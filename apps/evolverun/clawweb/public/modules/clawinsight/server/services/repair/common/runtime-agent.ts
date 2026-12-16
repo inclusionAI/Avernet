@@ -43,7 +43,7 @@ export interface RuntimeAgentDeps<T extends ExecutionTask, Check, Policy> {
 export interface RuntimeProtocol<T, Policy> {
   scope: "session-recovery" | "runtime-repair";
   type: "session_recovery" | "runtime_repair";
-  path: string; packageId: string; label: string; marker: string;
+  path: string; packageId: string | ((task: T) => string); label: string; marker: string;
   hasCustomKey?(task:T):boolean;
   credentials?(task:T): Promise<unknown>;
   logIssue(task:T, endMs:number): AgentToolContext["issue"];
@@ -89,6 +89,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
     if ((recheck ? task.version !== input.version : task.status !== "running") || resolveTaskControlPlaneEnvironment(task) !== this.deps.controlPlaneEnvironment) return;
     // Only the lifecycle monitor may retire an expired execution; never overlap live jobs.
     if (task.execution && task.execution.state !== "ended") return;
+    const packageId = typeof this.protocol.packageId === "string" ? this.protocol.packageId : this.protocol.packageId(task);
     if ((task.executionRetry?.retryAt ?? 0) > this.now()) return;
     if (this.deps.tasks.reconcileExecution && !await this.deps.tasks.reconcileExecution(task.taskId, job => this.effectResumeJobEnded(job))) return;
     // Exit reconciliation may refresh scheduling facts, but never replaces the current business snapshot.
@@ -156,13 +157,13 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
         toolsBaseUrl: `${this.deps.publicBaseUrl}/api/insight/v1/internal/monitoring/${this.protocol.path}/${encodeURIComponent(task.taskId)}/executions/${issued.execution.executionId}`,
         credentials: { executionTicket: issued.ticket } },
       runtime: { clawwebUrl: this.deps.publicBaseUrl, llm: { max_tokens: 16384 },
-        package: { packageId: this.protocol.packageId } } };
+        package: { packageId } } };
     let jobId: string;
     let attempted = false;
     const dispatchStartedAt = this.now();
     logRepairEvent(this.protocol.scope, this.protocol.type + "_execution", "dispatching", { environment: this.deps.controlPlaneEnvironment,
       taskId: task.taskId, eventId: task.request.event_id, executionId: issued.execution.executionId,
-      stepId: contract.stepId, attempt: executionNo, phase: task.phase });
+      stepId: contract.stepId, attempt: executionNo, phase: task.phase, packageId });
     try {
       Object.assign(envelope.input.credentials, await this.protocol.credentials?.(task));
       assertHeld?.();
