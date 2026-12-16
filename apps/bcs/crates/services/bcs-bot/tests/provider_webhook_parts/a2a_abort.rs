@@ -5,17 +5,12 @@ use bcs_bot_store::a2a::DbA2aBotStore;
 use bcs_service_api::{ProviderCredentialRepoPort,ProviderRepoPort};
 use bcs_service_api::port::repo::a2a_bot::*;
 
-#[tokio::test]
-async fn plugin_chat_gateway_keeps_websocket_and_revalidates_frozen_owner() {
+async fn plugin_gateway(id: &str, fixture: &Fixture) -> (BotCore, Arc<LocalSqliteDbPlugin>) {
     use bcs_bot_store::provider::MemoryBotProviderStore;
     use bcs_service_api::{
         BotCapabilities, bot_provider::{BotConnectionMode, BotProviderRecord},
-        core::registry::ConnectorA2aPolicy,
         port::repo::bot_provider::BotProviderRepoPort,
-        types::{a2a::{A2aUpdateMode, ChatRoute, ConnectorAuthMode, FrozenGateway}, a2a_auth::CHAT_GATEWAY},
     };
-    let fixture = fixture().await;
-    let id = "plugin-bot";
     let metadata = Arc::new(MemoryBotProviderStore::new(fixture.bots.clone(), fixture.store.clone()));
     metadata.create_provider_bot(BotProviderRecord {
         bot_uuid: id.into(), provider_id: fixture.provider_id.clone(), provider_bot_ref: "ref".into(),
@@ -26,6 +21,84 @@ async fn plugin_chat_gateway_keeps_websocket_and_revalidates_frozen_owner() {
     let registry = BotCore::with_provider_repos(fixture.bots.clone(), fixture.store.clone(),
         fixture.store.clone(), fixture.store.clone()).with_bot_provider_repo(metadata)
         .with_a2a_cards(Arc::new(DbA2aBotStore::sqlite(db.clone(), "test".into())));
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_bots (bot_uuid, env, name, provider_id, provider_bot_ref, connection_mode, agent_card_revision) VALUES (?, 'test', 'Plugin', ?, 'ref', 'plugin', 3)",
+        vec![id.into(), fixture.provider_id.clone().into()],
+    )).await.unwrap();
+    (registry, db)
+}
+
+#[tokio::test]
+async fn chat_gateway_matches_the_whole_bot_segment_and_freezes_the_encoded_url() {
+    use bcs_service_api::types::a2a::{ChatGatewayConfig, ChatRoute};
+    let fixture = fixture().await;
+    let id = "plugin:42";
+    let (registry, db) = plugin_gateway(id, &fixture).await;
+    let config = ChatGatewayConfig { base_url: "https://gateway.example.org/".into(), token_secret: "key".into() };
+    let url = config.endpoint(id);
+    assert_eq!(url, "https://gateway.example.org/a2a/agents/plugin%3A42");
+    let route = ChatRoute::Gateway { url: url.clone() };
+    for (segment, valid) in [
+        ("plugin%3A42", true), ("plugin:42", true), ("plugin%3a42", true),
+        ("plugin%253A42", false), ("plugin:420", false), ("plugin:42/more", false),
+        ("plugin:42?x", false), ("plugin:42#x", false),
+    ] {
+        let card = json!({"supportedInterfaces":[{"protocolBinding":"JSONRPC","protocolVersion":"1.0",
+            "url":format!("https://gateway.example.org/a2a/agents/{segment}")}]});
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
+        let target = registry.resolve_chat_target(id, &route, "run").await.unwrap();
+        if valid {
+            assert!(matches!(target, BotDeliveryTarget::A2a { interface, .. } if interface.url == url), "{segment}");
+        } else {
+            assert!(matches!(target, BotDeliveryTarget::WebSocket { .. }), "{segment}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn chat_gateway_rpc_requires_the_configured_origin_and_raw_bot_tenant() {
+    use bcs_service_api::types::a2a::{A2aUpdateMode, ChatRoute};
+    let fixture = fixture().await;
+    let id = "plugin:42";
+    let (registry, db) = plugin_gateway(id, &fixture).await;
+    let url = "https://gateway.example.org/a2a/agents/plugin%3A42";
+    let rpc = "https://gateway.example.org/rpc";
+    let route = ChatRoute::Gateway { url: url.into() };
+    let mut card = json!({"capabilities":{"streaming":true},"supportedInterfaces":[
+        {"url":"https://other.example.org/rpc","protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":id},
+        {"url":"https://gateway.example.org/a2a/rpc","protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":id},
+        {"url":rpc,"protocolBinding":"HTTP+JSON","protocolVersion":"1.0","tenant":id},
+        {"url":rpc,"protocolBinding":"JSONRPC","protocolVersion":"0.3","tenant":id},
+        {"url":rpc,"protocolBinding":"JSONRPC","protocolVersion":"1.0"},
+        {"url":rpc,"protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":"plugin%3A42"},
+        {"url":rpc,"protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":"plugin:420"}
+    ]});
+    db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
+    assert!(matches!(registry.resolve_chat_target(id, &route, "run").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
+    let shared = json!({"url":rpc,"protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":id});
+    let agent = json!({"url":url,"protocolBinding":"JSONRPC","protocolVersion":"1.0"});
+    for (interfaces, expected, tenant) in [
+        (json!([shared]), rpc, Some(id)),
+        (json!([shared, agent]), rpc, Some(id)),
+        (json!([agent, shared]), url, None),
+    ] {
+        card["supportedInterfaces"] = interfaces;
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
+        assert!(matches!(registry.resolve_chat_target(id, &route, "run").await.unwrap(),
+            BotDeliveryTarget::A2a { interface, .. } if interface.url == expected && interface.tenant.as_deref() == tenant
+                && interface.update_mode == A2aUpdateMode::Stream));
+    }
+}
+
+#[tokio::test]
+async fn plugin_chat_gateway_keeps_websocket_and_revalidates_frozen_owner() {
+    use bcs_service_api::{
+        core::registry::ConnectorA2aPolicy,
+        types::{a2a::{A2aUpdateMode, ChatRoute, ConnectorAuthMode, FrozenGateway}, a2a_auth::CHAT_GATEWAY},
+    };
+    let fixture = fixture().await;
+    let id = "plugin-bot";
+    let (registry, db) = plugin_gateway(id, &fixture).await;
     let url = "https://gateway.example.org/a2a/agents/plugin-bot";
     let route = ChatRoute::Gateway { url: url.into() };
     assert!(matches!(registry.resolve_chat_target(id, &route, "").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
@@ -35,10 +108,7 @@ async fn plugin_chat_gateway_keeps_websocket_and_revalidates_frozen_owner() {
         {"url":"file:///invalid","protocolBinding":"JSONRPC","protocolVersion":"1.0"},
         {"url":business,"protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":"tenant-a"}
     ]});
-    db.execute(DbStatement::with_params(
-        "INSERT INTO bcs_bots (bot_uuid, env, name, provider_id, provider_bot_ref, connection_mode, agent_card, agent_card_revision) VALUES (?, 'test', 'Plugin', ?, 'ref', 'plugin', ?, 3)",
-        vec![id.into(), fixture.provider_id.clone().into(), card.to_string().into()],
-    )).await.unwrap();
+    db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
     assert!(fixture.store.get_binding_by_bot_uuid(id).await.unwrap().is_none());
     let selected = registry.resolve_chat_target(id, &route, "run").await.unwrap();
     let BotDeliveryTarget::A2a { interface, provider_id, provider_bot_ref, credential_kind, bearer, card_revision, .. } = selected

@@ -37,6 +37,9 @@ struct Gateway {
 
 fn check_target(target: &HttpCallTarget) {
     assert!(target.chat_gateway);
+    if target.interface.url == "https://gateway.example.test/rpc" {
+        assert_eq!(target.interface.tenant.as_deref(), Some("bot"));
+    }
     assert!(target.identity.is_none());
     assert_eq!(target.bearer.as_ref().unwrap().expose_secret(), "gateway-fixture");
 }
@@ -135,6 +138,19 @@ async fn stream_retry_recovery_and_cancel_keep_gateway_credentials_and_tag_ident
         group_id: "group".into(), session_id: "session".into(), timeout_ms: 1000, provider_bypass_headers: vec![],
     }).await.unwrap();
     assert_eq!(result.aborted_run_ids, ["tagged"]);
+}
+
+#[tokio::test]
+async fn rpc_gateway_carries_the_bot_tenant_to_storage_and_the_http_peer() {
+    let (mut fixture, peer) = gateway_fixture(A2aUpdateMode::Poll).await;
+    let BotDeliveryTarget::A2a { interface, .. } = &mut fixture.target else { unreachable!() };
+    interface.url = "https://gateway.example.test/rpc".into();
+    interface.tenant = Some("bot".into());
+    assert!(fixture.transport.deliver(command(&fixture, "rpc").await).await.unwrap().delivered);
+    let record = fixture.runs.get("rpc").await.unwrap().unwrap();
+    assert_eq!(record.scope.interface_url, "https://gateway.example.test/rpc");
+    assert_eq!(record.scope.tenant.as_deref(), Some("bot"));
+    assert_eq!(peer.requests.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
