@@ -93,42 +93,56 @@ async fn first_plugin_attachment_persists_membership_without_replacing_token_or_
 }
 
 #[tokio::test]
-async fn gateway_and_plugin_replays_reject_peer_names_before_writing_card_or_profile() {
+async fn gateway_and_plugin_generated_replays_update_only_target_when_names_match() {
     for mode in [ProviderBotConnectionMode::Gateway, ProviderBotConnectionMode::Plugin] {
         let f = Fixture::new().await;
         let original = Fixture::params("original", "Original", mode);
         f.register(original.clone()).await.unwrap();
-        f.register(Fixture::params("peer", "Occupied", mode)).await.unwrap();
-        // Self-exclusion permits same-name replay.
+        f.register(Fixture::params("peer", "Shared", mode)).await.unwrap();
         f.register(original.clone()).await.unwrap();
-        let before = f.state("original").await;
+        let revision = f.state("original").await.get_i64("agent_card_revision").unwrap().unwrap();
+        let membership = f.metadata.get_provider_bot("original").await.unwrap();
+        let authority = f.repo.ownership_governance_state("original").await.unwrap();
+        let token = f.registry.load_token("original").await;
         let peer_before = f.state("peer").await;
-        let mut conflict = original.clone();
-        conflict.bot_name = "Occupied".into();
-        conflict.summary = Some("must not commit".into());
-        assert!(matches!(f.register(conflict).await, Err(ServiceError::Conflict(_))));
-        assert_eq!(f.state("original").await, before);
-        assert_eq!(f.state("peer").await, peer_before);
-        for (name, id) in [("Original", "original"), ("Occupied", "peer")] {
-            assert_eq!(f.cards.get_by_name(&f.provider, name).await.unwrap().unwrap().bot_uuid, id);
-        }
         let mut renamed = original;
-        renamed.bot_name = "Available".into();
+        renamed.bot_name = "Shared".into();
+        renamed.summary = Some("Updated target".into());
         f.register(renamed).await.unwrap();
-        assert_eq!(f.cards.get_by_name(&f.provider, "Available").await.unwrap().unwrap().bot_uuid, "original");
-        assert!(f.cards.get_by_name(&f.provider, "Original").await.unwrap().is_none());
+        let target = f.cards.get("original").await.unwrap().unwrap();
+        assert_eq!(target.bot_uuid, "original");
+        assert_eq!(target.agent_card["name"], "Shared");
+        assert_eq!(target.agent_card["description"], "Updated target");
+        assert_eq!(target.agent_card["supportedInterfaces"][0]["tenant"], "original");
+        assert_eq!(f.state("original").await.get_string("name").unwrap().as_deref(), Some("Shared"));
+        assert_eq!(f.state("original").await.get_i64("agent_card_revision").unwrap(), Some(revision + 1));
+        assert_eq!(f.state("peer").await, peer_before);
+        if mode == ProviderBotConnectionMode::Gateway {
+            assert_eq!(f.cards.get_by_provider_ref(&f.provider, "ref-original").await.unwrap().unwrap().bot_uuid, "original");
+            assert_eq!(f.cards.get_by_provider_ref(&f.provider, "ref-peer").await.unwrap().unwrap().bot_uuid, "peer");
+        }
+        assert_eq!(f.metadata.get_provider_bot("original").await.unwrap(), membership);
+        assert_eq!(f.repo.ownership_governance_state("original").await.unwrap(), authority);
+        assert_eq!(f.registry.load_token("original").await, token);
     }
 }
 
 #[tokio::test]
-async fn first_attachment_name_conflict_does_not_affiliate_or_write_profile() {
+async fn first_attachment_generates_card_with_peer_name_without_changing_peer() {
     let f = Fixture::new().await;
-    f.register(Fixture::params("peer", "Occupied", ProviderBotConnectionMode::Plugin)).await.unwrap();
+    f.register(Fixture::params("peer", "Shared", ProviderBotConnectionMode::Plugin)).await.unwrap();
+    let peer_before = f.state("peer").await;
     f.seed_plugin("unbound").await;
-    let before = f.state("unbound").await;
-    assert!(matches!(f.register(Fixture::params("unbound", "Occupied", ProviderBotConnectionMode::Plugin)).await, Err(ServiceError::Conflict(_))));
-    assert_eq!(f.state("unbound").await, before);
-    assert!(f.metadata.get_provider_bot("unbound").await.unwrap().is_none());
+    let authority = f.repo.ownership_governance_state("unbound").await.unwrap();
+    f.register(Fixture::params("unbound", "Shared", ProviderBotConnectionMode::Plugin)).await.unwrap();
+    assert_eq!(f.metadata.get_provider_bot("unbound").await.unwrap().unwrap().provider_id, f.provider);
+    let card = f.cards.get("unbound").await.unwrap().unwrap();
+    assert_eq!(card.agent_card["name"], "Shared");
+    assert_eq!(card.agent_card["supportedInterfaces"][0]["tenant"], "unbound");
+    assert_eq!(f.state("peer").await, peer_before);
+    assert_eq!(f.repo.ownership_governance_state("unbound").await.unwrap(), authority);
+    assert_eq!(f.registry.load_token("unbound").await.as_deref(), Some("existing-runtime-token"));
+    assert!(f.metadata.get_binding_by_bot_uuid("unbound").await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -147,21 +161,17 @@ async fn attachment_write_failure_propagates_before_card_write_and_retry_succeed
 }
 
 #[tokio::test]
-async fn name_preflight_is_provider_scoped_and_errors_do_not_write() {
-    let f = Fixture::new().await;
-    let params = Fixture::params("original", "Original", ProviderBotConnectionMode::Plugin);
-    f.register(params.clone()).await.unwrap();
-    let other = f.core.register_provider("Other".into(), None, ProviderAuthMode::StaticBearer, "alice".into(), None, None).await.unwrap();
-    f.core.register_provider_bot_with_generated_card(&other.provider.provider_id, &other.provider_admin_token,
-        Fixture::params("other", "Outside", ProviderBotConnectionMode::Plugin), vec![]).await.unwrap();
-    let mut rename = params.clone(); rename.bot_name = "Outside".into();
-    f.register(rename).await.unwrap();
-    let before = f.state("original").await;
-    // A failure in the uniqueness read must not become a successful replay.
-    f.db.execute(DbStatement::new("ALTER TABLE bcs_bots RENAME COLUMN name TO unavailable_name")).await.unwrap();
-    assert!(f.register(params).await.is_err());
-    f.db.execute(DbStatement::new("ALTER TABLE bcs_bots RENAME COLUMN unavailable_name TO name")).await.unwrap();
-    assert_eq!(f.state("original").await, before);
+async fn new_bot_registration_keeps_existing_name_conflict_checks() {
+    for mode in [ProviderBotConnectionMode::Gateway, ProviderBotConnectionMode::Plugin] {
+        let f = Fixture::new().await;
+        f.register(Fixture::params("peer", "Shared", mode)).await.unwrap();
+        let before = f.state("peer").await;
+        assert!(matches!(f.register(Fixture::params("new", "Shared", mode)).await, Err(ServiceError::Conflict(_))));
+        assert!(f.registry.try_get("new").await.unwrap().is_none());
+        assert!(f.metadata.get_provider_bot("new").await.unwrap().is_none());
+        assert!(f.metadata.get_binding_by_bot_uuid("new").await.unwrap().is_none());
+        assert_eq!(f.state("peer").await, before);
+    }
 }
 
 #[tokio::test]

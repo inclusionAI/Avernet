@@ -11,7 +11,7 @@ impl ProviderCore {
     }
 
     pub(super) async fn update_existing_generated_card(
-        &self, provider_id: &str, bot_uuid: &str, name: &str, summary: Option<&str>,
+        &self, bot_uuid: &str, name: &str, summary: Option<&str>,
         first_attachment: Option<BotProviderRecord>,
     ) -> ServiceResult<()> {
         let existing = self.registry.try_get(bot_uuid).await?
@@ -21,12 +21,9 @@ impl ProviderCore {
         if let Some(summary) = summary { capabilities.summary = Some(summary.to_owned()); }
         let card_name = capabilities.name.as_deref().unwrap_or(bot_uuid);
         let card = self.generated_card(bot_uuid, card_name, capabilities.summary.as_deref())?;
-        let metadata = self.bot_providers.as_ref().ok_or_else(|| ServiceError::InternalError(
-            "generated Card Provider registration is not configured".into()))?;
-        // Replays bypass the ordinary registration preflight. Exclude this Bot,
-        // not its Provider peers, before committing a replacement name/Card.
-        metadata.validate_provider_bot_name(provider_id, card_name, Some(bot_uuid)).await?;
         if let Some(record) = first_attachment {
+            let metadata = self.bot_providers.as_ref().ok_or_else(|| ServiceError::InternalError(
+                "generated Card Provider registration is not configured".into()))?;
             // W-before-P is an attachment, not an affiliated replay. The existing
             // port revalidates policy/membership and preserves token/authority.
             // Commit affiliation before profile publication; failures propagate.

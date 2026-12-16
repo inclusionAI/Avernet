@@ -391,25 +391,36 @@ class Story:
         for mode in ("gateway", "plugin"):
             reference = "replay-" + uuid.uuid4().hex
             name = mode + " replay original"
-            occupied = mode + " replay occupied"
+            shared = mode + " replay shared"
             bot = self.provider_bot(reference, name=name, summary="Original",
                 connection_mode=mode, a2a_supported=True)
-            self.provider_bot("peer-" + uuid.uuid4().hex, name=occupied, summary="Peer",
+            peer = self.provider_bot("peer-" + uuid.uuid4().hex, name=shared, summary="Peer",
                 connection_mode=mode, a2a_supported=True)
-            # Excluding this Bot permits an unchanged name on an affiliated replay.
             assert self.provider_bot(reference, name=name, summary="Same name",
                 connection_mode=mode, a2a_supported=True) == bot
             with sqlite3.connect(self.database) as connection:
                 before = connection.execute(
-                    "SELECT name,agent_card,agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
-            self.request("POST", "/providers/" + self.provider["provider_id"] + "/bots", {
-                "name": occupied, "summary": "Must not commit", "owners": [self.owner],
-                "provider_bot_ref": reference, "connection_mode": mode,
-                "a2a_supported": True}, bearer=self.admin_token, status=409)
+                    "SELECT agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()[0]
+                peer_before = connection.execute(
+                    "SELECT name,bot_info,agent_card,agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?", (peer,)).fetchone()
+            # Card generation updates the requested identity without adding a
+            # display-name uniqueness check against another registered Bot.
+            assert self.provider_bot(reference, name=shared, summary="Updated target",
+                connection_mode=mode, a2a_supported=True) == bot
+            expected = expected_template_card(bot, shared, "Updated target", self.peer.production_rpc_url)
             with sqlite3.connect(self.database) as connection:
                 after = connection.execute(
                     "SELECT name,agent_card,agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?", (bot,)).fetchone()
-            assert after == before, "name conflict must not change profile, Card or revision"
+                peer_after = connection.execute(
+                    "SELECT name,bot_info,agent_card,agent_card_revision FROM bcs_bots WHERE env='local' AND bot_uuid=?", (peer,)).fetchone()
+            assert after[0] == shared and json.loads(after[1]) == expected
+            assert after[2] == before + 1
+            assert peer_after == peer_before, "generated replay must not modify the same-named peer"
+            self.peer.wait_card(bot, lambda body: body["card"] == expected,
+                "Fuse v2 publication for the renamed target")
+            peer_expected = expected_template_card(peer, shared, "Peer", self.peer.production_rpc_url)
+            self.peer.wait_card(peer, lambda body: body["card"] == peer_expected,
+                "Fuse v2 keeps the same-named peer under its own identity")
             self.checks += 1
 
     def run(self, peer_base, legacy_targets, legacy_before):

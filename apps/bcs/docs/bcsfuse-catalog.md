@@ -54,9 +54,10 @@ rewrite the Card/revision. Card-name and Provider-parent identity protection
 remain in force. On Provider
 registration, an explicit `agent_card` or `agent_card_url` takes precedence:
 the flag is ignored, and invalid explicit input does not fall back to generation.
-Admin onboarding remains an existing-Bot operation, not a registration fallback. Provider
-registration replays check the generated name within the same Provider, excluding
-only the updated Bot. First attachment of an already initialized Plugin Bot
+Admin onboarding remains an existing-Bot operation, not a registration fallback.
+Generated Card replacement uses the requested Bot identity and adds no display-name
+uniqueness check; existing registration and restoration name checks are unchanged.
+First attachment of an already initialized Plugin Bot
 persists Provider membership while preserving its token and authority; no
 Gateway binding is created. The existing attachment and profile/Card writes are
 separate operations: a later profile failure returns an error, retains committed

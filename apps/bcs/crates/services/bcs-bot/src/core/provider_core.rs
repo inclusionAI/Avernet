@@ -272,7 +272,7 @@ impl ProviderCore {
                     "register_provider_bot: provider bot ref already registered; returning existing binding"
                 );
                 if a2a_supported {
-                    self.update_existing_generated_card(provider_id, &existing_binding.bot_uuid, &bot_name, summary.as_deref(), None).await?;
+                    self.update_existing_generated_card(&existing_binding.bot_uuid, &bot_name, summary.as_deref(), None).await?;
                 }
                 return Ok((existing_binding, None));
             }
@@ -364,7 +364,7 @@ impl ProviderCore {
                     provider_bot_ref: provider_bot_ref.clone(), connection_mode,
                     webhook_url: webhook_url.clone(), is_deleted: false,
                 });
-                self.update_existing_generated_card(provider_id, &bot_uuid,
+                self.update_existing_generated_card(&bot_uuid,
                     capabilities.name.as_deref().unwrap_or(&bot_uuid), capabilities.summary.as_deref(), first_attachment).await?;
                 let now = now_ms();
                 return Ok((ProviderBotBinding { bot_uuid, provider_id: provider.provider_id,

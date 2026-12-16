@@ -305,20 +305,20 @@ Provider Card management admission is unchanged.
 
 ## Generated Card registration replays
 
-Provider-generated Card replacement performs the existing Provider/environment
-name preflight, excluding only the current Bot, before any Card/profile write.
-This is the established sequential conflict check, not a concurrent name
-reservation. W-before-P registration distinguishes an existing Bot from an
-already affiliated replay: a first attachment uses `attach_provider_bot` before
-publishing its replacement profile/Card, retaining its credential and initialized
-authority. That port rechecks affiliation policy and membership under its
-existing persistence boundary. Attachment errors propagate before Card writes;
-if the later profile write fails, affiliation remains committed and the error is
+W-before-P registration distinguishes an existing Bot from an already affiliated
+replay: a first attachment uses `attach_provider_bot` before publishing its
+replacement profile/Card, retaining its credential and initialized authority.
+That port rechecks affiliation policy and membership under its existing
+persistence boundary. Attachment errors propagate before Card writes; if the
+later profile write fails, affiliation remains committed and the error is
 returned. Retrying completes the Card update without reattaching or resetting
 authority. Affiliated replays do not rewrite Provider metadata or bindings.
 
-SQL replay cost adds one fresh Provider/environment-scoped name query, returning
-at most one conflicting ID. First attachment additionally reuses the existing
-membership read and cached binding lookup plus the short affiliation transaction
-(three guard queries and one Bot update; Plugin mode adds no binding). No loop,
-new cache, retry, or network call is introduced inside that transaction.
+Generated Card replacement adds no display-name uniqueness check. It updates the
+requested Bot identity even when another registered Bot has the same display
+name; existing name checks in ordinary registration and restoration are unchanged.
+
+First attachment reuses the existing membership read and cached binding lookup
+plus the short affiliation transaction (three guard queries and one Bot update;
+Plugin mode adds no binding). Affiliated Card replacement adds no name query.
+No loop, new cache, retry, or network call is introduced inside that transaction.

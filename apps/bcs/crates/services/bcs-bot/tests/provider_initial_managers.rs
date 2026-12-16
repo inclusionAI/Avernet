@@ -423,7 +423,7 @@ async fn generated_card_first_plugin_attachment_persists_memory_affiliation() {
 }
 
 #[tokio::test]
-async fn generated_card_memory_replays_reject_other_bot_names_without_writing_file() {
+async fn generated_card_memory_replays_with_peer_name_update_only_target_file() {
     for mode in [ProviderBotConnectionMode::Gateway, ProviderBotConnectionMode::Plugin] {
         let f = Fixture::with_template(true).await;
         let mut original = f.command(&["alice"]);
@@ -435,9 +435,19 @@ async fn generated_card_memory_replays_reject_other_bot_names_without_writing_fi
         peer.bot_uuid = Some("peer".into()); peer.provider_bot_ref = "peer-ref".into(); peer.name = "Occupied".into();
         f.management.register_provider_bot(peer).await.unwrap();
         let path = f._dir.path().join("original").join("bot.json");
+        let peer_path = f._dir.path().join("peer").join("bot.json");
+        let peer_before = tokio::fs::read(&peer_path).await.unwrap();
         let before = tokio::fs::read(&path).await.unwrap();
         original.name = "Occupied".into();
-        assert!(matches!(f.management.register_provider_bot(original).await, Err(bcs_service_api::ServiceError::Conflict(_))));
-        assert_eq!(tokio::fs::read(path).await.unwrap(), before);
+        original.summary = Some("Updated target".into());
+        f.management.register_provider_bot(original).await.unwrap();
+        let after = tokio::fs::read(path).await.unwrap();
+        assert_ne!(after, before);
+        let saved: serde_json::Value = serde_json::from_slice(&after).unwrap();
+        assert_eq!(saved["name"], "Occupied");
+        assert_eq!(saved["agent_card"]["name"], "Occupied");
+        assert_eq!(saved["agent_card"]["description"], "Updated target");
+        assert_eq!(saved["agent_card"]["supportedInterfaces"][0]["tenant"], "original");
+        assert_eq!(tokio::fs::read(peer_path).await.unwrap(), peer_before);
     }
 }
