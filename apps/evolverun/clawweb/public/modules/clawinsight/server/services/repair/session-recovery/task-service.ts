@@ -906,14 +906,15 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     let sent = false;
     try {
       const result = await this.deps.notifier.notify({ ownerId: task.request.target.entity_id, botId: task.request.target.bot_id,
-        targetEnvironment: task.request.target.env, taskId: task.taskId, sessionKey: task.request.session_key, kind, summary, ...(task.request.ticket && { repairTicket: true }), ...(handoff ? { handoff } : {}),
+        targetEnvironment: task.request.target.env, taskId: task.taskId, sessionKey: task.request.session_key, kind, summary, ...(task.request.ticket && { repairTicket: true }),
+        ...(kind === "plan" && { planDigest: task.plan?.digest }), ...(handoff ? { handoff } : {}),
         ...(kind === "result" ? { effect: task.judgment?.effect ?? "unknown" } : {}) });
       if (result === false) return;
       sent = true;
     }
     catch (error) {
       this.logTask(task, "session_recovery_notification", "failed", { operation: kind, notificationKind: kind,
-        channel: kind === "result" ? "owner_card" : "owner_text", handoffReason: handoff?.reason,
+        ...(kind === "result" && { channel: "owner_card" }), handoffReason: handoff?.reason,
         outcome: "failed", status: "unconfirmed", ...repairLogError(error) });
     }
     const current = await this.required(task.taskId);

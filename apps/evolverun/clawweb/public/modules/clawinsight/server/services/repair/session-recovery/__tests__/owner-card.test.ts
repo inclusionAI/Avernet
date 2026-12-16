@@ -192,3 +192,40 @@ it.each([1024, 1025])("keeps a %s-byte session URL intact or hides the entry", a
     expect(card.cardParamMap.session_url).toBe(expected);
   }
 });
+
+const repairPlan = { ownerId: "123", botId: "bot", targetEnvironment: "prod" as const, taskId: "SR-one", sessionKey: "",
+  kind: "plan" as const, repairTicket: true, planDigest: "a".repeat(64), summary: "核对导出目录，修复导出配置。" };
+
+it("uses the same template for Repair V2 plans and permissions without sharing approval controls or identities", async () => {
+  const sender = { sendNotification: vi.fn(), sendCard: vi.fn(), updateCard: vi.fn() };
+  const config = { findByKey: async () => ({ enabled: 1, config_json: JSON.stringify({ pre: { template_id: "shared", callback_route_key: "route" } }) }) };
+  const notifier = new SessionRecoveryNotifier(sender, "https://pre.invalid", config, "pre", notificationBotConfig());
+  await notifier.notifyOwnerRequest({ task: { ...task, request: { ...task.request, ticket: { ticketId: "t", description: "导出失败" } } }, updateOnly: false });
+  await notifier.notify(repairPlan);
+  await notifier.notify({ ...repairPlan, planDigest: "b".repeat(64), summary: "内容".repeat(600) });
+  const [permission, first, revised] = sender.sendCard.mock.calls.map(([card]) => card);
+  expect(permission).toMatchObject({ templateId: "shared", callbackRouteKey: "route", cardParamMap: {
+    title: "Repair V2｜权限待处理", confirm_visible: "true", confirm_enabled: "true" } });
+  expect(first).toMatchObject({ templateId: "shared", recipientUserId: "123", cardParamMap: {
+    title: "Repair V2｜修复方案待确认", summary: repairPlan.summary, instructions: expect.stringContaining("任务详情"),
+    confirm_visible: "false", confirm_status: "disabled", request_id: "", session_url: "",
+    task_url: "https://pre.invalid/insight?module=monitoring&recoveryTaskId=SR-one" } });
+  expect(first).not.toHaveProperty("callbackRouteKey");
+  expect(Object.keys(first.cardParamMap).sort()).toEqual(Object.keys(permission.cardParamMap).sort());
+  expect(new Set([permission.outTrackId, first.outTrackId, revised.outTrackId]).size).toBe(3);
+  expect(revised.cardParamMap.summary).toContain("完整方案");
+  expect(Buffer.byteLength(revised.cardParamMap.summary)).toBeLessThanOrEqual(1024);
+  expect(sender.sendNotification).not.toHaveBeenCalled();
+});
+
+it("keeps Repair V2 plan delivery available without a template and never sends twice on uncertain delivery", async () => {
+  const sender = { sendNotification: vi.fn(), sendCard: vi.fn().mockRejectedValue(new Error("delivery unknown")) };
+  const row = { enabled: 0, config_json: JSON.stringify({ pre: { template_id: "shared" } }) };
+  const notifier = new SessionRecoveryNotifier(sender, "https://pre.invalid", { findByKey: async () => row }, "pre", notificationBotConfig());
+  expect(await notifier.notify(repairPlan)).toBe(true);
+  expect(sender.sendNotification).toHaveBeenCalledWith(expect.objectContaining({ text: expect.stringContaining("recoveryTaskId=SR-one") }));
+  row.enabled = 1;
+  await expect(notifier.notify(repairPlan)).rejects.toThrow("delivery unknown");
+  expect(sender.sendCard).toHaveBeenCalledOnce();
+  expect(sender.sendNotification).toHaveBeenCalledOnce();
+});

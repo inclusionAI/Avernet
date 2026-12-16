@@ -27,6 +27,23 @@ function ownerCardText(text: string, overflow: string): string {
   return Buffer.byteLength(text) <= 1024 ? text : overflow;
 }
 
+type OwnerNotice = Parameters<RecoveryTaskNotifier["notify"]>[0];
+
+function ownerNoticeTitle(input: OwnerNotice): string {
+  if (input.kind === "plan") return input.repairTicket ? "Repair V2｜修复方案待确认" : "会话自愈方案待确认";
+  const label = input.repairTicket ? "Repair V2｜" : "会话自愈";
+  if (input.effect === "recovered") return label + "已恢复，有后续建议";
+  if (input.handoff?.reason === "owner_material_needed") return input.repairTicket ? "Repair V2｜请补充任务材料" : "请补充任务材料";
+  return label + "需要人工处理";
+}
+
+function taskUrl(baseUrl: string, taskId: string): string {
+  const url = new URL("/insight", baseUrl);
+  url.searchParams.set("module", "monitoring");
+  url.searchParams.set("recoveryTaskId", taskId);
+  return url.href;
+}
+
 export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   constructor(private readonly sender: RecoveryNotificationSender | null | undefined,
     private readonly publicBaseUrl: string, private readonly config: RecoveryAppConfigStore,
@@ -45,21 +62,20 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
       return undefined;
     });
     if (!prepared) return false;
-    const { request, environment, config, url } = prepared;
+    const { request, environment, config } = prepared;
     if (!this.sender?.sendCard || !this.sender.updateCard) {
       throw new DingTalkCardNotDispatchedError(new Error("Native card notification unavailable"));
     }
     const terminal = ["completed", "failed", "canceled"].includes(task.status);
     const canConfirm = !terminal && request.status === "pending";
-    const cardParamMap = { task_id: task.taskId, request_id: request.requestId, control_plane: environment,
-      bot_id: cardText(task.request.target.bot_id), session_key: cardText(task.request.session_key), title: "请处理任务待办",
+    const cardParamMap = {
+      ...this.ownerCardFields({ taskId: task.taskId, botId: task.request.target.bot_id,
+        ownerId: task.request.target.entity_id, sessionKey: task.request.session_key }, environment),
+      request_id: request.requestId, title: task.request.ticket ? "Repair V2｜权限待处理" : "请处理任务待办",
       summary: ownerCardText(request.summary, "当前任务需要处理权限申请，具体对象和操作请见下方。"),
-      instructions: ownerCardText(request.instructions, "请打开任务详情，查看完整的权限对象、处理事项和入口。"), task_url: url.href,
-      session_url: this.sessionUrl({ botId: task.request.target.bot_id, ownerId: task.request.target.entity_id, sessionKey: task.request.session_key }),
-      // Clear the retired display field on partial updates to existing cards as well.
-      status: "",
+      instructions: ownerCardText(request.instructions, "请打开任务详情，查看完整的权限对象、处理事项和入口。"),
       confirm_visible: "true", confirm_enabled: String(canConfirm), confirm_status: canConfirm ? "normal" : "disabled",
-      confirm_label: request.status === "expired" ? "自愈已过期" : request.status === "confirmed" ? "已处理" : "已处理，继续任务" };
+      confirm_label: request.status === "expired" ? "待办已过期" : request.status === "confirmed" ? "已处理" : "已处理，继续任务" };
     const outTrackId = recoveryOwnerCardTrackId(task.taskId, environment);
     const startedAt = Date.now();
     logRepairEvent("session-recovery", "session_recovery_notification", "sending", context);
@@ -74,7 +90,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   async notifyOwnerRequestExpired(taskId: string): Promise<boolean> {
     if (!this.sender?.updateCard || !this.controlPlaneEnvironment) throw new Error("Owner card update unavailable");
     await this.sender.updateCard({ outTrackId: recoveryOwnerCardTrackId(taskId, this.controlPlaneEnvironment),
-      cardParamMap: { confirm_enabled: "false", confirm_status: "disabled", confirm_label: "自愈已过期" } });
+      cardParamMap: { confirm_enabled: "false", confirm_status: "disabled", confirm_label: "待办已过期" } });
     return true;
   }
 
@@ -96,9 +112,16 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
       botId: task.request.target.bot_id, ownerId: task.request.target.entity_id, targetEnvironment: task.request.target.env });
     if (!config) return skipped("card_unconfigured");
     if (!config.callback_route_key) return skipped("callback_route_unconfigured");
-    const url = new URL("/insight", this.publicBaseUrl);
-    url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", task.taskId);
-    return { request, environment, config, url };
+    return { request, environment, config };
+  }
+
+  private ownerCardFields(input: Pick<OwnerNotice, "taskId" | "botId" | "ownerId" | "sessionKey">, environment: AgentControlPlaneEnvironment) {
+    const { taskId, botId, ownerId, sessionKey } = input;
+    return { task_id: taskId, request_id: "", control_plane: environment, bot_id: cardText(botId),
+      session_key: cardText(sessionKey), task_url: taskUrl(this.publicBaseUrl, taskId),
+      session_url: this.sessionUrl({ botId, ownerId, sessionKey }),
+      // Clear retired display fields on updates. Only a permission request enables confirmation.
+      status: "", confirm_visible: "false", confirm_enabled: "false", confirm_status: "disabled", confirm_label: "" };
   }
 
   private sessionUrl(input: { botId: string; ownerId: string; sessionKey: string }): string {
@@ -107,7 +130,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
     return ownerCardText(this.resolveSessionUrl?.(input) ?? "", "");
   }
 
-  private handoffInstructions(input: Parameters<RecoveryTaskNotifier["notify"]>[0]): string {
+  private handoffInstructions(input: OwnerNotice): string {
     const instructions = input.handoff?.instructions ?? "请查看下方任务详情，按完整处理事项继续。";
     const sessionUrl = input.handoff?.reason === "owner_material_needed" ? this.sessionUrl(input) : undefined;
     if (!sessionUrl) return instructions;
@@ -116,12 +139,12 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
     return ownerCardText(instructions + entry, fallback);
   }
 
-  async notify(input: Parameters<RecoveryTaskNotifier["notify"]>[0]): Promise<boolean> {
-    const context = { environment: this.controlPlaneEnvironment, targetEnvironment: input.targetEnvironment,
-      taskId: input.taskId, botId: input.botId, ownerId: input.ownerId, notificationKind: input.kind,
-      channel: input.kind === "result" ? "owner_card" : "owner_text", handoffReason: input.handoff?.reason,
-      outTrackId: input.kind === "result" && this.controlPlaneEnvironment
-        ? `sr-owner-handoff:${this.controlPlaneEnvironment}:${input.taskId}` : undefined };
+  async notify(input: OwnerNotice): Promise<boolean> {
+    const environment = this.controlPlaneEnvironment;
+    const plan = input.kind === "plan";
+    const context = { environment, targetEnvironment: input.targetEnvironment, taskId: input.taskId,
+      botId: input.botId, ownerId: input.ownerId, notificationKind: input.kind, handoffReason: input.handoff?.reason,
+      channel: plan && !input.repairTicket ? "owner_text" : "owner_card" };
     const skipped = (reason: string) => {
       logRepairEvent("session-recovery", "session_recovery_notification", "skipped", { ...context, reason });
       return false;
@@ -129,38 +152,35 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
     if (!(await recoveryNotifications(this.botConfigurations, { bot_id: input.botId, entity_id: input.ownerId,
       env: input.targetEnvironment, engine: 'OC' }, this.config, input.taskId)).owner) return skipped("owner_disabled_or_unavailable");
     if (!this.sender) throw new Error("Notification unavailable");
-    const recovered = input.kind === "result" && input.effect === "recovered";
-    const materials = input.handoff?.reason === "owner_material_needed";
-    const title = input.kind === "plan" ? (input.repairTicket ? "Repair V2 修复方案待确认" : "会话自愈方案待确认") : recovered ? "会话自愈已恢复，有后续建议" : materials ? "请补充任务材料" : "会话自愈需要人工处理";
-    const url = new URL("/insight", this.publicBaseUrl);
-    url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", input.taskId);
-    if (input.kind === "result") {
-      const environment = this.controlPlaneEnvironment;
-      if (!environment) return skipped("control_plane_unconfigured");
-      const config = await recoveryCardConfiguration(this.config, environment, { taskId: input.taskId,
-        botId: input.botId, ownerId: input.ownerId, targetEnvironment: input.targetEnvironment });
-      if (!config) return skipped("card_unconfigured");
-      if (!this.sender.sendCard) throw new Error("Native card notification unavailable");
-      const startedAt = Date.now();
-      logRepairEvent("session-recovery", "session_recovery_notification", "sending", { ...context, operation: "create" });
-      await this.sender.sendCard({ recipientUserId: input.ownerId, outTrackId: `sr-owner-handoff:${environment}:${input.taskId}`,
-        templateId: config.template_id,
-        cardParamMap: { task_id: input.taskId, request_id: "", control_plane: environment,
-          bot_id: cardText(input.botId), session_key: cardText(input.sessionKey), title,
-          summary: input.handoff?.summary ?? ownerCardText(input.summary, "处理说明较长，请打开任务详情查看完整内容。"),
-          instructions: this.handoffInstructions(input), task_url: url.href, session_url: this.sessionUrl(input),
-          status: "",
-          confirm_visible: "false", confirm_enabled: "false", confirm_status: "disabled", confirm_label: "" } });
-      logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
-        operation: "create", outcome: "succeeded", status: "delivered", elapsedMs: Date.now() - startedAt });
+    const config = environment && (!plan || input.repairTicket)
+      ? await recoveryCardConfiguration(this.config, environment, context) : null;
+    const startedAt = Date.now();
+    const title = ownerNoticeTitle(input);
+    const planTrackId = plan && environment && input.planDigest
+      ? `sr-owner-plan:${environment}:${input.taskId}:${input.planDigest.slice(0, 24)}` : undefined;
+    // Preserve existing plan delivery where native cards are unavailable. Never resend an uncertain delivery.
+    if (plan && (!config || !this.sender.sendCard || !planTrackId)) {
+      const textContext = { ...context, channel: "owner_text" };
+      logRepairEvent("session-recovery", "session_recovery_notification", "sending", textContext);
+      await this.sender.sendNotification({ recipientUserId: input.ownerId, title,
+        text: `${input.summary}\n\n[查看完整方案、证据及任务时间线](${taskUrl(this.publicBaseUrl, input.taskId)})` });
+      logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...textContext,
+        outcome: "succeeded", status: "accepted", elapsedMs: Date.now() - startedAt });
       return true;
     }
-    const startedAt = Date.now();
-    logRepairEvent("session-recovery", "session_recovery_notification", "sending", context);
-    await this.sender.sendNotification({ recipientUserId: input.ownerId, title,
-      text: `${input.summary}\n\n[查看完整方案、证据及任务时间线](${url.href})` });
-    logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
-      outcome: "succeeded", status: "accepted", elapsedMs: Date.now() - startedAt });
+    if (!environment) return skipped("control_plane_unconfigured");
+    if (!config) return skipped("card_unconfigured");
+    if (!this.sender.sendCard) throw new Error("Native card notification unavailable");
+    const outTrackId = planTrackId ?? `sr-owner-handoff:${environment}:${input.taskId}`;
+    const summary = plan ? ownerCardText(input.summary, "修复方案较长，请打开任务详情查看完整方案。")
+      : input.handoff?.summary ?? ownerCardText(input.summary, "处理说明较长，请打开任务详情查看完整内容。");
+    const instructions = plan ? "请打开任务详情，核对修改范围、风险和验证方式，再确认方案或提出修改意见。" : this.handoffInstructions(input);
+    const cardContext = { ...context, outTrackId, operation: "create" };
+    logRepairEvent("session-recovery", "session_recovery_notification", "sending", cardContext);
+    await this.sender.sendCard({ recipientUserId: input.ownerId, outTrackId, templateId: config.template_id,
+      cardParamMap: { ...this.ownerCardFields(input, environment), title, summary, instructions } });
+    logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...cardContext,
+      outcome: "succeeded", status: "delivered", elapsedMs: Date.now() - startedAt });
     return true;
   }
 }
@@ -192,6 +212,8 @@ function clip(value: string, limit: number): string {
 }
 
 function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEvent, kind: GroupNotification["kind"], baseUrl: string) {
+  const repair = !!task.request.ticket;
+  const activity = repair ? "修复" : "自愈";
   let title: string;
   const sections: string[] = [];
   const section = (label: string, value: string, limit = 240) => {
@@ -247,14 +269,20 @@ function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEv
     if (event.payload.success === true) section("后续处理", "继续核对原任务的执行效果，方案执行完成不代表业务已恢复。", 200);
   } else {
     const ownerHandoff = task.completionReason === "owner_handoff";
-    title = ownerHandoff ? "已转交 Owner，自愈已结束" : task.completionReason === "target_unavailable" ? "目标不可用，自愈已结束" : task.completionReason === "user_continued" ? "用户已接手，自愈已让路" : task.status === "completed" ? "任务已完成" : task.status === "failed" ? task.phase === "verify" && task.judgment?.effect === "not_recovered" ? "自愈处理结束" : "任务执行失败" : "任务已停止";
+    if (ownerHandoff) title = `已转交 Owner，${activity}已结束`;
+    else if (task.completionReason === "target_unavailable") title = `目标不可用，${activity}已结束`;
+    else if (task.completionReason === "user_continued") title = `用户已接手，${activity}已让路`;
+    else if (task.status === "completed") title = "任务已完成";
+    else if (task.status === "failed") title = task.phase === "verify" && task.judgment?.effect === "not_recovered"
+      ? `${activity}处理结束` : "任务执行失败";
+    else title = "任务已停止";
     section("任务总结", task.final_summary ?? "摘要暂不可用，请查看完整任务与处理记录。", 2000);
     if (!task.final_summary) intervention();
     const delivery = task.judgment?.delivery === "confirmed" ? "**消息已触达**：恢复指引已确认出现在原会话中。"
       : "**消息触达未确认**：尚无证据确认恢复指引进入原会话。";
     const response = { acted: "**Bot 已采取行动**：已采纳指引并实际执行。", replied: "**Bot 已回复**：尚未确认实际采取恢复行动。",
       none: "**尚未观察到 Bot 响应**。", unknown: "**Bot 响应无法判断**。" };
-    if (task.completionReason !== "user_continued") sections.push(`**【已验证的情况】**\n\n- ${delivery}\n- ${response[task.judgment?.response ?? "unknown"]}`);
+    if ((!repair || task.request.session_key) && task.completionReason !== "user_continued") sections.push(`**【已验证的情况】**\n\n- ${delivery}\n- ${response[task.judgment?.response ?? "unknown"]}`);
     const effects = { recovered: "原任务已恢复", not_recovered: "原任务未恢复", unknown: "恢复效果尚未确认", not_intervened: "未实际干预" };
     const effect = task.judgment?.effect ?? "unknown";
     sections.push(`**【恢复结论】**\n\n${effect === "recovered" ? `<font color="#16803C">${effects[effect]}</font>` : effects[effect]}`);
@@ -264,13 +292,12 @@ function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEv
         || "转交说明暂不可用，请查看完整任务与处理记录。";
       // Leave room for the existing task summary, UTF-8 and Markdown escaping.
       section("转交原因与 Owner 处理事项", summary, 1600);
-      section("结束说明", "本次自愈已结束，后续由 Owner 处理。");
+      section("结束说明", `本次${activity}已结束，后续由 Owner 处理。`);
     } else if (task.completionReason !== undefined || task.status === "failed" || task.status === "canceled") section("结束说明", event.summary);
   }
-  const url = new URL("/insight", baseUrl);
-  url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", task.taskId);
+  const heading = `${repair ? "Repair V2" : "会话自愈"}｜${title}`;
   const context = `**Bot**：${clip(task.request.target.bot_id, 150)}\n\n**Entity ID**：${clip(task.request.target.entity_id, 150)}`;
-  return { title: `会话自愈｜${title}`, text: `## 会话自愈｜${title}\n\n${[context, ...sections].join("\n\n")}\n\n[查看完整任务与处理记录](${url.href})` };
+  return { title: heading, text: `## ${heading}\n\n${[context, ...sections].join("\n\n")}\n\n[查看完整任务与处理记录](${taskUrl(baseUrl, task.taskId)})` };
 }
 
 /** One optional group channel; no task state, approvals or Agent output depend on delivery. */
