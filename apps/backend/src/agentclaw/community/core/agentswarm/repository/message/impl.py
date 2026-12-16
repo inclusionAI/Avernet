@@ -14,6 +14,7 @@ from agentclaw.community.core.agentswarm.repository.message.protocol import (
 )
 from agentclaw.community.core.agentswarm.repository.types import _dumps, _loads
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.core.agentswarm.utils.tx_retry import retry_repository
 
 
 def _decode_message_role(val: str) -> dm.MessageRole:
@@ -105,6 +106,7 @@ def _decode_token_usage(raw: dict | None) -> dm.TokenUsage | None:
     )
 
 
+@retry_repository
 class MessageRepository(MessageRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:
