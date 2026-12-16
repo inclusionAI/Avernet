@@ -1,3 +1,4 @@
+import { watchDelegation, type Delegation } from "../services/evolve/rsi-sync.js";
 import { withStepReportDelivery } from "./step-report-delivery.js";
 import { createReferenceMaterialsRouter } from "./reference-materials.js";
 import { ReferenceMaterials, signedMaterials, referenceMaterialsCommand } from "../services/evolve/reference-materials.js";
@@ -2178,6 +2179,70 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
   const dispatch = deps.dispatch ?? dispatchEvolveCommand;
   const dispatchTaskLogArchive = deps.dispatchTaskLogArchive ?? dispatchEvolveTaskLogArchive;
   const cancelExecution = deps.cancelExecution ?? cancelEvolveExecution;
+  async function stopCurrent(repo: EvolveRepository, task: EvolveTaskRow, step: EvolveStepRow, reason: string, actor?: string) {
+    const taskId = task.task_id, stepId = step.step_id;
+    await repo.updateStepStatus(stepId, {
+      status: "canceled",
+      errorCode: "USER_CANCELED",
+      errorMessage: reason,
+      retryable: true,
+      auditActorId: actor,
+    });
+    let cancellation: {
+      status: "not_required" | "remote_stopped" | "remote_stop_failed";
+      transport?: string;
+      error?: string;
+      auditError?: string;
+    } = { status: "not_required" };
+    if (step.status === "dispatched" || step.status === "running") {
+      const runtime = await repo.resolveEvolveBotRuntime(task.user_id, task.bot_id, taskBotEnv(task));
+      let remoteCancellation: {
+        status: "remote_stopped" | "remote_stop_failed";
+        transport?: string;
+        error?: string;
+      };
+      try {
+        const result = await cancelExecution({
+          taskId, stepId, stepType: step.step_type, userId: task.user_id, botId: task.bot_id,
+          sessionId: step.bot_session_id,
+          platformResponse: parseJson(step.bot_response_json), runtime,
+          command: step.command,
+          agentMessageOnly: coreStageRequiresAgentMessage(task, step.step_type),
+        });
+        remoteCancellation = { status: "remote_stopped", transport: result.transport };
+      } catch (error) {
+        remoteCancellation = {
+          status: "remote_stop_failed",
+          error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+        };
+      }
+      cancellation = remoteCancellation;
+      try {
+        await repo.recordCancellationAttempt(stepId, remoteCancellation);
+      } catch (error) {
+        cancellation.auditError = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+        console.error(`[evolve] failed to persist cancellation audit for ${taskId}/${stepId}: ${cancellation.auditError}`);
+      }
+    }
+    return cancellation;
+  }
+  const observe = (store: EvolveRepository, task: EvolveTaskRow, d: Delegation, launch?: () => Promise<void>) =>
+    watchDelegation(store, task.task_id, d, async step => {
+      await stopCurrent(store,task,step,"RSI Run ended",task.created_by);
+    },launch);
+  if (repo && process.env.CLAWWEB_RSI_CALLBACK_BASE && process.env.CLAWWEB_RSI_CALLBACK_KEY) {
+    void repo.listTasks(200).then(async tasks => {
+      for (const task of tasks) {
+        if (!task.task_id.startsWith("EV-RSI-")) continue;
+        const d = (parseJson(task.config_json) as {rsiDelegate?: Delegation} | null)?.rsiDelegate;
+        if (!d || d.deadline < Date.now()/1000) continue;
+        if (!(await repo.listSteps(task.task_id)).length) {
+          await repo.updateTaskState({taskId:task.task_id,status:"failed",errorMessage:"Interrupted before first dispatch"});
+        }
+        observe(repo,task,d);
+      }
+    }).catch(() => console.warn("[rsi] recovery unavailable"));
+  }
   const improvementRepo = deps.improvementRepo ?? null;
   const taskSourceService = deps.taskSourceService ?? null;
   const insightTaskService = deps.insightTaskService ?? null;
@@ -2686,7 +2751,8 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
         res.status(409).json({ code: "IMPROVEMENT_STATE_CONFLICT", error: message }); return;
       }
     }
-    const taskId = evolveTaskId();
+    const rsiTaskId: string | undefined = res.locals.rsiTaskId;
+    const taskId = rsiTaskId ?? evolveTaskId();
     const stepId = id("STEP");
     const clawwebUrl = getClawWebPublicBaseUrl();
     const enabledNodeKeys = (["diagnose", "hardening", "plan", "optimize"] as const)
@@ -2775,12 +2841,27 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       ...(hasEnabledStageExtensions(stageExtensions) ? { stageExtensions } : {}),
       ...(targetSkill ? { targetSkill } : {}),
     };
-    await repo.createTask({
-      taskId, taskType, userId: String(userId), botId: String(botId),
-      taskName: String(taskName).trim(), remark: String(remark ?? "").trim() || null,
-      configJson: JSON.stringify(teamclawTaskConfig(req, config)), createdBy: improvementActorUserId ?? String(req.header("X-User-Id") || userId),
-      auditActorId: improvementActorUserId ?? resolveRequestUserId(req) ?? String(userId),
-    });
+    const delegation: Delegation | undefined = rsiTaskId ? res.locals.rsiDelegate : undefined;
+    if (delegation) Object.assign(config, { rsiDelegate: delegation });
+    try {
+      await repo.createTask({
+        taskId, taskType, userId: String(userId), botId: String(botId),
+        taskName: String(taskName).trim(), remark: String(remark ?? "").trim() || null,
+        configJson: JSON.stringify(teamclawTaskConfig(req, config)), createdBy: improvementActorUserId ?? String(req.header("X-User-Id") || userId),
+        auditActorId: improvementActorUserId ?? resolveRequestUserId(req) ?? String(userId),
+      });
+    } catch (error) {
+      // The task primary key serializes concurrent requests; only the creator dispatches.
+      const existing = rsiTaskId ? await repo.findTask(rsiTaskId) : null;
+      if (!existing) throw error;
+      const previous = JSON.parse(existing.config_json);
+      if (existing.created_by !== req.header("X-User-Id") || existing.task_name !== taskName || existing.bot_id !== botId || existing.user_id !== userId
+          || existing.task_type !== taskType || previous.goal !== config.goal || previous.maxRounds !== rounds) {
+        res.status(409).json({ error: "Conflicting RSI task inputs" }); return;
+      }
+      res.json(publicTask(existing as unknown as Record<string, unknown>, await repo.listSteps(taskId)));
+      return;
+    }
     if (improvementId !== null && improvementRequestId && improvementActorUserId && improvementRepo) {
       try {
         await improvementRepo.linkEvolveTask({
@@ -2821,23 +2902,31 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       res.status(503).json({ error: "Stage 执行服务不可用" }); return;
     }
     const initialStage = flow.firstStage(stageSelection);
-    try {
-      if (targetSkill) {
-        await createSkillLifecycleStep(req, repo, dispatch, task, "prepare", true, targetRuntime);
-      } else {
-        await scheduleStageCut(req, repo, dispatch, stageSkillRepo, task, initialStage, "start", {
-          initial: true,
-          runtime: targetRuntime,
-          ...(judgeBackend === "api" ? { diagnoseApiKey: apiKey } : {}),
+    const start = async () => {
+      try {
+        if (targetSkill) {
+          await createSkillLifecycleStep(req, repo, dispatch, task, "prepare", true, targetRuntime);
+        } else {
+          await scheduleStageCut(req, repo, dispatch, stageSkillRepo, task, initialStage, "start", {
+            initial: true,
+            runtime: targetRuntime,
+            ...(judgeBackend === "api" ? { diagnoseApiKey: apiKey } : {}),
+          });
+        }
+      } catch (error) {
+        await repo.updateTaskState({
+          taskId,
+          status: "failed",
+          errorMessage: error instanceof Error ? error.message : String(error),
         });
       }
-    } catch (error) {
-      await repo.updateTaskState({
-        taskId,
-        status: "failed",
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
+    };
+    if (delegation) {
+      res.status(201).json(publicTask(task as unknown as Record<string, unknown>, []));
+      observe(repo, task, delegation, start);
+      return;
     }
+    await start();
     const created = await repo.findTask(taskId);
     res.status(201).json(publicTask(
       created as unknown as Record<string, unknown>,
@@ -3672,7 +3761,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       publicTask(row as unknown as Record<string, unknown>, await repo.listSteps(row.task_id)),
       row,
       taskSourceService,
-    ))), page, pageSize, total: result.total, totalPages: Math.max(1, Math.ceil(result.total / pageSize)), scope: teamclawScope(req) ? "space" : scope, canViewAll: !teamclawScope(req) && req.isClawEvolveAdmin === true });
+    ))), ...(res.locals.rsiTaskLookup ? { rsiIdempotentCreate: true } : {}), page, pageSize, total: result.total, totalPages: Math.max(1, Math.ceil(result.total / pageSize)), scope: teamclawScope(req) ? "space" : scope, canViewAll: !teamclawScope(req) && req.isClawEvolveAdmin === true });
   }));
 
   router.use("/tasks/:taskId", asyncHandler(async (req, res, next) => {
@@ -4608,49 +4697,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       res.status(409).json({ error: "只能停止任务的当前运行节点" }); return;
     }
     const reason = String(req.body?.reason ?? "用户手动停止").trim().slice(0, 500) || "用户手动停止";
-    await repo.updateStepStatus(stepId, {
-      status: "canceled",
-      errorCode: "USER_CANCELED",
-      errorMessage: reason,
-      retryable: true,
-      auditActorId: resolveRequestUserId(req) ?? undefined,
-    });
-    let cancellation: {
-      status: "not_required" | "remote_stopped" | "remote_stop_failed";
-      transport?: string;
-      error?: string;
-      auditError?: string;
-    } = { status: "not_required" };
-    if (step.status === "dispatched" || step.status === "running") {
-      const runtime = await repo.resolveEvolveBotRuntime(task.user_id, task.bot_id, taskBotEnv(task));
-      let remoteCancellation: {
-        status: "remote_stopped" | "remote_stop_failed";
-        transport?: string;
-        error?: string;
-      };
-      try {
-        const result = await cancelExecution({
-          taskId, stepId, stepType: step.step_type, userId: task.user_id, botId: task.bot_id,
-          sessionId: step.bot_session_id,
-          platformResponse: parseJson(step.bot_response_json), runtime,
-          command: step.command,
-          agentMessageOnly: coreStageRequiresAgentMessage(task, step.step_type),
-        });
-        remoteCancellation = { status: "remote_stopped", transport: result.transport };
-      } catch (error) {
-        remoteCancellation = {
-          status: "remote_stop_failed",
-          error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
-        };
-      }
-      cancellation = remoteCancellation;
-      try {
-        await repo.recordCancellationAttempt(stepId, remoteCancellation);
-      } catch (error) {
-        cancellation.auditError = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-        console.error(`[evolve] failed to persist cancellation audit for ${taskId}/${stepId}: ${cancellation.auditError}`);
-      }
-    }
+    const cancellation = await stopCurrent(repo,task,step,reason,resolveRequestUserId(req) ?? undefined);
     const canceled = await repo.findStep(stepId);
     res.json({ step: canceled ? stepView(canceled) : stepView(step), cancellation });
   }));

@@ -4,8 +4,6 @@ import asyncio
 from contextlib import ExitStack
 from typing import Protocol
 
-from injector import ProviderOf, inject
-
 from agentclaw.community.api.evolution_run_service import (
     EvolutionRunServiceProtocol,
     RunConflict,
@@ -27,6 +25,7 @@ from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 from agentclaw.community.utils.env_utils import get_current_env
+from injector import ProviderOf, inject
 
 logger = get_logger()
 
@@ -98,7 +97,7 @@ class EvolutionDispatcher(LifecycleBase):
         c, p = self.config, row["payload"]
         if (
             p["strategy"]["image"],
-            p["evaluator"]["image"],
+            p["evaluator"].get("image", ""),
             p.get("model", ""),
         ) != c.approved_profiles().get(p["profile"]):
             raise PermissionError("unapproved profile")
@@ -139,7 +138,13 @@ class EvolutionDispatcher(LifecycleBase):
             reason = "assignment_refused"
             try:
                 bots, collaborators = self.bots.get(), self.collaborators.get()
-                await asyncio.to_thread(self._authorize, row, bots, collaborators)
+                await asyncio.to_thread(
+                    self._authorize,
+                    row,
+                    bots,
+                    collaborators,
+                    write=row["payload"].get("executor") == "clawevolve",
+                )
                 claim = await asyncio.to_thread(service.assignment, row)
                 reason = "execution_unconfirmed"
                 output = await asyncio.to_thread(provider.execute, claim)

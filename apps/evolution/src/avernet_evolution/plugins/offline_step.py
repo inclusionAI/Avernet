@@ -23,6 +23,27 @@ from .model_turn import SandboxModels, TurnNeeded, models
 
 async def execute(job):
     profile = job.get("profile", PERSONA)
+    if profile == "clawevolve-delegate@1":
+        manifest = StrategyImageManifest.model_validate_json(
+            Path(os.environ["EVOLUTION_STRATEGY_MANIFEST"]).read_bytes()
+        )
+        if (
+            job["stage"] != "strategy"
+            or manifest.ref != job["ref"]
+            or manifest.ref != "clawevolve/bot-evolution@2.1.1"
+            or manifest.needs
+        ):
+            raise ValueError("unsupported delegated assignment")
+        ctx = build_context(
+            parent=StaticRevision(id=job["run_id"], seq="1", files={}),
+            run_id=job["run_id"],
+            params=job,
+            granted=[],
+        )
+        result = await image_strategy(manifest)[manifest.ref]().run(ctx)
+        if result.summary != job["task_id"]:
+            raise ValueError("mismatched delegated task")
+        return {"kind": "delegated", "task_id": result.summary}
     if profile not in (PERSONA, MEETING):
         raise ValueError("unknown profile")
     adapter = SandboxModels(job.get("model_reply"))
