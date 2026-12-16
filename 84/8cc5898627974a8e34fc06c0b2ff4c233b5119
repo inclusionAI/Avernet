@@ -1,0 +1,16 @@
+apps/evolution/src/avernet_evolution/plugins/arca_agent.py
+  h_d4c664c87f7cc5 294-297,454-455,491-492,506-507
+apps/evolution/tests/contracts/test_mount_v1_and_async_arca.py
+  h_d4c664c87f7cc5 289-353
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "848cc5898627974a8e34fc06c0b2ff4c233b5119",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
