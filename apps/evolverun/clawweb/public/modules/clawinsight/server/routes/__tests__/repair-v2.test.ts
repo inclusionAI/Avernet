@@ -52,6 +52,20 @@ it("maps flat service targets to the existing runtime identity without changing 
   await expect(resolveRepair(parsed, targets, monitoring, vi.fn())).rejects.toMatchObject({ status: 422 });
 });
 
+it.each(["draft", undefined])("uses the submitted version for idempotency with stage %s", async (stage) => {
+  const parse = (release_version: string) =>
+    parseRepair({ ...input, target: { ...input.target, stage, release_version } }, "pre");
+  const first = parse("V7");
+  expect(first.inputDigest).toBe(parse("V7").inputDigest);
+  expect(first.inputDigest).not.toBe(parse("V8").inputDigest);
+  const resolve = vi.fn().mockResolvedValue({ ...live, botType: "service" });
+  const repairIncident = vi.fn().mockResolvedValue({
+    target: { ...input.target, engine: "OC", runtime_identity: { STAGE: "draft" } },
+  });
+  const { request } = await resolveRepair(first, { resolve }, { repairIncident }, vi.fn());
+  expect(request.target.runtime_identity).toEqual({ stage: "draft" });
+});
+
 it("rejects nested, unmapped and malformed service locators", async () => {
   for (const fields of [
     { runtime_identity: { STAGE: "online" } }, { STAGE: "online" }, { stage: "online", version: "V1" },
