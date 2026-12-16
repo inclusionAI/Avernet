@@ -13,9 +13,11 @@ let db: SqliteDatabase;
 let server: Server;
 let baseUrl: string;
 
-function request(path: string, actor = 'editor', method = 'GET', data?: unknown) {
-  return fetch(`${baseUrl}${path}`, { method, headers: { 'content-type': 'application/json', 'X-User-Id': actor },
-    body: data === undefined ? undefined : JSON.stringify(data) });
+function request(path: string, actor = 'editor', method = 'GET', data?: unknown, admin = false) {
+  return fetch(`${baseUrl}${path}`, { method, headers: {
+    'content-type': 'application/json', 'X-User-Id': actor,
+    ...(admin ? { 'X-Test-Admin': 'true' } : {}),
+  }, body: data === undefined ? undefined : JSON.stringify(data) });
 }
 const pathFor = (number: number) => `/flow/history/by-deploy/${number}/restore`;
 const post = (token: string, number = 20, actor = 'editor') => request(pathFor(number), actor, 'POST', { expectedDraftToken: token });
@@ -46,6 +48,10 @@ beforeEach(async () => {
       VALUES (?, 'pack', ?, 7, 'deploy', ?, ?)`, [workflow, number, JSON.stringify({ ...spec, id: workflow, title }), active]);
   }
   const app = express(), permissions = new BotWorkflowPermissionRepository(db);
+  app.use((req, _res, next) => {
+    if (req.header('X-Test-Admin') === 'true') req.isAdmin = true;
+    next();
+  });
   // Exercise real repositories and transactions; verified identity/CSRF is tested separately by the OCB host.
   app.use(express.json(), createWorkflowRestoreRouter(db, permissions), createWorkflowManagementDeleteRouter(db, permissions));
   await new Promise<void>(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
@@ -103,6 +109,22 @@ describe('draft-only workflow deletion', () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ code: 'WORKFLOW_RETIREMENT_REQUIRED' });
     expect(await db.query('SELECT workflow_id FROM facade_bindings ORDER BY workflow_id')).toEqual([{ workflow_id: 'draft' }, { workflow_id: 'flow' }]);
+  });
+  it('does not infer administrator authority from an actor identifier', async () => {
+    await db.exec("DELETE FROM bot_workflow_permissions WHERE workflow_id = 'draft'");
+    const response = await request('/draft', 'platform-admin', 'DELETE');
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ code: 'FORBIDDEN' });
+    expect(await db.query('SELECT 1 AS present FROM workflow_specs WHERE workflow_id = ?', ['draft'])).toEqual([{ present: 1 }]);
+  });
+  it('allows a platform administrator to delete an ACL-less draft', async () => {
+    await db.exec("DELETE FROM bot_workflow_permissions WHERE workflow_id = 'draft'");
+    const response = await request('/draft', 'platform-admin', 'DELETE', undefined, true);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, workflowId: 'draft' });
+    for (const table of ['facade_bindings', 'bot_workflow_permissions', 'workflow_notification_configs', 'http_callback_configs', 'workflow_specs']) {
+      expect(await db.query(`SELECT 1 AS present FROM ${table} WHERE workflow_id = ?`, ['draft'])).toEqual([]);
+    }
   });
   it('removes only the targeted draft and associated configs and permissions', async () => {
     const response = await request('/draft', 'editor', 'DELETE');
