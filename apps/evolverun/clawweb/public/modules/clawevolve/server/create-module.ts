@@ -4,6 +4,7 @@ import { SkillPackageStorage, type SkillPackageStorageOptions } from "./services
 import { resolveEvolveHostCapabilities } from "./services/evolve/host-capabilities.js";
 import type { Router } from "express";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import type { BotDirectory } from "@avernet/clawweb-shared/server/services/bot-directory";
 import type { EvolveRepository } from "./repositories/evolve-repository.js";
 import { ExactRunAnalysisRepository } from "./repositories/exact-run-analysis-repository.js";
 import { BenchDomainRepository } from "./repositories/bench-domain-repository.js";
@@ -74,6 +75,9 @@ export type ClawevolveModuleOptions = {
   localTaskVisibilityOnly?: boolean;
   hostTeamclawBots?: TeamclawBotDirectory;
   hostTeamclawSpaces?: SpaceDirectory;
+  /** Host Bot roster for the documented browser view-union: exact Bot grants of the
+   * Bots it returns are inherited additively. Hosts without it retain direct grants. */
+  hostBotDirectory?: Pick<BotDirectory, "listBots">;
   resolveGeneratedBenchBotSpace?: GeneratedBenchBotSpaceResolver;
   hostExtensions?: readonly EvolveExtension[];
   /** Host-owned model catalog. Public code intentionally defines no provider defaults. */
@@ -123,7 +127,7 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
   const stageSkill = new StageSkillRepository(db);
   const appConfig = new AppConfigRepository(db);
   const skillAsset = new SkillAssetRepository(db, options.botDb);
-  const botWorkflowPermission = new BotWorkflowPermissionRepository(db);
+  const botWorkflowPermission = new BotWorkflowPermissionRepository(db, options.hostBotDirectory);
   const taskSourceService = options.taskSourceService ?? null;
   const dispatch = options.dispatch ?? ((input) => dispatchEvolveCommand({ ...input, ...options.resolveExecutionOptions?.(input) }, {
     artifactStore: options.artifactStore, artifactUrlStore: options.artifactUrlStore,
