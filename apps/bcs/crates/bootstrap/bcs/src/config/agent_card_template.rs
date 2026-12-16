@@ -27,6 +27,49 @@ impl super::BcsConfig {
     }
 }
 
+/// Optional environment file kept separate from the strict legacy BCS schema.
+/// Missing means legacy fallback; an explicitly empty URL disables generation.
+pub(super) fn load_environment_override(
+    config: &mut super::BcsConfig,
+    directory: &std::path::Path,
+    environment: Environment,
+) -> Result<(), String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EnvironmentTemplate { rpc_url: String }
+
+    let path = directory.join(format!("agent-card-template{}.toml", environment.config_suffix()));
+    let content = match std::fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("{}: {error}", path.display())),
+    };
+    let selected: EnvironmentTemplate = toml::from_str(&content)
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    if selected.rpc_url.is_empty() {
+        config.agent_card_template = None;
+    } else {
+        AgentCardTemplate::new(selected.rpc_url.clone())
+            .map_err(|_| format!("{}: rpc_url must be a valid Card URL or an empty string", path.display()))?;
+        // Normalize into the existing bootstrap representation. Both slots use
+        // the selected environment URL; callers cannot reselect a legacy URL.
+        config.agent_card_template = Some(AgentCardTemplateConfig {
+            pre_rpc_url: selected.rpc_url.clone(),
+            production_rpc_url: selected.rpc_url,
+        });
+    }
+    tracing::info!(
+        config_path = %path.display(), environment = %environment,
+        generation_enabled = config.agent_card_template.is_some(),
+        "Loaded environment-specific AgentCard template override"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "agent_card_template_tests.rs"]
+mod environment_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

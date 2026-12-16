@@ -77,11 +77,33 @@ BCS `bot_uuid` as `tenant` (no additional owner suffix). It sets
 `capabilities.streaming=true`, input/output modes to `["text/plain"]`, and
 `skills=[]`. The existing BCS-interface normalization policy still applies.
 
-Bootstrap selects the RPC URL from `[agent_card_template]`: PRE uses
-`pre_rpc_url`; all other environments use `production_rpc_url`. Public defaults
-leave these endpoints unconfigured; deployment-specific endpoints belong to the
-host configuration. Requests requiring generation fail if no template is
-configured; legacy requests without generation do not require one.
+Bootstrap first reads the optional `agent-card-template-<env>.toml` alongside
+its selected BCS config, with a single `rpc_url` string. Supported suffixes are
+`local`, `dev`, `pre`, `prod` and `gray`, using the same environment resolution
+as the main config. For example:
+
+```toml
+# agent-card-template-dev.toml
+rpc_url = "https://dev.example.com/a2a/rpc"
+```
+
+A nonempty URL selects that environment's endpoint. `rpc_url = ""` explicitly
+disables profile Card generation and **does not** fall back to a production URL.
+Only a missing environment file preserves legacy `[agent_card_template]`
+behavior: PRE uses `pre_rpc_url`; all other environments use
+`production_rpc_url`. No other environment file or base template file is used
+as a fallback. Malformed files, missing/unknown fields, invalid nonempty URLs
+and read errors other than file-not-found fail loading. There is no variable
+interpolation in these standalone template files.
+
+Keep legacy fields during rollout: older binaries reject unknown main-config
+keys, but do not read these new files. They retain their old behavior (including
+legacy URL selection); per-environment overrides and explicit disablement take
+effect only after upgrading the binary. Both directory loading and single-file
+loading apply the sibling template file before validation. Public defaults
+remain unconfigured and contain no deployment endpoints. Requests requiring
+generation fail without a template; legacy requests without generation and
+explicit Card registration do not require one.
 
 Generation and backfill neither write nor clear `catalog_labels`. Existing
 values remain intact; readers expand SQL NULL to an empty object, while invalid
