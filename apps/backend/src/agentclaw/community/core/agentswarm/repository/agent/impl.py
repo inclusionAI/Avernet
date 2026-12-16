@@ -135,6 +135,50 @@ class AgentRepository(AgentRepositoryProtocol):
             )
         return result.rowcount > 0
 
+    def kill_unfinished(self, run_id: dm.RunId, tenant: dm.TenantId,
+                        claim_epoch: int = 0) -> int:
+        """Close out agents still queued or running when the run ends.
+
+        A run reaching FINISH does not guarantee every spawned agent produced
+        a result: the orchestrator may finish as soon as it has something to
+        report, while a sibling is still waiting for capacity. Leaving those
+        rows QUEUED strands them — the run reads COMPLETED and the agent reads
+        "queued" forever, which is what a detail page shows and what an
+        operator has to explain.
+
+        KILLED is the accurate status: the agent did not fail, and it did not
+        complete; the run stopped before it could run. Both QUEUED (never
+        started) and RUNNING (mid-flight at the boundary) are swept, because
+        neither will ever be resumed once the run is terminal.
+
+        Same D28 fence as update_status: only the dispatch's current epoch may
+        close agents, so a stale pod cannot kill rows a new owner is working on.
+        Returns how many rows it closed.
+        """
+        dispatch_epoch_current = (
+            select(om_dispatch.AcAgentSwarmRunDispatchModel.dispatch_id).where(
+                om_dispatch.AcAgentSwarmRunDispatchModel.run_id == run_id,
+                om_dispatch.AcAgentSwarmRunDispatchModel.tenant == tenant,
+                om_dispatch.AcAgentSwarmRunDispatchModel.claim_epoch == claim_epoch,
+                om_dispatch.AcAgentSwarmRunDispatchModel.is_deleted.is_(False),
+            ).exists()
+        )
+        with self._db.orm_session() as session:
+            result = session.execute(
+                update(om.AcAgentSwarmAgentModel).where(
+                    om.AcAgentSwarmAgentModel.run_id == run_id,
+                    om.AcAgentSwarmAgentModel.tenant == tenant,
+                    om.AcAgentSwarmAgentModel.is_deleted.is_(False),
+                    om.AcAgentSwarmAgentModel.status.in_(
+                        (dm.AgentStatus.QUEUED.value, dm.AgentStatus.RUNNING.value)),
+                    dispatch_epoch_current,
+                ).values(
+                    status=dm.AgentStatus.KILLED.value,
+                    ended_at=_now_ms(),
+                )
+            )
+            return result.rowcount
+
     def purge_run(self, run_id: dm.RunId, tenant: dm.TenantId) -> int:
         with self._db.orm_session() as session:
             result = session.execute(
