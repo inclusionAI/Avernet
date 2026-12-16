@@ -52,7 +52,7 @@ export default function LabTodosPage() {
     : undefined;
   const todos = useTodos({
     currentSpaceId,
-    initialized: spaceInitialized,
+    initialized: spaceInitialized && ownerFilterHydrated,
     initialState: {
       page: initialListState.page,
       pageSize: initialListState.pageSize,

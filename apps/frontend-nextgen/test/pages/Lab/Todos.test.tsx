@@ -940,16 +940,18 @@ describe('LabTodosPage（产品待办工作台）', () => {
     ]);
 
     const view = render(<LabTodosPage />);
-    await screen.findByText('编写实施方案');
-    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('请选择负责人');
+    expect(screen.queryByText('编写实施方案')).not.toBeInTheDocument();
+    expect(mockedService.loadTodos).not.toHaveBeenCalled();
 
     mockedUseHumanIdentity.mockReturnValue({
       identity: { userId: 'u-1', displayName: '测试用户', online: true },
       status: 'ready',
     });
     view.rerender(<LabTodosPage />);
+
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    const dialog = await screen.findByRole('dialog');
 
     await waitFor(() =>
       expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户'),

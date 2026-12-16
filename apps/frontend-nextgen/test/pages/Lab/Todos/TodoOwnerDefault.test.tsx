@@ -132,11 +132,12 @@ describe('LabTodosPage 负责人默认加载', () => {
     );
   });
 
-  it('登录身份晚到时待办列表默认切换到当前登录负责人', async () => {
+  it('登录身份晚到时不先加载全部，再按当前登录负责人加载', async () => {
     mockedUseHumanIdentity.mockReturnValue({ identity: null, status: 'loading' });
 
     const view = render(<LabTodosPage />);
-    expect(await screen.findByText('编写实施方案')).toBeInTheDocument();
+    expect(screen.queryByText('编写实施方案')).not.toBeInTheDocument();
+    expect(mockedService.loadTodos).not.toHaveBeenCalled();
 
     act(() => {
       mockedUseHumanIdentity.mockReturnValue({
