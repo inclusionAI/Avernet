@@ -21,6 +21,7 @@ from agentclaw.community.core.agentswarm.repository.types import (
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.env_utils import get_current_env
+from agentclaw.community.core.agentswarm.utils.tx_retry import retry_repository
 
 
 def _dumps_valid_json(value: Any) -> str | None:
@@ -29,6 +30,7 @@ def _dumps_valid_json(value: Any) -> str | None:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+@retry_repository
 class RunRepository(RunRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:

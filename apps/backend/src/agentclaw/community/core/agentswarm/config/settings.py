@@ -117,6 +117,13 @@ class AgentSwarmOrchestrationConfig:
     poll_interval: float = 2.0
     poll_jitter: float = 0.5
     batch_size: int = 10
+    # Dispatches this worker runs CONCURRENTLY. Each run now gets its own
+    # runtime, so overlapping runs share no execution state; the bound just
+    # stops one poll tick from opening unbounded work on a single pod. Each
+    # concurrent run can fan out to ``max_width`` agents, and that fan-out is
+    # what the platform thread pools must carry — so this multiplies into
+    # ``worker_concurrency * max_width`` platform calls in flight.
+    worker_concurrency: int = 8
     wall_clock_seconds: float = 86400.0
     no_progress_threshold: int = 3
     # Simulator-only fault injection: artificial delay inside each
@@ -146,6 +153,8 @@ class AgentSwarmOrchestrationConfig:
             poll_interval=_as_float(block, "poll_interval", d.poll_interval, exclusive=True),
             poll_jitter=_as_float(block, "poll_jitter", d.poll_jitter),
             batch_size=_as_int(block, "batch_size", d.batch_size, minimum=1),
+            worker_concurrency=_as_int(
+                block, "worker_concurrency", d.worker_concurrency, minimum=1),
             # Termination knobs (the TerminationEvaluator's budget): zero
             # wedges every run — an instant WALL_CLOCK / NO_PROGRESS at the
             # first evaluate — so both downgrade like other budget knobs.
@@ -244,7 +253,11 @@ class AgentSwarmDrainConfig:
 
 @dataclass(frozen=True)
 class AgentSwarmUpstreamBreakerConfig:
-    failure_threshold: int = 5
+    # How many consecutive upstream failures trip the breaker OPEN. The breaker
+    # no longer sheds attempts (pool waits for it to close), so this is purely a
+    # signal that the upstream is unhealthy — a wider run legitimately produces
+    # more failures in flight, and 5 tripped on ordinary concurrency bursts.
+    failure_threshold: int = 20
     open_seconds: float = 60.0
 
     @classmethod
@@ -295,7 +308,33 @@ class AgentSwarmExecutorConfig:
     ``max_width`` agent slots.
     """
 
-    max_platform_workers: int = 4
+    # Threads that carry every sync BotPlatform leg (create/status/delete/chat)
+    # off the event loop.
+    #
+    # This is a POD-wide ceiling, not a per-run one: every run on the pod draws
+    # from the same pool, and each leg holds its thread for the whole round trip
+    # — seconds for status, minutes for create, up to bot_chat_timeout for a
+    # chat. Sizing it to one run therefore undercounts as soon as two runs
+    # overlap. 128 covers four concurrent runs at max_width 32.
+    #
+    # Overshooting costs stack, not correctness: a thread parked on a socket
+    # uses little CPU, and the pool only creates threads on demand up to this
+    # bound. Undershooting now costs latency rather than results, because the
+    # execution pool waits out an open upstream breaker instead of shedding the
+    # attempt (see runtime/pool). Deployments with tight memory may lower this;
+    # the failure mode is queueing, not data loss.
+    max_platform_workers: int = 128
+    # Threads for the SHORT platform legs (create / status / delete). These hold
+    # a thread for seconds rather than minutes, so they get their own pool: a
+    # saturated chat bridge must not starve bot creation.
+    #
+    # Sized against the spawn burst, not the steady state: every agent of every
+    # concurrently-executing run may call create at once, so the worst case is
+    # ``worker_concurrency * max_width`` (8 * 8 = 64 by default). A pool smaller
+    # than that queues creations behind each other and they time out in
+    # setup_timeout — the stall this pool exists to avoid. Raise it whenever
+    # either of those two limits is raised.
+    max_platform_leg_workers: int = 64
     # The bot persona chat leg's own deadline (host adapter): one engine
     # chat round trip may occupy the whole per-attempt task budget on
     # long-running coding/review turns, so the default follows
@@ -323,6 +362,9 @@ class AgentSwarmExecutorConfig:
             max_platform_workers=_as_int(
                 block, "max_platform_workers",
                 d.max_platform_workers, minimum=1),
+            max_platform_leg_workers=_as_int(
+                block, "max_platform_leg_workers",
+                d.max_platform_leg_workers, minimum=1),
             bot_chat_timeout_seconds=_as_float(
                 block, "bot_chat_timeout_seconds",
                 d.bot_chat_timeout_seconds),

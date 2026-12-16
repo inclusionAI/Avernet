@@ -21,8 +21,11 @@ from agentclaw.community.plugins.community.agentswarm.chat import engine_ws as _
 from agentclaw.community.plugins.community.agentswarm.chat.engine_ws import (
     ChatLegMixin,
     _CHAT_BRIDGE,
+    _PLATFORM_BRIDGE,
     chat_bridge_executor,
+    platform_bridge_executor,
     set_chat_bridge_max_workers,
+    set_platform_bridge_max_workers,
     shutdown_chat_bridge,
 )
 from agentclaw.community.plugins.community.agentswarm.chat.base import (
@@ -49,6 +52,9 @@ _LOCAL = {
     "chat_bridge_executor": chat_bridge_executor,
     "set_chat_bridge_max_workers": set_chat_bridge_max_workers,
     "shutdown_chat_bridge": shutdown_chat_bridge,
+    "_PLATFORM_BRIDGE": _PLATFORM_BRIDGE,
+    "platform_bridge_executor": platform_bridge_executor,
+    "set_platform_bridge_max_workers": set_platform_bridge_max_workers,
 }
 
 #: The proxied constants as ``engine_ws`` defines them, captured before any
