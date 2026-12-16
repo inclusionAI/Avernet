@@ -16,6 +16,10 @@ from agentclaw.community.api.evolution_catalog_service import (
 from agentclaw.community.api.evolution_run_service import RunConflict, RunReviewBody
 from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
 from agentclaw.community.core.evolution_bindings import clawevolve
+from agentclaw.community.core.repository.protocols.evolution import (
+    EvolutionReleaseRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.spaces import SpaceRepositoryProtocol
 from agentclaw.community.di import Injected
 from agentclaw.community.di.evolution_control_config import (
     EvolutionControlConfig,
@@ -59,9 +63,37 @@ DraftService = Annotated[
 ]
 
 
-def require_backend(config: ConfigDep) -> EvolutionControlConfig:
+def require_backend(
+    request: Request,
+    config: ConfigDep,
+    bot: BotDep,
+    user_id: UserIdDep,
+    releases: Annotated[
+        ProviderOf[EvolutionReleaseRepositoryProtocol],
+        Injected(ProviderOf[EvolutionReleaseRepositoryProtocol]),
+    ],
+    spaces: Annotated[
+        ProviderOf[SpaceRepositoryProtocol],
+        Injected(ProviderOf[SpaceRepositoryProtocol]),
+    ],
+) -> EvolutionControlConfig:
     if config.catalog_source != "backend":
         raise HTTPException(503, "Backend RSI is not enabled")
+    if not config.clawevolve_catalog_repo or (
+        request.method,
+        request.scope["route"].path.removeprefix(BASE),
+    ) not in {("GET", "/strategies"), ("PUT", "/bindings"), ("POST", "/runs")}:
+        return config
+    if config.native_allowed(
+        get_current_env(), get_current_avernet_tenant(), bot, user_id
+    ):
+        space = bot.bot.get("space_id")
+        if not space:
+            personal = spaces.get().get_personal_space(
+                user_id=user_id, env=config.smoke_env
+            )
+            space = personal.id if personal else None
+        return config.resolve_native(releases.get(), space=str(space or ""))
     return config
 
 
@@ -241,7 +273,9 @@ async def review(
     if call_user(user_id=user_id, principal=principal) != bot.current_owner_id:
         raise HTTPException(403, "Current human Bot owner required")
     service = runs.get()
-    row = await run_in_threadpool(service.journal_port().get, scope, run_id)  # allow-run-in-threadpool
+    row = await run_in_threadpool(
+        service.journal_port().get, scope, run_id
+    )  # allow-run-in-threadpool
     if row is None:
         raise HTTPException(404, "Run not found")
     target = bot_ref(dict(bot.bot), owner_id=bot.current_owner_id, bot_id=bot.bot_id)
