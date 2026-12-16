@@ -1,0 +1,69 @@
+simulator/modules/bcs/docker/Dockerfile
+  s_caf0f45eee2a73::t_ed4625fc8cb6d0 51
+docs/runbooks/simulator-feature-verification.md
+  s_0705537f96b990::t_af90246ca5bb2a 4-5
+simulator/docs/rsi-wiring.md
+  s_0705537f96b990::t_e1b3cfb8b0f71b 1-265
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_0705537f96b990::t_c94f51bf653326 22-27
+simulator/modules/backend/docker/Dockerfile
+  s_0705537f96b990::t_870067af541c38 80-92
+simulator/modules/evolution-worker/docker/Dockerfile
+  s_0705537f96b990::t_20ce5daf629641 1-38
+simulator/modules/evolution/docker/Dockerfile
+  s_0705537f96b990::t_16898e6f0e10c9 1-41
+simulator/modules/evolution/kills.example.json
+  s_0705537f96b990::t_bc3a5659e6a36f 1-5
+simulator/modules/evolution/kustomization.yaml
+  s_0705537f96b990::t_3a137ad0355430 1-11
+simulator/modules/evolution/manifest/pod.yaml
+  s_0705537f96b990::t_abab7bb158c2ac 1-144
+simulator/modules/evolution/manifest/workers.yaml
+  s_0705537f96b990::t_d8e2c18406b295 1-54
+simulator/modules/evolution/platform.example.json
+  s_0705537f96b990::t_eb23326bb88507 1-25
+simulator/modules/evolution/simulator_platform.py
+  s_0705537f96b990::t_c6d943393e6c32 1-338
+simulator/modules/frontend-nextgen/docker/Dockerfile
+  s_0705537f96b990::t_6705c08eaf8553 131-135
+simulator/modules/frontend-nextgen/docker/nginx.conf
+  s_0705537f96b990::t_ca988c4b7bcd82 119-124,126-128
+simulator/modules/frontend-nextgen/docker/rsi-runtime.sh
+  s_0705537f96b990::t_ec885be74a20e7 1-10
+simulator/modules/frontend-nextgen/manifest/pod.yaml
+  s_0705537f96b990::t_d6ecc940d90adb 63-65
+simulator/scripts/check-rsi-wiring.py
+  s_0705537f96b990::t_211d62bb452835 1-105
+simulator/scripts/registry-login.sh
+  s_0705537f96b990::t_7491692267e01b 29-32
+simulator/tests/test_evolution_manifests.py
+  s_0705537f96b990::t_52cb7538e7d739 1-96
+simulator/tests/test_rsi_wiring.py
+  s_0705537f96b990::t_35f80447213f11 1-127
+simulator/tests/test_simulator_platform.py
+  s_0705537f96b990::t_796a57ede9f491 1-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9115ef9bc69b571f6eb44f312bb7075bb649f827",
+  "prompts": {},
+  "sessions": {
+    "s_0705537f96b990": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e42f-4ec8-7b32-ac55-18065c374bb6",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    },
+    "s_caf0f45eee2a73": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e263-0c88-76d0-a680-ee5629b9eeb9",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
