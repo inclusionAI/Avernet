@@ -173,3 +173,66 @@ class TestRunOnceConcurrency:
             [{"run_id": str(i)} for i in range(8)], 2, handler))
 
         assert peak <= 2, f"semaphore overrun: peak={peak}"
+
+
+class TestPerRunPools:
+    """Each run gets its own chat and platform thread pools.
+
+    A shared pool let one run's chat legs — each holding a thread for up to
+    bot_chat_timeout_seconds — occupy every thread and starve another run's bot
+    creation. Pools are therefore per run, opened when the slice starts and
+    closed when it ends.
+    """
+
+    def test_open_returns_distinct_pools_per_run(self):
+        from agentclaw.community.plugins.community.agentswarm.chat.engine_ws import (
+            close_run_bridges, open_run_bridges,
+        )
+
+        a = open_run_bridges("run-a", 4)
+        b = open_run_bridges("run-b", 4)
+        try:
+            assert a is not b
+            assert a.chat_executor() is not b.chat_executor()
+            assert a.platform_executor() is not b.platform_executor()
+        finally:
+            close_run_bridges("run-a")
+            close_run_bridges("run-b")
+
+    def test_open_is_idempotent_for_one_run(self):
+        from agentclaw.community.plugins.community.agentswarm.chat.engine_ws import (
+            close_run_bridges, open_run_bridges,
+        )
+
+        first = open_run_bridges("run-a", 4)
+        again = open_run_bridges("run-a", 4)
+        try:
+            assert first is again, "re-opening a live run must not leak a pool"
+        finally:
+            close_run_bridges("run-a")
+
+    def test_close_forgets_the_run(self):
+        from agentclaw.community.plugins.community.agentswarm.chat.engine_ws import (
+            close_run_bridges, open_run_bridges, run_bridges,
+        )
+
+        open_run_bridges("run-a", 4)
+        assert run_bridges("run-a") is not None
+        close_run_bridges("run-a")
+        assert run_bridges("run-a") is None
+
+    def test_close_is_safe_twice(self):
+        from agentclaw.community.plugins.community.agentswarm.chat.engine_ws import (
+            close_run_bridges, open_run_bridges,
+        )
+
+        open_run_bridges("run-a", 4)
+        close_run_bridges("run-a")
+        close_run_bridges("run-a")   # must not raise
+
+    def test_unknown_run_has_no_bridges(self):
+        from agentclaw.community.plugins.community.agentswarm.chat.engine_ws import (
+            run_bridges,
+        )
+
+        assert run_bridges("never-opened") is None

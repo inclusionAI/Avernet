@@ -40,6 +40,7 @@ from agentclaw.community.plugin_api.agentswarm.bot import BotPlatform
 from agentclaw.community.plugins.community.agentswarm.chat.engine_ws import (
     chat_bridge_executor,
     platform_bridge_executor,
+    run_bridges,
 )
 from agentclaw.community.plugin_api.agentswarm.subagent import (
     ParkedAwaitingAuthorization,
@@ -75,7 +76,7 @@ _TERMINAL_FAILURE = frozenset({
     BotState.APPLY_FAILED.value,
 })
 
-def _platform_executor() -> concurrent.futures.ThreadPoolExecutor:
+def _platform_executor(run_id: str | None = None) -> concurrent.futures.ThreadPoolExecutor:
     """Pool the sync ``BotPlatform`` legs (create/status/delete) run on.
 
     ``asyncio.to_thread`` uses the interpreter's default executor, whose size
@@ -84,11 +85,14 @@ def _platform_executor() -> concurrent.futures.ThreadPoolExecutor:
     behind that constant and timed out in ``setup_timeout``, even though each
     bot is an independent pod with no shared upstream.
 
-    These legs get their own pool (``agentswarm-platform``) rather than the
-    chat bridge: chat holds a thread for up to ``bot_chat_timeout_seconds``,
-    so a saturated chat bridge would starve creation. Size comes from
-    ``agentswarm.executor.max_platform_leg_workers``.
+    Prefers the calling RUN's platform pool, so one run's burst cannot occupy
+    the threads another run needs. Falls back to the pod-wide pool when the run
+    has no registered bridges (embedded uses, tests).
     """
+    if run_id:
+        bridges = run_bridges(run_id)
+        if bridges is not None:
+            return bridges.platform_executor()
     return platform_bridge_executor()
 
 # Per-leg bounds (async-run-and-resume 2.2): ``asyncio.wait_for`` over each
@@ -286,7 +290,7 @@ class AvernetSubagent:
             # fresh context per attempt (D23).
             self._bot_id = await asyncio.wait_for(
                 asyncio.get_running_loop().run_in_executor(
-                    _platform_executor(), functools.partial(
+                    _platform_executor(self._run.run_id), functools.partial(
                         self._platform.create_bot,
                     spec=BotCreateSpec(
                         name=self._spec.name,
@@ -437,7 +441,11 @@ class AvernetSubagent:
         # cancelling this coroutine only cancels PENDING work; the RUNNING
         # worker exits cooperatively through the event (.recv slices) or at
         # the platform's own deadline. Either way it returns to the pool.
-        bridge_future = chat_bridge_executor().submit(leg)
+        chat_pool = chat_bridge_executor()
+        bridges = run_bridges(self._run.run_id)
+        if bridges is not None:
+            chat_pool = bridges.chat_executor()
+        bridge_future = chat_pool.submit(leg)
         try:
             text = await asyncio.futures.wrap_future(bridge_future)
         except asyncio.CancelledError:
@@ -607,7 +615,7 @@ class AvernetSubagent:
             try:
                 await asyncio.wait_for(
                     asyncio.get_running_loop().run_in_executor(
-                        _platform_executor(),
+                        _platform_executor(self._run.run_id),
                         functools.partial(
                             self._platform.delete_bot, self._bot_id,
                             owner_id=self._run.owner_id,
@@ -633,7 +641,7 @@ class AvernetSubagent:
         while time.monotonic() < deadline:
             state = await asyncio.wait_for(
                 asyncio.get_running_loop().run_in_executor(
-                    _platform_executor(),
+                    _platform_executor(self._run.run_id),
                     functools.partial(
                         self._platform.bot_status, bot_id,
                         owner_id=self._run.owner_id,

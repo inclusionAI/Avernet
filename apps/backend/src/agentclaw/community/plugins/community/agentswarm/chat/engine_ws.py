@@ -159,6 +159,77 @@ _PLATFORM_BRIDGE = _Bridge(
     _DEFAULT_PLATFORM_LEG_WORKERS, "agentswarm-platform")
 
 
+class RunBridges:
+    """The chat + platform pools belonging to ONE run.
+
+    Pools are per run, not per pod. A shared pool let one run's chat legs —
+    each of which can hold a thread for up to bot_chat_timeout_seconds — occupy
+    every thread and starve every other run on the pod, including their bot
+    creation. Per-run pools cap each run at its own ``max_width`` regardless of
+    what its neighbours are doing, at the cost of
+    ``runs * max_width * 2`` threads in the worst case.
+
+    Both pools are created lazily and shut down by :meth:`close`, which the
+    worker calls when the run's slice ends.
+    """
+
+    def __init__(self, max_workers: int, run_id: str = "") -> None:
+        self._max_workers = max(1, int(max_workers))
+        suffix = run_id[:8] if run_id else "adhoc"
+        self._chat = _Bridge(
+            self._max_workers, f"agentswarm-chat-{suffix}")
+        self._platform = _Bridge(
+            self._max_workers, f"agentswarm-platform-{suffix}")
+        self._closed = False
+
+    def chat_executor(self) -> concurrent.futures.ThreadPoolExecutor:
+        return self._chat.executor()
+
+    def platform_executor(self) -> concurrent.futures.ThreadPoolExecutor:
+        return self._platform.executor()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._chat.shutdown()
+        self._platform.shutdown()
+
+
+#: Registry of live per-run bridges. The worker registers one when it starts a
+#: run's slice and closes it when the slice ends; the subagent looks its own up
+#: by run_id. A caller with no registration (embedded uses, tests, maintenance
+#: legs) falls back to the pod-wide pools below.
+_RUN_BRIDGES: dict[str, RunBridges] = {}
+_RUN_BRIDGES_LOCK = threading.Lock()
+
+
+def open_run_bridges(run_id: str, max_workers: int) -> RunBridges:
+    """Register (and return) the pools for one run."""
+    with _RUN_BRIDGES_LOCK:
+        existing = _RUN_BRIDGES.get(run_id)
+        if existing is not None:
+            return existing
+        bridges = RunBridges(max_workers, run_id)
+        _RUN_BRIDGES[run_id] = bridges
+        return bridges
+
+
+def close_run_bridges(run_id: str) -> None:
+    """Shut down and forget the pools for one run."""
+    with _RUN_BRIDGES_LOCK:
+        bridges = _RUN_BRIDGES.pop(run_id, None)
+    if bridges is not None:
+        bridges.close()
+
+
+def run_bridges(run_id: str) -> RunBridges | None:
+    with _RUN_BRIDGES_LOCK:
+        return _RUN_BRIDGES.get(run_id)
+
+
+#: The pod-wide defaults, used when a caller has no run context (embedded uses,
+#: tests, and the maintenance legs that never chat).
 def set_chat_bridge_max_workers(max_workers: int) -> None:
     _CHAT_BRIDGE.set_max_workers(max_workers)
 
@@ -177,8 +248,12 @@ def platform_bridge_executor() -> concurrent.futures.ThreadPoolExecutor:
 
 
 def shutdown_chat_bridge() -> None:
-    """Shut down both pools. Kept under the original name because host.py,
-    host_chat.py and the chat-bridge tests import it."""
+    """Shut down the pod-wide pools and every live per-run pair."""
+    with _RUN_BRIDGES_LOCK:
+        live = list(_RUN_BRIDGES.values())
+        _RUN_BRIDGES.clear()
+    for bridges in live:
+        bridges.close()
     _CHAT_BRIDGE.shutdown()
     _PLATFORM_BRIDGE.shutdown()
 

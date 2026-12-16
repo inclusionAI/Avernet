@@ -17,6 +17,10 @@ from agentclaw.community.kernel.lifecycle import LifecycleBase
 
 from agentclaw.community.core.agentswarm.config.settings import AgentSwarmConfig
 from agentclaw.community.core.agentswarm.runtime.handler import SwarmRunHandler
+from agentclaw.community.plugins.community.agentswarm.chat.engine_ws import (
+    close_run_bridges,
+    open_run_bridges,
+)
 from agentclaw.community.core.agentswarm.runtime.offload import run_blocking
 from agentclaw.community.log import get_logger
 
@@ -330,6 +334,11 @@ class AgentSwarmWorker(LifecycleBase):
             self._release_handler(run_id)
             return
         self._mark_inflight(run_id, dispatch)
+        # Open this run's own chat/platform pools for the slice, and close them
+        # when it ends. Per run, because a chat leg can hold a thread for
+        # bot_chat_timeout_seconds: on a shared pool one run's chats occupy
+        # every thread and starve another run's creation.
+        open_run_bridges(run_id, self._config.orchestration.max_width)
         try:
             outcome = await handler.handle_slice(
                     run_id, tenant, epoch, cancel, worker_id=self._worker_id,
@@ -351,8 +360,10 @@ class AgentSwarmWorker(LifecycleBase):
         finally:
             self._clear_inflight(run_id)
             # The slice is over: drop the handler so its runtime — and the
-            # consumers it started — go with it.
+            # consumers it started — go with it, and close the pools the
+            # subagents were using.
             self._release_handler(run_id)
+            close_run_bridges(run_id)
 
     def _live_handler(self, run_id: str) -> SwarmRunHandler:
         """The handler driving ``run_id`` right now, or the injected fallback.
