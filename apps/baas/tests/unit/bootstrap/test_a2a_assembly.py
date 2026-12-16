@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from secbaas.community.adapters.web.route_registrar import RouteRegistrar
+from secbaas.community.adapters.web.routers.a2a import A2aGatewayRouteRegistrar
 from secbaas.community.bootstrap import ApplicationContainer, set_container
 from secbaas.community.core.service.a2a import (
     A2aRunDispatcher,
@@ -87,7 +89,11 @@ def test_a2a_transport_plugin_is_selected_by_stub() -> None:
 def test_a2a_core_service_providers_materialize() -> None:
     container = _container()
     services = container.services()
+    route_registrars = list(container.route_registrars())
 
     assert isinstance(services.a2a_run_dispatcher(), A2aRunDispatcher)
     assert isinstance(services.a2a_task_engine(), A2aTaskEngine)
     assert isinstance(services.request_executor_router(), RequestExecutorRouter)
+    assert len(route_registrars) == 1
+    assert isinstance(route_registrars[0], A2aGatewayRouteRegistrar)
+    assert isinstance(route_registrars[0], RouteRegistrar)

@@ -28,7 +28,7 @@ class A2aGatewayRouteRegistrar:
         self._run_dispatcher = run_dispatcher
         self._task_engine = task_engine
 
-    def register_route(self, app: FastAPI) -> None:
+    async def register_route(self, app: FastAPI) -> None:
         """Register the A2A routes on the given FastAPI application."""
         from fastapi import Depends
 

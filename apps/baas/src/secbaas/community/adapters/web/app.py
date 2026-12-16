@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from secbaas.community.adapters.web.bootstrap import initialize_web_routes
 from secbaas.community.adapters.web.routers.admin import (
     admin_api_gateway_router,
     publish_admin_router,
@@ -117,25 +118,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # ── Eagerly initialise all components (database → plugins → repository → services) ──
     await initialize_services(container)
 
-    # Mount the A2A transport plugin unconditionally. The plugin selector
-    # already chooses between the community no-op implementation and the
-    # enterprise SDK transport; no deployment-level enable switch is needed.
-    container.services().a2a_gateway_route_registrar().register_route(app)
+    await initialize_web_routes(container, app)
 
     try:
         yield
     finally:
-        # Close the eagerly-resolved OssStreamingProxy's httpx client before
-        # the rest of the tear-down: it is built at startup in every
-        # deployment (even with an empty endpoint) and is not a Lifecycle,
-        # so without this its pooled sockets outlive graceful shutdown.
-        try:
-            oss_proxy = container.services().oss_streaming_proxy()
-            aclose = getattr(oss_proxy, "aclose", None)
-            if aclose is not None:
-                await aclose()
-        except Exception as exc:  # noqa: BLE001 — the teardown must never mask the user code error
-            logger.warning("oss_streaming_proxy close failed on shutdown: %s", exc)
         await shutdown_services(container)
         logger.info("Application shutdown complete")
 
