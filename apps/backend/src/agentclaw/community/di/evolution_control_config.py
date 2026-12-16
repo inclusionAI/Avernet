@@ -1,11 +1,7 @@
 """Deployment-owned RSI publisher scopes and sandbox execution admission."""
 
 import re
-from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from agentclaw.community.core.repository.protocols.evolution import EvolutionReleaseRepositoryProtocol
+from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
@@ -60,25 +56,6 @@ class EvolutionControlConfig:
     clawevolve_callback_sha256: str = ""
     clawevolve_space: str = ""
     clawevolve_enabled: bool = False
-    # Explicit pre-release opt-in. The version is fixed in the native contract.
-    clawevolve_catalog_repo: str = ""
-
-    def resolve_native(
-        self, releases: "EvolutionReleaseRepositoryProtocol", *, space: str
-    ) -> "EvolutionControlConfig":
-        if not self.clawevolve_catalog_repo or not self.clawevolve_enabled:
-            return self
-        from agentclaw.community.core.evolution_bindings.clawevolve import STRATEGY
-
-        record = releases.lookup(
-            self.smoke_env, self.builtin_data_tenant, "strategy", *STRATEGY.split("@")
-        )
-        image = record["runtime"]["image"] if record else ""
-        if not image.startswith(self.clawevolve_catalog_repo + "@sha256:"):
-            return replace(self, clawevolve_enabled=False)
-        return replace(
-            self, clawevolve_catalog_repo="", clawevolve_image=image, clawevolve_space=space
-        )
 
     def native_allowed(self, env, tenant, bot, user_id) -> bool:
         return bool(
@@ -100,7 +77,7 @@ class EvolutionControlConfig:
         pairs = {}
         if self.smoke_strategy_image:
             pairs[PERSONA] = (self.smoke_strategy_image, self.smoke_evaluator_image, "")
-        if self.clawevolve_enabled and self.clawevolve_image:
+        if self.clawevolve_enabled:
             pairs["clawevolve-delegate@1"] = (self.clawevolve_image, "", "")
         if self.meeting_model:
             pairs[MEETING] = (
@@ -139,17 +116,10 @@ class EvolutionControlConfig:
         if self.clawevolve_enabled:
             from avernet_evolution.image_identity import pinned_image
 
-            if not self.clawevolve_catalog_repo:
-                pinned_image(self.clawevolve_image)
+            pinned_image(self.clawevolve_image)
             if not re.fullmatch("[a-f0-9]{64}", self.clawevolve_callback_sha256):
                 raise ValueError("Missing callback identity")
-        if self.clawevolve_catalog_repo:
-            if self.smoke_env != "pre" or self.clawevolve_image or not self.builtin_data_tenant:
-                raise ValueError("catalog delegation requires the pre-release lane")
-            from avernet_evolution.image_identity import pinned_image
-
-            pinned_image(self.clawevolve_catalog_repo + "@sha256:" + "0" * 64)
-        elif self.clawevolve_enabled and not self.clawevolve_space.strip():
+        if self.clawevolve_enabled and not self.clawevolve_space.strip():
             raise ValueError("missing ClawEvolve space")
         if any(
             (
@@ -183,7 +153,7 @@ class EvolutionControlConfig:
                 and self.smoke_entity
             ):
                 raise ValueError("incomplete or invalid offline RSI smoke lane")
-            if (self.clawevolve_space or self.clawevolve_catalog_repo) and not any(
+            if self.clawevolve_space and not any(
                 (
                     self.smoke_strategy_image,
                     self.smoke_evaluator_image,

@@ -32,25 +32,17 @@ from tests.community.factories.evolution_control import (
 )
 
 
-@pytest.mark.parametrize("scenario", ["complete", "cancel", "catalog"])
+@pytest.mark.parametrize("scenario", ["complete", "cancel"])
 def test_native(world, app_with_testing_modules, monkeypatch, scenario):
-    catalog = scenario == "catalog"
-    if catalog:
-        monkeypatch.setenv("SERVER_ENV", "pre")
     seed_control(world)
-    if catalog:
-        from agentclaw.community.core.repository.protocols.spaces import SpaceRepositoryProtocol
-
-        world.get(SpaceRepositoryProtocol).initialize_personal(user_id=OWNER, env=get_current_env())
     token = token_hex(32)
     image = "registry.test/plugins/ce@sha256:" + "a" * 64
     config = EvolutionControlConfig(
         publisher_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest(),
         publisher_tenant=DEFAULT_AVERNET_TENANT,
-        publisher_namespace="examples" if catalog else "clawevolve",
+        publisher_namespace="clawevolve",
         publisher_image_prefix="registry.test/plugins",
-        clawevolve_image="" if catalog else image,
-        clawevolve_catalog_repo="registry.test/plugins/ce" if catalog else "",
+        clawevolve_image=image,
         clawevolve_callback_sha256=hashlib.sha256(token.encode()).hexdigest(),
         catalog_source="backend",
         builtin_data_tenant=DEFAULT_AVERNET_TENANT,
@@ -58,7 +50,7 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         smoke_bot=BOT,
         smoke_entity=ENTITY,
         clawevolve_enabled=True,
-        clawevolve_space="" if catalog else "42",
+        clawevolve_space="42",
     )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     client = TestClient(app_with_testing_modules)
@@ -69,16 +61,6 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         version="2.1.1",
         entrypoint="strategy:Strategy",
     )
-    if catalog:
-        from unittest.mock import Mock
-
-        releases = Mock()
-        releases.lookup.return_value = None
-        assert not config.resolve_native(releases, space="42").clawevolve_enabled
-        wrong = descriptor(manifest, image.replace("/ce@", "/other@"), "b" * 40)
-        assert client.post(PUBLISH, headers=AUTH, json=wrong).status_code == 403
-        other = manifest.model_copy(update={"version": "2.1.2"})
-        assert client.post(PUBLISH, headers=AUTH, json=descriptor(other, image, "b" * 40)).status_code == 403
     assert (
         client.post(
             PUBLISH, headers=AUTH, json=descriptor(manifest, image, "b" * 40)
