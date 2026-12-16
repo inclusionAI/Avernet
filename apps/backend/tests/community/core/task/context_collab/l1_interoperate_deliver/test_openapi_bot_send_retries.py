@@ -91,23 +91,23 @@ async def test_send_retries_reuse_one_key_and_stop_immediately_on_success(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "failure",
+    "failure,expected_reason",
     [
-        400,
-        401,
-        403,
-        429,
-        503,
-        "transport",
-        "business",
-        "json",
-        "data",
-        "run",
-        "session",
+        (400, "error_reason=BaaS Open-API bad request: 400"),
+        (401, "error_reason=BaaS Open-API authorization failed: 401"),
+        (403, "error_reason=BaaS Open-API authorization failed: 403"),
+        (429, "error_reason=BaaS Open-API rate limit"),
+        (503, "error_reason=BaaS Open-API server error: 503"),
+        ("transport", "error_reason=BaaS Open-API transport failed: ConnectError"),
+        ("business", "error_reason=send_message was rejected by BaaS (code=1)"),
+        ("json", "error_reason=BaaS Open-API response is not valid JSON"),
+        ("data", "error_reason=send_message response data must be a JSON object"),
+        ("run", "error_reason=Bot delivery returned no run/message id"),
+        ("session", "error_reason=Bot delivery returned an invalid session id"),
     ],
 )
 async def test_send_exhaustion_raises_after_initial_attempt_and_three_retries(
-    retry_sleep, caplog, failure
+    retry_sleep, caplog, failure, expected_reason
 ):
     requests = []
 
@@ -146,6 +146,7 @@ async def test_send_exhaustion_raises_after_initial_attempt_and_three_retries(
     assert len(errors) == 5  # Four attempts plus the final public boundary failure.
     assert "attempt=4 max_attempts=4 retrying=False" in errors[-2]
     assert all(message.startswith("CONTEXT_COLLAB_ERROR, ") for message in errors)
+    assert all(expected_reason in message for message in errors)
     assert all(
         "private" not in message and "test-key" not in message for message in errors
     )
