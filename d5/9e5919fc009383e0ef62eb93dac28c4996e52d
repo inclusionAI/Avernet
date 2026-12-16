@@ -1,0 +1,89 @@
+apps/bcs/crates/external-clients/bcs-dist-peer-client/src/lib.rs
+  s_15b4c797cc970c::t_f24adf66a55088 39-55,103,201-207,217-218
+  s_15b4c797cc970c::t_be2cababaff8b8 208-216
+apps/bcs/crates/application/bcs-app-dist-gateway/src/subscribe.rs
+  s_15b4c797cc970c::t_52b573bcd5f294 48,60-65,84,110,112-116,165
+  s_15b4c797cc970c::t_f24adf66a55088 55-59,66-69,97-101
+  s_15b4c797cc970c::t_ab06b5ba79dc06 102-103
+apps/bcs/crates/services/bcs-dist-worker/src/runtime.rs
+  s_15b4c797cc970c::t_9442e0b01c1197 76,132,273,306,345-346,382-387,707-710
+apps/bcs/crates/services/bcs-dist-connector/src/send.rs
+  s_15b4c797cc970c::t_e36db650498fcc 215
+  s_15b4c797cc970c::t_238439091d0e51 81,92,99-111,115,131,178,189-192,210-214,216-226,236-238,247,280,292
+apps/bcs/crates/application/bcs-app-dist-gateway/src/lib.rs
+  s_15b4c797cc970c::t_f24adf66a55088 42-47,60-61,67-76,87,96-100
+  s_15b4c797cc970c::t_21c362680ae8a3 8-13,101
+apps/bcs/crates/application/bcs-app-dist-gateway/src/submit.rs
+  s_15b4c797cc970c::t_f24adf66a55088 34-40
+apps/bcs/crates/services/bcs-dist-connector-store/tests/feed.rs
+  s_15b4c797cc970c::t_eccbe2bdb93bf2 51-66
+apps/bcs/crates/services/bcs-dist-worker/src/control.rs
+  s_15b4c797cc970c::t_9442e0b01c1197 43-46,214-262
+  s_15b4c797cc970c::t_b3c2c6bfe7c36d 93-95
+  s_15b4c797cc970c::t_cc17a14d4e2d51 16-17
+apps/bcs/crates/services/bcs-dist-store/src/task_feed/reader.rs
+  s_15b4c797cc970c::t_52b573bcd5f294 186-192,198,212,293,449,458-467
+  s_15b4c797cc970c::t_e36db650498fcc 222-223,291
+apps/bcs/crates/services/bcs-dist-connector/src/engine/lifecycle.rs
+  s_15b4c797cc970c::t_b3c2c6bfe7c36d 167-177
+  s_15b4c797cc970c::t_cc17a14d4e2d51 10,58,84-108,110-166,178-179,181-184,189-190,192-276
+  s_15b4c797cc970c::t_4f4a1ad56df4d9 109
+apps/bcs/crates/application/bcs-app-dist-gateway/tests/gateway.rs
+  s_15b4c797cc970c::t_eccbe2bdb93bf2 202-234,257-258,260-272,274,278-280,282-284
+  s_15b4c797cc970c::t_4f4a1ad56df4d9 275-276
+  s_15b4c797cc970c::t_c7ff7383f52fa5 93-103,160-201,235-256,259,273,277,281,285-289
+apps/bcs/crates/application/bcs-app-dist-gateway/src/identity.rs
+  s_15b4c797cc970c::t_f24adf66a55088 9,35-41,48-53
+apps/bcs/crates/services/bcs-dist-connector-store/tests/common/mod.rs
+  s_15b4c797cc970c::t_4f4a1ad56df4d9 337
+  s_15b4c797cc970c::t_eccbe2bdb93bf2 56,66-68,325,336,338
+apps/bcs/crates/services/bcs-dist-connector/src/engine.rs
+  s_15b4c797cc970c::t_b3c2c6bfe7c36d 499,531
+  s_15b4c797cc970c::t_cc17a14d4e2d51 121-123,212-213,243-247,781,784,787-795
+apps/bcs/crates/service-api/bcs-service-api/src/port/dist_output.rs
+  s_15b4c797cc970c::t_52b573bcd5f294 63-66
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/distributed/task_feed.rs
+  s_15b4c797cc970c::t_52b573bcd5f294 155-165
+apps/bcs/crates/services/bcs-dist-worker/src/output.rs
+  s_15b4c797cc970c::t_52b573bcd5f294 85-95,105-111
+apps/bcs/crates/service-api/bcs-service-api/src/core/dist_gateway.rs
+  s_15b4c797cc970c::t_52b573bcd5f294 90-97
+apps/bcs/crates/services/bcs-dist-connector/tests/partitions.rs
+  s_15b4c797cc970c::t_b3c2c6bfe7c36d 108-114,120,123,126-147
+  s_15b4c797cc970c::t_54a2d34a54bc8f 106-107,115-119,121-122,124-125
+apps/bcs/crates/services/bcs-dist-gateway/src/lib.rs
+  s_15b4c797cc970c::t_52b573bcd5f294 75-83,146-153
+  s_15b4c797cc970c::t_1b470382fe0394 154
+apps/bcs/README.md
+  s_15b4c797cc970c::t_ed1411a3326852 22
+apps/bcs/crates/external-clients/bcs-dist-peer-client/README.md
+  s_15b4c797cc970c::t_2d2e2d4d72aed6 17-18
+apps/bcs/crates/services/bcs-dist-connector/src/call.rs
+  s_15b4c797cc970c::t_d8fc96b17b6c46 379-388,393-400
+apps/bcs/crates/services/bcs-dist-connector/src/config.rs
+  s_15b4c797cc970c::t_775d295fad1866 69-72,117,128-132
+apps/bcs/crates/services/bcs-dist-connector/src/lib.rs
+  s_15b4c797cc970c::t_ad183889f07f85 42-55
+apps/bcs/crates/services/bcs-dist-connector/tests/recovery.rs
+  s_15b4c797cc970c::t_4305ad32d89682 32-70
+apps/bcs/crates/services/bcs-dist-worker/README.md
+  s_15b4c797cc970c::t_8268066d2d8b7e 68-74
+apps/bcs/crates/services/bcs-dist-worker/tests/lifecycle.rs
+  s_15b4c797cc970c::t_34470e5334b2a9 129-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d59e5919fc009383e0ef62eb93dac28c4996e52d",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+simulator/modules/bcs-distributed/acceptance_cell_faults.py
+  s_15b4c797cc970c::t_0a362516298b63 16,151,156-162,243-244,255,257,310,314,321-324,326-327,329,333-334,398,487,489
+  s_15b4c797cc970c::t_17692dbb36e1ae 213-221,245,256,288,291,308-309,380,388-390,421,424,429,442-446
+  s_15b4c797cc970c::t_031f0bbed2f49d 1-15,18-150,152-155,163-199,209-212,222-242,246-254,258-287,289-290,292-307,311-313,315-320,325,328,330-332,335-379,381-387,391-397,399-420,422-423,425-428,430-441,447-486,488,490-507
+  s_15b4c797cc970c::t_53a1f2943e543c 17,200-208
+simulator/modules/bcs-distributed/test_cells.py
+  s_15b4c797cc970c::t_caa6a804e39038 104-129
+simulator/modules/bcs-distributed/cells.py
+  s_15b4c797cc970c::t_d959c5d272cb1f 114-123,187-188,345
+apps/bcs-internal/specs/2026-12-04-cell-failover/simulator-plan.md
+  s_15b4c797cc970c::t_4bd966c7f64e2d 99,103-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e116d805d2caf01cfc587565c8d2a7cbf971bc57",
+  "prompts": {},
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

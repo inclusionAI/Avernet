@@ -1,0 +1,25 @@
+apps/evolverun/docs/session-recovery-integration.md
+  s_bf4e2e6d9e5d71::t_a88e8ce04b6aca 34,48,66,76
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/session-recovery-runtime.test.ts
+  s_bf4e2e6d9e5d71::t_ada03e52ee072d 132,146-155
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/shutdown.test.ts
+  s_bf4e2e6d9e5d71::t_51e7bd7b8a0eac 115-117
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_bf4e2e6d9e5d71::t_8a06c8a6a509ff 983-984
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5efa73fe64aa75da30a294abae8d3b08cc478b18",
+  "prompts": {},
+  "sessions": {
+    "s_bf4e2e6d9e5d71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21664-cdb1-7cd1-b9a8-ed4efbd69d3e",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

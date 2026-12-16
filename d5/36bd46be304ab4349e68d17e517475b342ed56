@@ -1,0 +1,146 @@
+apps/backend/src/agentclaw/community/core/aicoding/services/architect_rebind_service.py
+  s_e23b1aff6b7ee5::t_1aafbac170a099 129
+  s_e23b1aff6b7ee5::t_243d758689abf3 268,282
+  s_e23b1aff6b7ee5::t_88c1b11ad4596f 150
+  s_e23b1aff6b7ee5::t_900802b62d5063 323
+  s_e23b1aff6b7ee5::t_b1f2bb8951529e 291
+  s_e23b1aff6b7ee5::t_7dce09a282428e 230,245
+  s_e23b1aff6b7ee5::t_e0fe9ff0a33b97 81
+apps/backend/src/agentclaw/community/adapters/http/bot_management/router.py
+  s_e23b1aff6b7ee5::t_2e329a2e0a74e0 2877
+  s_e23b1aff6b7ee5::t_f6e6d61dc96e7e 2842
+  s_e23b1aff6b7ee5::t_fe70aec09807c0 2871-2874
+  s_e23b1aff6b7ee5::t_a8661614628a07 2875-2876,2878
+apps/backend/tests/community/api/bot_public/test_public_noauth_router.py
+  s_e23b1aff6b7ee5::t_6282ae38fdaf25 615
+apps/backend/tests/community/api/bot_management/test_bot_router_extension_envelopes.py
+  s_e23b1aff6b7ee5::t_6b067faccb576e 50,132,225
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_e23b1aff6b7ee5::t_ee3358de691dd6 4389
+  s_e23b1aff6b7ee5::t_770a4cbb222d5f 6960
+  s_e23b1aff6b7ee5::t_63ab2ec77eba1f 4639
+  s_e23b1aff6b7ee5::t_615267b5046aba 4622
+  s_e23b1aff6b7ee5::t_16b123d722febc 4637
+  s_e23b1aff6b7ee5::t_a4e0165ed1bc1c 2255
+  s_e23b1aff6b7ee5::t_53a0626dd99d49 4588,4600
+  s_e23b1aff6b7ee5::t_681011ca3ff000 4562-4563
+  s_e23b1aff6b7ee5::t_b27d002b7710d5 1580
+  s_e23b1aff6b7ee5::t_c9b0437bfe15a8 6938
+  s_e23b1aff6b7ee5::t_2ad58b7acb973d 4526
+  s_e23b1aff6b7ee5::t_028e7e9f005771 6986
+  s_e23b1aff6b7ee5::t_b3d8ed86f3fcdc 4223
+  s_e23b1aff6b7ee5::t_368e4994f5a854 4674
+  s_e23b1aff6b7ee5::t_1b591a5ac3403a 6958
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/router.py
+  s_e23b1aff6b7ee5::t_a123deff10be13 630
+apps/backend/src/agentclaw/community/core/bot_management/bot_service_protocol.py
+  s_e23b1aff6b7ee5::t_756f1ce3575f1f 95
+apps/backend/src/agentclaw/community/adapters/http/bot_public/public_noauth_router.py
+  s_e23b1aff6b7ee5::t_af6b7d8c516f2f 393-396
+apps/backend/tests/community/core/bot_management/test_bot_create_extension_seam.py
+  s_e23b1aff6b7ee5::t_8a9301fcddf08b 60
+  s_e23b1aff6b7ee5::t_cde1ad03477fbc 57
+apps/backend/src/agentclaw/community/adapters/http/aicoding/architect_rebind_router.py
+  s_e23b1aff6b7ee5::t_f2b8cd565401ee 89
+  s_e23b1aff6b7ee5::t_ebd9a428d04b11 10
+  s_e23b1aff6b7ee5::t_6341453fb4f33b 64
+apps/backend/src/agentclaw/community/core/bot_management/services/accs_registry_service.py
+  s_e23b1aff6b7ee5::t_8da5761c70330d 317-318
+  s_e23b1aff6b7ee5::t_e089fa4cb9d738 416
+  s_e23b1aff6b7ee5::t_b8c778ef9b7764 301
+  s_e23b1aff6b7ee5::t_6abed20a39c971 245,250-253
+  s_e23b1aff6b7ee5::t_c2b7b6cdcb075a 321
+  s_e23b1aff6b7ee5::t_63e14855e585bc 355
+  s_e23b1aff6b7ee5::t_79f559c76fbfc8 440
+  s_e23b1aff6b7ee5::t_28a49f5967615b 276,284
+  s_e23b1aff6b7ee5::t_3178ab4f82de69 343
+  s_e23b1aff6b7ee5::t_a95654cd3fe1f2 378-379
+  s_e23b1aff6b7ee5::t_0b199cdb2d11ec 386,392,398,407
+apps/backend/tests/community/core/aicoding/services/test_architect_rebind_service.py
+  s_e23b1aff6b7ee5::t_f7366c0ed4173d 618,621,628
+apps/backend/src/agentclaw/community/core/bot_management/create_flow.py
+  s_e23b1aff6b7ee5::t_25fb8a483dd4b1 860-862
+apps/backend/src/agentclaw/community/core/bot_management/create_authorization.py
+  s_e23b1aff6b7ee5::t_af091acfe004e9 224-226
+apps/backend/src/agentclaw/community/plugin_api/bot_create_extension.py
+  s_e23b1aff6b7ee5::t_7e07f9f39298be 100
+  s_e23b1aff6b7ee5::t_0149be9d2b5a55 91
+apps/backend/tests/community/core/bot_management/services/test_accs_registry_service.py
+  s_e23b1aff6b7ee5::t_925e540e1fffa6 478
+  s_e23b1aff6b7ee5::t_cbb3f720521240 440
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d536bd46be304ab4349e68d17e517475b342ed56",
+  "prompts": {},
+  "sessions": {
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "glink/Kimi-K3.1-Pro:glink_domestic"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0149be9d2b5a55": 197,
+    "t_028e7e9f005771": 195,
+    "t_0b199cdb2d11ec": 193,
+    "t_16b123d722febc": 194,
+    "t_1aafbac170a099": 197,
+    "t_1b591a5ac3403a": 195,
+    "t_243d758689abf3": 197,
+    "t_25fb8a483dd4b1": 197,
+    "t_28a49f5967615b": 193,
+    "t_2ad58b7acb973d": 194,
+    "t_2e329a2e0a74e0": 197,
+    "t_3178ab4f82de69": 193,
+    "t_3198e980898515": 197,
+    "t_368e4994f5a854": 194,
+    "t_53a0626dd99d49": 194,
+    "t_615267b5046aba": 194,
+    "t_6282ae38fdaf25": 197,
+    "t_6341453fb4f33b": 197,
+    "t_63ab2ec77eba1f": 194,
+    "t_63e14855e585bc": 193,
+    "t_681011ca3ff000": 194,
+    "t_6abed20a39c971": 193,
+    "t_6b067faccb576e": 197,
+    "t_756f1ce3575f1f": 197,
+    "t_770a4cbb222d5f": 195,
+    "t_79f559c76fbfc8": 193,
+    "t_7dce09a282428e": 196,
+    "t_7e07f9f39298be": 197,
+    "t_88c1b11ad4596f": 196,
+    "t_8a9301fcddf08b": 197,
+    "t_8da5761c70330d": 193,
+    "t_900802b62d5063": 197,
+    "t_925e540e1fffa6": 197,
+    "t_a0a03713a2c522": 196,
+    "t_a123deff10be13": 196,
+    "t_a4e0165ed1bc1c": 195,
+    "t_a8661614628a07": 196,
+    "t_a95654cd3fe1f2": 193,
+    "t_af091acfe004e9": 197,
+    "t_af6b7d8c516f2f": 196,
+    "t_b1f2bb8951529e": 197,
+    "t_b27d002b7710d5": 195,
+    "t_b3d8ed86f3fcdc": 195,
+    "t_b8c778ef9b7764": 193,
+    "t_c2b7b6cdcb075a": 193,
+    "t_c9b0437bfe15a8": 195,
+    "t_cbb3f720521240": 197,
+    "t_cde1ad03477fbc": 197,
+    "t_df4266a66ca574": 197,
+    "t_e089fa4cb9d738": 193,
+    "t_e0fe9ff0a33b97": 196,
+    "t_ebd9a428d04b11": 197,
+    "t_ee3358de691dd6": 195,
+    "t_f2b8cd565401ee": 197,
+    "t_f6e6d61dc96e7e": 197,
+    "t_f7366c0ed4173d": 197,
+    "t_fe70aec09807c0": 197
+  }
+}

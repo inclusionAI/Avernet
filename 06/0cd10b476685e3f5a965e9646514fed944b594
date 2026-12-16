@@ -1,0 +1,30 @@
+simulator/.simulator.conf.example
+  h_a129abc57ede46 72-74
+simulator/AGENTS.md
+  h_a129abc57ede46 1175,1188-1189
+simulator/profiles/README.md
+  h_a129abc57ede46 6,12-13
+simulator/profiles/default/profile.yaml
+  h_a129abc57ede46 14-17
+simulator/profiles/old-fe/profile.yaml
+  h_a129abc57ede46 14-17
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 227-230,820-878,1176,1179,1294
+simulator/scripts/help.sh
+  h_a129abc57ede46 166-169
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 623-630,2230-2317,2614-2625,3858
+simulator/scripts/up.sh
+  h_a129abc57ede46 126-131,324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "060cd10b476685e3f5a965e9646514fed944b594",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

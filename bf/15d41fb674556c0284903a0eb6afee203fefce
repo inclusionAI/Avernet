@@ -1,0 +1,14 @@
+simulator/modules/clawweb/docs/startup.md
+  h_7a798d84ef6599 161,166-168,170-172,175,193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf15d41fb674556c0284903a0eb6afee203fefce",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

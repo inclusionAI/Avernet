@@ -1,0 +1,33 @@
+apps/backend/specs/caller-batch-five-rel20261201/001-spec-output.md
+  s_bb98e2f10840b6::t_218b84b80e8666 1-10
+apps/backend/src/agentclaw/community/core/repository/implementations/platform/task_queue.py
+  s_bb98e2f10840b6::t_c001cb97b1245c 889
+  s_bb98e2f10840b6::t_586969f95342e4 863,875-876,888,890
+apps/backend/tests/community/core/task_queue/test_task_worker.py
+  s_bb98e2f10840b6::t_d1a04d4c7b3c5e 32,668-708
+  s_bb98e2f10840b6::t_218b84b80e8666 599-667,709-711
+apps/backend/src/agentclaw/community/core/repository/protocols/platform.py
+  s_bb98e2f10840b6::t_10bddb66c123a5 218,223-225
+apps/backend/src/agentclaw/community/core/task_queue/README.md
+  s_bb98e2f10840b6::t_07bdec100a101e 25-35
+apps/backend/src/agentclaw/community/core/task_queue/services/worker.py
+  s_bb98e2f10840b6::t_a71577994f177c 398-400,407
+apps/backend/src/agentclaw/community/core/task_queue/types.py
+  s_bb98e2f10840b6::t_0900381d10b6b1 157-158,162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ad3da5199b9c08289b65d962d3bddcab6a0c630a",
+  "prompts": {},
+  "sessions": {
+    "s_bb98e2f10840b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a162ee-dd64-7f52-9208-9fd1326f32e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

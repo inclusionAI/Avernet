@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_bot_team_service.py
+  h_7d0b9a8bece088 139
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_product_profile.py
+  h_7d0b9a8bece088 125-126,128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ce580b51fe567ca136287f3d669d6857aeaf38f",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}
