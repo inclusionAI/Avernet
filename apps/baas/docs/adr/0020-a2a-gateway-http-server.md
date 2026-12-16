@@ -49,6 +49,13 @@ and cannot be required by the open-source community package.
 - Assemble the generic A2A providers directly in `CoreServiceContainer` and route
   queue work through `RequestExecutorRouter`, preserving the existing `bot_run`,
   `bot_run_queue`, and `bot_run_queue_chunk` persistence model.
+- Separate identities: BaaS generates `bot_run.run_id`; the transport task ID is
+  persisted as a unique `external_task_id` and passed through to the outbound
+  request. A protocol task ID can never collide with the run primary key.
+- Bound `A2aTaskManager.wait_result` and use exponential polling backoff; when
+  no terminal state arrives, mark the run `TIME_OUT` instead of holding an HTTP
+  request forever. Sequence-frame writes retry after losing the `(run_id, seq)`
+  unique claim to cancellation/executor concurrency.
 
 ## Consequences
 

@@ -36,8 +36,9 @@ class FakeChunkRepository:
         chunk_type: str,
         content: str | None = None,
         metadata: str | None = None,
-    ) -> None:
+    ) -> bool:
         self.chunks.append(FakeChunk(run_id, seq, chunk_type, content or "", metadata))
+        return True
 
     def get_chunks_after(self, run_id: str, last_seq: int, *, limit: int = 50):
         return [c for c in self.chunks if c.run_id == run_id and c.seq > last_seq][
@@ -61,6 +62,7 @@ class FakeRunRepository:
         api_key_prefix: str,
         message_long: str,
         metadata: dict,
+        external_task_id: str | None = None,
     ) -> str:
         self.runs[run_id] = {
             "run_id": run_id,
@@ -68,9 +70,20 @@ class FakeRunRepository:
             "api_key_prefix": api_key_prefix,
             "message_long": message_long,
             "metadata": metadata,
+            "external_task_id": external_task_id,
             "status": "PENDING",
         }
         return run_id
+
+    def get_run_id_by_external_task_id(self, external_task_id: str) -> str | None:
+        return next(
+            (
+                values["run_id"]
+                for values in self.runs.values()
+                if values.get("external_task_id") == external_task_id
+            ),
+            None,
+        )
 
     def get_by_run_id(self, run_id: str):
         return self.runs.get(run_id)
@@ -119,18 +132,96 @@ async def test_a2a_run_dispatcher_creates_run_and_queue_item() -> None:
     receipt = await dispatcher.dispatch(
         A2aGatewayRequest(
             tenant="bot-123",
-            task_id="run-123",
+            task_id="client-task-123",
             context_id="session-123",
             message="hello",
             metadata={},
         )
     )
 
-    assert receipt.run_id == "run-123"
-    assert run_repo.runs["run-123"]["status"] == "PENDING"
-    assert run_repo.runs["run-123"]["metadata"]["request_type"] == "a2a_task"
+    assert receipt.task_id == "client-task-123"
+    assert receipt.run_id != "client-task-123"
+    assert run_repo.runs[receipt.run_id]["status"] == "PENDING"
+    assert run_repo.runs[receipt.run_id]["metadata"]["request_type"] == "a2a_task"
+    assert run_repo.runs[receipt.run_id]["metadata"]["task_id"] == receipt.run_id
+    assert (
+        run_repo.runs[receipt.run_id]["metadata"]["external_task_id"]
+        == "client-task-123"
+    )
+    assert queue_repo.queued[0]["run_id"] == receipt.run_id
     assert queue_repo.queued[0]["bot_id"] == "bot-123"
+    assert chunk_repo.chunks[0].run_id == receipt.run_id
     assert chunk_repo.chunks[0].chunk_type == "A2A_TASK"
+
+
+def test_a2a_task_engine_maps_protocol_task_to_baas_run() -> None:
+    run = SimpleNamespace(
+        run_id="baas-run-123",
+        bot_id="bot-123",
+        status="PENDING",
+        completed_at=None,
+    )
+
+    class MappingRunRepository:
+        def get_run_id_by_external_task_id(self, external_task_id: str) -> str | None:
+            return run.run_id if external_task_id == "client-task-123" else None
+
+        def get_by_run_id(self, run_id: str):
+            return run if run_id == run.run_id else None
+
+    engine = A2aTaskEngine(
+        MappingRunRepository(),
+        FakeQueueRepository(),
+        A2aEventStore(FakeChunkRepository()),
+    )
+
+    projected = engine.get("client-task-123")
+
+    assert projected["task_id"] == "client-task-123"
+    assert projected["run_id"] == "baas-run-123"
+    assert projected["status"] == "PENDING"
+
+
+def test_a2a_event_store_retries_after_concurrent_sequence_claim() -> None:
+    class RacingChunkRepository(FakeChunkRepository):
+        def __init__(self) -> None:
+            super().__init__()
+            self.injected_conflict = False
+
+        def insert_chunk(self, **kwargs) -> bool:
+            if kwargs["seq"] == 1 and not self.injected_conflict:
+                self.injected_conflict = True
+                self.chunks.append(
+                    FakeChunk(
+                        kwargs["run_id"],
+                        1,
+                        "OTHER_WRITER",
+                        kwargs.get("content") or "",
+                        kwargs.get("metadata"),
+                    )
+                )
+                return False
+            return super().insert_chunk(**kwargs)
+
+    repo = RacingChunkRepository()
+    store = A2aEventStore(repo)
+
+    store.append("run-123", chunk_type="A2A_STATUS", payload={"state": "WORKING"})
+
+    assert [chunk.seq for chunk in repo.chunks] == [1, 2]
+    assert repo.chunks[0].chunk_type == "OTHER_WRITER"
+    assert repo.chunks[1].chunk_type == "A2A_STATUS"
+
+
+def test_a2a_event_store_fails_after_exhausted_sequence_retries() -> None:
+    class AlwaysConflictedRepository(FakeChunkRepository):
+        def insert_chunk(self, **kwargs) -> bool:
+            return False
+
+    store = A2aEventStore(AlwaysConflictedRepository())
+
+    with pytest.raises(RuntimeError, match="could not allocate next A2A event"):
+        store.append("run-123", chunk_type="A2A_STATUS", payload={})
 
 
 def test_a2a_event_store_appends_and_reads_protocol_frames() -> None:
@@ -195,6 +286,9 @@ def test_a2a_task_engine_get_and_events_use_persisted_records() -> None:
     )
 
     class FakeTaskRunRepository:
+        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
+            return None
+
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
@@ -226,11 +320,68 @@ def test_a2a_task_engine_get_and_events_use_persisted_records() -> None:
 
     assert engine.get("run-123") == {
         "task_id": "run-123",
+        "run_id": "run-123",
         "bot_id": "bot-123",
         "status": "COMPLETED",
         "completed_at": "2026-12-15T00:00:00Z",
     }
     assert engine.get_events("run-123", last_seq=2, limit=10) == [event]
+
+
+@pytest.mark.asyncio
+async def test_a2a_task_engine_wait_result_is_bounded() -> None:
+    run = SimpleNamespace(
+        run_id="run-123",
+        bot_id="bot-123",
+        status="PENDING",
+        result_content=None,
+        result_content_long=None,
+        error=None,
+    )
+
+    class TimeoutRunRepository:
+        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
+            return None
+
+        def get_by_run_id(self, run_id: str):
+            return run if run_id == run.run_id else None
+
+        def update_timeout(self, run_id: str, error: str) -> None:
+            run.status = "TIME_OUT"
+            run.error = error
+
+    chunk_repo = FakeChunkRepository()
+    engine = A2aTaskEngine(
+        TimeoutRunRepository(),
+        FakeQueueRepository(),
+        A2aEventStore(chunk_repo),
+    )
+
+    result = await engine.wait_result(
+        "run-123",
+        timeout_seconds=0.01,
+        poll_interval=0.001,
+    )
+
+    assert result.task_id == "run-123"
+    assert result.status == "TIME_OUT"
+    assert "timed out" in result.error
+    assert chunk_repo.chunks[-1].chunk_type == "A2A_TERM"
+    assert json.loads(chunk_repo.chunks[-1].content)["state"] == "TIME_OUT"
+
+
+@pytest.mark.asyncio
+async def test_a2a_task_engine_rejects_nonpositive_wait_limits() -> None:
+    engine = A2aTaskEngine(
+        FakeRunRepository(),
+        FakeQueueRepository(),
+        A2aEventStore(FakeChunkRepository()),
+    )
+
+    with pytest.raises(ValueError, match="timeout_seconds"):
+        await engine.wait_result("run-123", timeout_seconds=0)
+    with pytest.raises(ValueError, match="poll_interval"):
+        await engine.wait_result("run-123", poll_interval=0)
 
 
 @pytest.mark.asyncio
@@ -245,6 +396,9 @@ async def test_a2a_task_engine_waits_for_terminal_result() -> None:
     )
 
     class RunRepository:
+        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
+            return None
+
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
@@ -264,6 +418,9 @@ async def test_a2a_task_engine_waits_for_terminal_result() -> None:
 
 def test_a2a_task_engine_rejects_missing_task() -> None:
     class FakeTaskRunRepository:
+        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
+            return None
+
         def get_by_run_id(self, run_id: str):
             return None
 
@@ -282,6 +439,9 @@ def test_a2a_task_engine_cancel_rejects_missing_and_terminal_tasks() -> None:
         run = SimpleNamespace(run_id="run-123", bot_id="bot-123", status=status)
 
         class RunRepository:
+            def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
+                return None
+
             def get_by_run_id(self, run_id: str):
                 return run if run_id == run.run_id else None
 
@@ -321,6 +481,9 @@ async def test_a2a_task_engine_cancels_persisted_run() -> None:
     run = SimpleNamespace(run_id="run-123", bot_id="bot-123", status="RUNNING")
 
     class FakeTaskRunRepository:
+        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
+            return None
+
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 

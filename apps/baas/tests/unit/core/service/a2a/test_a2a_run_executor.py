@@ -12,7 +12,11 @@ from secbaas.community.core.service.a2a import A2aRunExecutor
 
 
 class _GatewayService:
+    def __init__(self) -> None:
+        self.requests: list[A2aGatewayRequest] = []
+
     async def execute(self, request: A2aGatewayRequest) -> A2aGatewayResult:
+        self.requests.append(request)
         return A2aGatewayResult(
             f"gateway::{request.tenant}::{request.message}",
         )
@@ -46,6 +50,7 @@ async def test_a2a_run_executor_calls_gateway_service_and_updates_run() -> None:
         bot_id="bot-123",
         message_long="hello",
         metadata={},
+        external_task_id="client-task-123",
     )
     record = SimpleNamespace(
         bot_id="bot-123",
@@ -55,13 +60,15 @@ async def test_a2a_run_executor_calls_gateway_service_and_updates_run() -> None:
     )
 
     event_store = _EventStore()
+    gateway_service = _GatewayService()
     executor = A2aRunExecutor(
         run_repository=run_repo,
-        gateway_service=_GatewayService(),
+        gateway_service=gateway_service,
         event_store=event_store,
     )
     await executor.execute(record)
 
+    assert gateway_service.requests[0].task_id == "client-task-123"
     assert run_repo.rows["run-123"].result == "gateway::bot-123::hello"
     assert run_repo.rows["run-123"].result_extra["request_type"] == "a2a_task"
     assert event_store.events[-1][0] == "run-123"

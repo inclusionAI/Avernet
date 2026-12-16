@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+_MAX_APPEND_ATTEMPTS = 8
+
 if TYPE_CHECKING:
     from secbaas.community.core.repository.bot_run_queue_chunk import (
         BotRunQueueChunkRepository,
@@ -31,26 +33,37 @@ class A2aEventStore:
         chunk_type: str,
         payload: dict[str, Any],
     ) -> None:
-        seq = (self._chunk_repository.get_max_seq(run_id) or 0) + 1
-        self._chunk_repository.insert_chunk(
-            run_id=run_id,
-            seq=seq,
-            chunk_type=chunk_type,
-            content=json.dumps(
-                payload,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-            metadata=json.dumps(
-                {
-                    "protocolVersion": "1.0",
-                    "frameType": chunk_type,
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
+        # Cancellation and execution can append terminal frames concurrently.
+        # Read-compute-insert can race on ``uk_run_seq``; the repository reports
+        # a lost insert, and this loop re-reads the current sequence and retries.
+        # A bounded retry prevents an unbounded loop from a permanently failing
+        # writer while retaining deterministic conflict resolution.
+        for _attempt in range(_MAX_APPEND_ATTEMPTS):
+            seq = (self._chunk_repository.get_max_seq(run_id) or 0) + 1
+            inserted = self._chunk_repository.insert_chunk(
+                run_id=run_id,
+                seq=seq,
+                chunk_type=chunk_type,
+                content=json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
+                metadata=json.dumps(
+                    {
+                        "protocolVersion": "1.0",
+                        "frameType": chunk_type,
+                    },
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
+            )
+            if inserted is not False:
+                return None
+
+        raise RuntimeError(
+            f"could not allocate next A2A event sequence for run {run_id!r}"
         )
-        return None
 
     def read(
         self,

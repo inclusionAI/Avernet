@@ -39,8 +39,18 @@ class A2aTaskManager(Protocol):
     def cancel(self, task_id: str) -> bool:
         """Cancel a non-terminal task; return whether state changed."""
 
-    async def wait_result(self, task_id: str) -> A2aTaskResult:
-        """Wait until the BaaS run reaches a terminal state."""
+    async def wait_result(
+        self,
+        task_id: str,
+        *,
+        timeout_seconds: float = 660.0,
+    ) -> A2aTaskResult:
+        """Wait until the BaaS run reaches a terminal state.
+
+        The bounded wait defaults to the BaaS single-task timeout.  A caller
+        may choose a shorter deadline, but must not be able to request an
+        unbounded HTTP handler wait.
+        """
 
 
 @runtime_checkable
