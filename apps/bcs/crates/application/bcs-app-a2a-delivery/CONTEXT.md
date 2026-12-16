@@ -177,9 +177,3 @@ Initial Stream and Poll requests carry nonempty `chat.send` tags in
 including duplicates. Untagged submissions and other routes keep their existing
 parts-only digest. The [gateway tests](tests/support/chat_gateway.rs) cover
 the request, retries, recovery, cancellation and legacy compatibility.
-
-Pre-release named chat can carry a request-scoped test `user_id`. The adapter
-checks the caller, stable target, full configured HTTP or HTTPS endpoint, and
-JSON-RPC streaming binding. The outbound URL policy and redirect blocking apply
-to this request. The initial Send uses a sensitive user header and requires
-application identity on a Card without a Bearer scheme. The user ID is kept in memory for the initial submission. Follow-up Task operations use the ordinary client.

@@ -99,7 +99,6 @@ fn build_api_routes() -> Router<HttpAppState> {
         .route("/providers", post(routes::providers::register_provider))
         .route("/bots/{id}/agent-card", get(routes::bot_agent_card::get))
         .route("/a2a/providers/{provider_name}/bots", post(routes::a2a_names::register))
-        .route("/a2a/providers/{provider_name}/bots/{provider_bot_ref}/chat-async", post(routes::a2a_names::chat))
         .route("/a2a/agents", axum::routing::any(routes::a2a_management::handle))
         .route("/a2a/agents/{bot_id}/agent-card", axum::routing::any(routes::a2a_management::handle))
         .route("/a2a/agents/{bot_id}/agent-card:refresh", axum::routing::any(routes::a2a_management::handle))
@@ -148,14 +147,6 @@ fn build_api_routes() -> Router<HttpAppState> {
         .route(
             "/providers/{provider_id}/organization-candidate-bots/{bot_uuid}",
             get(routes::organizations::candidate_bot_detail),
-        )
-        .route(
-            "/organizations/{organization_code}/admin-runs",
-            post(routes::admin_invocations::create_admin_run),
-        )
-        .route(
-            "/organizations/{organization_code}/admin-runs/{run_id}",
-            get(routes::admin_invocations::get_admin_run),
         )
         .route("/bot/events", post(routes::bot_events::post_bot_event))
         .route(

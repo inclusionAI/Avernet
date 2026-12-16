@@ -204,3 +204,21 @@ mod chat_runs;
 mod health;
 #[path = "route_contract/groups.rs"]
 mod groups;
+
+#[tokio::test]
+async fn retired_chat_and_admin_run_routes_are_not_mounted() {
+    let router = build_router(HttpAppState::new(Services::builder().build_for_test()));
+    for (method, path) in [
+        ("POST", "/a2a/providers/orders/bots/remote/chat-async"),
+        ("POST", "/organizations/engineering/admin-runs"),
+        ("GET", "/organizations/engineering/admin-runs/run-1"),
+    ] {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .body(Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
+    }
+}

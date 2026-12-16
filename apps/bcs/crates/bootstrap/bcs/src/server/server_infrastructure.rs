@@ -28,7 +28,6 @@ impl BcsServer {
             invite_token_secret,
         } = super::auth_resources::build_gateway_principal_auth_resources(&config).await?;
         let outbound_url_guard = outbound_url_guard_from_config(&config);
-        let admin_invocation_runs = Arc::new(AdminInvocationStore::default());
         let user_directory = match extensions.user_directory_plugin.clone() {
             Some(plugin) => Some(plugin),
             None => create_user_directory_plugin(&config)?,
@@ -436,16 +435,9 @@ impl BcsServer {
         )
         .await;
         let interaction_terminal_observer = Arc::new(InteractionTerminalObserver::default());
-        let terminal_observer: Arc<dyn BotTerminalObserverPort> =
-            Arc::new(CompositeBotTerminalObserver::new(vec![
-                interaction_terminal_observer.clone(),
-                Arc::new(AdminInvocationTerminalObserver::new(
-                    admin_invocation_runs.clone(),
-                    outbound_url_guard.clone(),
-                )),
-            ]));
-        let state_machine_terminal_observer =
-            Arc::new(DeferredStateMachineTerminalObserver::new(terminal_observer));
+        let state_machine_terminal_observer = Arc::new(DeferredStateMachineTerminalObserver::new(
+            interaction_terminal_observer.clone(),
+        ));
         let invite_code_service = build_invite_code_service(
             &config,
             Some(db_plugin.clone()),
@@ -948,8 +940,6 @@ impl BcsServer {
             group_session_secret_access,
             user_identity_port: authentication.user_identity_port.clone(),
             auth_session_identity: authentication.auth_session_identity.clone(),
-            outbound_url_guard,
-            admin_invocation_runs,
             connect_service,
             permission_profiles: profile_store,
             edge_grants: edge_grant_store,

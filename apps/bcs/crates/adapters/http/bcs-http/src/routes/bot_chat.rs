@@ -119,27 +119,6 @@ pub async fn bot_chat_async(
     uri: Uri,
     Json(req): Json<ChatRequest>,
 ) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
-    submit_chat(state, bot_uuid, headers, uri, req, true).await
-}
-
-pub(super) async fn submit_async_chat(
-    state: HttpAppState,
-    bot_uuid: String,
-    headers: HeaderMap,
-    uri: Uri,
-    req: ChatRequest,
-) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
-    submit_chat(state, bot_uuid, headers, uri, req, false).await
-}
-
-async fn submit_chat(
-    state: HttpAppState,
-    bot_uuid: String,
-    headers: HeaderMap,
-    uri: Uri,
-    req: ChatRequest,
-    ordinary: bool,
-) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
     let started = Instant::now();
     let message_len = req.message.len();
     let client_identity = headers
@@ -237,12 +216,7 @@ async fn submit_chat(
             organization_code,
             provider_bypass_headers: state.provider_bypass_headers_from(&headers),
         };
-        let service = &state.services.a2a_chat_runs;
-        if ordinary {
-            service.start_bot_chat(command).await
-        } else {
-            service.start_async_chat(command).await
-        }
+        state.services.a2a_chat_runs.start_bot_chat(command).await
     }).await;
     let accepted = match accepted_result {
         Ok(accepted) => {
@@ -468,7 +442,7 @@ fn resolve_session_key(
     }
 }
 
-pub(super) async fn resolve_bot_caller(
+async fn resolve_bot_caller(
     state: &HttpAppState,
     headers: &HeaderMap,
 ) -> Result<String, LegacyChatError> {
