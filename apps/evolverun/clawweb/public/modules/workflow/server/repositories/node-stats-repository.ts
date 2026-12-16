@@ -1,4 +1,3 @@
-import { productionRunsSql, productionNodesSql } from "@avernet/clawweb-shared/server/services/run-purpose";
 /**
  * NodeStatsRepository — aggregates node_executions by workflowId for analytics.
  *
@@ -8,6 +7,10 @@ import { productionRunsSql, productionNodesSql } from "@avernet/clawweb-shared/s
  * SQL GROUP BY on node_executions (indexed by workflow_id).
  */
 import type { IDatabase, Row } from "@avernet/clawweb-shared/server/db";
+import { exactText } from "@avernet/clawweb-shared/server/db/exact-text";
+import { productionRunSql, productionRunsSql, productionNodesSql } from "@avernet/clawweb-shared/server/services/run-purpose";
+import type { RunViewBot } from "@avernet/clawweb-shared/server/services/run-view-permissions";
+import { runViewGrantsSql } from "./run-view-grants-sql.js";
 
 // ── Types ──
 
@@ -45,16 +48,31 @@ export type WorkflowNodeStats = {
 };
 
 export type WorkflowHealth = {
-  overallScore: number;
-  successRate: number;
-  nodeFailureRate: number;
-  p95DurationMs: number;
-  retryRate: number;
+  /** Scoped reads can have visible runs but no visible node measurements. */
+  overallScore: number | null;
+  successRate: number | null;
+  nodeFailureRate: number | null;
+  p95DurationMs: number | null;
+  retryRate: number | null;
   totalTokens: number | null;
   bottleneckNode: string | null;
   fragileNode: string | null;
   recommendation: string;
 };
+
+function noRunHealth(): WorkflowHealth {
+  return {
+    overallScore: 0,
+    successRate: 0,
+    nodeFailureRate: 0,
+    p95DurationMs: 0,
+    retryRate: 0,
+    totalTokens: null,
+    bottleneckNode: null,
+    fragileNode: null,
+    recommendation: "暂无运行数据",
+  };
+}
 
 export type DailySuccessTrend = {
   date: string;           // YYYY-MM-DD
@@ -66,17 +84,59 @@ export type DailySuccessTrend = {
 
 // ── Repository ──
 
+type Sql = { sql: string; params: unknown[] };
+
 export class NodeStatsRepository {
+  private runScope?: { workflowId: string; allowedRuns: Sql | null };
+
   constructor(private db: IDatabase) {}
+
+  /** Snapshot a host-resolved Bot scope. The original repository remains unrestricted. */
+  forRunScope(workflowId: string, scope: { bots: RunViewBot[] }): NodeStatsRepository {
+    const grants = runViewGrantsSql(this.db, scope.bots);
+    const allowedRuns = grants && {
+      sql: `FROM flow_runs r WHERE r.workflow_id = ?
+              AND ${exactText(this.db, "r.workflow_id")} = ${exactText(this.db, "?")}
+              AND ${productionRunSql("r.flow_id")} AND ${grants.predicate}`,
+      params: [workflowId, workflowId, ...grants.params],
+    };
+    const scoped = new NodeStatsRepository(this.db);
+    scoped.runScope = { workflowId, allowedRuns };
+    return scoped;
+  }
+
+  /** All analytics, including sample and percentile reads, aggregate over these rows. */
+  private source(table: "flow_runs" | "node_executions", workflowId: string, days?: number): Sql {
+    let relation: string;
+    const params: unknown[] = [];
+    if (this.runScope) {
+      const { allowedRuns } = this.runScope;
+      if (!allowedRuns || this.runScope.workflowId !== workflowId) return { sql: `FROM ${table} WHERE 1 = 0`, params };
+      const exact = (expr: string) => exactText(this.db, expr);
+      relation = table === "flow_runs" ? `(SELECT r.* ${allowedRuns.sql})` : `(SELECT n.* FROM node_executions n WHERE EXISTS (
+        SELECT 1 ${allowedRuns.sql} AND r.flow_id = n.flow_id
+          AND ${exact("r.flow_id")} = ${exact("n.flow_id")}
+          AND ${exact("r.workflow_id")} = ${exact("n.workflow_id")}
+      ))`;
+      params.push(...allowedRuns.params);
+    } else {
+      relation = table === "flow_runs" ? productionRunsSql() : productionNodesSql();
+    }
+    let sql = `FROM ${relation} ${table} WHERE workflow_id = ?`;
+    params.push(workflowId);
+    if (days && days > 0) {
+      sql += " AND started_at >= ?";
+      params.push(Math.floor(Date.now() / 1000) - days * 86400);
+    }
+    return { sql, params };
+  }
 
   /**
    * Get per-node statistics for a workflow, optionally filtered by time range.
    * Returns nodes sorted by failed_count DESC, then avg_duration_ms DESC.
    */
   async getNodeStats(workflowId: string, days?: number): Promise<WorkflowNodeStats> {
-    const timeFilter = days && days > 0
-      ? `AND started_at >= ${Math.floor(Date.now() / 1000) - days * 86400}`
-      : "";
+    const source = this.source("node_executions", workflowId, days);
 
     // 1. Aggregate stats per node
     const sql = `
@@ -93,32 +153,30 @@ export class NodeStatsRepository {
         MIN(NULLIF(duration_ms, 0)) AS min_duration_ms,
         MAX(CASE WHEN status = 'failed' THEN error_text ELSE NULL END) AS last_error_text,
         MAX(CASE WHEN status = 'failed' THEN completed_at ELSE NULL END) AS last_error_at
-      FROM ${productionNodesSql()} node_executions
-      WHERE workflow_id = ? ${timeFilter}
+      ${source.sql}
       GROUP BY node_id
       ORDER BY failed_count DESC, avg_duration_ms DESC
     `;
 
-    const rows = await this.db.query<Row>(sql, [workflowId]);
+    const rows = await this.db.query<Row>(sql, source.params);
 
     if (rows.length === 0) {
       return { workflowId, totalRuns: 0, nodes: [] };
     }
 
     // 2. Get total run count (distinct flow_ids)
-    const countSql = `SELECT COUNT(DISTINCT flow_id) AS total_runs FROM ${productionNodesSql()} node_executions WHERE workflow_id = ? ${timeFilter}`;
-    const countRows = await this.db.query<Row>(countSql, [workflowId]);
+    const countSql = `SELECT COUNT(DISTINCT flow_id) AS total_runs ${source.sql}`;
+    const countRows = await this.db.query<Row>(countSql, source.params);
     const totalRuns = Number(countRows[0]?.total_runs ?? 0);
 
     // 3. Get P50/P95 duration per node (separate query for compatibility)
-    const nodeIds = rows.map((r) => String(r.node_id));
-    const pStats = await this.getDurationPercentiles(workflowId, nodeIds, timeFilter);
+    const pStats = await this.getDurationPercentiles(source);
 
     // 4. Get token stats per node
-    const tokenStats = await this.getTokenStats(workflowId, nodeIds, timeFilter);
+    const tokenStats = await this.getTokenStats(source);
 
     // 5. Get error categories per node
-    const errorCats = await this.getErrorCategories(workflowId, nodeIds, timeFilter);
+    const errorCats = await this.getErrorCategories(source);
 
     // 6. Assemble
     const nodes: NodeStat[] = rows.map((r) => {
@@ -158,22 +216,17 @@ export class NodeStatsRepository {
    * MySQL/OceanBase: use PERCENTILE_CONT; SQLite: client-side sort + index.
    */
   private async getDurationPercentiles(
-    workflowId: string,
-    nodeIds: string[],
-    timeFilter: string,
+    source: Sql,
   ): Promise<Map<string, { p50: number; p95: number }>> {
     const result = new Map<string, { p50: number; p95: number }>();
-
-    if (nodeIds.length === 0) return result;
 
     // Fetch all durations per node (client-side percentile for SQLite compatibility)
     const sql = `
       SELECT node_id, duration_ms
-      FROM ${productionNodesSql()} node_executions
-      WHERE workflow_id = ? ${timeFilter} AND duration_ms IS NOT NULL AND duration_ms > 0
+      ${source.sql} AND duration_ms IS NOT NULL AND duration_ms > 0
       ORDER BY node_id, duration_ms
     `;
-    const rows = await this.db.query<Row>(sql, [workflowId]);
+    const rows = await this.db.query<Row>(sql, source.params);
 
     // Group by node_id
     const byNode = new Map<string, number[]>();
@@ -205,19 +258,15 @@ export class NodeStatsRepository {
    * Get token usage stats per node from token_usage_json field.
    */
   private async getTokenStats(
-    workflowId: string,
-    nodeIds: string[],
-    timeFilter: string,
+    source: Sql,
   ): Promise<Map<string, { avg: number; total: number }>> {
     const result = new Map<string, { avg: number; total: number }>();
-    if (nodeIds.length === 0) return result;
 
     const sql = `
       SELECT node_id, token_usage_json
-      FROM ${productionNodesSql()} node_executions
-      WHERE workflow_id = ? ${timeFilter} AND token_usage_json IS NOT NULL AND token_usage_json != ''
+      ${source.sql} AND token_usage_json IS NOT NULL AND token_usage_json != ''
     `;
-    const rows = await this.db.query<Row>(sql, [workflowId]);
+    const rows = await this.db.query<Row>(sql, source.params);
 
     const byNode = new Map<string, number[]>();
     for (const r of rows) {
@@ -244,12 +293,9 @@ export class NodeStatsRepository {
    * Get error categories per node using SQL CASE WHEN classification.
    */
   private async getErrorCategories(
-    workflowId: string,
-    nodeIds: string[],
-    timeFilter: string,
+    source: Sql,
   ): Promise<Map<string, ErrorCategory[]>> {
     const result = new Map<string, ErrorCategory[]>();
-    if (nodeIds.length === 0) return result;
 
     // First-level: 6 base categories; "Other" gets second-level sub-classification
     const sql = `
@@ -275,12 +321,11 @@ export class NodeStatsRepository {
         END AS error_category,
         COUNT(*) AS cat_count,
         MIN(error_text) AS sample_error
-      FROM ${productionNodesSql()} node_executions
-      WHERE workflow_id = ? ${timeFilter} AND status = 'failed' AND error_text IS NOT NULL
+      ${source.sql} AND status = 'failed' AND error_text IS NOT NULL
       GROUP BY node_id, error_category
       ORDER BY cat_count DESC
     `;
-    const rows = await this.db.query<Row>(sql, [workflowId]);
+    const rows = await this.db.query<Row>(sql, source.params);
 
     for (const r of rows) {
       const nodeId = String(r.node_id);
@@ -302,9 +347,7 @@ export class NodeStatsRepository {
     nodeId: string;
     categories: Array<{ category: string; count: number; samples: string[] }>;
   }> {
-    const timeFilter = days && days > 0
-      ? `AND started_at >= ${Math.floor(Date.now() / 1000) - days * 86400}`
-      : "";
+    const source = this.source("node_executions", workflowId, days);
 
     // Get categorized counts (reusing the same CASE WHEN logic)
     const catSql = `
@@ -328,26 +371,24 @@ export class NodeStatsRepository {
             END
         END AS error_category,
         COUNT(*) AS cat_count
-      FROM ${productionNodesSql()} node_executions
-      WHERE workflow_id = ? AND node_id = ? ${timeFilter} AND status = 'failed' AND error_text IS NOT NULL
+      ${source.sql} AND node_id = ? AND status = 'failed' AND error_text IS NOT NULL
       GROUP BY error_category
       ORDER BY cat_count DESC
     `;
-    const catRows = await this.db.query<Row>(catSql, [workflowId, nodeId]);
+    const catRows = await this.db.query<Row>(catSql, [...source.params, nodeId]);
 
     // For each category, get up to 3 sample errors
     const categories: Array<{ category: string; count: number; samples: string[] }> = [];
     for (const cr of catRows) {
       const cat = String(cr.error_category);
       const sampleSql = `
-        SELECT error_text FROM ${productionNodesSql()} node_executions
-        WHERE workflow_id = ? AND node_id = ? ${timeFilter} AND status = 'failed' AND error_text IS NOT NULL
+        SELECT error_text ${source.sql} AND node_id = ? AND status = 'failed' AND error_text IS NOT NULL
         AND (
           ${this.categoryToSqlCondition(cat)}
         )
         ORDER BY completed_at DESC LIMIT 3
       `;
-      const sampleRows = await this.db.query<Row>(sampleSql, [workflowId, nodeId]);
+      const sampleRows = await this.db.query<Row>(sampleSql, [...source.params, nodeId]);
       categories.push({
         category: cat,
         count: Number(cr.cat_count),
@@ -388,7 +429,7 @@ export class NodeStatsRepository {
     const dateExpr = isMysql
       ? `DATE_FORMAT(FROM_UNIXTIME(started_at), '%Y-%m-%d')`
       : `date(started_at, 'unixepoch')`;
-    // Inline days as integer to avoid parameterized ? in arithmetic expression issues
+    const source = this.source("flow_runs", workflowId);
     const cutoffSeconds = Math.floor(Date.now() / 1000) - days * 86400;
 
     const rows = await this.db.query<Row>(
@@ -397,13 +438,12 @@ export class NodeStatsRepository {
          COUNT(*) AS total_runs,
          SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS succeeded_runs,
          SUM(CASE WHEN status IN ('failed', 'aborted', 'cancelled', 'canceled') THEN 1 ELSE 0 END) AS failed_runs
-       FROM ${productionRunsSql()} flow_runs
-       WHERE workflow_id = ?
+       ${source.sql}
          AND started_at >= ?
          AND status IN ('succeeded', 'failed', 'aborted', 'cancelled', 'canceled')
        GROUP BY run_date
        ORDER BY run_date ASC`,
-      [workflowId, cutoffSeconds],
+      [...source.params, cutoffSeconds],
     );
 
     return rows.map((r) => {
@@ -423,35 +463,40 @@ export class NodeStatsRepository {
   async getWorkflowHealth(workflowId: string, days?: number): Promise<WorkflowHealth> {
     const stats = await this.getNodeStats(workflowId, days);
 
-    if (stats.nodes.length === 0 || stats.totalRuns === 0) {
-      return {
-        overallScore: 0,
-        successRate: 0,
-        nodeFailureRate: 0,
-        p95DurationMs: 0,
-        retryRate: 0,
-        totalTokens: null,
-        bottleneckNode: null,
-        fragileNode: null,
-        recommendation: "暂无运行数据",
-      };
-    }
+    const hasNodeData = stats.nodes.length > 0 && stats.totalRuns > 0;
+    // Unscoped snapshot jobs historically return the empty result without reading runs.
+    if (!hasNodeData && !this.runScope) return noRunHealth();
 
     // Success rate — query flow_runs table for run-level accuracy (not node-level approximation)
-    const timeFilter = days && days > 0
-      ? `AND started_at >= ${Math.floor(Date.now() / 1000) - days * 86400}`
-      : "";
+    const source = this.source("flow_runs", workflowId, days);
     const runRateRows = await this.db.query<Row>(
-      `SELECT
+      `SELECT COUNT(*) AS total_runs,
          SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END) AS succeeded_runs,
          SUM(CASE WHEN status IN ('failed', 'aborted', 'cancelled', 'canceled') THEN 1 ELSE 0 END) AS failed_runs
-       FROM ${productionRunsSql()} flow_runs WHERE workflow_id = ? ${timeFilter}`,
-      [workflowId],
+       ${source.sql}`,
+      source.params,
     );
+    // A recent node of a run that started before the window is not an in-window run.
+    if (this.runScope && Number(runRateRows[0]?.total_runs ?? 0) === 0) return noRunHealth();
     const succeededRuns = Number(runRateRows[0]?.succeeded_runs ?? 0);
     const failedRuns = Number(runRateRows[0]?.failed_runs ?? 0);
     const terminalRuns = succeededRuns + failedRuns;
     const successRate = terminalRuns > 0 ? succeededRuns / terminalRuns : 0;
+
+    const successPercent = Math.round(successRate * 1000) / 10;
+    if (!hasNodeData) {
+      return {
+        overallScore: null,
+        successRate: terminalRuns > 0 ? successPercent : null,
+        nodeFailureRate: null,
+        p95DurationMs: null,
+        retryRate: null,
+        totalTokens: null,
+        bottleneckNode: null,
+        fragileNode: null,
+        recommendation: "暂无可见节点数据，暂无法计算健康度",
+      };
+    }
 
     // Node failure rate (average across nodes)
     const nodeFailureRate = stats.nodes.reduce((s, n) => s + n.failureRate, 0) / stats.nodes.length;
@@ -514,7 +559,7 @@ export class NodeStatsRepository {
 
     return {
       overallScore: score,
-      successRate: Math.round(successRate * 1000) / 10,
+      successRate: successPercent,
       nodeFailureRate: Math.round(nodeFailureRate * 1000) / 10,
       p95DurationMs,
       retryRate: Math.round(retryRate * 10) / 10,

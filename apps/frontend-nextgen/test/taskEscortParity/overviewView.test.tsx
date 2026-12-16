@@ -143,6 +143,29 @@ it('matches overview hierarchy, actual counts and server pagination/search/reset
   );
 });
 
+it('shows unavailable node health alongside the measured terminal run success rate', async () => {
+  service.runs.mockResolvedValue({
+    runs: [{
+      ...row, nodeCount: 0, failedCount: 0, completedAt: null, totalTokens: null,
+      botId: null, pluginVersion: null, analysisStatus: null,
+    }],
+    total: 1,
+    statusCounts: { failed: 1 },
+  });
+  service.health.mockResolvedValue({
+    overallScore: null, p95DurationMs: null, nodeFailureRate: null, retryRate: null, successRate: 0,
+    totalTokens: null, bottleneckNode: null, fragileNode: null, recommendation: '暂无节点观测',
+  });
+  render(<OverviewPage context={context} />);
+
+  const metrics = within(screen.getByRole('region', { name: '工作流关键指标' }));
+  await metrics.findByText('评分数据不足');
+  expect(metrics.getByText('健康度').nextElementSibling).toHaveTextContent('—');
+  expect(metrics.getByText('节点耗时 P95').nextElementSibling).toHaveTextContent('—');
+  expect(metrics.getByText('运行成功率').nextElementSibling).toHaveTextContent('0%');
+  expect(within(screen.getByRole('region', { name: '运行风险摘要' })).getByText('暂无评分')).toBeInTheDocument();
+});
+
 it('risk node opens actual node analysis; action panels are read-only until verified permission and explicit dispatch', async () => {
   render(<OverviewPage context={context} />);
   await screen.findByText('real recommendation');

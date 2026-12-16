@@ -54,6 +54,24 @@ Only workflow creation writes the initial permission grant. Editing through an
 inherited grant does not create a permanent user grant. Removing a collaborator
 therefore removes inherited access while preserving separately assigned grants.
 
+## Run overview statistics
+
+A host serving the run overview to a Bot-scoped reader must pass the verified
+workflow and resolved Bot/Owner scope to `NodeStatsRepository.forRunScope`.
+Health, daily terminal-run trends, node statistics and error samples then use
+only production runs within that scope. Node measurements without a matching
+visible run do not contribute, even if they name the same workflow. If there
+are visible runs but no node measurements, `health` still reports the success
+percentage among terminal runs (`null` if there are none). The overall score,
+node failure rate, P95 and retry rate are `null` rather than a measured zero.
+No new client parameters are required.
+
+Both trend tabs consume `success-trend`: one charts `successRate`, the other
+`totalRuns` (terminal runs only). Running, waiting, blocked and queued counts
+come from the scoped run list's `statusCounts`, not that trend or a page of
+run samples. Historical health snapshots and version comparisons remain
+workflow-wide reads; a Bot-scoped repository cannot make them scoped.
+
 ## Facade write throttling
 
 `POST /api/facades`, `PUT /api/facades/:command`, and

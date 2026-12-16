@@ -1,15 +1,17 @@
 import { useWorkflowHealth, useWorkflowHealthTrend } from '@avernet/workflow/web/api/hooks'
 
-function formatDuration(ms: number): string {
+function formatDuration(ms: number | null): string {
+  if (ms === null) return '—'
   if (ms < 1000) return `${ms}ms`
   if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`
   return `${(ms / 60000).toFixed(1)}min`
 }
 
-function scoreColor(score: number) {
-  if (score >= 80) return { text: 'text-green-600', ring: 'stroke-green-500', label: 'text-green-600 bg-green-100', desc: '健康' }
-  if (score >= 60) return { text: 'text-orange-500', ring: 'stroke-orange-400', label: 'text-orange-600 bg-orange-100', desc: '需关注' }
-  return { text: 'text-red-600', ring: 'stroke-red-500', label: 'text-red-600 bg-red-100', desc: '需修复' }
+function scoreColor(score: number | null) {
+  if (score === null) return { border: 'border-gray-200', text: 'text-gray-400', ring: '', label: 'text-gray-500 bg-gray-100', desc: '暂无评分' }
+  if (score >= 80) return { border: 'border-green-200', text: 'text-green-600', ring: 'stroke-green-500', label: 'text-green-600 bg-green-100', desc: '健康' }
+  if (score >= 60) return { border: 'border-orange-200', text: 'text-orange-500', ring: 'stroke-orange-400', label: 'text-orange-600 bg-orange-100', desc: '需关注' }
+  return { border: 'border-red-200', text: 'text-red-600', ring: 'stroke-red-500', label: 'text-red-600 bg-red-100', desc: '需修复' }
 }
 
 export function HealthScoreCard({ workflowId, onNodeClick }: { workflowId: string; onNodeClick?: (nodeId: string) => void }) {
@@ -29,9 +31,9 @@ export function HealthScoreCard({ workflowId, onNodeClick }: { workflowId: strin
 
   if (error || !health) return null
 
-  const s = scoreColor(health.overallScore)
+  const { overallScore, successRate } = health
+  const s = scoreColor(overallScore)
   const circumference = 2 * Math.PI * 32
-  const dashOffset = circumference - (health.overallScore / 100) * circumference
 
   const metricCard = (label: string, value: string, color = 'text-gray-700') => (
     <div className="rounded-lg bg-gray-50 p-2.5">
@@ -41,22 +43,22 @@ export function HealthScoreCard({ workflowId, onNodeClick }: { workflowId: strin
   )
 
   return (
-    <div className={`rounded-xl border ${health.overallScore >= 80 ? 'border-green-200' : health.overallScore >= 60 ? 'border-orange-200' : 'border-red-200'} bg-white p-5 shadow-sm`}>
+    <div className={`rounded-xl border ${s.border} bg-white p-5 shadow-sm`}>
       <div className="flex items-center gap-5">
         {/* 评分圆环 */}
         <div className="relative flex-shrink-0">
           <svg width="80" height="80" viewBox="0 0 80 80">
             <circle cx="40" cy="40" r="32" fill="none" stroke="#e5e7eb" strokeWidth="6" />
-            <circle
+            {overallScore !== null && <circle
               cx="40" cy="40" r="32" fill="none"
               className={s.ring} strokeWidth="6" strokeLinecap="round"
-              strokeDasharray={circumference} strokeDashoffset={dashOffset}
+              strokeDasharray={circumference} strokeDashoffset={circumference * (1 - overallScore / 100)}
               transform="rotate(-90 40 40)"
-            />
+            />}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className={`text-2xl font-bold ${s.text}`}>{health.overallScore}</span>
-            <span className="text-[10px] text-gray-400">/100</span>
+            <span className={`text-2xl font-bold ${s.text}`}>{overallScore ?? '—'}</span>
+            {overallScore !== null && <span className="text-[10px] text-gray-400">/100</span>}
           </div>
         </div>
 
@@ -67,10 +69,10 @@ export function HealthScoreCard({ workflowId, onNodeClick }: { workflowId: strin
             <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium ${s.label}`}>{s.desc}</span>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            {metricCard('成功率', `${health.successRate}%`, health.successRate >= 80 ? 'text-green-600' : health.successRate >= 60 ? 'text-orange-500' : 'text-red-600')}
-            {metricCard('节点失败率', `${health.nodeFailureRate}%`)}
+            {metricCard('成功率', successRate === null ? '—' : `${successRate}%`, scoreColor(successRate).text)}
+            {metricCard('节点失败率', health.nodeFailureRate === null ? '—' : `${health.nodeFailureRate}%`)}
             {metricCard('P95 耗时', formatDuration(health.p95DurationMs))}
-            {metricCard('平均重试', `${health.retryRate}`)}
+            {metricCard('平均重试', String(health.retryRate ?? '—'))}
           </div>
         </div>
       </div>
@@ -84,7 +86,7 @@ export function HealthScoreCard({ workflowId, onNodeClick }: { workflowId: strin
               {trend[trend.length - 1].overall_score >= trend[0].overall_score ? '↑' : '↓'} {Math.abs(trend[trend.length - 1].overall_score - trend[0].overall_score)} 分
             </span>
           </div>
-          <svg width="100%" height="30" viewBox="0 0 100 30" preserveAspectRatio="none">
+          <svg className={s.text} width="100%" height="30" viewBox="0 0 100 30" preserveAspectRatio="none">
             {(() => {
               const scores = trend.map((t) => t.overall_score)
               const min = Math.min(...scores, 0)
@@ -95,14 +97,13 @@ export function HealthScoreCard({ workflowId, onNodeClick }: { workflowId: strin
                 const y = 30 - ((s - min) / range) * 28 - 1
                 return `${x},${y}`
               }).join(' ')
-              const color = health && health.overallScore >= 80 ? '#22c55e' : health && health.overallScore >= 60 ? '#f97316' : '#ef4444'
               return (
                 <>
-                  <polyline points={points} fill="none" stroke={color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
+                  <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />
                   {scores.map((s, i) => {
                     const x = (i / (scores.length - 1)) * 100
                     const y = 30 - ((s - min) / range) * 28 - 1
-                    return <circle key={i} cx={x} cy={y} r="1.5" fill={color} />
+                    return <circle key={i} cx={x} cy={y} r="1.5" fill="currentColor" />
                   })}
                 </>
               )
