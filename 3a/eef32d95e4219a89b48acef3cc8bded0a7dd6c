@@ -1,0 +1,28 @@
+.github/workflows/clawweb-ci.yml
+  h_bb3ca6fb13c5df 15-16,18-20,22,25,28-43,53,56,59-71,73-104,106,111,114,118,121-135
+apps/evolverun/clawweb/.gitignore
+  h_bb3ca6fb13c5df 3
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/pack-candidate-save.test.ts
+  h_bb3ca6fb13c5df 2-3,22,55-65
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/workflow-unified-save-service.test.ts
+  h_bb3ca6fb13c5df 2,4,17,32-35,46-54,66,77-79
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_bb3ca6fb13c5df 15-18,32-46
+apps/evolverun/clawweb/scripts/ci/run-tests.mjs
+  h_bb3ca6fb13c5df 3,11-14,60,64,69-71,75,81-84,118-119,123,127-161,172,180-201
+apps/evolverun/clawweb/scripts/ci/run-tests.test.mjs
+  h_bb3ca6fb13c5df 4,204-282
+apps/evolverun/clawweb/scripts/ci/test-reports.mjs
+  h_bb3ca6fb13c5df 58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3aeef32d95e4219a89b48acef3cc8bded0a7dd6c",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

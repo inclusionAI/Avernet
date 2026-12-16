@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 83-84
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md
+  h_059e888e5e4e82 48-51,68-94
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/hosted_rollout_capabilities.py
+  h_059e888e5e4e82 239-241
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_replanning.py
+  h_059e888e5e4e82 40-44
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 325-331
+apps/backend/tests/community/core/task/context_collab/test_stage_replanning.py
+  h_059e888e5e4e82 232-236,279-284,451,460-462,737-742,850-853,855-859,874-875
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  h_059e888e5e4e82 108-111,143,257-259,348-352,412,417-419,450-452,493,700,702-703
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_planner_conversations.py
+  h_059e888e5e4e82 91-94,96,107-108,110-115,120-123,140-144,179-180,203,227,246-250,260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f29748373de3eb69571c951e53f714edce687ff7",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

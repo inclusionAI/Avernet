@@ -1,0 +1,89 @@
+apps/frontend-nextgen/src/domain/botWorkshop.ts
+  s_8eab816f0821f1::t_683fd36ceebcf3 2-11
+  s_8eab816f0821f1::t_317378f2877afe 366
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotManagementMenu.tsx
+  s_8eab816f0821f1::t_4c2616ff803e08 4
+  s_8eab816f0821f1::t_0158d85ebf4139 8
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_8eab816f0821f1::t_3df9d6ee50d844 935
+apps/frontend-nextgen/src/components/BotWorkshop/BotSubpageShell/index.tsx
+  s_8eab816f0821f1::t_db160dde0930c4 26
+apps/frontend-nextgen/config/routes.ts
+  s_8eab816f0821f1::t_3b43f6dbce57b6 74-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3872332cf2e42cfae290722a3d464cb4eb0d0a9b",
+  "prompts": {},
+  "sessions": {
+    "s_8eab816f0821f1": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "4aa8a4fe-7f0f-4dfb-8789-dbea62ffe8f0",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0158d85ebf4139": 4,
+    "t_046cf420d93c3e": 4,
+    "t_04900821df6758": 4,
+    "t_0691f37d83e417": 5,
+    "t_06da9209faaf57": 7,
+    "t_0a4f49df44e6db": 4,
+    "t_0bdf1a8cfd3bd5": 4,
+    "t_0cdf4f16652c19": 5,
+    "t_0ec92da559a525": 5,
+    "t_1d6392cd98cffd": 4,
+    "t_22c91c0926821e": 5,
+    "t_271e7a7a7c2a2d": 5,
+    "t_317378f2877afe": 5,
+    "t_3b43f6dbce57b6": 4,
+    "t_3b81d2eb262859": 5,
+    "t_3c2bae2980ab9d": 6,
+    "t_3df9d6ee50d844": 5,
+    "t_3e49beca1d9653": 5,
+    "t_40cdff16fac010": 5,
+    "t_40ff5352c2e17f": 4,
+    "t_4160183db54ffa": 5,
+    "t_4a3d4827b6b13d": 4,
+    "t_4bb15fb891ff4a": 4,
+    "t_4c2616ff803e08": 4,
+    "t_4ccb330d5d8ce8": 6,
+    "t_56064536ad5916": 5,
+    "t_56816ae4e7537d": 4,
+    "t_5e2fcaa383ce0e": 4,
+    "t_6316a20c935e90": 4,
+    "t_683fd36ceebcf3": 5,
+    "t_723085b5a9f718": 4,
+    "t_73e335bb1d35e2": 7,
+    "t_833ba5d82d5997": 5,
+    "t_8a8682f42a8a04": 5,
+    "t_8ac84ef17b98ac": 5,
+    "t_9299cf1b68f708": 7,
+    "t_94932771cf64a6": 5,
+    "t_961cc4f40a7012": 7,
+    "t_974780a84c0f9f": 5,
+    "t_9d2be3583e8c66": 4,
+    "t_a0432ea16a75f3": 7,
+    "t_a3015aaa8fb105": 5,
+    "t_a424d5217e5584": 6,
+    "t_a9f5cef8b550e9": 4,
+    "t_aae849cc9defdb": 6,
+    "t_b291bc3cc149ec": 4,
+    "t_ba00d56787ad5c": 7,
+    "t_bf26c29730b364": 4,
+    "t_c5d379ac5a4d5c": 4,
+    "t_ce23d1aa3f52a0": 7,
+    "t_d4002494697a09": 5,
+    "t_db160dde0930c4": 4,
+    "t_db8d58772f4b01": 4,
+    "t_df8b2b4c5e4634": 4,
+    "t_e039ce06a2b941": 5,
+    "t_e334adb1c408c8": 7,
+    "t_ec689a851f63c0": 4,
+    "t_ed7633e9035a28": 4
+  }
+}

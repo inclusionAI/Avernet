@@ -1,0 +1,42 @@
+apps/backend/src/agentclaw/corp/adapters/http/related_config_sync/router.py
+  s_d7f296cd450321::t_e5f41f90ef749a 12,38-42,45-49,51,53,55,57,59,61,72,75,78,92,95,110
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/config_sync.py
+  s_d7f296cd450321::t_6949d1aac9caa0 262
+  s_d7f296cd450321::t_a809daf23d19a3 16,851
+  s_d7f296cd450321::t_054bc6b740072d 5-7,48-49,57,69,94-118,142-150,159-160,166-168,193-195,210,221-224,231-244,253,255-256,259-261,267-268,271-275,281-299,307,313-394,413-415,442-443,459-466,470-473,475,485,504-506,509-519,524,526,536-538,541,547,551,553-554,556-557,559-561,563-564,571-574,580,588,601,619-623,626,628,630,632-635,637,639,643,654-662,665-677,679,681-686,690-697,707-719,721-738,740-774,778,785-797,803-832,834,838,841-843,845-850,852-854,858-860,863,865-867
+  s_d7f296cd450321::t_880374b2d2c378 532
+  s_d7f296cd450321::t_5211cbb1b0100b 507
+apps/backend/tests/corp/core/test_related_config_sync.py
+  s_d7f296cd450321::t_0357e8c0978c04 41
+  s_d7f296cd450321::t_cfa93332fc149a 244
+  s_d7f296cd450321::t_a475154996ea8d 398
+  s_d7f296cd450321::t_8a8915180aa3bc 57-58
+  s_d7f296cd450321::t_52c6d1d2888c00 569-748,750-858
+  s_d7f296cd450321::t_9b569e646f0611 25
+  s_d7f296cd450321::t_d6efffc05dc9bf 749
+  s_d7f296cd450321::t_d4e22092d88045 101
+  s_d7f296cd450321::t_a4ae5182ca1d97 123-127
+docs/aicoding/2026-12-03-related-bot-config-sync-spec.md
+  s_d7f296cd450321::t_9f5365033070e1 61-69,72,74,76-80
+  s_d7f296cd450321::t_d9e8cc5ee9944b 88-89
+  s_d7f296cd450321::t_38346d809fbcb0 95-97,99-101
+  s_d7f296cd450321::t_df924d04b83091 106
+  s_d7f296cd450321::t_0e3f69c22983da 46
+  s_d7f296cd450321::t_f66655671ee2f1 116-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1434ec9113bc2f20c1d60963f58726772a1e7ba7",
+  "prompts": {},
+  "sessions": {
+    "s_d7f296cd450321": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ff7c5685-d40f-4c5b-bf66-3cf3b4cabb86",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "CapQing <honghu.hq@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+submodules/avernet
+  h_17d626b26a0ddc 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "882061bc8a3415a3f06242d9f16344101f6c8068",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

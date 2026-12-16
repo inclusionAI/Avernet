@@ -1,0 +1,14 @@
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/approval-session.test.ts
+  h_5f06d4d8b4bdd5 24,73-76,78-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ca248071c978e037f308cc72e710eecc2df480bb",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

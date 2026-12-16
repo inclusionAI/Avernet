@@ -1,0 +1,35 @@
+simulator/scripts/tests/test_storage_startup.py
+  s_40f569592a1911::t_db202509222419 274,284,286,292-298
+  s_40f569592a1911::t_7f9d4339c1e39e 276
+  s_40f569592a1911::t_e09ede3509d0a9 281-283,285
+simulator/modules/storage/README.md
+  s_40f569592a1911::t_7f9d4339c1e39e 1-21
+simulator/scripts/start-service.sh
+  s_40f569592a1911::t_7f9d4339c1e39e 83-89
+docs/runbooks/simulator-feature-verification.md
+  s_40f569592a1911::t_7f9d4339c1e39e 376
+simulator/scripts/tests/validate_managed_cli_schema.py
+  s_40f569592a1911::t_6576bbeec47486 29-33,137-168,206,218-231
+  s_40f569592a1911::t_c0c56e6d371066 232-233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de5415c36c4574ebb5d723862d1a7c93eb6d49b9",
+  "prompts": {},
+  "sessions": {
+    "s_40f569592a1911": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2683d-12e1-7150-93ce-e1cab259c709",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_6576bbeec47486": 1,
+    "t_7f9d4339c1e39e": 1,
+    "t_db202509222419": 1
+  }
+}
