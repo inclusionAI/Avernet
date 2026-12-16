@@ -1,0 +1,34 @@
+apps/frontend-nextgen/src/internal/knowledge/components/AuthorizedBotsPanel.tsx
+  s_447c3cdbab046f::t_539673c7f6b1e1 62,74
+apps/frontend-nextgen/src/internal/knowledge/components/AutoAuthorizationSwitch.tsx
+  s_447c3cdbab046f::t_539673c7f6b1e1 3-4,11,14-15,25-43,47,52,67-75,81
+apps/frontend-nextgen/test/internal/knowledge/uiLayout.test.tsx
+  s_447c3cdbab046f::t_b953cdc2ee5eea 11,18,112-140
+  s_447c3cdbab046f::t_1481712035003b 141
+apps/frontend-nextgen/test/internal/knowledge/autoAuthorization.test.tsx
+  s_447c3cdbab046f::t_f6f0b959825a77 94-95
+  s_447c3cdbab046f::t_b953cdc2ee5eea 3,6-7,11-12,14-20,23-27,29,31,36,39,43,46-47,49-50,52-54,56-57,59,62,64-67,71-73,76-87,89-93,96-162
+apps/frontend-nextgen/src/internal/knowledge/README.md
+  s_447c3cdbab046f::t_feaeb58c014acb 204-210,217-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "afd520723a443d405f4a02c7c9b87cfa1ea1580f",
+  "prompts": {},
+  "sessions": {
+    "s_447c3cdbab046f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27357-bb55-7492-929b-553ddcd3cace",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "乔一凡 <qyf437240@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_539673c7f6b1e1": 17,
+    "t_b953cdc2ee5eea": 17,
+    "t_f6f0b959825a77": 17
+  }
+}
