@@ -36,6 +36,8 @@ import {
 } from "../services/evolution/contracts.js";
 import { presentEvidence } from "../services/evolution/evidence-presentation.js";
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access";
+import { resolveRunViewRestriction } from "../services/run-view-scope-guard.js";
+import { runViewScopeCanRead } from "@avernet/clawweb-shared/server/services/run-view-permissions";
 import type { InsightImprovementPort, InsightTaskSourcePort } from "../internal/module-api.js";
 import type { BotSkillGateway } from "../contracts/bot-skill-gateway.js";
 import {
@@ -6382,6 +6384,18 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const workflowId = await repo.getWorkflowIdByFlowId(flowId);
     if (!workflowId) { res.status(404).json({ error: "未找到该 flow 对应的工作流" }); return; }
     if (!await requireWorkflowAccess(req, res, botWorkflowPermissionRepo, workflowId, "view")) return;
+    // workflow-access.md: the analysis result discloses its run's diagnostics, so a
+    // Bot-restricted run viewer may only read it when the run itself is readable
+    // (flow_runs.origin_bot_id "botId:ownerId").
+    const runViewRestriction = await resolveRunViewRestriction(req, res, botWorkflowPermissionRepo, workflowId);
+    if (!runViewRestriction) return;
+    if (runViewRestriction.restricted) {
+      const run = await repo.getFlowRun(flowId);
+      if (!run || !runViewScopeCanRead(runViewRestriction.scope, run.origin_bot_id)) {
+        res.status(403).json({ error: "Forbidden", message: "No run view permission for this flow" });
+        return;
+      }
+    }
 
     const requestedAnalysisId = textOrNull(req.query.analysisId);
     const analysis = requestedAnalysisId

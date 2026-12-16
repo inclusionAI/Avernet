@@ -215,8 +215,9 @@ it("serves inherited workflow view access through the host Bot directory and sco
       diagnosis_count INTEGER NOT NULL DEFAULT 0, error_code TEXT, requested_by TEXT, requested_at_ms INTEGER NOT NULL,
       completed_at_ms INTEGER, state_version INTEGER NOT NULL DEFAULT 0, gmt_create INTEGER, gmt_modified INTEGER
     )`);
-    taskDb.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES ('flow-foreign','wf-shared','completed',1,'foreign')");
-    taskDb.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES ('flow-outsider','wf-shared','completed',1,'unrelated-bot')");
+    // Real "botId:ownerId" rows: the collaborated Bot 'foreign' is owned by 'other'.
+    taskDb.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES ('flow-foreign','wf-shared','completed',1,'foreign:other')");
+    taskDb.exec("INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES ('flow-outsider','wf-shared','completed',1,'unrelated-bot:owner-x')");
     const insert = taskDb.prepare(`INSERT INTO workflow_evolution_analysis_runs
       (analysis_id, request_key, scope_type, scope_json, flow_id, workflow_id, status, analysis_version, result_json, requested_at_ms, completed_at_ms)
       VALUES (?,?,'single_run','{}',?,'wf-shared','completed','v1',?,1,2)`);

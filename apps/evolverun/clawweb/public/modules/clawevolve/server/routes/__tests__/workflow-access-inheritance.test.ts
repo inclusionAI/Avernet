@@ -85,6 +85,12 @@ function grantWorkflowAccess(workflowId: string, botId: string | null, ownerId: 
   ).then(() => undefined);
 }
 
+/** flow_runs.origin_bot_id stores "botId:ownerId" (run-read-repository scopeKey);
+ * fixtures MUST seed that composite — a bare Bot ID never matches a real row. */
+function originOf(botId: string, ownerId: string): string {
+  return `${botId}:${ownerId}`;
+}
+
 /** Seed a completed single-run analysis whose diagnosis contributes one issue
  * group source, attributed to a specific Bot through flow_runs.origin_bot_id. */
 async function seedAnalysis(flowId: string, originBotId: string, signature: string) {
@@ -140,10 +146,12 @@ describe("ClawEvolve browser view union on /api/evolve/issue-groups", () => {
 
   it("scopes inherited issue groups to the caller's directory Bots only (two-Bot isolation)", async () => {
     await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
-    // One signature observed on two Bots' runs, one signature exclusive to the other Bot.
-    await seedAnalysis("flow-shared-own", "bot-1", "shared-timeout");
-    await seedAnalysis("flow-shared-other", "bot-2", "shared-timeout");
-    await seedAnalysis("flow-exclusive-other", "bot-2", "quota-exhausted");
+    // One signature observed on two Bots' runs, one signature exclusive to the other
+    // Bot. origin_bot_id uses the real "botId:ownerId" composite — the bare-IDs the
+    // first round seeded masked that its filter never matched real rows.
+    await seedAnalysis("flow-shared-own", originOf("bot-1", "bot-owner-b"), "shared-timeout");
+    await seedAnalysis("flow-shared-other", originOf("bot-2", "owner-c"), "shared-timeout");
+    await seedAnalysis("flow-exclusive-other", originOf("bot-2", "owner-c"), "quota-exhausted");
     await startHost({ listBots: async () => [collaboratingBot] });
     const response = await fetch(`${baseUrl}/issue-groups?workflowId=wf&page=1&pageSize=20`, {
       headers: { "X-User-Id": "collab-user" },
@@ -173,9 +181,104 @@ describe("ClawEvolve browser view union on /api/evolve/issue-groups", () => {
   });
 
   it("keeps workflows 403 for directory members when no grant row exists at all", async () => {
-    await seedAnalysis("flow-no-grant", "bot-1", "shared-timeout");
+    await seedAnalysis("flow-no-grant", originOf("bot-1", "bot-owner-b"), "shared-timeout");
     await startHost({ listBots: async () => [collaboratingBot] });
     const response = await issueGroups("wf", "collab-user");
     expect(response.status).toBe(403);
+  });
+});
+
+describe("Bot-restricted run visibility across knowledge endpoints", () => {
+  /** workflow-access.md keeps every run-derived read inside the caller's run
+   * view scope. These regressions seed real "botId:ownerId" rows so a filter
+   * that matches bare Bot IDs would fail them. */
+  async function seedRun(flowId: string, originBotId: string) {
+    await db.exec(
+      "INSERT INTO flow_runs (flow_id, workflow_id, status, started_at, origin_bot_id) VALUES (?, 'wf', 'completed', 1, ?)",
+      [flowId, originBotId],
+    );
+  }
+  async function seedLegacyDiagnosis(diagnosisId: string, flowId: string, signature: string) {
+    await db.exec(
+      `INSERT INTO workflow_healing_diagnoses (diagnosis_id, flow_id, workflow_id, node_id, failure_signature, failure_mode, gmt_create, gmt_modified)
+       VALUES (?, ?, 'wf', 'fetch', ?, ?, 100, 100)`,
+      [diagnosisId, flowId, signature, signature],
+    );
+  }
+  async function seedSuggestion(signature: string, evidenceFlows: string[]) {
+    await db.exec(
+      `INSERT INTO workflow_healing_suggestions (workflow_id, weak_node_id, failure_signature, failure_mode, fix_kind, fix_spec, source_diagnosis_ids, impact_run_ids, status)
+       VALUES ('wf', 'fetch', ?, 'mode', 'fix', 'spec', '[]', ?, 'pending')`,
+      [signature, JSON.stringify(evidenceFlows)],
+    );
+  }
+  function knowledgeGet(path: string, actor: string) {
+    return fetch(`${baseUrl}${path}`, { headers: { "X-User-Id": actor } });
+  }
+
+  it("rebuilds /diagnoses, /suggestions and /weak-links from readable runs only", async () => {
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await seedRun("flow-own", originOf("bot-1", "bot-owner-b"));
+    await seedRun("flow-other", originOf("bot-2", "owner-c"));
+    await seedLegacyDiagnosis("DG-own", "flow-own", "timeout");
+    await seedLegacyDiagnosis("DG-other", "flow-other", "quota");
+    await seedSuggestion("timeout-fix", ["flow-own"]);
+    await seedSuggestion("mixed-fix", ["flow-own", "flow-other"]);
+    await seedSuggestion("other-fix", ["flow-other"]);
+    await startHost({ listBots: async () => [collaboratingBot] });
+
+    const restrictedDiagnoses = await (await knowledgeGet("/diagnoses?workflowId=wf", "collab-user")).json() as
+      { diagnoses: Array<{ diagnosis_id: string }>; total: number };
+    expect(restrictedDiagnoses.diagnoses.map(row => row.diagnosis_id)).toEqual(["DG-own"]);
+    expect(restrictedDiagnoses.total).toBe(1);
+
+    const restrictedSuggestions = await (await knowledgeGet("/suggestions?workflowId=wf", "collab-user")).json() as
+      { suggestions: Array<{ signature: string }>; total: number };
+    // Fail-closed: a suggestion whose evidence mixes readable and unreadable runs
+    // still discloses the other Bot's failure data, so it stays hidden.
+    expect(restrictedSuggestions.suggestions.map(row => row.signature)).toEqual(["timeout-fix"]);
+    expect(restrictedSuggestions.total).toBe(1);
+
+    const restrictedWeakLinks = await (await knowledgeGet("/weak-links?workflowId=wf", "collab-user")).json() as
+      { weakLinks: Array<{ failure_signature: string }>; total: number };
+    expect(restrictedWeakLinks.weakLinks.map(row => row.failure_signature)).toEqual(["timeout"]);
+    expect(restrictedWeakLinks.total).toBe(1);
+
+    // A workflow-level owner still reads the whole workflow picture.
+    await grantWorkflowAccess("wf", null, "bot-owner", 1);
+    const allDiagnoses = await (await knowledgeGet("/diagnoses?workflowId=wf", "bot-owner")).json() as
+      { diagnoses: Array<{ diagnosis_id: string }>; total: number };
+    expect(allDiagnoses.total).toBeGreaterThanOrEqual(2);
+    const allSuggestions = await (await knowledgeGet("/suggestions?workflowId=wf", "bot-owner")).json() as
+      { suggestions: Array<{ signature: string }>; total: number };
+    expect(allSuggestions.suggestions.map(row => row.signature).sort()).toEqual(["mixed-fix", "other-fix", "timeout-fix"]);
+    const allWeakLinks = await (await knowledgeGet("/weak-links?workflowId=wf", "bot-owner")).json() as
+      { weakLinks: Array<{ failure_signature: string; occurrence_count: number }>; total: number };
+    expect(allWeakLinks.weakLinks.map(row => row.failure_signature).sort()).toEqual(["quota", "timeout"]);
+  });
+
+  it("keeps single-diagnosis reads inside the caller's readable runs", async () => {
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await seedRun("flow-own", originOf("bot-1", "bot-owner-b"));
+    await seedRun("flow-other", originOf("bot-2", "owner-c"));
+    await seedLegacyDiagnosis("DG-own", "flow-own", "timeout");
+    await seedLegacyDiagnosis("DG-other", "flow-other", "quota");
+    await startHost({ listBots: async () => [collaboratingBot] });
+    expect((await knowledgeGet("/diagnoses/DG-own", "collab-user")).status).toBe(200);
+    const other = await knowledgeGet("/diagnoses/DG-other", "collab-user");
+    expect(other.status).toBe(403);
+    expect(await other.json()).toMatchObject({ error: "Forbidden" });
+  });
+
+  it("scopes /runs/:flowId/analysis-result to readable runs", async () => {
+    await grantWorkflowAccess("wf", "bot-1", "bot-owner-b", 1);
+    await seedAnalysis("flow-own-analysis", originOf("bot-1", "bot-owner-b"), "timeout");
+    await seedAnalysis("flow-other-analysis", originOf("bot-2", "owner-c"), "quota");
+    await startHost({ listBots: async () => [collaboratingBot] });
+    const own = await knowledgeGet("/runs/flow-own-analysis/analysis-result", "collab-user");
+    expect(own.status).toBe(200);
+    const other = await knowledgeGet("/runs/flow-other-analysis/analysis-result", "collab-user");
+    expect(other.status).toBe(403);
+    expect(await other.json()).toMatchObject({ error: "Forbidden" });
   });
 });

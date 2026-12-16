@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { RunViewScope } from '@avernet/clawweb-shared/server/services/run-view-permissions';
+import { runViewScopeCanRead } from '@avernet/clawweb-shared/server/services/run-view-permissions';
 import { FanoutReadError, type AuthorizedRunListQuery, type AuthorizedWorkflowStats, type FanoutCounts, type FanoutPage, type FanoutQuery, type RunIdentity,
   type RunReader, type RunReadInspection, type RunSubviewPermissions, type RunSubworkflowsReader,
   type RunSubworkflowsStore, type FanoutOriginCandidate } from '../contracts/run-subworkflows.js';
@@ -7,10 +8,8 @@ import { readFanoutMap, readFanoutState, type FanoutStateView } from './fanout-s
 
 export function canReadRun(scope: RunViewScope, run: RunIdentity): boolean {
   if (scope === 'all') return true;
-  if (scope === 'deny' || !run.origin_bot_id) return false;
-  return scope.bots.some(({ botId, ownerId }) => ownerId === '*'
-    ? run.origin_bot_id!.startsWith(`${botId}:`) && run.origin_bot_id!.length > botId.length + 1
-    : run.origin_bot_id === `${botId}:${ownerId}`);
+  if (scope === 'deny') return false;
+  return runViewScopeCanRead(scope, run.origin_bot_id);
 }
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const requestHash = (key: string) => createHash('sha256').update(key, 'utf8').digest('hex');
