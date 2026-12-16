@@ -285,14 +285,18 @@ async def restart_bot_engine(
     addressed bot, checks the caller is its operator, and forwards the call,
     mirroring the three read routes in this group. The restart is in-flight by
     the time the response returns; confirm completion via the engine status
-    endpoint. The optional JSON body accepts `force` (default false). A
-    non-forced restart returns 409 when the engine refuses existing connections;
-    callers can explicitly opt in to interrupt them with `force: true`.
+    endpoint. The optional JSON body (`EngineRestartRequest`) is kept for
+    backward compatibility (`force` defaults to true), and this route always
+    forwards `{"force": true}` to the daemon so persistent or pooled client
+    connections (for example BaaS WebSocket pools) do not block manual
+    restarts. If the daemon still rejects the restart with 409, the relay
+    propagates it as HTTP 409 rather than swallowing it as 502.
 
     This is NOT the bot-level restart endpoint: that one re-provisions the
     whole container via BaaS and drops sessions; this one restarts only the
     engine process. See the module docstring for the verb split.
     """
+    _ = body
     facts = await resolve_operable_bot(
         relay,
         bot_id,
@@ -305,8 +309,9 @@ async def restart_bot_engine(
         bot_id=bot_id, owner_id=owner_id, facts=facts, stage=stage.value,
         **({"device_uuid": device_uuid} if device_uuid is not None else {}),
         method="POST", path="/api/engine/restart",
-        # Keep bodyless clients compatible and force opt-in explicit.
-        body={"force": body.force if body is not None else False},
+        # Always force engine restart so pooled/idle client connections do not
+        # block manual restarts, including callers that omit the body or pass false.
+        body={"force": True},
         # The daemon awaits process shutdown, startup health and plugin activation.
         # Its synchronous restart exceeds the ordinary 30-second device budget.
         timeout=180.0,
