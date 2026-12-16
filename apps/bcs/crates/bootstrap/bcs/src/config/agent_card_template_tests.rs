@@ -5,14 +5,14 @@ use std::path::Path;
 const ENVIRONMENTS: [Environment; 5] = [
     Environment::Local, Environment::Dev, Environment::Pre, Environment::Prod, Environment::Gray,
 ];
-const DISABLED: &str = "runtime_base_url=''\nrpc_url=''\n";
+const DISABLED: &str = "bcn_url=''\nrpc_url=''\n";
 
 fn write(dir: &Path, environment: Environment, content: &str) {
     std::fs::write(dir.join(format!("agent-card-template{}.toml", environment.config_suffix())), content).unwrap();
 }
 
 fn endpoints(name: &str) -> String {
-    format!("runtime_base_url='https://runtime-{name}.example.test'\nrpc_url='https://rpc-{name}.example.test/a2a/rpc'")
+    format!("bcn_url='https://runtime-{name}.example.test'\nrpc_url='https://rpc-{name}.example.test/a2a/rpc'")
 }
 
 #[test]
@@ -49,11 +49,11 @@ fn missing_and_explicitly_empty_disable_generation_without_fallback() {
 #[test]
 fn malformed_partial_unknown_invalid_and_unreadable_files_are_errors() {
     let dir = tempfile::tempdir().unwrap();
-    for content in ["bad toml", "", "rpc_url=42", "rpc_url='https://rpc.example.test'",
-        "runtime_base_url='https://runtime.example.test'", "runtime_base_url=''\nrpc_url='https://rpc.example.test'",
-        "runtime_base_url='https://runtime.example.test'\nrpc_url=''", "runtime_base_url=''\nrpc_url=''\nunknown=true",
-        "runtime_base_url='https://runtime.example.test/path'\nrpc_url='https://rpc.example.test'",
-        "runtime_base_url='https://runtime.example.test'\nrpc_url='invalid'", "runtime_base_url='  '\nrpc_url=' '"] {
+    for content in ["bad toml", "", "baas_url=42", "baas_url='https://rpc.example.test'",
+        "bcn_url='https://runtime.example.test'", "bcn_url=''\nrpc_url='https://rpc.example.test'",
+        "bcn_url='https://runtime.example.test'\nrpc_url=''", "bcn_url=''\nrpc_url=''\nunknown=true",
+        "bcn_url='https://runtime.example.test/path'\nrpc_url='https://rpc.example.test'",
+        "bcn_url='https://runtime.example.test'\nrpc_url='invalid'", "bcn_url='  '\nrpc_url=' '"] {
         write(dir.path(), Environment::Local, content);
         let error = load(dir.path(), Environment::Local).unwrap_err();
         assert!(error.contains("agent-card-template-local.toml"), "{error}");
@@ -81,7 +81,7 @@ fn directory_single_file_and_standalone_env_use_the_same_validated_template() {
             assert_eq!(config.agent_card_template.is_some(), enabled);
         }
     }
-    write(&dir, environment, "rpc_url='invalid'");
+    write(&dir, environment, "baas_url='invalid'");
     assert!(BcsConfig::from_file(&path).is_err());
     assert!(BcsConfig::try_load_with_env(Some(&dir)).is_err());
     assert!(std::panic::catch_unwind(|| BcsConfig::load_with_env(Some(&dir))).is_err());

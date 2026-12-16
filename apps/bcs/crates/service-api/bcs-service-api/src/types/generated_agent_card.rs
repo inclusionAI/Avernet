@@ -6,18 +6,18 @@ use serde_json::{Value, json};
 /// Deployment-selected runtime and business endpoints. Corporate addresses belong to the host.
 #[derive(Clone, Debug)]
 pub struct AgentCardTemplate {
-    runtime_origin: String,
-    rpc_url: String,
+    bcn_url: String,
+    baas_url: String,
 }
 
 impl AgentCardTemplate {
-    pub fn new(runtime_origin: String, rpc_url: String) -> ServiceResult<Self> {
-        if !bcs_domain::a2a::valid_agent_runtime_origin(&runtime_origin) {
+    pub fn new(bcn_url: String, baas_url: String) -> ServiceResult<Self> {
+        if !bcs_domain::a2a::valid_agent_runtime_origin(&bcn_url) {
             return Err(ManagementError::new(ManagementCode::InvalidCard,
-                "runtime_base_url", "INVALID_RUNTIME_ORIGIN").into());
+                "bcn_url", "INVALID_RUNTIME_ORIGIN").into());
         }
-        a2a_management::validate_card_url(&rpc_url)?;
-        Ok(Self { runtime_origin: runtime_origin.trim_end_matches('/').into(), rpc_url })
+        a2a_management::validate_card_url(&baas_url)?;
+        Ok(Self { bcn_url: bcn_url.trim_end_matches('/').into(), baas_url })
     }
 
     pub fn build(&self, bot_uuid: &str, name: &str, summary: Option<&str>) -> ServiceResult<Value> {
@@ -30,11 +30,11 @@ impl AgentCardTemplate {
             "description": summary.unwrap_or(""),
             "version": "1.0.0",
             "supportedInterfaces": [{
-                "url": format!("{}{}", self.runtime_origin, bcs_domain::a2a::agent_runtime_path(bot_uuid)),
+                "url": format!("{}{}", self.bcn_url, bcs_domain::a2a::agent_runtime_path(bot_uuid)),
                 "protocolBinding": "JSONRPC",
                 "protocolVersion": "1.0",
             }, {
-                "url": self.rpc_url,
+                "url": self.baas_url,
                 "protocolBinding": "JSONRPC",
                 "protocolVersion": "1.0",
                 "tenant": bot_uuid,

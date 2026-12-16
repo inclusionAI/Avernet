@@ -620,7 +620,7 @@ url = "https://cdn.jsdelivr.net/npm/@avernet-assets/bcs-panel@1.3.0/dist/index.u
 
 # Optional profile AgentCard generation and Provider-scoped backfill.
 # In a separate agent-card-template-<env>.toml beside this config, supply:
-#   runtime_base_url = "https://runtime.example.com"
-#   rpc_url = "https://business.example.com/a2a/rpc"
+#   bcn_url = "https://runtime.example.com"
+#   baas_url = "https://business.example.com/a2a/rpc"
 # Omit the file or leave both strings empty to disable generation.
 # There is no fallback to another environment or to the main config.

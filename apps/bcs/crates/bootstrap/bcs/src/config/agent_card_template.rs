@@ -6,8 +6,8 @@ use serde::Deserialize;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EnvironmentTemplate {
-    runtime_base_url: String,
-    rpc_url: String,
+    bcn_url: String,
+    baas_url: String,
 }
 
 pub(super) fn load(
@@ -22,12 +22,12 @@ pub(super) fn load(
     };
     let selected: EnvironmentTemplate = toml::from_str(&content)
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    if selected.runtime_base_url.is_empty() && selected.rpc_url.is_empty() {
+    if selected.bcn_url.is_empty() && selected.baas_url.is_empty() {
         return Ok(None);
     }
-    AgentCardTemplate::new(selected.runtime_base_url, selected.rpc_url)
+    AgentCardTemplate::new(selected.bcn_url, selected.baas_url)
         .map(Some)
-        .map_err(|_| format!("{}: provide a valid runtime_base_url origin and rpc_url, or leave both empty", path.display()))
+        .map_err(|_| format!("{}: provide a valid bcn_url origin and baas_url, or leave both empty", path.display()))
 }
 
 #[cfg(test)]

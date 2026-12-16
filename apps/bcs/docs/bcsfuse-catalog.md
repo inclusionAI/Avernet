@@ -97,12 +97,12 @@ config. Suffixes are `local`, `dev`, `pre`, `prod` and `gray`, resolved as for
 main-config overlays, including when given an explicit main file. Example:
 
 ```toml
-runtime_base_url = "https://runtime.example.com"
-rpc_url = "https://business.example.com/a2a/rpc"
+bcn_url = "https://runtime.example.com"
+baas_url = "https://business.example.com/a2a/rpc"
 ```
 
-Both keys are required in a present file. The runtime value is an HTTP(S)
-origin without a path, credentials, query or fragment; the RPC value is the
+Both keys are required in a present file. `bcn_url` is an HTTP(S)
+origin without a path, credentials, query or fragment; `baas_url` is the
 complete business endpoint. Missing file or two empty strings disables template
 generation. Partial pairs, malformed files, unknown keys, invalid URLs and
 non-not-found read errors fail loading. There is no interpolation, main-config
