@@ -390,6 +390,30 @@ On the original `/products` surface, `POST /collets`, both read routes
 management remains authenticated. These aliases and route-specific identity
 bindings do not change service bindings, storage or worker scheduling.
 
+### Stage execution instruction
+
+Each Stage in the `stages` YAML accepts an optional `stage_instruction`. It is
+text limited to 4,000 characters and defaults to an empty string. It is execution
+guidance, not `completion_gate`/acceptance and not a review gate. For example:
+
+```yaml
+stages:
+  - name: requirement_analysis
+    candidates: [{type: bot, uuid: worker}]
+    depends_on: []
+    stage_instruction: |
+      Read the original request first and record unresolved questions.
+    acceptance: {condition: requirement understanding is complete}
+```
+
+The compiler keeps the field in `CompiledStage`. A nonempty value is stored in
+the readable `product-profile/config@2` stage graph and in each frozen runtime
+snapshot; an empty value is omitted to preserve the old wire shape. Old
+config/snapshot rows without the field decode as an empty instruction, so no SQL
+migration is required. This protocol milestone deliberately does **not** extend
+dispatch/report semantics: the field is not added to task text, completion
+reporting, acceptance verification or the candidate prerequisite-skill message.
+
 ### Stage-level manual review
 
 Each Stage in the `stages` YAML accepts optional `need_manual_review: true|false`,

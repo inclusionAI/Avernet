@@ -165,7 +165,8 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   lock order.
 - Configuration is closed, bounded [YAML](../product_profile_service/profile_config_yaml.py)
   using `product-profile/config@2`. New writes normalize accepted stages into a
-  readable structured YAML list; existing `config@1` rows, where `stages` is a
+  readable structured YAML list, including an optional nonempty bounded
+  `stage_instruction` when configured; existing `config@1` rows, where `stages` is a
   string, remain readable. Profile `config`
   uses `TEXT`; its complete serialized YAML is limited to 65535 UTF-8 bytes on
   writes and reads, with no truncation. The unique scope/name key is

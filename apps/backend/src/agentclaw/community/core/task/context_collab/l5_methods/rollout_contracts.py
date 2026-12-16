@@ -43,10 +43,15 @@ class CompiledStage:
     conditions: tuple[str, ...]
     review_required: bool = False
     need_manual_review: bool = False
+    stage_instruction: str = ""
 
     def __post_init__(self) -> None:
         if type(self.need_manual_review) is not bool:
             raise Invalid("need_manual_review must be a boolean")
+        if type(self.stage_instruction) is not str:
+            raise Invalid("stage_instruction must be text")
+        if len(self.stage_instruction) > 4000:
+            raise Invalid("stage_instruction exceeds 4000 characters")
 
 
 @dataclass(frozen=True)

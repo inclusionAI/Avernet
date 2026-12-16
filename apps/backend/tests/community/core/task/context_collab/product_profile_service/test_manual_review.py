@@ -121,6 +121,44 @@ async def test_review_policy_survives_sql_snapshot_and_is_dispatched(runtime, fl
 
 
 @pytest.mark.asyncio
+async def test_stage_instruction_survives_sql_snapshot_and_is_not_dispatched(runtime):
+    h = runtime
+    instruction = "Read the original request before completing this stage."
+    stages = h.stages.replace(
+        "depends_on: []", f"stage_instruction: {instruction}\n    depends_on: []"
+    )
+    wire = encode_config(h.composition, stages)
+    assert yaml.safe_load(wire)["stages"][0]["stage_instruction"] == instruction
+    profile = persist_profile(h, "stage-instruction", h.composition, stages)
+    collet = await h.service.create_product_collet(profile.id, "prepare a design")
+    before = h.repository.get_collet(collet.id)
+    restored = decode_snapshot(encode_snapshot(before))
+    assert restored.specs == before.specs
+    assert restored.specs[0].stage_instruction == instruction
+    assert restored.specs[1].stage_instruction == ""
+
+    await h.engine.advance(collet.id, h.owner)
+    assert instruction not in h.calls[0]["message"]
+
+
+@pytest.mark.asyncio
+async def test_old_snapshot_defaults_and_rejects_corrupt_stage_instruction(
+    created,
+):
+    saved = created.repository.get_collet(created.collet.id)
+    data = json.loads(encode_snapshot(saved))
+    for spec in data["specs"]:
+        spec.pop("stage_instruction", None)
+    legacy_wire = json.dumps(data)
+    assert all(
+        stage.stage_instruction == "" for stage in decode_snapshot(legacy_wire).specs
+    )
+    data["specs"][0]["stage_instruction"] = 123
+    with pytest.raises(Invalid, match="stage_instruction"):
+        decode_snapshot(json.dumps(data))
+
+
+@pytest.mark.asyncio
 async def test_old_snapshot_defaults_and_rejects_corrupt_review_policy(created):
     saved = created.repository.get_collet(created.collet.id)
     data = json.loads(encode_snapshot(saved))

@@ -181,6 +181,7 @@ const createdBotTeamDetail = {
           approvalRequired: false,
           completionGate: '',
           gateFailureAction: 'human_intervention' as const,
+          stageInstruction: '',
         },
       ],
       definitionHash: 'hash-new',

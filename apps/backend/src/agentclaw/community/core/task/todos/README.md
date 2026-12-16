@@ -68,6 +68,15 @@ are creator-owned. Archive is rejected while any enabled automatic
 Dima import rule still selects that BotTeam; existing Todos and disabled rules are
 not affected.
 
+Each BotTeam node may carry an optional `stage_instruction` (bounded to 4,000
+characters). It is distinct from `completion_gate`: the instruction is saved in the
+immutable revision's template `definition_json`, participates in its canonical
+definition hash, and is returned by the BotTeam facade. Old revisions without the
+field decode as an empty instruction. A nonempty instruction is compiled into the
+revision's ProductProfile stage YAML and is preserved by the Profile config,
+compiled Stage and runtime-snapshot codecs. This milestone keeps it as durable
+configuration only: runtime task text and reporting do not consume it yet.
+
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
 published revision, expands its stages, and stores the responsible Human as the
