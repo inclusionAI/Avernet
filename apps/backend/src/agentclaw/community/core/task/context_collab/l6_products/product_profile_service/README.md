@@ -339,6 +339,13 @@ DDL, HTTP body or response-field change is required. See the
   result returns `ProductShutdownResult`; other results are rejected by the
   caller. Todo cancellation queues this method and retries it without exposing
   an intermediate Product state.
+
+  DSL stop may also supply `settle_routeless` in the typed JSON command. It is
+  not a retry or replacement for reconciliation: the caller must supply the exact
+  dispatch attempt, member and original operation for a still-`UNKNOWN`, routeless
+  `CANCEL_PENDING` delivery after establishing the external side-effect fact. The
+  runtime journals the settlement and can terminalize cancellation without
+  inventing a provider route or issuing another provider call.
 - `approve_stage_review(stage_rollout_id, review_id)` is the only explicit
   transition out of a review-gated stage. It validates that the frozen Stage
   spec has `review_required: true`, the Stage is currently `REVIEWING`, and the

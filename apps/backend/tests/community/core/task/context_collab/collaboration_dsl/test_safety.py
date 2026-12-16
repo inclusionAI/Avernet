@@ -40,6 +40,7 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.collab
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
     ColletRow,
     ColletRolloutRow,
+    EventRow,
 )
 from .fixtures import inline, options, finish
 
@@ -212,6 +213,115 @@ async def test_stop_late_route_cancel_and_restart_no_resend(runtime):
     assert state.collet["stopped"] and state.collet["status"] == "CANCELLED"
     assert next(iter(state.dispatches.values()))["status"] == "CANCELLED"
     assert [call[0] for call in h.host.calls] == ["cancel"]
+
+
+@pytest.mark.asyncio
+async def test_routeless_unknown_stop_can_be_human_settled_and_leaves_pending(runtime):
+    h = runtime
+    _, c = await single(h)
+    work = h.storage.mutate(c.id, h.actor, "dispatch", h.dsl.worker._claim)
+    state = h.storage.read(c.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    bot = next(iter(dispatch["members"]))
+
+    def routeless_unknown(snapshot):
+        member = snapshot.dispatches[work["attempt_id"]]["members"][work["bot"]]
+        member["status"] = "UNKNOWN"
+        member["route"] = None
+        snapshot.dispatches[work["attempt_id"]]["status"] = "DELIVERY_UNKNOWN"
+
+    h.storage.mutate(c.id, h.actor, "dispatch", routeless_unknown)
+    await h.facade.interactive(
+        state.rollouts[0]["id"], "routeless-stop-0", json.dumps({"kind": "stop"})
+    )
+    before_settlement = h.storage.read(c.id, h.actor)
+    assert before_settlement.dispatches[work["attempt_id"]]["status"] == "CANCEL_PENDING"
+    assert (
+        before_settlement.dispatches[work["attempt_id"]]["members"][bot]["status"]
+        == "UNKNOWN"
+    )
+    assert c.id in h.storage.pending(100)
+    stop = {
+        "kind": "stop",
+        "settle_routeless": [
+            {
+                "attempt_id": work["attempt_id"],
+                "bot": bot,
+                "operation_id": work["operation_id"],
+            }
+        ],
+    }
+    result = await h.facade.interactive(
+        state.rollouts[0]["id"], "routeless-stop-1", json.dumps(stop)
+    )
+    assert result.type.value == "SHUTDOWN"
+    settled = h.storage.read(c.id, h.actor)
+    saved_dispatch = settled.dispatches[work["attempt_id"]]
+    assert saved_dispatch["status"] == "CANCELLED"
+    assert saved_dispatch["members"][bot]["status"] == "CANCELLED"
+    assert saved_dispatch["members"][bot]["route"] is None
+    assert saved_dispatch["members"][bot]["stop_settlement"] == "HUMAN_SETTLED"
+    with h.storage.transaction() as session:
+        root = session.get(ColletRow, c.id)
+        settlement_events = (
+            h.storage.query(session, EventRow)
+            .filter_by(
+                collab_context_id=root.collab_context_id,
+                event_kind="collaboration_dsl.routeless_stop_settled",
+            )
+            .all()
+        )
+        settlement_payload = json.loads(settlement_events[0].payload)
+        settlement_count = len(settlement_events)
+    assert settlement_count == 1
+    assert settlement_payload == {
+        "kind": "routeless_stop_settled",
+        "attempt_id": work["attempt_id"],
+        "bot": bot,
+        "operation_id": work["operation_id"],
+    }
+    assert c.id not in h.storage.pending(100)
+
+    replay = await h.facade.interactive(
+        state.rollouts[0]["id"], "routeless-stop-1", json.dumps(stop)
+    )
+    assert replay.type.value == "SHUTDOWN"
+
+
+@pytest.mark.asyncio
+async def test_routeless_stop_settlement_rejects_a_mismatched_operation(runtime):
+    h = runtime
+    _, c = await single(h)
+    work = h.storage.mutate(c.id, h.actor, "dispatch", h.dsl.worker._claim)
+    state = h.storage.read(c.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    bot = next(iter(dispatch["members"]))
+
+    def routeless_unknown(snapshot):
+        member = snapshot.dispatches[work["attempt_id"]]["members"][work["bot"]]
+        member["status"] = "UNKNOWN"
+        member["route"] = None
+        snapshot.dispatches[work["attempt_id"]]["status"] = "DELIVERY_UNKNOWN"
+
+    h.storage.mutate(c.id, h.actor, "dispatch", routeless_unknown)
+    stop = {
+        "kind": "stop",
+        "settle_routeless": [
+            {
+                "attempt_id": work["attempt_id"],
+                "bot": bot,
+                "operation_id": "not-the-reserved-operation",
+            }
+        ],
+    }
+    with pytest.raises(Invalid):
+        await h.facade.interactive(
+            state.rollouts[0]["id"], "routeless-stop-mismatch", json.dumps(stop)
+        )
+    assert (
+        h.storage.read(c.id, h.actor).dispatches[work["attempt_id"]]["status"]
+        == "DELIVERY_UNKNOWN"
+    )
 
 
 @pytest.mark.asyncio
