@@ -1576,6 +1576,80 @@ class TestUpgradeBotToService:
                 owner_id="user_001",
             )
 
+
+    def test_upgrade_bot_to_service_allows_application_coding_on_legacy_aicoding_engine(
+        self,
+    ):
+        """applicationCoding 模板即使保留 aicoding 引擎值，也允许升级为服务 Bot。"""
+        # Arrange
+        mock_repo = Mock()
+        mock_bot_repo = Mock()
+        mock_bot_service = Mock()
+        mock_bcn_service = Mock()
+        mock_passport = Mock()
+        mock_bcn_service.switch_bot.return_value = {
+            "bot_id": "bot_app_001:user_001",
+            "provider_id": "prv_test",
+            "token": "test_token",
+            "websocket_kicked": True,
+            "idempotent_replay": False,
+        }
+
+        mock_bot = {
+            "id": 100,
+            "bot_id": "bot_app_001",
+            "bot_name": "App Bot",
+            "bot_type": "personal",
+            "active_engine": "aicoding",
+            "template_type": "applicationCoding",
+            "owner_id": "user_001",
+            "owner_name": "Test User",
+            "bot_desc": "Test application bot",
+        }
+        mock_bot_repo.get_by_id_and_owner.return_value = mock_bot
+        mock_bot_repo.update_by_owner.return_value = {
+            **mock_bot,
+            "bot_type": "service",
+        }
+        mock_bot_service.is_teclaw_bot.return_value = False
+
+        mock_repo.get_by_publish_bot_id.return_value = None
+        new_publish_record = _create_mock_record(
+            record_id=1,
+            status=PublishStatus.DRAFT,
+        )
+        mock_repo.insert.return_value = new_publish_record
+        mock_repo.get_by_publish_bot_id_and_version.return_value = None
+
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            bot_repo=mock_bot_repo,
+            bot_service=mock_bot_service,
+            bcn_service=mock_bcn_service,
+            passport_plugin=mock_passport,
+        )
+
+        # Act - 使用 mock threading.Thread 立即执行目标函数
+        with pytest.MonkeyPatch.context() as m:
+            def mock_thread(target, daemon=False):
+                return Mock(start=lambda: target())
+
+            m.setattr("threading.Thread", mock_thread)
+
+            result = service.upgrade_bot_to_service(
+                bot_id="bot_app_001",
+                owner_id="user_001",
+            )
+
+        # Assert
+        assert result["bot"]["bot_type"] == "service"
+        assert result["publish_record"] is not None
+        mock_bot_repo.update_by_owner.assert_called_once_with(
+            "bot_app_001", "user_001", {"bot_type": "service"}
+        )
+        mock_repo.insert.assert_called_once()
+        mock_bcn_service.switch_bot.assert_called_once()
+
     def test_upgrade_bot_to_service_default_bot_type(self):
         """bot_type 未设置（默认 personal）时可以正常升级。"""
         # Arrange

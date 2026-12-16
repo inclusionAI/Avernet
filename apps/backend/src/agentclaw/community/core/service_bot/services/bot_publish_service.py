@@ -1580,9 +1580,14 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 f"Bot is already a service bot: bot_id={bot_id}"
             )
 
-        # 4. 检查是否为 aicoding 类型（不支持升级）
+        # 4. 检查是否为 aicoding 类型（不支持升级）。
+        #    历史 applicationCoding 模板快照可能保留 aicoding 引擎值，但它属于
+        #    应用 Coding Bot，仍需支持转化为服务 Bot。
         active_engine = bot.get("active_engine", "")
-        if active_engine == "aicoding":
+        if (
+            active_engine == "aicoding"
+            and bot.get("template_type") != "applicationCoding"
+        ):
             raise BotTypeNotSupportedError(
                 f"aicoding type bot cannot be upgraded to service: bot_id={bot_id}"
             )
