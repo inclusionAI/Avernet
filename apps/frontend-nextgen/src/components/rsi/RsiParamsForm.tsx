@@ -1,5 +1,9 @@
 /** Dynamic form fields generated from a strategy's JSON Schema params_schema. */
 
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
+
+const EMPTY_ENUM_VALUE = '__default__';
+
 interface JsonSchemaProperty {
   type?: string | string[];
   enum?: unknown[];
@@ -67,21 +71,28 @@ export function RsiParamsForm({
 
         if (Array.isArray(prop.enum) && prop.enum.length > 0) {
           return (
-            <label key={key} className="block space-y-1 text-xs">
+            <div key={key} className="block space-y-1 text-xs">
               <span className="text-muted-foreground">{key}</span>
-              <select
-                className={inputCls}
-                value={typeof current === 'string' ? current : ''}
-                onChange={(e) => updateKey(key, e.target.value || undefined)}
+              <Select
+                disabled={disabled}
+                value={typeof current === 'string' && current ? current : EMPTY_ENUM_VALUE}
+                onValueChange={(nextVal) =>
+                  updateKey(key, nextVal === EMPTY_ENUM_VALUE ? undefined : nextVal)
+                }
               >
-                <option value="">（默认）</option>
-                {prop.enum.map((opt) => (
-                  <option key={String(opt)} value={String(opt)}>
-                    {String(opt)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger className={inputCls}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={EMPTY_ENUM_VALUE}>（默认）</SelectItem>
+                  {prop.enum.map((opt) => (
+                    <SelectItem key={String(opt)} value={String(opt)}>
+                      {String(opt)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           );
         }
 
