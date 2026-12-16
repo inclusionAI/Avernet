@@ -97,5 +97,43 @@ def test_success_reopens_immediately():
     assert breaker.allow(time.monotonic())
 
 
+def test_default_wait_covers_one_setup_timeout():
+    """The default window must be sized to the failure that opens the breaker.
+
+    A burst of bot creations times out after up to ``setup_timeout`` (900 s) and
+    keeps the breaker open until those failures stop arriving. A wait shorter
+    than that sheds attempts while the burst is still clearing — which is the
+    failure the wait exists to prevent.
+    """
+    from agentclaw.community.core.agentswarm.config.settings import (
+        AgentSwarmOrchestrationConfig,
+    )
+    from agentclaw.community.core.agentswarm.runtime import pool as pool_mod
+
+    setup_timeout = AgentSwarmOrchestrationConfig().setup_timeout
+    wait_max = pool_mod.impl._BREAKER_WAIT_MAX_SECONDS
+    assert wait_max >= setup_timeout, (
+        f"breaker wait {wait_max}s is shorter than setup_timeout "
+        f"{setup_timeout}s: a creation burst would still be clearing when the "
+        f"wait expires"
+    )
+
+
+def test_default_wait_fits_the_slice_budget():
+    """wait + one attempt must fit inside one slice, or every wait wedges."""
+    from agentclaw.community.core.agentswarm.config.settings import (
+        AgentSwarmOrchestrationConfig,
+    )
+    from agentclaw.community.core.agentswarm.runtime import pool as pool_mod
+
+    cfg = AgentSwarmOrchestrationConfig()
+    wait_max = pool_mod.impl._BREAKER_WAIT_MAX_SECONDS
+    budget = wait_max + cfg.per_attempt_timeout
+    assert budget <= cfg.slice_max_seconds, (
+        f"wait({wait_max}) + per_attempt({cfg.per_attempt_timeout}) = {budget}s "
+        f"exceeds slice_max_seconds({cfg.slice_max_seconds})"
+    )
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

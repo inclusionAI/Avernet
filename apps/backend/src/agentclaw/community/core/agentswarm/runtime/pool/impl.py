@@ -55,10 +55,19 @@ _PARK_RECHECK_INTERVAL_SECONDS = 2.0
 _BREAKER_WAIT_INTERVAL_SECONDS = 5.0
 
 # How long an attempt may wait out an OPEN breaker before the original
-# fail-fast decision applies. Sized as two breaker windows: a concurrency burst
-# clears inside one, so anything still open after two is a dead upstream and the
-# attempt should fail rather than burn its budget waiting.
-_BREAKER_WAIT_MAX_SECONDS = 120.0
+# fail-fast decision applies.
+#
+# Sized to one ``setup_timeout`` (900 s), because that is the time scale of the
+# failure that opens the breaker: a burst of bot creations queues, the queued
+# ones time out after up to setup_timeout, and the breaker stays open until
+# those failures stop arriving. Waiting less than that window would shed
+# attempts while the burst is still clearing — the exact failure this wait
+# exists to prevent. Two 60 s breaker windows (120 s) was tried first and is far
+# too short for a 900 s creation timeout.
+#
+# Budget check: wait(900) + per_attempt_timeout(1800) = 2700 s, inside
+# slice_max_seconds(3600). A lost slice bounds the wait independently.
+_BREAKER_WAIT_MAX_SECONDS = 900.0
 
 # Ledger spelling for the parked wait-state transition: one
 # diagnostic write on entry to the gate (the same attempt row a later
