@@ -259,3 +259,46 @@ it('distinguishes a trajectory fragment from complete session history', async ()
   expect(screen.getByText('已检查配置')).toBeTruthy()
   expect(screen.getByText('仅展示部分内容')).toBeTruthy()
 })
+
+it.each([['applied', '原写入已应用'], ['not_applied', '原写入未应用']])('distinguishes %s from tool success', async (outcome, label) => {
+  show({ ...task, evidence: [...task.evidence,
+    { evidence_id: 'read', tool_call_id: 'check', source: 'runtime_inspect', excerpt: '读取现场' },
+    { evidence_id: 'verified', source: 'reconcile_write', excerpt: JSON.stringify({
+      outcome, summary: '已检查现场', sourceToolCallId: 'tool', evidenceToolCallIds: ['check'],
+    }) }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 3' }))
+  expect(screen.getByText(label)).toBeTruthy()
+  expect(screen.getByText('原操作 1').getAttribute('href')).toBe('#evidence-ev')
+  expect(screen.getByText('支持证据 2').getAttribute('href')).toBe('#evidence-read')
+})
+
+it('warns about missing sources even on zero log matches', async () => {
+  const excerpt = JSON.stringify({ entries: [], sourceCoverage: { unavailableSources: [{ name: '后端', reason: 'READ 权限不足' }] } })
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'logs_search', excerpt }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  expect(screen.getByText(/后端.*权限不足/)).toBeTruthy()
+  expect(screen.getByText('仅展示部分内容')).toBeTruthy()
+})
+
+it('marks file search results limited by maxMatches', async () => {
+  const excerpt = JSON.stringify({ operation: 'fs_search', stdout: '匹配行', searchCoverage: { complete: false, limitReached: true } })
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'runtime_inspect', excerpt }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  expect(screen.getByText('已达到文件搜索匹配上限')).toBeTruthy()
+  expect(screen.getByText('匹配行')).toBeTruthy()
+})
+
+it('keeps plain log excerpts on a failed follow-up read', async () => {
+  const excerpt = '[INFO] 保留已有日志' + 'x'.repeat(2000)
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'logs_search', excerpt }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  await screen.findByText('证据摘要不完整，暂时无法读取详细内容。')
+  expect(screen.getByText(excerpt)).toBeTruthy()
+})
+
+it('retains log lines that begin with a brace and are not JSON', async () => {
+  const excerpt = JSON.stringify({ entries: [{ message: '{worker} 连接超时' }] })
+  show({ ...task, evidence: [{ ...task.evidence[0], source: 'logs_search', excerpt }] })
+  fireEvent.click(await screen.findByRole('button', { name: '查看证据 1' }))
+  expect(screen.getByText('{worker} 连接超时')).toBeTruthy()
+})

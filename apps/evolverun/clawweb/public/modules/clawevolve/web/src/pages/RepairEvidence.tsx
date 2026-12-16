@@ -17,7 +17,7 @@ function mask(value: string) {
     .replace(/((?:password|passwd|token|secret|api[-_]?key|authorization|cookie)["']?\s*[:=]\s*).*/gi, '$1••••')
 }
 
-function pretty(value: string) {
+function pretty(value: string, log = false) {
   try {
     const data = JSON.parse(value)
     if (data && typeof data === 'object') {
@@ -29,7 +29,7 @@ function pretty(value: string) {
     }
   } catch {
     // Incomplete structured output may end mid-secret. Do not render it as plain text.
-    if (/^\s*(?:\{|"?\[\s*[{"\]])/.test(value)) return '内容不完整，无法安全展示。'
+    if (!log && /^\s*(?:\{|"?\[\s*[{"\]])/.test(value)) return '内容不完整，无法安全展示。'
   }
   return mask(value)
 }
@@ -83,7 +83,22 @@ function FileContents({ body }: { body: string }) {
   </div>
 }
 
-function Contents({ data, source }: { data: Fields; source: string }) {
+function Reconciliation({ task, data }: { task: RuntimeRepairTask; data: Fields }) {
+  const links = [data.sourceToolCallId, ...list(data.evidenceToolCallIds)]
+  return <div className="flex flex-wrap gap-2">
+    <strong>原写入{data.outcome === 'applied' ? '已应用' : data.outcome === 'not_applied' ? '未应用' : '结果未知'}</strong>
+    {links.map((id, i) => {
+      const index = task.evidence.findIndex(entry => id && entry.tool_call_id === id)
+      if (index < 0) return null
+      return <a className="text-primary hover:underline" key={i}
+        href={'#evidence-' + encodeURIComponent(task.evidence[index].evidence_id)}>
+        {i === 0 ? '原操作' : '支持证据'} {index + 1}
+      </a>
+    })}
+  </div>
+}
+
+function Contents({ task, data, source }: { task: RuntimeRepairTask; data: Fields; source: string }) {
   const file = data.operation === 'fs_read'
   const path = file && text(list(data.evidenceLocators)[0])
   const trace = fields(data.trace)
@@ -108,15 +123,23 @@ function Contents({ data, source }: { data: Fields; source: string }) {
   const logs = list(data.entries)
   const traceTime = trace.startTimeMs
   const coverage = fields(data.readCoverage)
-  const partial = data.truncated || data.has_more || data.hasMore || data.outputTruncated || Number(data.content_offset) > 0 || coverage.hasMore || coverage.outputTruncated || coverage.completeFile === false ||
+  const search = fields(data.searchCoverage)
+  const sources = fields(data.sourceCoverage)
+  const unavailable = list(sources.unavailableSources)
+  const partial = unavailable.length || list(sources.coveredSources).some(row => fields(row).status === 'partial') ||
+    search.complete === false || search.hasMore || search.outputTruncated || search.limitReached ||
+    data.truncated || data.has_more || data.hasMore || data.outputTruncated || Number(data.content_offset) > 0 || coverage.hasMore || coverage.outputTruncated || coverage.completeFile === false ||
     data.next_content_offset != null && data.next_content_offset !== -1
   return <>
     {path && <div><p className="mb-1 text-muted-foreground">文件路径</p><code className="break-all">{mask(path)}</code></div>}
     {errors && <p className="whitespace-pre-wrap text-destructive">{mask(errors)}</p>}
     {Boolean(partial) && <p className="text-warning-foreground">仅展示部分内容</p>}
-    {messages.length ? <Messages rows={messages} /> : source === 'logs_search' ?
+    {source === 'reconcile_write' && <Reconciliation task={task} data={data} />}
+    {Boolean(search.limitReached) && <p>已达到文件搜索匹配上限</p>}
+    {unavailable.map((row, i) => <p key={i}>未能读取日志源 {mask(text(fields(row).name))}（{mask(text(fields(row).reason) || '原因未知')}）</p>)}
+    {messages.length ? <Messages rows={messages} /> : source === 'logs_search' && Array.isArray(data.entries) && (logs.length || !body) ?
       <div><p>本次读取 {logs.length} 条日志</p>
-        {logs.map((row, i) => <pre className={output} key={i}>{pretty(text(row) || text(fields(row).message) || text(fields(row).content))}</pre>)}
+        {logs.map((row, i) => <pre className={output} key={i}>{pretty(text(row) || text(fields(row).message) || text(fields(row).content), true)}</pre>)}
       </div> : file && body ? <FileContents body={body} /> : body ? <div>
         <p className="mb-1 text-muted-foreground">{source === 'trajectory_read' ? '轨迹片段' : '执行结果'}</p>
         {source === 'trajectory_read' && typeof traceTime === 'number' && <time>{formatStepTime(traceTime)}</time>}
@@ -128,19 +151,22 @@ function Contents({ data, source }: { data: Fields; source: string }) {
   </>
 }
 
-export function RepairEvidence({ taskId, item, excerpt }: {
-  taskId: string; item: RuntimeRepairTask['evidence'][number]; excerpt: unknown
+export function RepairEvidence({ task, item, excerpt }: {
+  task: RuntimeRepairTask; item: RuntimeRepairTask['evidence'][number]; excerpt: unknown
 }) {
-  const incomplete = (typeof excerpt === 'string' && /^\s*[{[]/.test(item.excerpt)) || item.excerpt.length >= 2000
+  const { taskId } = task
+  const brokenJson = typeof excerpt === 'string' && /^\s*(?:\{|\[\s*(?:[{"\[]|$))/.test(item.excerpt)
+  const incomplete = brokenJson || item.excerpt.length >= 2000
   const full = useQuery({
     queryKey: ['repair-evidence', taskId, item.tool_call_id],
     queryFn: () => runtimeRepairApi.toolCall(taskId, item.tool_call_id),
     enabled: incomplete && Boolean(item.tool_call_id), retry: false, staleTime: Infinity,
   })
-  const result = incomplete ? fields(full.data).result : excerpt
+  const fetched = fields(full.data).result
+  const fallback = incomplete && fetched == null
+  const result = !incomplete || (fallback && !brokenJson) ? excerpt : fetched
   return <div className="mt-2 space-y-3 rounded-lg border border-border bg-muted/40 p-4 text-xs leading-5">
-    {incomplete && full.isFetching ? <p>正在读取证据…</p> :
-      incomplete && result == null ? <p>证据摘要不完整，暂时无法读取详细内容。</p> :
-      <Contents source={item.source} data={typeof result === 'string' ? { content: result } : fields(result)} />}
+    {fallback && (full.isFetching ? <p>正在读取证据…</p> : <p>证据摘要不完整，暂时无法读取详细内容。</p>)}
+    {result != null && <Contents task={task} source={item.source} data={typeof result === 'string' ? { content: result } : fields(result)} />}
   </div>
 }

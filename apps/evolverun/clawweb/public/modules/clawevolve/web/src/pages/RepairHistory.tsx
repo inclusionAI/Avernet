@@ -29,7 +29,7 @@ function parseExcerpt(text: string): unknown {
   catch { return text }
 }
 
-function EvidenceDetails({ taskId, item, number, excerpt }: Reference & { taskId: string; excerpt: unknown }) {
+function EvidenceDetails({ task, item, number, excerpt }: Reference & { task: RuntimeRepairTask; excerpt: unknown }) {
   const [expanded, setExpanded] = useState(false)
   return <>
     <div className="mt-1 flex flex-wrap items-start gap-x-4 text-xs leading-6">
@@ -39,7 +39,7 @@ function EvidenceDetails({ taskId, item, number, excerpt }: Reference & { taskId
         <Icon name="arrow" className={'size-3 ' + (expanded ? '-rotate-90' : 'rotate-90')} />
       </button>
     </div>
-    {expanded && <RepairEvidence taskId={taskId} item={item} excerpt={excerpt} />}
+    {expanded && <RepairEvidence task={task} item={item} excerpt={excerpt} />}
   </>
 }
 
@@ -56,8 +56,8 @@ function CallStatus({ status }: { status: unknown }) {
   }
 }
 
-function HistoryRow({ taskId, event, reference }: {
-  taskId: string; event?: Entry; reference?: Reference
+function HistoryRow({ task, event, reference }: {
+  task: RuntimeRepairTask; event?: Entry; reference?: Reference
 }) {
   const item = reference?.item
   const excerpt = item && parseExcerpt(item.excerpt)
@@ -85,7 +85,7 @@ function HistoryRow({ taskId, event, reference }: {
       {status === 'failed' && data.operation === 'fs_stat' && typeof data.stderr === 'string' &&
         data.stderr.includes('No such file or directory') && <p className="text-muted-foreground">未找到目标文件或目录</p>}
       {event?.payload.feedback && <p>{event.payload.feedback}</p>}
-      {reference && <EvidenceDetails taskId={taskId} excerpt={excerpt} {...reference} />}
+      {reference && <EvidenceDetails task={task} excerpt={excerpt} {...reference} />}
     </div>
   </li>
 }
@@ -96,11 +96,11 @@ export function RepairHistory({ task }: { task: RuntimeRepairTask }) {
     const id = event.payload.evidence_id
     const reference = id ? remaining.get(id) : undefined
     if (id) remaining.delete(id)
-    return <HistoryRow key={event.event_id} taskId={task.taskId} event={event} reference={reference} />
+    return <HistoryRow key={event.event_id} task={task} event={event} reference={reference} />
   })
   return <ol>
     {rows}
     {Array.from(remaining, ([id, reference]) =>
-      <HistoryRow key={id} taskId={task.taskId} reference={reference} />)}
+      <HistoryRow key={id} task={task} reference={reference} />)}
   </ol>
 }
