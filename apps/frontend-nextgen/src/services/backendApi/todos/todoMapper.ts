@@ -159,6 +159,7 @@ export function mapBotTeamNodeDto(dto: BotTeamNodeDto): BotTeamNode {
     approvalRequired: Boolean(dto.approval_required),
     completionGate,
     gateFailureAction,
+    stageInstruction: stringValue(dto.stage_instruction),
   };
 }
 

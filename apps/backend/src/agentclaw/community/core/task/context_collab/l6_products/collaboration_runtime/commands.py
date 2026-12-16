@@ -11,6 +11,62 @@ from .program import digest
 from .proposals import validate_stage_proposal
 from .interpreter import tick, new_task, reserve_dispatch, relay_budget, FINAL
 
+_ROUTELESS_SETTLEMENT_FIELDS = {
+    "attempt_id",
+    "bot",
+    "operation_id",
+}
+_ROUTELESS_SETTLEMENT_LIMIT = 100
+
+
+def _routeless_settlements(instruction):
+    value = instruction["settle_routeless"]
+    if type(value) is not list or not 1 <= len(value) <= _ROUTELESS_SETTLEMENT_LIMIT:
+        raise Invalid("routeless stop settlement list is empty or too large")
+    for settlement in value:
+        if (
+            type(settlement) is not dict
+            or set(settlement) != _ROUTELESS_SETTLEMENT_FIELDS
+        ):
+            raise Invalid("invalid routeless stop settlement fields")
+        if any(
+            type(settlement[field]) is not str or not settlement[field].strip()
+            for field in _ROUTELESS_SETTLEMENT_FIELDS
+        ):
+            raise Invalid("routeless stop settlement requires exact identifiers")
+
+
+def _settle_routeless_stops(state, settlements):
+    for settlement in settlements:
+        dispatch = state.dispatches.get(settlement["attempt_id"])
+        if dispatch is None or dispatch["status"] != "CANCEL_PENDING":
+            raise Invalid(
+                "routeless stop settlement requires a cancellation-pending Task"
+            )
+        if settlement["bot"] not in dispatch["members"]:
+            raise Invalid("routeless stop settlement names an unassigned member")
+        member = dispatch["members"][settlement["bot"]]
+        if member.get("route") is not None or member["status"] != "UNKNOWN":
+            raise Invalid(
+                "routeless stop settlement requires an unresolved routeless delivery"
+            )
+        if member["operation_id"] != settlement["operation_id"]:
+            raise Invalid("routeless stop settlement operation does not match")
+        member["status"] = "CANCELLED"
+        member["stop_settlement"] = "HUMAN_SETTLED"
+        state.journal.append(
+            {
+                "kind": "routeless_stop_settled",
+                "attempt_id": dispatch["dispatch_id"],
+                "bot": settlement["bot"],
+                "operation_id": settlement["operation_id"],
+            }
+        )
+        if all(
+            value["status"] == "CANCELLED" for value in dispatch["members"].values()
+        ):
+            dispatch["status"] = "CANCELLED"
+
 
 def _active(state, task_id, attempt_id, actor):
     task, dispatch = state.tasks.get(task_id), state.dispatches.get(attempt_id)
@@ -243,6 +299,8 @@ def intervene(state, rollout_id, request_id, instruction, actor):
         if kind == "stage"
         else {"kind", "objective"}
         if kind == "rollout"
+        else {"kind", "settle_routeless"}
+        if kind == "stop"
         else {"kind"}
     )
     if set(instruction) - fields:
@@ -254,6 +312,8 @@ def intervene(state, rollout_id, request_id, instruction, actor):
         or not instruction["objective"].strip()
     ):
         raise Invalid("intervention requires a nonempty objective")
+    if kind == "stop" and "settle_routeless" in instruction:
+        _routeless_settlements(instruction)
     if kind == "rollout":
         if (
             len(state.rollouts)
@@ -400,6 +460,9 @@ def intervene(state, rollout_id, request_id, instruction, actor):
         for name, record in state.invocations.items():
             if name.startswith(prefixes):
                 record["status"] = "SUPERSEDED"
+    if kind == "stop" and "settle_routeless" in instruction:
+        _settle_routeless_stops(state, instruction["settle_routeless"])
+
     result = {
         "type": "SHUTDOWN"
         if kind == "stop"

@@ -854,6 +854,15 @@ The run list and summary share verified analysis, rerun, diagnosis, approval and
 deletion flows. See [run action contracts and failure semantics](docs/task-escort-run-actions.md)
 and [editor save/publish boundaries](docs/task-escort-authoring.md).
 
+## Bot team node additional instructions
+
+The Bot team node editor exposes an optional “附加指令” text field per node. The
+field sends `stage_instruction` with the node on create/update and defaults to an
+empty string for revisions stored before this field existed. View mode keeps the
+field read-only. It is an execution instruction, not the node completion gate.
+The backend compiles it into ProductProfile stage configuration and preserves it in
+runtime snapshots, while the current runtime task messages do not consume it yet.
+
 ## Todo platform-auto creation
 
 The Lab Todo creation dialog offers the execution-mode cards “小队模式” and

@@ -54,6 +54,11 @@ class BotTeamNodeSchema(_StrictSchema):
         default=BotTeamGateFailureAction.HUMAN_INTERVENTION,
         description="Action taken when this node fails its acceptance gate.",
     )
+    stage_instruction: str = Field(
+        default="",
+        max_length=4000,
+        description="Optional additional execution instruction dispatched with this node.",
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -94,6 +99,7 @@ class BotTeamNodeSchema(_StrictSchema):
             approval_required=self.approval_required,
             completion_gate=self.completion_gate,
             gate_failure_action=self.gate_failure_action,
+            stage_instruction=self.stage_instruction,
         )
 
     @classmethod
@@ -105,6 +111,7 @@ class BotTeamNodeSchema(_StrictSchema):
             approval_required=value.approval_required,
             completion_gate=value.completion_gate,
             gate_failure_action=value.gate_failure_action,
+            stage_instruction=value.stage_instruction,
         )
 
 

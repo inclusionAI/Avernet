@@ -176,7 +176,10 @@ def build_product_collet_content(
 ) -> str:
     """Build the minimal task instruction for Product Runtime input."""
 
-    return f"标题：{todo.title}\n正文：{todo.description}"
+    content = f"标题：{todo.title}\n正文：{todo.description}"
+    if todo.source_type == "dima" and todo.source_url:
+        content += f"\nDima URL：{todo.source_url}"
+    return content
 
 
 MAX_DIMA_IMPORT_BATCH_SIZE = 20

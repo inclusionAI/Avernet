@@ -151,6 +151,11 @@ class TodoTemplateDefinitionCodec:
                         if stage.gate_failure_action != "human_intervention"
                         else {}
                     ),
+                    **(
+                        {"stage_instruction": stage.stage_instruction}
+                        if stage.stage_instruction
+                        else {}
+                    ),
                 }
                 for stage in definition.stages
             ],
@@ -228,6 +233,7 @@ class TodoTemplateDefinitionCodec:
                 "executor_candidates",
                 "completion_condition",
                 "gate_failure_action",
+                "stage_instruction",
             },
             label=label,
         )
@@ -280,6 +286,11 @@ class TodoTemplateDefinitionCodec:
             gate_failure_action=cls._gate_failure_action(
                 item.get("gate_failure_action", "human_intervention"),
                 f"{label}.gate_failure_action",
+            ),
+            stage_instruction=cls._string(
+                item.get("stage_instruction", ""),
+                f"{label}.stage_instruction",
+                allow_empty=True,
             ),
         )
 
