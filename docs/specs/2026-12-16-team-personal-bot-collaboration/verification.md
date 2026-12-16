@@ -76,3 +76,21 @@ handlers/core, service lock handlers, signed-HTTP collaboration integration,
 OpenAPI error/schema checks and module boundaries. Ruff and `git diff --check`
 also passed. The complete remote CI job has not been rerun by this correction;
 no CI gate was disabled or relaxed, and no commit/push is claimed here.
+
+## CI follow-up: declarative HTTP policy classification (2026-12-16)
+
+The next supplied CI log reported one failure after 37,403 passing tests:
+`test_http_adapter_layer_is_http_only.py::test_router_files_use_http_machinery`.
+The newly introduced `authorization_rules_personal_collaboration.py` is a pure
+HTTP route-policy declaration consumed by `PublicAPIRoute`; it was missing from
+the architecture gate's non-endpoint infrastructure classification, unlike the
+existing authorization-rule tables.
+
+Registered only its exact relative path in `_NON_ENDPOINT_PATHS`. No runtime
+behavior, router predicate, broad filename pattern or core-service import check
+was changed. The same file remains covered by the all-adapter service-import
+scan. The failing gate, module boundaries, authorization inventory, personal-lock
+permissions and signed-HTTP collaboration integration passed locally (63 tests).
+The complete Backend architecture directory passed locally: 532 tests (four
+workers). Ruff and `git diff --check` also passed.
+No commit, push or remote-CI rerun is claimed by this correction.
