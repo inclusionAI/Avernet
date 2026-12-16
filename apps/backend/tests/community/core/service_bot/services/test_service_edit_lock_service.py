@@ -43,6 +43,7 @@ def deps():
         bot_repo=values.bot_repo,
         collaborator_service=values.collaborator_service,
         lock_service=values.lock_service,
+        space_access=Mock(),
     )
     return values
 

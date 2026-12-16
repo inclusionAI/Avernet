@@ -216,6 +216,7 @@ internal_dependencies:
   - agentclaw.community.core.repository.protocols.skills_pool    # repository contracts consumed by this module
   - agentclaw.community.core.skill_center    # full Draft projection and exact Center facts frozen into a service artifact
   - agentclaw.community.core.common_config
+  - agentclaw.community.core.spaces.protocols    # live Team Space scope for personal Bot locks
   - agentclaw.community.core.bot_collaborator    # collaborator permission and edit-lock enforcement for public lifecycle operations
   - agentclaw.community.core.bot_inventory.policies    # shared engine/deploy-mode combination policy for service upgrades
   - agentclaw.community.core.bot_management
@@ -619,3 +620,24 @@ maximum 120). Every successful instance carries the matching budget and strict
 count, including zero; consumers must label it partial. Transport and filesystem
 errors retain null counts. Backend grants two additional seconds for transport
 and cleanup, and rejects old Engine responses without this completion contract.
+
+## Team Space personal Bot edit locks
+
+The existing `ServiceEditLockServiceProtocol` and `/bots/{bot_id}/edit-lock`
+paths also support ordinary personal cloud Bots assigned to a live Team Space.
+Coding engines (`aicoding`, `applicationCoding`, `claude_code`, including legacy
+spellings/templates) and desktop assets are outside this extension. Existing
+service publication and coding session-lock workflows are retained.
+
+Lock mutations require explicit editor standing or ownership; synthesized Space
+membership allows reading, not acquiring/stealing/releasing a lock. `can_edit`
+in the lock response reports standing independently of lock ownership. Space
+removal is rechecked by the existing explicit permission ladder on each mutation.
+No collaborators means the Owner needs no lock. No publication lifecycle or
+schema migration is introduced for personal Bots.
+
+The HTTP authorization inventory retains existing role/ownership bars. The
+additional Team-personal-only lock operations are declared in
+`adapters/http/openapi_v1/authorization_rules_personal_collaboration.py`; other
+configuration writes already carrying `EDIT_LOCK` retain that enforcement.
+Membership, approval and chat operations do not acquire or steal a lock.

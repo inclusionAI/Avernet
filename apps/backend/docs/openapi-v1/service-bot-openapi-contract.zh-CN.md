@@ -288,3 +288,15 @@ guidance. This adds no provider query to lifecycle card reads.
 The existing coding-engine pre-restart failure contract is retained: a serving
 version remains `running`/`prestable` with `deployment=null`; the current safe
 operation failure stays in `ext.aicoding.restart`.
+
+## 团队空间普通个人 Bot 的编辑锁扩展
+
+既有 `/{bot_id}/edit-lock` GET/POST/DELETE 与 `/steal` 路径增加对团队空间内
+普通云端个人 Bot 的支持。AICoding、Claude Code 等 Coding 引擎类以及桌面 Bot
+不在本次扩展范围，维持既有业务。服务 Bot 生命周期接口不变。
+
+GET 响应新增 `can_edit`，表示当前用户具有 Owner 或显式协作者资格，与持锁状态
+独立。普通空间成员可查询但不能获取、抢占或释放锁；锁写操作继续使用无权限 404
+掩码。存在协作者时，个人 Bot 配置写操作需要当前操作者持锁，未持锁为 423；
+没有协作者的 Owner 不需先取锁。原有 Owner 专属操作不因持锁而向协作者开放。
+个人 Bot 仍修改自己的运行配置，不新增草稿发布、预发或线上发布流程。

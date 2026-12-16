@@ -217,6 +217,7 @@ export interface EditLockDto extends BackendUnknownRecord {
   has_collaborators: boolean;
   is_owner_holder: boolean;
   need_lock: boolean;
+  can_edit?: boolean;
 }
 export interface RoutineRunDto extends BackendUnknownRecord {
   run_id: string;
