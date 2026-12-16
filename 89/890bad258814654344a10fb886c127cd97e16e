@@ -1,0 +1,42 @@
+apps/baas/configs/application.yaml
+  h_a129abc57ede46 59-64,67
+apps/baas/docs/adr/0008-a2a-enterprise-transport-plugin.md
+  h_a129abc57ede46 1-66
+apps/baas/docs/adr/README.md
+  h_a129abc57ede46 31,35
+apps/baas/pyproject.toml
+  h_a129abc57ede46 13
+apps/baas/singlebox-configs/application.yaml
+  h_a129abc57ede46 59-64,67
+apps/baas/src/secbaas/enterprise/bootstrap/_register.py
+  h_a129abc57ede46 192-203
+apps/baas/src/secbaas/enterprise/plugins/a2a/__init__.py
+  h_a129abc57ede46 1-5
+apps/baas/src/secbaas/enterprise/plugins/a2a/plugin.py
+  h_a129abc57ede46 1-33
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  h_a129abc57ede46 1-140
+apps/baas/src/secbaas/enterprise/plugins/a2a/sdk_server.py
+  h_a129abc57ede46 1-148
+apps/baas/tests/unit/bootstrap/test_register.py
+  h_a129abc57ede46 31,37-48,313-320,326
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  h_a129abc57ede46 1-291
+apps/baas/uv.lock
+  h_a129abc57ede46 11-33,523,2115,2143
+simulator/modules/baas/config/application-dev.yaml
+  h_a129abc57ede46 45-49,51
+submodules/avernet
+  h_a129abc57ede46 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "89890bad258814654344a10fb886c127cd97e16e",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,64 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_worker.py
+  s_eb21b172584ff5::t_ca0bf59646a98d 19,22-29
+  s_eb21b172584ff5::t_0b27951a513f3c 2
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  s_eb21b172584ff5::t_ca0bf59646a98d 83-84,101-102,116-124,312-334,353,359-370,375,420-423,448,466
+  s_eb21b172584ff5::t_67b7422dc9c4fd 469
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_vm_apply.py
+  s_eb21b172584ff5::t_ca0bf59646a98d 134-150
+  s_eb21b172584ff5::t_7e5f4a19bbc348 132-133
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/test_verifier_integration.py
+  s_eb21b172584ff5::t_ca0bf59646a98d 236-239,244,251,353,359-360,366-368,390,398,420-472
+  s_eb21b172584ff5::t_c3157f6c84ad55 94
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_eb21b172584ff5::t_ca0bf59646a98d 83-84,101-102,116-124,312-334,353,359-370,375,420-423,448,466
+  s_eb21b172584ff5::t_7234547d516d0d 469
+autocoding/skills/teamclaw-verifier/tests/test_vm_apply.py
+  s_eb21b172584ff5::t_ca0bf59646a98d 134-150
+  s_eb21b172584ff5::t_991609adf33c35 132-133
+autocoding/skills/teamclaw-pr-handoff-patrol/SKILL.md
+  s_eb21b172584ff5::t_1e193602eb315b 22,97
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/scheduled-patrol-prompt.md
+  s_eb21b172584ff5::t_6f2e3192825a81 11,22,25
+autocoding/skills/teamclaw-pr-handoff-patrol/references/verifier-integration.md
+  s_eb21b172584ff5::t_7427498995fa42 7,9,11,15
+autocoding/skills/teamclaw-pr-handoff-patrol/references/vm-funnel.md
+  s_eb21b172584ff5::t_97d1d34585256a 1,3-15,50,139
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_adapter.py
+  s_eb21b172584ff5::t_752b21502e3490 19,23,180,201,227-229,238,249
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_runtime.py
+  s_eb21b172584ff5::t_228b426e85939b 93-105
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_stage2_unblock.py
+  s_eb21b172584ff5::t_493057f45ea213 17-18,20-22,24-27,72-91
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_v12_transport.py
+  s_eb21b172584ff5::t_acb258c4231e00 119
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_eb21b172584ff5::t_21c8b1eae6517d 16,40
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_eb21b172584ff5::t_3ad1e153f0b43a 1,3-15,50,138
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_runtime.py
+  s_eb21b172584ff5::t_0be6128f91cfa4 93-105
+autocoding/skills/teamclaw-verifier/tests/test_stage2_unblock.py
+  s_eb21b172584ff5::t_ddb8229ba72e70 17-18,20-22,24-27,89
+autocoding/skills/teamclaw-verifier/tests/test_v12_transport.py
+  s_eb21b172584ff5::t_ab02a7b35d82ad 119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fc6b169dd8bffe8168d63a3bed79ec7ae97a6130",
+  "prompts": {},
+  "sessions": {
+    "s_eb21b172584ff5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d8a-d962-7343-bb15-84884a2d52d3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ca0bf59646a98d": 1
+  }
+}
