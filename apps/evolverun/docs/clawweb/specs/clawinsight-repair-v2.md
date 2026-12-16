@@ -109,7 +109,7 @@ ClawWeb 在同一张单内记录原问题、已做处理、验证依据和剩余
 | `event_id` | 必填。一次故障使用稳定的事件 ID。同控制面同事件重投返回原任务，请求内容冲突返回 409。已有诊断时沿用其事件 ID |
 | `target.bot_id`、`target.entity_id`、`target.env` | 必填。标识 Bot、当前 Owner 和目标环境。反馈人可以与 Owner 不同，CW 查询引擎 |
 | `target.stage` | 服务 Bot 发布阶段，取 `draft`、`verify` 或 `online`。关联诊断未提供时必填。个人 Bot 省略全部三个服务字段 |
-| `target.release_version` | 可选。故障时的发布版本，如 `V12`，与当前版本不符返回 409。草稿阶段忽略 |
+| `target.release_version` | 可选。故障时的发布版本，如 `V12`，非草稿阶段与当前版本不符返回 409。草稿阶段仅用于请求幂等校验 |
 | `target.instance_id` | 故障设备 ID，格式为 `DEVICE-` 加 32 位小写十六进制数。多实例 BaaS 与非 TeClaw Caller 需指定或由关联诊断补齐 |
 | `description` | 必填。说明故障及用户希望恢复的结果 |
 | `diagnosis`、`fault_at_ms` | 可选。已有初步分析和故障发生时间，时间单位为毫秒 |

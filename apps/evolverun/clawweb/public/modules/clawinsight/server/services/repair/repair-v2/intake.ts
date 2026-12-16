@@ -54,8 +54,8 @@ export function parseRepair(raw: unknown, plane: string) {
   if (environment !== "pre" && environment !== "prod") invalid("env");
   const { stage, instance_id: deviceUuid, release_version: version } = target;
   if (deviceUuid !== undefined && typeof deviceUuid !== "string") invalid("target.instance_id");
-  if (stage !== "draft" && version !== undefined && typeof version !== "string") invalid("target.release_version");
-  // A diagnosis may provide the stage. Include partial hints in the idempotency digest before lookup.
+  if (version !== undefined && typeof version !== "string") invalid("target.release_version");
+  // A linked diagnosis may supply a missing stage.
   const locator = stage !== undefined
     ? parseBotRuntimeIdentity({ stage, deviceUuid, version })
     : deviceUuid !== undefined || version !== undefined ? { stage, deviceUuid, version } : undefined;
@@ -71,7 +71,9 @@ export function parseRepair(raw: unknown, plane: string) {
   const diagnosis = body.diagnosis === undefined ? undefined : text(body.diagnosis, "diagnosis", 2000);
   const logical: BotTarget = { ownerId, botId, environment };
   const digest = (values: unknown[]) => createHash("sha256").update(JSON.stringify(values)).digest("hex");
-  const inputDigest = digest([{ ...logical, runtimeIdentity: locator }, description, diagnosis, traceId, sessionId, faultAt]);
+  // Idempotency follows the submitted fields even when draft resolution ignores the version.
+  const submitted = locator ? { ...logical, runtimeIdentity: { stage, deviceUuid, version } } : logical;
+  const inputDigest = digest([submitted, description, diagnosis, traceId, sessionId, faultAt]);
   const key = "rr-" + digest(["runtime_repair", plane, eventId]);
   return {
     eventId,
