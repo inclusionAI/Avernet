@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from secbaas.community.adapters.web.bootstrap import initialize_web_routes
 from secbaas.community.adapters.web.routers.admin import (
     admin_api_gateway_router,
     publish_admin_router,
@@ -117,20 +118,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # ── Eagerly initialise all components (database → plugins → repository → services) ──
     await initialize_services(container)
 
+    await initialize_web_routes(container, app)
+
     try:
         yield
     finally:
-        # Close the eagerly-resolved OssStreamingProxy's httpx client before
-        # the rest of the tear-down: it is built at startup in every
-        # deployment (even with an empty endpoint) and is not a Lifecycle,
-        # so without this its pooled sockets outlive graceful shutdown.
-        try:
-            oss_proxy = container.services().oss_streaming_proxy()
-            aclose = getattr(oss_proxy, "aclose", None)
-            if aclose is not None:
-                await aclose()
-        except Exception as exc:  # noqa: BLE001 — the teardown must never mask the user code error
-            logger.warning("oss_streaming_proxy close failed on shutdown: %s", exc)
         await shutdown_services(container)
         logger.info("Application shutdown complete")
 
@@ -191,7 +183,7 @@ def create_app() -> FastAPI:
     tracer_plugin.setup("secbaas")
     tracer_plugin.install_middleware(app)
 
-    config = load_config()
+    config = app.state.config = load_config()
     log_config = config.log_config
     logger_plugin = get_logger_plugin()
     logger_plugin.configure(
