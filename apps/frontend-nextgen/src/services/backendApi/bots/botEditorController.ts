@@ -80,6 +80,9 @@ export interface RoutineWrite {
   timeout_secs: number;
 }
 export interface BotEditorModelDto extends BackendUnknownRecord {
+  upstream_provider_id?: string;
+  upstream_provider_name?: string;
+  model_provider?: string;
   runtime?: string;
   engine?: string[];
   model_id: string;
@@ -109,6 +112,8 @@ export interface SkillSetResourceDto extends SkillSetDto {
   mcps: Array<{ server_code: string; name?: string; description?: string }>;
   clis: Array<{
     cli_code?: string;
+    cli_name?: string;
+    cli_desc?: string;
     resource_code?: string;
     command?: string | null;
     code?: string;
@@ -134,6 +139,25 @@ export interface RenderScreenDto extends BackendUnknownRecord {
   created_at?: string;
   updated_at?: string;
 }
+/** 部署失败的单设备明细（backend `/lifecycle` deployment.failure.devices；2026-12-15
+ *  「查看发布单」弹窗的失败实例列表逐台渲染 code+message 取自这里）。 */
+export interface ServiceDeploymentFailureDeviceDto extends BackendUnknownRecord {
+  instance_id?: string | null;
+  code?: string | null;
+  message?: string | null;
+  execution?: string | null;
+  exit_code?: number | null;
+}
+export interface ServiceDeploymentFailureDto extends BackendUnknownRecord {
+  code?: string | null;
+  message?: string | null;
+  step?: string | null;
+  action?: string | null;
+  stage?: string | null;
+  occurred_at?: string | null;
+  failed_count?: number | null;
+  devices?: ServiceDeploymentFailureDeviceDto[] | null;
+}
 export interface ServiceDeploymentDto extends BackendUnknownRecord {
   action: string;
   target: string;
@@ -141,6 +165,7 @@ export interface ServiceDeploymentDto extends BackendUnknownRecord {
   error_message?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
+  failure?: ServiceDeploymentFailureDto | null;
 }
 export interface ServicePublicationDto extends BackendUnknownRecord {
   publication_id: number;
@@ -154,6 +179,32 @@ export interface ServicePublicationDto extends BackendUnknownRecord {
   approval?: BackendUnknownRecord;
   created_at: string;
   updated_at: string;
+}
+/** 发布失败设备级重试受理响应（backend service_publications 契约，interaction.md §3；
+ *  409 时同一形状经 BackendRequestError.data 的信封 data 透出）。 */
+export interface DeviceRetryFailedResultDto extends BackendUnknownRecord {
+  publication_id: number;
+  baas_publish_id?: number | string | null;
+  publish_id?: number | string | null;
+  requested?: number;
+  accepted_count: number;
+  skipped_count: number;
+  max_manual_retries?: number;
+  coordination_status?: string;
+  accepted?: DeviceRetryAcceptedDto[];
+  skipped?: DeviceRetrySkippedDto[];
+}
+export interface DeviceRetryAcceptedDto extends BackendUnknownRecord {
+  record_id?: number;
+  device_uuid?: string;
+  /** 受理后的累计手动重试次数（每设备预算上限的计数口径，非本次增量） */
+  publish_manual_retry_count?: number;
+}
+export interface DeviceRetrySkippedDto extends BackendUnknownRecord {
+  record_id?: number;
+  device_uuid?: string;
+  error_code?: string;
+  message?: string;
 }
 export interface EditLockDto extends BackendUnknownRecord {
   locked: boolean;
@@ -480,8 +531,14 @@ export const botEditorController = {
     request<RenderScreenDto>(path(botId, `render-screens/${id}`), 'PATCH', { owner_id: ownerId }, body),
   deleteRenderScreen: (botId: string, id: number, ownerId?: string) =>
     request(path(botId, `render-screens/${id}`), 'DELETE', { owner_id: ownerId }),
-  getLifecycle: (botId: string, ownerId?: string) =>
-    request<{ bot_id: string; items: ServicePublicationDto[] }>(path(botId, 'lifecycle'), 'GET', { owner_id: ownerId }),
+  getLifecycle: (botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) =>
+    request<{ bot_id: string; items: ServicePublicationDto[] }>(
+      path(botId, 'lifecycle'),
+      'GET',
+      { owner_id: ownerId },
+      undefined,
+      options,
+    ),
   upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string, userId?: string) =>
     request<ServicePublicationDto>(path(botId, `lifecycle/${publicationId}/upgrade`), 'POST', {
       owner_id: ownerId,
@@ -494,6 +551,25 @@ export const botEditorController = {
   cancelStaging: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/cancel-staging'), 'POST', { owner_id: ownerId }),
   offlineLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/offline'), 'POST', { owner_id: ownerId }),
   retryLifecycle: (botId: string, ownerId?: string) => request(path(botId, 'lifecycle/retry'), 'POST', { owner_id: ownerId }),
+  /**
+   * 发布失败设备级重试（service-bot-retry-failed-devices，interaction.md §3）：精确
+   * publication_id，原工作流内仅重试符合条件的失败设备。body 可省略（默认预算 3）。
+   * 候选入口策略：本接口无资格契约（available_actions 不下发），409 由调用层分流
+   * （BackendRequestError.data 保留受理信封）——故 suppressErrorNotification 由调用方自持。
+   */
+  retryFailedDevices: (
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+    maxManualRetries?: number,
+  ) =>
+    request<DeviceRetryFailedResultDto>(
+      path(botId, `lifecycle/${publicationId}/devices/retry-failed`),
+      'POST',
+      { owner_id: ownerId },
+      maxManualRetries === undefined ? undefined : { max_manual_retries: maxManualRetries },
+      { suppressErrorNotification: true },
+    ),
   /**
    * 失败版本退回草稿（frontend-interaction.md §3）：契约要求 query 显式 entity_id
    * （owner_id 为其退役别名，不再传递）；body 仅 version。错误由调用层统一呈现。

@@ -1,3 +1,4 @@
+import { createRepairRouter } from "./repair-v2.js";
 import { withRequestCancellation } from './request-cancellation.js';
 import { AgentToolCallIdempotencyConflictError, AgentToolCallWorkloadConflictError } from "../repositories/repair/agent-tool-call-record.js";
 import { logRepairEvent, repairLogError } from "../services/repair/common/logging.js";
@@ -6,7 +7,9 @@ import { parseAgentExecutionTicket } from "../services/repair/common/agent-execu
 import { AgentToolError } from "../services/repair/common/agent-tools/errors.js";
 import type { RecoveryActor, RecoveryRequest } from "../services/repair/session-recovery/contracts.js";
 import { MonitoringError, type DiagnosisItem } from "../services/monitoring/contracts.js";
-import { Router, json, type Request } from "express";
+import { createHash } from "node:crypto";
+import { Router, json, type Request, type Response } from "express";
+import { ipKeyGenerator, rateLimit } from "express-rate-limit";
 import { SessionRecoveryError } from "../services/repair/session-recovery/errors.js";
 import { parseRequest } from "../services/repair/session-recovery/validation.js";
 import { BotRuntimeError } from "@avernet/clawweb-shared/server/services/bot-runtime";
@@ -50,6 +53,8 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
     if (!supplied?.tasks) throw new SessionRecoveryError(503, "recovery_not_ready", "自愈任务服务未配置");
     return supplied.tasks;
   };
+  if (supplied?.repair) router.use("/internal/monitoring/repairs",
+    createRepairRouter(supplied.repair, async (id, req) => tasks().detail(id, await actor(req))));
   router.get("/monitoring/session-recoveries", async (req, res, next) => {
     try { res.json({ items: await tasks().list(String(req.query.event_id ?? ""), await actor(req)) }); }
     catch (error) { next(error); }
@@ -100,6 +105,12 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
       res.set("Cache-Control", "no-store").json({ toolCallId: call.callId, status: call.status, request: call.request, result: call.result });
     } catch (error) { next(error); }
   });
+  const reconcileStoppedWrite = supplied?.reconcileStoppedWrite;
+  if (reconcileStoppedWrite) router.post("/monitoring/session-recoveries/:taskId/reconcile-write", json({ limit: "8kb" }), async (req, res, next) => {
+    try {
+      res.set("Cache-Control", "no-store").json(await reconcileStoppedWrite(String(req.params.taskId), await actor(req), req.body));
+    } catch (error) { next(error); }
+  });
   router.post("/monitoring/session-recoveries/:taskId/decision", json({ limit: "64kb", inflate: false }), async (req, res, next) => {
     try {
       if (typeof req.body?.plan_digest !== "string" || typeof req.body?.approved !== "boolean") {
@@ -127,8 +138,52 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
   const workerPath = "/internal/monitoring/session-recoveries/:taskId/executions/:executionId";
   const worker = () => { if (!supplied?.agent) throw new SessionRecoveryError(503, "recovery_not_ready", "自愈执行服务未配置"); return supplied.agent; };
   const verifyWorker = (req: Request, control = false, forBootstrap = false) => worker().verify(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), control, forBootstrap);
-  router.get(`${workerPath}/bootstrap`, async (req, res, next) => {
-    try { res.set("Cache-Control", "no-store").json(await worker().bootstrap(await verifyWorker(req, true, true))); } catch (error) { next(error); }
+  // A source-wide cap bounds verification work even when the caller changes execution IDs.
+  // A previously verified worker can finish behind a busy proxy. This only selects a quota:
+  // every request still needs its own execution limit and current ticket verification.
+  const recentWorkers = new Map<string, number>();
+  const quota = {
+    windowMs: 60_000,
+    skipSuccessfulRequests: true,
+    requestWasSuccessful: (_req: Request, res: Response) => ![401, 403, 404].includes(res.statusCode),
+    standardHeaders: "draft-7" as const,
+    legacyHeaders: false,
+    handler: (_req: Request, res: Response) => {
+      res.set("Cache-Control", "private, no-store");
+      res.status(429).json({ error: "recovery_bootstrap_rate_limited", message: "自愈上下文请求过于频繁，请稍后重试" });
+    },
+  };
+  const bootstrapPeerLimit = rateLimit({
+    ...quota,
+    limit: 600,
+    keyGenerator: req => ipKeyGenerator(req.socket.remoteAddress ?? "unknown"),
+    skip: (req, res) => {
+      if (!req.headers.authorization) return false;
+      const key = createHash("sha256").update(JSON.stringify([
+        req.params.taskId, req.params.executionId, req.headers.authorization,
+      ])).digest("hex");
+      res.once("finish", () => {
+        if (res.statusCode === 200) {
+          recentWorkers.delete(key);
+          if (recentWorkers.size >= 4096) recentWorkers.delete(recentWorkers.keys().next().value!);
+          recentWorkers.set(key, Date.now() + 60 * 60_000);
+        } else if ([401, 403, 404].includes(res.statusCode)) recentWorkers.delete(key);
+      });
+      return (recentWorkers.get(key) ?? 0) > Date.now();
+    },
+  });
+  const bootstrapRateLimit = rateLimit({
+    ...quota,
+    limit: 120,
+    keyGenerator: req => {
+      const peer = ipKeyGenerator(req.socket.remoteAddress ?? "unknown");
+      const executionId = String(req.params.executionId);
+      return req.headers.authorization && /^exec-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(executionId)
+        ? `${peer}:${executionId}` : peer;
+    },
+  });
+  router.get(`${workerPath}/bootstrap`, bootstrapPeerLimit, bootstrapRateLimit, async (req, res, next) => {
+    try { res.set("Cache-Control", "no-store").json(await worker().bootstrap(await verifyWorker(req, true, true), req.query.assessment_hint === "1")); } catch (error) { next(error); }
   });
   router.post(`${workerPath}/heartbeat`, json({ limit: "8kb", inflate: false }), async (req, res, next) => {
     try { res.json(await worker().heartbeat(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), req.body?.ccSessionId)); } catch (error) { next(error); }
@@ -147,12 +202,15 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
     try { res.json(await worker().toolGet(await verifyWorker(req), String(req.params.toolCallId))); } catch (error) { next(error); }
   });
   router.use((error: unknown, req: Request, res: import("express").Response, next: import("express").NextFunction) => {
-    if (!/^\/(?:internal\/)?monitoring\/session-recoveries(?:\/|$)/.test(req.path)) { next(error); return; }
+    if (!/^\/(?:internal\/)?monitoring\/(?:session-recoveries|repairs)(?:\/|$)/.test(req.path)) { next(error); return; }
+    const parserType = (error as { type?: string })?.type;
     const failure = error instanceof SessionRecoveryError || error instanceof BotRuntimeError || error instanceof AgentToolError ? error
       : error instanceof AgentToolCallIdempotencyConflictError ? new SessionRecoveryError(409, "recovery_request_conflict", "同一工具请求标识不能用于不同内容")
       : error instanceof AgentToolCallWorkloadConflictError ? new SessionRecoveryError(409, "recovery_execution_conflict", "执行授权已变化，不能继续当前操作")
-      : (error as { type?: string })?.type === "entity.too.large" ? new SessionRecoveryError(413, "invalid_session_recovery", "请求过大")
-      : (error as { type?: string })?.type === "entity.parse.failed" ? new SessionRecoveryError(422, "invalid_session_recovery", "JSON 格式无效")
+      : parserType === "entity.too.large" ? new SessionRecoveryError(413, "invalid_session_recovery", "请求过大")
+      : parserType === "encoding.unsupported" || parserType === "charset.unsupported"
+        ? new SessionRecoveryError(415, "invalid_session_recovery", "不支持的请求编码或字符集")
+      : parserType === "entity.parse.failed" ? new SessionRecoveryError(422, "invalid_session_recovery", "JSON 格式无效")
       : new SessionRecoveryError(503, "recovery_unavailable", "自愈发送服务暂不可用；发送结果可能未知");
     if (failure.status >= 500) logRepairEvent("session-recovery", "session_recovery_request", "failed", {
       operation: `${req.method} ${redactPersistableText(req.path, 1024)}`, ...repairLogError(error),

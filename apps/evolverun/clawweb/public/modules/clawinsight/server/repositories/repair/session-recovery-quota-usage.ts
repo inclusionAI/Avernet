@@ -43,7 +43,7 @@ export async function readRecoveryQuotaUsage(db: IDatabase, target: Target, pool
     const legacyTargets = match();
     sources.push(`SELECT owner_id AS user_id, bot_id, quota_pool AS pool, target_env
       FROM insight_session_recovery_schedule WHERE capacity_state IN ('held','releasing') AND ${legacyTargets}
-      AND (quota_pool IS NULL OR quota_pool NOT IN ('normal','high'))`);
+      AND (quota_pool IS NULL OR quota_pool NOT IN ('normal','high','repair'))`);
   }
   // One statement snapshot: each target is counted by exactly one source, across both control planes.
   const rows = await db.query<Group>(`SELECT pool,
@@ -55,7 +55,7 @@ export async function readRecoveryQuotaUsage(db: IDatabase, target: Target, pool
     FROM (${sources.join(' UNION ALL ')}) AS unfinished
     GROUP BY pool, legacy_owner, legacy_bot, legacy_env`, [target.entity_id, target.bot_id, target.env, ...routeParams]);
   const legacy = rows.filter(row => row.pool == null);
-  if (rows.some(row => row.pool != null && !['normal', 'high'].includes(row.pool))) return recoveryQuotaUsage(rows, pool);
+  if (rows.some(row => row.pool != null && !['normal', 'high', 'repair'].includes(row.pool))) return recoveryQuotaUsage(rows, pool);
   if (!legacy.length) return recoveryQuotaUsage(rows, pool);
   const targets = legacy.map((row): Target => {
     if (!row.legacy_owner || !row.legacy_bot || (row.legacy_env !== 'pre' && row.legacy_env !== 'prod'))

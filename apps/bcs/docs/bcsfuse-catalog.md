@@ -43,19 +43,18 @@ local context fusion service, since their API has no legacy Group-fusion route.
 
 ## Published data
 
-- Agent: BCS bot ID, display name, summary, skills (each with its own Card tags,
-  passed through verbatim — the onboarding/profile wire protocol has no skill tags,
-  so bots published from generic profile fields carry empty skill tags), domain
-  tags and scopes. The Card
-  description is the summary, passed through as-is — domains travel in their own
-  field and Fuse owns how its converter indexes them. At registration, update and
-  refresh publication time,
-  the sync worker re-reads the committed AgentCard. Card capability fields are used
-  verbatim and take precedence over the stored generic Bot fields: Card
-  `description`, `domains`, `skills` and `scopes` replace the corresponding
-  generic fields, with no cross-field derivation. An absent or empty Card field
-  clears the generic value. The same projection rebuilds these fields in
-  `bcs_bots.bot_info` on every Card write. All three bot visibility values and all
+- Agent: BCS bot ID, control-plane display name, and the complete committed
+  AgentCard business fields. At registration, update and refresh publication time,
+  the sync worker re-reads the committed AgentCard and publishes it verbatim:
+  `description`, `domains`, `skills` and `scopes` plus every other admitted Card
+  field — `supportedInterfaces`, `capabilities`, input/output modes, security
+  metadata and provider-supplied extensions — travels without a Fuse-specific
+  allowlist. Only `name` keeps control-plane precedence: the Bot display name is
+  published, falling back to the BCS bot ID when empty. The same capability
+  projection still rebuilds `summary`, `domains`, `skills` and `scopes` in
+  `bcs_bots.bot_info` on every Card write, so BCS-side reads and authorization
+  are unchanged. Bots without a committed AgentCard keep the generic projection
+  (name/summary/skills/domains/scopes). All three bot visibility values and all
   three user visibility values are synchronized.
   Human actors and deleted Agents are removed. BCS still enforces collaboration
   permission checks on search results, including allowing a private Agent that is
@@ -69,10 +68,12 @@ local context fusion service, since their API has no legacy Group-fusion route.
   private Groups and Groups without templates are removed. Publishing does not change
   Group visibility or member visibility. Conversation completion does not
   remove a still-public Group resource.
-- Agent/Group updates explicitly send empty descriptions and arrays when
-  cleared, because Fuse recursively merges objects and preserves omitted
-  fields. Runtime credentials, local context files and chat history are not
-  part of the discovery projection.
+- Agent publication sends the complete committed Card, so a listed Card field
+  clears only when the committed Card itself carries the empty value.
+  Group updates explicitly send empty descriptions and arrays when cleared,
+  because Fuse recursively merges objects and preserves omitted fields. Runtime
+  credentials, local context files and chat history are not part of the
+  discovery projection.
 
 ### Group template ownership
 
@@ -188,8 +189,9 @@ Card, credential or remote response body. A success includes the validated Fuse
 acknowledgment; HTTP success alone is insufficient. Original trace/request IDs
 are not carried by the identity-only queue; correlate via the resource ID and
 time window without assuming a one-to-one mapping between mutations and attempts.
-This change does not expand the existing Agent discovery projection into the
-complete stored A2A AgentCard JSON.
+Agent publication does expose the complete stored A2A AgentCard JSON as the
+catalog source, but additional Card fields remain descriptive data only; BCS
+authorization, routing and credential behavior do not interpret them.
 
 
 Successful core writes enqueue the resource identity after the storage commit.

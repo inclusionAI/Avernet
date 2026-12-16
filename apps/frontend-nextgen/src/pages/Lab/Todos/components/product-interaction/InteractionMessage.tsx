@@ -5,6 +5,8 @@ import { Bot, CircleStop, LoaderCircle, User } from 'lucide-react';
 import { useState } from 'react';
 import {
   formatInteractionTime,
+  INTERACTION_RESPONSE_CLASSES,
+  INTERACTION_RESPONSE_LABELS,
   INTERACTION_STATE_CLASSES,
   INTERACTION_STATE_LABELS,
   TODO_ASSISTANT_NAME,
@@ -93,8 +95,8 @@ export function InteractionMessage({
               <Badge className="border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
                 助手
               </Badge>
-              <Badge className="border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                {interaction.response.type}
+              <Badge className={cn('border px-1.5 py-0.5 text-[10px]', INTERACTION_RESPONSE_CLASSES[interaction.response.type])}>
+                {INTERACTION_RESPONSE_LABELS[interaction.response.type]}
               </Badge>
               <time dateTime={interaction.updatedAt} className="text-xs text-muted-foreground/70">
                 {formatInteractionTime(interaction.updatedAt)}

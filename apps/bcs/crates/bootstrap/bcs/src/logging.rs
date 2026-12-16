@@ -127,7 +127,7 @@ fn build_env_filter_with_overlay(config: &LoggingConfig, rust_log: Option<&str>)
     }
     // Dedicated positional records must not leak to console, even with RUST_LOG.
     directives.push("bcs_business_warning=off".into());
-    directives.push("bcs_edge_grants=off,bcs_directed_edges=off".into());
+    directives.push("bcs_edge_grants=off,bcs_directed_edges=off,bcs_friend_relationships=off".into());
     directives.push(format!("{DELIVERY_MONITOR_TARGET}=off"));
     directives.push(format!("{A2A_HTTP_CLIENT_DIGEST_TARGET}=off"));
     EnvFilter::new(directives.join(","))

@@ -15,6 +15,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 from agentclaw.community.adapters.http.openapi_v1.schemas_runtime_projection import (
     DesiredStateResult,
     RuntimeProjectionResult,
+    RuntimeProjectionIssue,
     desired_state_from,
 )
 from agentclaw.community.api.mcp_scoped_config_service import (
@@ -100,6 +101,17 @@ async def put_bot_mcp_config(
         server_code=server_code,
         patch=cast(BotMCPConfigPatch, credential_body.model_dump(exclude_unset=True)),
     )
+    context = updated.conflict_context
+    issues = []
+    if updated.projection_status == "DEGRADED" and updated.projection_reason not in {None, "MCP_PROJECTION_FAILED"}:
+        issues.append(RuntimeProjectionIssue(
+            resource_type=("SKILL" if context and context.resource_type == "skill" else "MCP" if context and context.resource_type == "mcp" else "RUNTIME"),
+            code=updated.projection_reason or "MCP_PROJECTION_FAILED",
+            reason="Capability ownership conflict prevents runtime projection",
+            status="DEGRADED", retryable=False,
+            resource_id=(context.resource_id or context.resource_code) if context else None,
+            name=context.resource_name if context else None,
+        ))
     return envelope(
         BotMcpConfigWriteResult(
             **_redacted_config(server_code, updated.config).model_dump(),
@@ -107,6 +119,8 @@ async def put_bot_mcp_config(
             runtime_projection=RuntimeProjectionResult(
                 status=updated.projection_status,
                 reason=updated.projection_reason,
+                degraded_count=len(issues),
+                issues=issues,
             ),
         ),
         request,

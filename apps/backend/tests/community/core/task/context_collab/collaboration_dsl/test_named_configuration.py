@@ -27,6 +27,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.task_han
     SkillBinding,
     TaskHandoffPayload,
 )
+from agentclaw.community.core.task.context_collab.l6_products.persistence.collaboration_models import (
+    CollaborationDispatchRow,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
@@ -113,6 +116,11 @@ async def test_no_product_or_installer_list_required_for_real_runtime(runtime):
     )
     assert "@None" not in dispatch["instruction"]
     assert (
+        "当你需要获取任务执行最新上下文、前序依赖节点及其产物信息的时候"
+        in (dispatch["instruction"])
+    )
+    assert "当你需要查看任务前序依赖节点及产物信息的时候" not in dispatch["instruction"]
+    assert (
         TaskHandoffPayload.from_dict(dispatch["payload"]).to_dict()
         == dispatch["payload"]
     )
@@ -162,6 +170,30 @@ async def test_historical_exact_handoff_survives_new_config_and_restart(runtime)
     assert TaskHandoffPayload.from_dict(original).to_dict() == original
 
 
+@pytest.mark.asyncio
+async def test_historical_dispatch_prompt_survives_render_evolution(runtime):
+    h = runtime
+    profile = await h.facade.create_product_profile(
+        "historical-prompt", "", collaboration=inline('single(candidates=["bot-a"])')
+    )
+    collet = await h.facade.create_product_collet(profile.id, "goal")
+    new_text = "当你需要获取任务执行最新上下文、前序依赖节点及其产物信息的时候"
+    old_text = "当你需要查看任务前序依赖节点及产物信息的时候"
+    with h.storage.transaction(write=True) as session:
+        row = h.storage.query(session, CollaborationDispatchRow).one()
+        frozen = row.rendered_instruction
+        assert new_text in frozen and old_text not in frozen
+        row.rendered_instruction = frozen.replace(new_text, old_text)
+
+    state = h.storage.read(collet.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    assert old_text in dispatch["instruction"]
+    assert (
+        TaskHandoffPayload.from_dict(dispatch["payload"]).attempt_id
+        == (dispatch["dispatch_id"])
+    )
+
+
 @pytest.mark.parametrize(
     "binding",
     [
@@ -199,6 +231,27 @@ def test_historical_reader_rejects_partial_or_invalid_exact_identity(fields):
                 **fields,
             }
         )
+
+
+@pytest.mark.parametrize("timeout_seconds", [604800])
+def test_collaboration_deadline_accepts_seven_day_upper_bound(runtime, timeout_seconds):
+    data = document(runtime)
+    data["timeout_seconds"] = timeout_seconds
+    settings = configuration(data).settings()
+    assert settings.timeout_seconds == timeout_seconds
+
+
+@pytest.mark.parametrize(
+    "timeout_seconds",
+    [0, -1, 604801, "604800", 604800.0, True],
+)
+def test_collaboration_deadline_rejects_invalid_types_or_bounds(
+    runtime, timeout_seconds
+):
+    data = document(runtime)
+    data["timeout_seconds"] = timeout_seconds
+    with pytest.raises(Invalid, match="invalid collaboration deadline"):
+        configuration(data).settings()
 
 
 def test_multiple_operations_can_bind_the_same_active_name(runtime):

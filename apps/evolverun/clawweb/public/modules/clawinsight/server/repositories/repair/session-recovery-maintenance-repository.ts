@@ -55,8 +55,8 @@ export async function openRecoveryMaintenance(db: IDatabase, schedules: SessionR
     const key = JSON.stringify([pool, task.request.target.entity_id, task.request.target.bot_id, task.request.target.env]);
     if (!fullPools.has(pool) && !fullBots.has(key)) {
       const usage = await readRecoveryQuotaUsage(db, task.request.target, pool, route);
-      if (usage.poolUsed >= quota.config[pool].total) fullPools.add(pool);
-      if (usage.botUsed >= quota.config[pool].bot) fullBots.add(key);
+      if (usage.poolUsed >= quota.config[pool === "repair" ? "normal" : pool].total) fullPools.add(pool);
+      if (usage.botUsed >= quota.config[pool === "repair" ? "normal" : pool].bot) fullBots.add(key);
     }
     if (fullPools.has(pool) || fullBots.has(key)) await deferRecoverySchedule(db, schedules, task.taskId, task.version, route);
   };

@@ -95,6 +95,7 @@ def test_inventory_identity(bot_path, api, sim_api, e2e_recorder):
     e2e_recorder.expect(
         "metadata locator", [{k: r[k] for k in identity} for r in rows], [identity]
     )
+    e2e_recorder.expect("metadata call type", [r["call_type"] for r in rows], ["owner"])
     classification = api("GET", bot_path + "/classification")
     e2e_recorder.expect(
         "same classification", classification["bot_type"], bot["bot_type"]

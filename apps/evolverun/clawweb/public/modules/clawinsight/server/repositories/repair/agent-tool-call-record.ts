@@ -463,6 +463,12 @@ export function sameRequestPayload(row: AgentToolCallRow, input: NormalizedCreat
   const storedDigest = stored && typeof stored === "object" ? (stored as Record<string, unknown>).requestDigest : undefined;
   const retriedDigest = retried && typeof retried === "object" ? (retried as Record<string, unknown>).requestDigest : undefined;
   if ((storedDigest !== undefined || retriedDigest !== undefined) && storedDigest !== retriedDigest) return false;
+  // Legacy apply receipts predate the server-derived approval scope. All original fields must match.
+  if (row.tool_name === "apply_action" && typeof storedDigest === "string" && stored && typeof stored === "object"
+    && !("approvedScope" in stored) && retried && typeof retried === "object" && "approvedScope" in retried) {
+    const { approvedScope: _scope, ...original } = retried;
+    return comparableRequestPayload(stored) === comparableRequestPayload(original);
+  }
   const storedEnvelope = repairToolRequestEnvelope(stored);
   const retriedEnvelope = repairToolRequestEnvelope(retried);
   if (storedEnvelope == null && retriedEnvelope == null) return false;

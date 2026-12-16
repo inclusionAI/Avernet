@@ -353,7 +353,7 @@ def test_desktop_reads(resource_registry, legacy_signed_api, e2e_recorder):
     call, owner = legacy_signed_api
     row = call("GET", PC + "/devices")[1]
     rejected(row, 500)
-    assert "Failed to list devices:" in row["message"]
+    assert "查询设备列表失败:" in row["message"]
     for path in (PC + f"/devices/{owner}/files", PC + f"/bots/{owner}/start-progress"):
         row = call("GET", path)[1]
         e2e_recorder.expect(

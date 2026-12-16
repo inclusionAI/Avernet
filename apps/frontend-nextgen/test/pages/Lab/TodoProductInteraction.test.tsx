@@ -126,7 +126,8 @@ const productProgress: TodoProgress = {
       attemptCount: 1,
       detailsLoaded: true,
       ignoredMessageCount: 0,
-      reviewRequired: false,
+      reviewRequired: true,
+      reviewStageInstanceId: 'approval-stage',
       sessionId: 'session-1',
     },
     {
@@ -186,7 +187,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventType: 'stage_started',
       occurredAt: '2026-11-27T09:55:00Z',
       title: '阶段开始',
-      stageCode: 'analysis',
+      stageCode: 'analyze',
       stageName: '需求分析',
       description: '已完成需求澄清',
     },
@@ -196,7 +197,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventType: 'progress',
       occurredAt: '2026-11-27T09:56:00Z',
       title: '已完成需求澄清',
-      stageCode: 'analysis',
+      stageCode: 'analyze',
       stageName: '需求分析',
     },
     {
@@ -205,7 +206,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventType: 'artifact',
       occurredAt: '2026-11-27T09:57:00Z',
       title: '旧版本分析报告',
-      stageCode: 'analysis',
+      stageCode: 'analyze',
       stageName: '需求分析',
     },
     {
@@ -214,7 +215,7 @@ const productTimeline: TodoProductInteractionPage['timeline'] = {
       eventType: 'artifact',
       occurredAt: '2026-11-27T10:05:00Z',
       title: '新版本分析报告',
-      stageCode: 'analysis',
+      stageCode: 'analyze',
       stageName: '需求分析',
       artifactId: 'artifact-file',
     },
@@ -252,7 +253,7 @@ const interactionFileArtifact: Extract<TodoArtifact, { kind: 'file' }> = {
     isFinalArtifact: true,
   },
   createdAt: '2026-11-27T10:05:00Z',
-  stageCode: 'analysis',
+  stageCode: 'analyze',
 };
 
 const assistantOnlyTimeline: TodoProductInteractionPage['timeline'] = {
@@ -291,7 +292,7 @@ beforeEach(() => {
   resetStore();
   mockedService.loadTodo.mockResolvedValue(todo);
   mockedService.loadTodoOwners.mockResolvedValue([]);
-  mockedService.loadTodoBots.mockResolvedValue([{ id: 'bot-1', ownerId: 'actual-owner-id' } as unknown as BotDomain]);
+  mockedService.loadTodoBots.mockResolvedValue([{ id: 'bot-1', name: 'Bot One', ownerId: 'actual-owner-id' } as unknown as BotDomain]);
   mockedService.loadTodoInteractions.mockResolvedValue([]);
   mockedService.loadTodoEvents.mockResolvedValue([]);
   mockedService.loadTodoArtifacts.mockResolvedValue([]);
@@ -349,6 +350,58 @@ describe('Todo Product interaction', () => {
     expect(within(actions).getByRole('button', { name: '取消' })).toBeInTheDocument();
     expect(within(actions).getByRole('button', { name: '通过' })).toBeInTheDocument();
     expect(within(actions).getByRole('button', { name: '退回修改' })).toBeInTheDocument();
+  });
+
+
+  it('pending_action 没有审核阶段 ID 时不展示通过入口，也不会提交 Bot 阶段', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          reviewStageInstanceId: undefined,
+        },
+      ],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
+    expect(productCommentInput()).toBeEnabled();
+    expect(mockedService.completeTodoStageReview).not.toHaveBeenCalled();
+  });
+
+  it('门禁未通过时保留自由互动并展示当前阶段提示', async () => {
+    mockedService.loadTodoProgress.mockResolvedValue({
+      ...productProgress,
+      stages: [
+        {
+          ...productProgress.stages[0],
+          status: 'pending_action',
+          reviewStageInstanceId: undefined,
+          blocker: {
+            reason: '门禁未通过：\n- 单元测试全部通过：2 个用例失败：test_demo.py::test_case',
+            requestedAction: '请根据门禁反馈调整执行方案',
+          },
+        },
+      ],
+    });
+
+    render(<TodoDetailPage />);
+    await screen.findByRole('heading', { name: 'Q3 竞品分析' });
+    fireEvent.click(screen.getByRole('tab', { name: '互动' }));
+
+    const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
+    const composer = productComposer();
+    expect(within(composer).getByText('请根据门禁反馈调整执行方案')).toBeInTheDocument();
+    expect(within(composer).getByLabelText('当前阶段互动提示')).toHaveClass('text-destructive');
+    expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
+    expect(productCommentInput()).toBeEnabled();
   });
 
   it('人工介入操作挂在当前 stage 内，且不使用产物文件名作为说明', async () => {
@@ -446,7 +499,7 @@ describe('Todo Product interaction', () => {
             eventType: 'clarification_required',
             occurredAt: '2026-11-27T10:06:00Z',
             title: '确认定价口径',
-            stageCode: 'analysis',
+            stageCode: 'analyze',
             stageName: '需求分析',
             clarificationRef: 'clarification-1',
             clarificationQuestion: '竞品价格是否统一按年付折算？',
@@ -467,6 +520,8 @@ describe('Todo Product interaction', () => {
 
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     expect(within(interactionView).getByText('需求确认：竞品价格是否统一按年付折算？')).toBeInTheDocument();
+    expect(within(productComposer()).getByText('竞品价格是否统一按年付折算？')).toBeInTheDocument();
+    expect(within(productComposer()).getByLabelText('当前阶段互动提示')).toHaveClass('text-warning');
     expect(within(interactionView).queryByRole('region', { name: '人工介入操作' })).not.toBeInTheDocument();
     expect(within(interactionView).queryByLabelText('继续当前互动')).not.toBeInTheDocument();
     expect(productCommentInput()).toBeEnabled();
@@ -682,17 +737,20 @@ describe('Todo Product interaction', () => {
     });
 
     expect(await within(interactionView).findByText('保持当前方案。')).toBeInTheDocument();
+    expect(within(interactionView).queryByText('DO_NOTHING')).not.toBeInTheDocument();
+    expect(within(interactionView).getByText('无需调整')).toBeInTheDocument();
     const restoredActions = within(interactionView).getByRole('region', { name: '人工介入操作' });
     expect(within(restoredActions).getByRole('button', { name: '通过' })).toBeEnabled();
     expect(within(restoredActions).getByRole('button', { name: '退回修改' })).toBeEnabled();
-    expect(
-      within(restoredActions).getByText('待办助手决定保持当前方案，可继续选择通过或再次退回修改。'),
-    ).toBeInTheDocument();
+    const restoredHint = within(restoredActions).getByText(
+      '待办助手已回复：保持当前方案。当前仍在等待人工处理，可继续选择取消、通过或退回修改。',
+    );
+    expect(restoredHint).toHaveClass('text-destructive');
 
     const content = interactionView.textContent ?? '';
     expect(content.indexOf('先测试，不调整当前方案')).toBeLessThan(content.indexOf('保持当前方案。'));
     expect(content.indexOf('保持当前方案。')).toBeLessThan(
-      content.indexOf('待办助手决定保持当前方案，可继续选择通过或再次退回修改。'),
+      content.indexOf('待办助手已回复：保持当前方案。当前仍在等待人工处理，可继续选择取消、通过或退回修改。'),
     );
   });
 
@@ -757,7 +815,7 @@ describe('Todo Product interaction', () => {
     expect(within(interactionView).queryByRole('button', { name: '通过' })).not.toBeInTheDocument();
     expect(within(interactionView).queryByRole('button', { name: '退回修改' })).not.toBeInTheDocument();
     expect(
-      within(interactionView).queryByText('待办助手决定保持当前方案，可继续选择通过或再次退回修改。'),
+      within(interactionView).queryByText('待办助手已回复：保持当前方案。当前仍在等待人工处理，可继续选择取消、通过或退回修改。'),
     ).not.toBeInTheDocument();
   });
 
@@ -771,7 +829,7 @@ describe('Todo Product interaction', () => {
           status: 'pending_action',
           reviewRequired: true,
           stageRolloutId: undefined,
-          reviewStageInstanceId: undefined,
+          reviewStageInstanceId: 'approval-stage',
         },
       ],
     };
@@ -808,7 +866,7 @@ describe('Todo Product interaction', () => {
             {
               ...initialProgress.stages[0],
               stageRolloutId: 21,
-              reviewStageInstanceId: 'approval-stage-21',
+              reviewStageInstanceId: 'approval-stage',
             },
           ],
         },
@@ -830,7 +888,7 @@ describe('Todo Product interaction', () => {
             {
               ...initialProgress.stages[0],
               stageRolloutId: 22,
-              reviewStageInstanceId: 'approval-stage-22',
+              reviewStageInstanceId: 'approval-stage',
             },
           ],
         },
@@ -1047,7 +1105,7 @@ describe('Todo Product interaction', () => {
     const interactionView = await screen.findByRole('region', { name: 'Product 待办互动' });
     expect(within(interactionView).getByText('请补充价格来源')).toBeInTheDocument();
     expect(within(interactionView).getByText('已接受补充要求，正在重做。')).toBeInTheDocument();
-    expect(within(interactionView).getByText('RE_DO')).toBeInTheDocument();
+    expect(within(interactionView).getByText('重新执行')).toBeInTheDocument();
 
     fireEvent.change(productCommentInput(), {
       target: { value: ' 补充价格来源 ' },

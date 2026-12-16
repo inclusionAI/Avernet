@@ -59,16 +59,14 @@ async def test_wrapped_and_flat_inputs_compile_to_the_same_complete_target():
 
 
 @pytest.mark.asyncio
-async def test_selected_version_only_document_keeps_one_empty_aggregate_target():
+async def test_selected_version_only_document_leaves_capabilities_untouched():
     compiler, _ = _compiler("schema_version: 1\n")
     state = (
         await compiler.compile(
             make_context(), MANIFEST_STATE, only={Category.CAPABILITIES}
         )
     ).state
-    declaration = state.capabilities
-    assert len(declaration.entries) == 1 and declaration.identities == ()
-    assert all(child.entries == () for _, child in declaration.entries[0].children())
+    assert state.capabilities is None
     assert (
         await compiler.compile(make_context(), MANIFEST_STATE, only={Section.SCRIPT})
     ).state.capabilities is None

@@ -990,6 +990,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/work-order-notifications/{notification_id}/read",
     ): AdmissionMode.USER_GATED,
+    (("POST", "/openapi/v1/bots/work-order-notifications/{notification_id}/open")): AdmissionMode.USER_GATED,
     (
         "POST",
         "/openapi/v1/bots/work-order-notifications/read-all",

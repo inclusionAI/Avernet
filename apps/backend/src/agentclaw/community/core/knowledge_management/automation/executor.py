@@ -160,7 +160,7 @@ class KnowledgeAutomationExecutor(BotKnowledgeTransitionExecutor):
                         )
                     )
                 ):
-                    self._set(kb_id, identity, True, actor_id, only_missing=True)
+                    self._set(kb_id, identity, True, actor_id)
             next_cursor = page["next_cursor"]
             if next_cursor is None:
                 return

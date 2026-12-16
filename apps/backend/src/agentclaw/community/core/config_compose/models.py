@@ -4,6 +4,7 @@ These are *not* the published cross-boundary contract (that lives in
 ``agentclaw.community.kernel.bot_config``). They are private inputs/intermediates the
 composer services pass around while turning DB state into a ``BotConfigArtifact``.
 """
+
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -28,7 +29,7 @@ class ComposeOccasion(StrEnum):
     """What a compose is *for* — which decides who owns the artifact's categories (W8).
 
     Ownership is a property of the operation, not of the bot: a manifest
-    apply makes the platform the source of truth for every category, and any
+    apply makes the platform the source of truth for its declared categories, and any
     other operation leaves them the engine's. The composer reads this value
     and nothing else to write the artifact's ``ownership`` map.
     """
@@ -45,8 +46,8 @@ class ComposeOccasion(StrEnum):
 
     MANIFEST_APPLY = "manifest_apply"
     """The closing redeliver of a manifest apply: the platform has just
-    written every category into its own state, and the artifact carries it.
-    The platform is the source of truth for every category."""
+    written participating categories into its own state, and the artifact carries
+    them. Omitted file categories remain engine-owned."""
 
 
 @dataclass(frozen=True)
@@ -89,6 +90,10 @@ class ComposeRequest:
     composed for a manifest apply and for a skill upload yields different
     artifacts."""
 
+    artifact_categories: frozenset[str] | None = None
+    """Apply participation, when supplied by the closing delivery. None reads the
+    stored declaration (provision); an empty set owns no file categories."""
+
     effective_mcps: tuple[dict[str, Any], ...] | None = field(
         default=None, compare=False
     )
@@ -116,9 +121,7 @@ class ComposeRequest:
     Reader-backed SkillSet service; an empty tuple is a complete empty result.
     """
 
-    _memo: dict[str, Any] = field(
-        default_factory=dict, compare=False, repr=False
-    )
+    _memo: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
     """Backing store for :meth:`memoized`. Never read or written directly."""
 
     def memoized(self, key: str, build: Callable[[], _T]) -> _T:

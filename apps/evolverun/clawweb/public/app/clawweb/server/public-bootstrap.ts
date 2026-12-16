@@ -11,6 +11,8 @@ import { createClawevolveModule } from "@avernet/clawevolve";
 import { createInsightRuntime, createInsightManagementRuntime, createInsightRouter, createSessionRecoveryRouter, type SessionRecoveryRuntime } from "@avernet/clawinsight";
 import { createApprovalRouter } from "@avernet/workflow/server/routes/approval";
 import { createApprovalWorkbenchRouter } from "@avernet/workflow/server/routes/approval-workbench";
+import { createApprovalTodoAdminRouter } from "@avernet/workflow/server/routes/approval-todo-admin";
+import { createApprovalTodoAdminStore } from "@avernet/workflow/server/repositories/approval-todo-admin-store";
 import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositories/approval-workbench-store";
 import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
@@ -115,9 +117,18 @@ export type UnifiedSaveHost = Readonly<{
   canWriteExactCandidate?(candidate: WorkflowPackWriteAuthorization): Promise<boolean>;
 }>;
 
-/** Server-only ACL for complete Editor deployment candidates; omission denies
- * Editor deployment. It never supplies identity or grants Pack file writes. */
-export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecoveryRuntime; unifiedSave?: UnifiedSaveHost; authorizeSnapshotDeploy?: AuthorizeSnapshotDeploy; aistudioTrain?: AIStudioTrainPublicAuth; callbackCompensation?: CallbackCompensationHost; runRecovery?: RunRecoveryHost; auditedRetryCanary?: AuditedRetryCanary } = {}): ClawWebBootstrap {
+export function createClawWebBootstrap(options: {
+  sessionRecovery?: SessionRecoveryRuntime;
+  unifiedSave?: UnifiedSaveHost;
+  /** Server-only ACL for Editor deployment; it does not supply identity or grant Pack writes. */
+  authorizeSnapshotDeploy?: AuthorizeSnapshotDeploy;
+  aistudioTrain?: AIStudioTrainPublicAuth;
+  callbackCompensation?: CallbackCompensationHost;
+  runRecovery?: RunRecoveryHost;
+  auditedRetryCanary?: AuditedRetryCanary;
+  /** Verify the session and admin role server-side. Without a verifier, todo administration is denied even in dev. */
+  resolveVerifiedTodoAdminPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
+} = {}): ClawWebBootstrap {
   return {
     async start(context) {
       const port = Number.parseInt(process.env.PORT ?? "3001", 10);
@@ -307,6 +318,8 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       const approvalCardRepo = new ApprovalCardRepository(db);
       // Mount first so the current-card session path and workbench search/detail
       // cannot be shadowed by the legacy approval router.
+      app.use("/api/approval/todo-admin", createApprovalTodoAdminRouter(createApprovalTodoAdminStore(db),
+        options.resolveVerifiedTodoAdminPrincipal ?? (async () => null), { publicBaseUrl }));
       app.use("/api/approval", createApprovalWorkbenchRouter(createApprovalWorkbenchStore(db), async request => {
         const identity = resolveAuthMeIdentity(request, { environment: context.environment });
         if (!identity) return null;

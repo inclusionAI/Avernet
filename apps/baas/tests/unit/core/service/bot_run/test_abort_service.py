@@ -4,14 +4,19 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from secbaas.community.api.bot_runtime import BotRunAlreadyTerminatedError
+from secbaas.community.api.bot_runtime import (
+    BotRunAbortService,
+    BotRunAlreadyTerminatedError,
+)
 from secbaas.community.core.service.bot_run import DefaultBotRunAbortService
 
 
 def _service(outcome):
     surface = MagicMock()
     surface.abort_runs_by_session = AsyncMock(return_value=outcome)
-    return DefaultBotRunAbortService(abort_surface=surface), surface
+    return DefaultBotRunAbortService(
+        abort_surface=surface, cancel_local_run=MagicMock()
+    ), surface
 
 
 @pytest.mark.asyncio
@@ -20,6 +25,7 @@ async def test_aborts_running_runs():
         MagicMock(aborted_run_ids=["run-1", "run-2"], had_terminal=False)
     )
 
+    assert isinstance(service, BotRunAbortService)
     result = await service.abort_runs_by_session("session-1", "bot-1")
 
     assert result.aborted is True

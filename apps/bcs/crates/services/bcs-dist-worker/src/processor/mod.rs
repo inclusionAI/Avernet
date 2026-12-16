@@ -7,6 +7,7 @@ mod effects;
 mod encoding;
 mod lifecycle;
 mod references;
+mod terminal_output;
 mod transitions;
 
 #[cfg(test)]

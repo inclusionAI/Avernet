@@ -655,3 +655,66 @@ class TestSlotRun:
         assert pool.task_timeout == 42.0
         pool2 = TaskConcurrencyPool(softmax=10, task_timeout=0)
         assert pool2.task_timeout == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("acquire_timeout", [0, 60])
+@pytest.mark.parametrize("waiting_on", ["global", "per-key", "key-lock"])
+async def test_cancelled_acquire_restores_capacity(
+    waiting_on, acquire_timeout, monkeypatch
+):
+    pool = TaskConcurrencyPool(
+        softmax=1 if waiting_on == "global" else 2,
+        per_key_max=1,
+        queue_max=1,
+        acquire_timeout=acquire_timeout,
+    )
+    first = await pool.acquire("bot-a")
+    if waiting_on == "key-lock":
+        await pool._key_lock.acquire()
+    queued = asyncio.Event()
+    if waiting_on == "global":
+        target, method = pool._global_sem, "acquire"
+    elif waiting_on == "per-key":
+        target, method = pool._key_sems["bot-a"], "acquire"
+    else:
+        target, method = pool, "_get_or_create_key_sem"
+    original = getattr(target, method)
+
+    async def signal_wait(*args, **kwargs):
+        queued.set()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(target, method, signal_wait)
+    pending = asyncio.create_task(
+        pool.acquire("bot-b" if waiting_on == "key-lock" else "bot-a")
+    )
+
+    try:
+        await asyncio.wait_for(queued.wait(), timeout=1)
+        assert pool.queue_depth == 1
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+        assert pool.queue_depth == 0
+        assert pool.active_count == 1
+        assert pool.per_key_stats() == {"bot-a": 1}
+    finally:
+        pending.cancel()
+        await asyncio.gather(pending, return_exceptions=True)
+        if waiting_on == "key-lock":
+            pool._key_lock.release()
+        first.release()
+
+    # Recover every global permit and admit unrelated bots after cancellation.
+    slots = []
+    try:
+        for i in range(pool.softmax):
+            slots.append(await asyncio.wait_for(pool.acquire(f"next-bot-{i}"), 1))
+        assert pool.active_count == pool.softmax
+        assert pool.queue_depth == 0
+    finally:
+        for slot in slots:
+            slot.release()
+    assert pool.active_count == 0
+    assert pool.per_key_stats() == {}

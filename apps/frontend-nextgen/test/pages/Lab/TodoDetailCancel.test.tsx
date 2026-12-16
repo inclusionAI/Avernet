@@ -126,7 +126,9 @@ beforeEach(() => {
   resetStore();
   mockedService.loadTodo.mockResolvedValue(todo);
   mockedService.loadTodoOwners.mockResolvedValue([{ userId: 'owner-1', userName: '负责人' }]);
-  mockedService.loadTodoBots.mockResolvedValue([{ id: 'bot-1' } as unknown as BotDomain]);
+  mockedService.loadTodoBots.mockResolvedValue([
+    { id: 'bot-1', name: '数据分析助手' } as unknown as BotDomain,
+  ]);
   mockedService.loadTodoInteractions.mockResolvedValue([]);
   mockedService.loadTodoEvents.mockResolvedValue([]);
   mockedService.loadTodoArtifacts.mockResolvedValue([]);

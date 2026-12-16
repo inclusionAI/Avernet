@@ -1010,9 +1010,11 @@ def test_runtime_operations_do_not_require_recorded_owner(business, action):
     business.repo.authorization.check(action, context, business.owner.actor)
 
 
-def test_human_feedback_after_failed_event_dispatches_a_successor(ingress):
+def test_product_interactive_without_login_after_failed_event_dispatches_successor(
+    ingress,
+):
+    from fastapi import HTTPException
     from agentclaw.community.adapters.http.auth.dependencies import get_current_user
-    from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
     from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
         ColletRolloutRow,
     )
@@ -1022,13 +1024,14 @@ def test_human_feedback_after_failed_event_dispatches_a_successor(ingress):
     assert failure.status_code == 200, failure.text
     assert h.bot.send_message.await_count - len(h.bot.planning_requests) == 1
     h.bot.get_run.assert_not_awaited()
-    h.client.app.dependency_overrides[get_current_user] = lambda: AuthenticatedUser(
-        "provider-id", "creator", "test"
-    )
+    def unauthenticated():
+        raise HTTPException(status_code=401, detail="not authenticated")
+
+    h.client.app.dependency_overrides[get_current_user] = unauthenticated
     response = h.client.post(
         f"/api/v1/collaboration/task/products/rollouts/{h.snapshot.current_rollout_id}/interactive",
         json={
-            "interactive_uuid": "human-retry",
+            "interactive_uuid": "trusted-ingress-retry",
             "interactive_context": "Please retry the failed stage",
         },
     )

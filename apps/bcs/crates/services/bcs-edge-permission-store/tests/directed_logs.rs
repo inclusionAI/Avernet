@@ -28,12 +28,23 @@ async fn dal_logs_only_committed_changes_and_retains_ingress_trace() {
         db.execute(DbStatement::new("CREATE TRIGGER fail_edge BEFORE INSERT ON edge_grants BEGIN SELECT RAISE(ABORT, 'private-driver-detail'); END")).await.unwrap();
         assert!(store.execute(&command("A","B"), DirectedEdgeAction::Grant).await.is_err());
         let failed = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(failed.contains("bcs_business_warning: directed edge storage failed"));
+        assert!(failed.contains("test-trace"));
+        assert!(failed.contains("test-request"));
+        assert!(failed.contains("actor_id=P"));
+        assert!(failed.contains("caller_type=\"provider\""));
+        assert!(failed.contains("providerId=P"));
+        assert!(failed.contains("error_kind="));
+        assert!(failed.contains("result=\"failed\""));
         assert!(!failed.contains("transaction committed"));
         assert!(!failed.contains("private-driver-detail"));
-        assert!(failed.contains("test-trace"));
+        assert!(!failed.contains("bcs_edge_grants"));
         db.execute(DbStatement::new("DROP TRIGGER fail_edge")).await.unwrap();
         store.execute(&command("A","B"), DirectedEdgeAction::Grant).await.unwrap();
+        store.execute(&command("A","B"), DirectedEdgeAction::Grant).await.unwrap(); // no change
         store.execute(&command("A","B"), DirectedEdgeAction::Revoke).await.unwrap();
+        store.execute(&command("A","B"), DirectedEdgeAction::Revoke).await.unwrap(); // no change
+        store.execute(&command("B","A"), DirectedEdgeAction::Revoke).await.unwrap(); // absent
         let output = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
         let committed: Vec<_> = output.lines().filter(|l| l.contains("transaction committed")).collect();
         assert_eq!(committed.len(), 2);
@@ -111,4 +122,28 @@ async fn uncertain_commit_is_not_retried_or_logged_as_confirmed_success() {
     assert_eq!(count(db.as_ref(), "edge_grants").await, 1);
     cleanup.execute(&c, DirectedEdgeAction::Revoke).await.unwrap();
     assert_eq!(state(&cleanup, &c).await, DirectedEdgeState::Revoked);
+}
+
+#[tokio::test]
+async fn reads_emit_no_edge_audit_even_on_db_failure_but_write_preflight_failures_do() {
+    use tracing::instrument::WithSubscriber;
+    let (db, store) = fixture().await;
+    let log = CapturedLog::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    async {
+        let c = command("A", "B");
+        store.execute(&c, DirectedEdgeAction::Get).await.unwrap();
+        db.execute(DbStatement::new("DROP TABLE edge_grants")).await.unwrap();
+        assert!(store.execute(&c, DirectedEdgeAction::Get).await.is_err());
+        let reads = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert!(!reads.contains("bcs_edge_grants"));
+        for action in [DirectedEdgeAction::Grant, DirectedEdgeAction::Revoke] {
+            assert!(store.execute(&c, action).await.is_err());
+        }
+        let output = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(output.lines().filter(|line| line.contains("directed edge storage failed")).count(), 3);
+        assert!(!output.contains("transaction committed"));
+        assert!(!output.contains("bcs_edge_grants"));
+    }.with_subscriber(subscriber).await;
 }

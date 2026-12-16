@@ -2957,3 +2957,20 @@ in **[`engine-surface.md`](engine-surface.md)**. Summary:
   back to the addressed Bot id, Owner and environment before update or delete;
   mismatches use the same fixed 404 as absence. Request bodies are strict and
   accept only HTTP(S) CDN URLs.
+
+## Session ID path transport
+
+Bot session detail, update, deletion, messages, favorites and file operations
+retain their existing routes and authorization. Pass an ordinary `session_id`
+unchanged. For IDs containing `/` or other URL delimiters, encode the complete
+UTF-8 ID as URL-safe Base64 (`+` → `-`, `/` → `_`, no `=` padding), put that
+value in `{session_id}`, and include `session_id_encoding=base64url`.
+The default is `raw`: unmarked Base64-looking IDs are never decoded. Invalid
+or non-canonical marked values return 422 without forwarding to a device.
+Responses contain original IDs; encoding grants no additional access and does
+not change `user_id`, `owner_id`, `f_user_id`, `stage` or `device_uuid`.
+
+Deploy Backend support before the frontend that sends this parameter. Legacy
+raw-ID requests remain compatible; percent-encoding a slash alone is insufficient
+because ASGI decodes the path before route matching. Engine wire encoding remains
+owned by the [runtime codecs](../../src/agentclaw/community/core/engine_runtime/README.md#session-id-path-transport).

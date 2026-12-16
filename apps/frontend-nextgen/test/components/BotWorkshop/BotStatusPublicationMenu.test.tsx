@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import { BotManagementRuntimeItems } from '@/components/BotWorkshop/BotCard/BotManagementRuntimeItems';
 import { BotStatusPublicationMenu } from '@/components/BotWorkshop/BotCard/BotStatusPublicationMenu';
+import type { BotDomain } from '@/services/botWorkshop';
 import type { ServicePublication } from '@/domain/botEditor';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
@@ -489,4 +490,58 @@ test('守卫未下发 reset_to_draft 的失败行不渲染退回草稿', async (
 });
 
 /**「查看发布详情」入口与发布详情 Drawer 已整体下线；失败行菜单保障见上条测试。 */
+
+// —— 失败生命周期「查看发布单」入口（service-bot-retry-failed-devices tasks 1.1/1.2）——
+function setupWithViewProgress(currentBot: BotDomain, lifecycleItems: ServicePublication[]) {
+  const onViewPublishProgress = jest.fn();
+  const refresh = jest.fn().mockResolvedValue(undefined);
+  const rowClick = jest.fn();
+  load.mockResolvedValue(lifecycleItems);
+  render(
+    <div onClick={rowClick}>
+      <BotStatusPublicationMenu
+        bot={currentBot}
+        onPublicationChanged={refresh}
+        onViewPublishProgress={onViewPublishProgress}
+      >
+        失败
+      </BotStatusPublicationMenu>
+    </div>,
+  );
+  return { onViewPublishProgress, refresh, rowClick };
+}
+
+test('failed 生命周期：加载到 failed 发布单时露出「查看发布单」并携带精确目标', async () => {
+  const failedBot: BotDomain = { ...bot, lifecycle: 'failed' };
+  const failedItem: ServicePublication = {
+    ...item,
+    status: 'running',
+    internalStatus: 'failed',
+    availableActions: ['retry'],
+    deployment: { action: 'publish_online', target: 'online', status: 'failed', errorMessage: 'Hook failed' },
+  };
+  const { onViewPublishProgress } = setupWithViewProgress(failedBot, [failedItem]);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  const viewButton = await screen.findByRole('button', { name: '查看发布单' });
+  // 失败信息在状态菜单已下线（2026-12-15）：errorMessage 只在「查看发布单」弹窗里
+  // 以逐台明细展示，菜单里不得再渲染同一原因。
+  expect(screen.queryByText('Hook failed')).not.toBeInTheDocument();
+  fireEvent.click(viewButton);
+  expect(onViewPublishProgress).toHaveBeenCalledTimes(1);
+  const [passedBot, publicationId, internalStatus, version] = onViewPublishProgress.mock.calls[0];
+  expect(passedBot).toBe(failedBot);
+  expect(publicationId).toBe(17);
+  expect(internalStatus).toBe('failed');
+  expect(version).toBe(2);
+});
+
+test('failed 生命周期但 lifecycle 未返回 failed 发布单：不露「查看发布单」（升级态缺席）', async () => {
+  const failedBot: BotDomain = { ...bot, lifecycle: 'failed' };
+  setupWithViewProgress(failedBot, [
+    { ...item, status: 'draft', internalStatus: 'draft', availableActions: [] },
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: '服务 Bot 发布状态' }));
+  // 菜单正常打开（失败行不隐藏菜单），但不出现查看发布单入口。
+  await waitFor(() => expect(screen.queryByRole('button', { name: '查看发布单' })).not.toBeInTheDocument());
+});
 

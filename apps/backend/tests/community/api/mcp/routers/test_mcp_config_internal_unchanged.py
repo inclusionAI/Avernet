@@ -261,6 +261,7 @@ def test_post_config_returns_best_effort_per_bot_outcomes(client, sync_service):
     assert resp.json()["data"]["sync_results"] == [
         {
             "conn_info": None,
+            "conflict_context": None,
             "bot_id": "offline-bot",
             "synced": False,
             "reason": "设备离线",
@@ -336,3 +337,23 @@ def test_rows_written_without_the_column_default_to_teamclaw(engine):
         ).scalar_one()
 
     assert stored == "teamclaw"
+
+
+def test_post_config_transmits_conflict_context_without_connection_values(client, sync_service):
+    context = {
+        "bot_id": "bad", "resource_type": "skill", "resource_id": "101", "resource_code": None,
+        "resource_name": "weather", "conflicting_skill_sets": [{"id": 20, "name": "ordinary"}],
+    }
+    async def sync(**kwargs):
+        return {"success": True, "sync_results": [
+            {"bot_id": "good", "synced": True},
+            {"bot_id": "bad", "synced": False, "reason": "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET", "conflict_context": context},
+        ]}
+    sync_service.sync_mcp_detail_to_all_bots = sync
+    response = client.post("/api/mcp/user/config", json={"server_code": "mcp.third.weather", "headers": {"X-Test": "synthetic-secret"}})
+    assert response.status_code == 200
+    items = response.json()["data"]["sync_results"]
+    assert items[0]["synced"] is True
+    assert items[1]["conflict_context"] == context
+    assert items[1]["reason"] == "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET"
+    assert "synthetic-secret" not in response.text

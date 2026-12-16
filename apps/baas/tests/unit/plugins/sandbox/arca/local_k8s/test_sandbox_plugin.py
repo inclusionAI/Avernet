@@ -418,7 +418,10 @@ class TestLocalK8sPluginCreate:
         assert bot_container.volume_mounts[1].sub_path == bot_id
 
         # Deployment 和 Pod 模板带有 storage-id 注解
-        expected_annotations = {"secbaas.local-k8s.io/storage-id": bot_id}
+        expected_annotations = {
+            "secbaas.local-k8s.io/storage-id": bot_id,
+            "secbaas.local-k8s.io/template-id": "openclaw-default",
+        }
         assert deployment.metadata.annotations == expected_annotations
         assert deployment.spec.template.metadata.annotations == expected_annotations
 
@@ -478,7 +481,8 @@ class TestLocalK8sPluginCreate:
         assert bot_container.volume_mounts[0].name == "fuse-device"
         assert bot_container.volume_mounts[1].sub_path == storage_id
         assert deployment.metadata.annotations == {
-            "secbaas.local-k8s.io/storage-id": storage_id
+            "secbaas.local-k8s.io/storage-id": storage_id,
+            "secbaas.local-k8s.io/template-id": "openclaw-default",
         }
         info = sandbox.get_info()
         assert info.storage.storage_id == storage_id
@@ -504,7 +508,8 @@ class TestLocalK8sPluginCreate:
         mock_pod.metadata.name = "bot-pod"
         mock_core.list_namespaced_pod.return_value.items = [mock_pod]
 
-        sandbox = plugin.create_sync_sandbox(template_id="openclaw-default")
+        template_id = "A" * 62 + "/Team:V2.0_测试"
+        sandbox = plugin.create_sync_sandbox(template_id=template_id)
 
         mock_core.create_namespaced_persistent_volume_claim.assert_not_called()
         deployment = mock_apps.create_namespaced_deployment.call_args[1]["body"]
@@ -512,7 +517,13 @@ class TestLocalK8sPluginCreate:
         assert len(volumes) == 2
         assert volumes[0].name == "header-rules"
         assert volumes[1].name == "fuse-device"
-        assert deployment.metadata.annotations is None
+        assert deployment.metadata.labels["template-id"] == "a" * 62
+        expected = {"secbaas.local-k8s.io/template-id": template_id}
+        assert deployment.metadata.annotations == expected
+        assert deployment.spec.template.metadata.annotations == expected
+        mock_apps.read_namespaced_deployment.return_value = deployment
+        restored = plugin.connect_sync_sandbox(deployment.metadata.name)
+        assert restored.get_info().template_id == template_id
         assert sandbox.get_info().storage is None
 
     @patch.dict(
@@ -583,6 +594,7 @@ class TestLocalK8sPluginCreate:
             name=deployment_name, namespace="default"
         )
         info = sandbox.get_info()
+        assert info.template_id == deployment_name
         assert info.storage is not None
         assert info.storage.storage_id == bot_id
 

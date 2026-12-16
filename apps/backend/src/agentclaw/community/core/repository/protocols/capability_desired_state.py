@@ -90,7 +90,15 @@ class CapabilityDesiredStateRepositoryProtocol(Protocol):
         owner_id: str,
         engine_type: str | None = None,
         default_engine_types: tuple[str, ...] | None = None,
-    ) -> list[dict]: ...
+        include_owned_defaults: bool = False,
+    ) -> list[dict]:
+        """Read platform Defaults and ordinary owned Sets without reconciliation.
+
+        ``include_owned_defaults`` also includes Bot-owned legacy Defaults with
+        reconciliation engine/env/tenant scope, regardless of active status.
+        Platform Defaults retain ``default_engine_types`` precedence.
+        """
+        ...
     @abstractmethod
     def flush_installations(
         self,

@@ -1,5 +1,6 @@
 import { backendRequest } from '@/services/backendApi/httpClient';
 import { workflowCreationPermissionService as service } from '@/services/taskEscortParity/workflowCreationPermissionService';
+import { useIdentityStore } from '@/stores/identityStore';
 
 jest.mock('@/services/backendApi/httpClient', () => ({ backendRequest: jest.fn() }));
 // Backend ESM imports use .js specifiers; resolve this one to its real TypeScript
@@ -49,7 +50,6 @@ beforeEach(() => {
 it('PUTs then GETs the encoded same-origin path with the original caller, numeric flags and identical signal', async () => {
   await expect(grant()).resolves.toBeUndefined();
   const options = {
-    params: { user_id: requester },
     injectUserId: false,
     retryOnTransient: false,
     suppressErrorNotification: true,
@@ -64,6 +64,28 @@ it('PUTs then GETs the encoded same-origin path with the original caller, numeri
   ]);
 });
 
+it('sends neither explicit nor automatically injected identity queries on the grant and its readback', async () => {
+  const id = 'wf-grant-42';
+  const recipient = { botOwnerId: 'owner-42', botId: 'bot-42' };
+  const expectedPath = `/openapi/v1/harnessflow/api/workflows/${id}/bot-permissions`;
+  const client = jest.requireActual<typeof import('@/services/backendApi/httpClient')>('@/services/backendApi/httpClient');
+  request.mockReset().mockImplementation(client.backendRequest);
+  useIdentityStore.getState().setCurrentIdentityId('other-active-user');
+  const fetch = jest.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ ok: true }))
+    .mockResolvedValueOnce(Response.json([{ ...recipient, canView: 1, canExecute: 1, canEdit: 1 }]));
+  try {
+    await expect(grant(id, recipient, 'requester-42')).resolves.toBeUndefined();
+    expect(fetch.mock.calls.map(([url, init]) => [init?.method, url])).toEqual([
+      ['PUT', expectedPath],
+      ['GET', expectedPath],
+    ]);
+  } finally {
+    fetch.mockRestore();
+    useIdentityStore.getState().reset();
+  }
+});
+
 it('binds both requests to the real backend actor resolver, never the edited employee or fallback cookie', async () => {
   const { resolveWorkflowActorId } = jest.requireActual<{
     resolveWorkflowActorId: (request: object) => string | null;
@@ -76,27 +98,22 @@ it('binds both requests to the real backend actor resolver, never the edited emp
     const header = (name: string) => headers[name.toLowerCase()];
     const backendRequest = {
       header, get: header, headers, cookies: { staff_id: 'cookie-actor' },
-      query: options?.params, body: options?.data,
+      query: options?.params ?? {}, body: options?.data,
     };
     expect(resolveWorkflowActorId(backendRequest)).toBe(requester);
     expect(resolveWorkflowActorId(backendRequest)).not.toBe(editedTarget.botOwnerId);
-    expect(options?.params).toEqual({ user_id: requester });
-    expect(options?.injectUserId).toBe(false);
-    expect(options?.retryOnTransient).toBe(false);
-    // Query identity and the grant body alone are not backend actor credentials.
+    // The grant target is not an actor credential.
     expect(resolveWorkflowActorId({
       ...backendRequest, header: () => undefined, get: () => undefined, headers: {}, cookies: {},
     })).toBeNull();
   }
 });
 
-it('trims only form targets without mutating them, requiring digit-only employee IDs or replacing the caller', async () => {
+it('trims the form target without mutating it or replacing the caller', async () => {
   const form = { botOwnerId: '  employee-A.42\u3000', botId: '\u00a0bot/当前 #?%  ' };
   const original = { ...form };
   await expect(grant(workflowId, form)).resolves.toBeUndefined();
   expect(request.mock.calls[0][1]?.data).toEqual(row);
-  expect(request.mock.calls[0][1]?.params).toEqual({ user_id: requester });
-  expect(request.mock.calls[1][1]?.params).toEqual({ user_id: requester });
   expect(request.mock.calls[0][1]?.headers).toEqual({
     'X-User-Id': requester, 'Content-Type': 'application/json', 'X-Workflow-Management-CSRF': '1',
   });

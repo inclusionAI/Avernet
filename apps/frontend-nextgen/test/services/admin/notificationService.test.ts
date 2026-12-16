@@ -123,3 +123,22 @@ describe('通知详情保持通知身份', () => {
     },
   );
 });
+
+describe('notificationService.openNotification', () => {
+  it('记录待办通知打开事实并注入当前操作者', async () => {
+    nc.openNotification.mockResolvedValue({ data: { notification_id: 40001, open_count: 1 } });
+    const r = await notificationService.openNotification(40001, 'dingtalk_card', 'todo-1');
+    const [id, body, params] = nc.openNotification.mock.calls[0];
+    expect(id).toBe(40001);
+    expect(body).toEqual({ source: 'dingtalk_card', target_id: 'todo-1' });
+    expect(params).toEqual({ user_id: '900003' });
+    expect(r.data).toBe(true);
+  });
+
+  it('能力未就绪时返回 unsupported 且不发请求', async () => {
+    setUserIdentity(null);
+    const r = await notificationService.openNotification(40001, 'inbox', 'todo-1');
+    expect(r.unsupported).toBe(true);
+    expect(nc.openNotification).not.toHaveBeenCalled();
+  });
+});

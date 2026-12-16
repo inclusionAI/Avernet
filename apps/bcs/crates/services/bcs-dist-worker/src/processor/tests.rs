@@ -128,6 +128,8 @@ fn validated_output_retains_the_original_operation_and_full_display() {
     assert!(matches!(valid.events[0], OutputBody::Artifact { .. }));
 }
 
+mod terminal_confirmation;
+
 #[test]
 fn sealed_commit_digest_covers_checkpoint_and_rejects_corrupted_late_effects() {
     use super::{

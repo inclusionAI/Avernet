@@ -246,7 +246,7 @@ class _FakeLockCtx:
 class _FakeLockService:
     """测试用假锁服务：try_lock 恒获取成功。"""
 
-    def try_lock(self, *, lock_name, expire_seconds, block=False):
+    def try_lock(self, *, lock_name, expire_seconds, block=False, lock_holder=None):
         return _FakeLockCtx()
 
 

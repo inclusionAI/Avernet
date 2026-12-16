@@ -146,6 +146,80 @@ def test_duplicate_space_membership(api, sim_api, track, e2e_recorder):
 
 
 @e2e_case(
+    id="BACKEND-ORDER-007",
+    suite="backend-work-order-inbox",
+    layer="service-api",
+    state="ready",
+    covers=[
+        "GET /api/v1/work-orders/notifications/{notification_id}/todo",
+        "GET /api/v1/work-orders/todos/{todo_id}/notifications",
+        "POST /openapi/v1/bots/work-order-notifications/{notification_id}/open",
+    ],
+    summary="Resolve a Todo notification through the Agent mirror without changing read state, then record the first inbox open",
+)
+def test_agent_todo_notification_open(signed_api, resource_registry, e2e_recorder):
+    call, owner = signed_api
+    todo_id = "todo-open-" + owner
+    created = call(
+        "POST",
+        "/openapi/v1/bots/work-orders/events",
+        201,
+        body={
+            "event_category": "NOTICE",
+            "biz_type": "TODO",
+            "biz_id": todo_id,
+            "event_type": "TODO_HUMAN_ACTION_REQUIRED",
+            "recipient_user_ids": [owner],
+            "title": "Agent Todo open",
+            "content": {"text": "Read the Todo through the inbox"},
+        },
+    )
+    notification_id = created["notification_ids"][0]
+    e2e_recorder.expect("notification created", isinstance(notification_id, int), True)
+    # The service-api app uses a per-case in-memory database; the registry entry
+    # makes the temporary notification and its open facts observable in cleanup.
+    resource_registry.register("service-api Todo notification", todo_id, lambda: None)
+
+    agent_route = "/api/v1/work-orders/notifications/" + str(notification_id) + "/todo"
+    resolved = call("GET", agent_route)
+
+    e2e_recorder.expect(
+        "Agent resolves Todo without marking read",
+        (resolved["todo_id"], resolved["is_read"], resolved["read_at"]),
+        (todo_id, False, None),
+    )
+
+    links = call("GET", "/api/v1/work-orders/todos/" + todo_id + "/notifications")
+    e2e_recorder.expect(
+        "Todo has one unread notification", (len(links), links[0]["opens"]), (1, [])
+    )
+
+    opened = call(
+        "POST",
+        "/openapi/v1/bots/work-order-notifications/" + str(notification_id) + "/open",
+        body={"source": "inbox", "target_id": todo_id},
+    )
+    e2e_recorder.expect(
+        "open fact records the inbox source",
+        (
+            opened["notification_id"],
+            opened["source"],
+            opened["target_id"],
+            opened["open_count"],
+            opened["is_read"],
+        ),
+        (notification_id, "inbox", todo_id, 1, True),
+    )
+
+    links = call("GET", "/api/v1/work-orders/todos/" + todo_id + "/notifications")
+    e2e_recorder.expect(
+        "Agent sees the recorded open",
+        ([open_["source"] for open_ in links[0]["opens"]], links[0]["is_read"]),
+        (["inbox"], True),
+    )
+
+
+@e2e_case(
     id="BACKEND-ORDER-006",
     suite="backend-work-order-inbox",
     layer="service-api",

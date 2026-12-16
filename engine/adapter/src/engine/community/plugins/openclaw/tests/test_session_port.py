@@ -146,10 +146,10 @@ class TestSessionsList:
             ]
         })
 
-    async def test_returns_empty_list_on_gateway_error(self):
+    async def test_raises_on_gateway_error(self):
         impl, _ = _make_impl({"sessions.list": _err()})
-        result = await impl.sessions_list(token="tok")
-        assert result == []
+        with pytest.raises(RuntimeError, match="sessions.list failed"):
+            await impl.sessions_list(token="tok")
 
     @pytest.mark.parametrize(
         "error", [ConnectionError("disconnected"), TimeoutError("timed out")]
@@ -962,6 +962,16 @@ class TestSessionPatchThenGet:
             ]),
             "chat.history": _ok({"messages": [{"id": "m1", "role": "user", "content": "hi"}]}),
             "providers.available": _ok({"providers": []}),
+        })
+        result = await impl.session_patch_then_get(
+            key="s1", label="New Label", model="qwen-max", token="tok"
+        )
+        assert result == {"key": "s1", "label": "New Label", "model": "qwen-max"}
+
+    async def test_synthesises_dict_when_rescan_fails_after_patch(self):
+        impl, _ = _make_impl({
+            "sessions.patch": _ok({}),
+            "sessions.list": _err("list failed"),
         })
         result = await impl.session_patch_then_get(
             key="s1", label="New Label", model="qwen-max", token="tok"

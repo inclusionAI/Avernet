@@ -424,6 +424,10 @@ class CollaborationWorker:
             if group is not None and route["session_id"] != group["session_id"]:
                 raise Invalid("group delivery must use the actual shared session")
             member["route"], member["status"] = route, "RUNNING"
+            stage = next(
+                s for s in state.stages if s["id"] == dispatch["stage_id"]
+            )
+            stage["session_id"] = route["session_id"]
             if all(m["status"] == "RUNNING" for m in dispatch["members"].values()):
                 dispatch["status"] = "RUNNING"
             task = state.tasks[dispatch["task_id"]]

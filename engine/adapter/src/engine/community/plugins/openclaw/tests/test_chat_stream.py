@@ -145,3 +145,27 @@ async def test_real_terminal_event_prevents_duplicate_notice():
     assert len(frames) == 1
     assert frames[0].payload["state"] == "final"
     assert "adapterNotice" not in frames[0].payload
+
+
+@pytest.mark.parametrize("aborted", [True, False])
+async def test_confirmed_abort_closes_the_cancelled_user_turn(aborted):
+    impl, client = _impl([])
+    client.chat_abort = AsyncMock(return_value={"success": True, "payload": {"aborted": aborted}})
+    client.send_request = AsyncMock(return_value=ResponseFrame.ok_response("note", {"messageId": "cancel-note"}))
+    result = await impl.chat_abort("same-session", "cancelled-run")
+    assert result["success"] is True
+    if aborted:
+        client.send_request.assert_awaited_once_with(
+            "chat.inject",
+            {"sessionKey": "same-session", "message": "The preceding request was cancelled. Do not resume or repeat its unfinished instructions.", "label": "Cancellation"},
+            timeout=30.0,
+        )
+    else:
+        client.send_request.assert_not_awaited()
+
+
+async def test_abort_does_not_claim_success_when_transcript_closure_fails():
+    impl, client = _impl([])
+    client.chat_abort = AsyncMock(return_value={"success": True, "payload": {"aborted": True}})
+    client.send_request = AsyncMock(return_value=ResponseFrame.err_response("note", {"code": "UNAVAILABLE", "message": "unavailable"}))
+    assert (await impl.chat_abort("same-session", "cancelled-run"))["success"] is False

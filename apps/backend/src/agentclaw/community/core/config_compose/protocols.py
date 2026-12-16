@@ -18,6 +18,7 @@ dropped method resolves to the inherited ``...`` stub and silently returns
 ``None`` mid-compose. Inheriting with abstract members turns that into a
 ``TypeError`` at construction, naming the missing method.
 """
+
 from __future__ import annotations
 
 from abc import abstractmethod
@@ -42,22 +43,18 @@ __all__ = [
 
 @runtime_checkable
 class PlatformOwnershipReader(Protocol):
-    """Whether the platform is the source of truth for a compose's categories (W8).
+    """Whether a file category participates in this platform compose.
 
-    Ownership follows the *operation*, not the bot's declarations: it is the
-    platform's for the closing redeliver of a manifest apply and for the
-    first artifact of a bot that carries a manifest, and the engine's for
-    every runtime edit — a skill or resource upload, an MCP edit, a publish
-    build. The reader also answers ``False`` for an engine family it does not
-    serve, and — in a deployment that runs the device-backed teclaw delivery,
-    where the reader bound owns nothing at all — for every compose. The composer turns the
-    answer into the artifact's ``ownership`` map and into which source the
-    file categories are read from. The engine decision is the reader's: the
-    collector asks without knowing the engine.
+    Apply and provision own only declared categories, including explicit empty
+    targets. Omitted file categories remain engine-owned. Runtime composes and
+    unsupported delivery modes own none. With ``category=None`` the reader
+    answers whether any file category is platform-owned.
     """
 
     @abstractmethod
-    def platform_owns(self, req: ComposeRequest) -> bool: ...
+    def platform_owns(
+        self, req: ComposeRequest, category: str | None = None
+    ) -> bool: ...
 
 
 @runtime_checkable
@@ -82,10 +79,11 @@ class ManagedFilesReader(Protocol):
         ...
 
     @abstractmethod
-    def skill_files(self, req: ComposeRequest, names: Collection[str]) -> list[CollectedFile]:
+    def skill_files(
+        self, req: ComposeRequest, names: Collection[str]
+    ) -> list[CollectedFile]:
         """The named packages' files, as resources refs."""
         ...
-
 
 
 @runtime_checkable

@@ -18,7 +18,7 @@ const close: Array<() => Promise<void>> = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const end of close.splice(0)) await end(); });
 const limits = { normal: { bot: 1, total: 2 }, high: { bot: 2, total: 2 }, admission: { max_waiting: 100, wait_timeout_ms: 10000 } };
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
-function task(id: string, quotaPool: 'high' | 'normal' | undefined = 'normal', bot = 'bot'): RecoveryStoredTask {
+function task(id: string, quotaPool: 'high' | 'normal' | 'repair' | undefined = 'normal', bot = 'bot'): RecoveryStoredTask {
   return { schemaVersion: 'session-recovery-task/v1', taskId: id, level: 'approval', status: 'running', phase: 'assess', version: 1,
     controlPlaneEnvironment: 'pre', teamKey: quotaPool === 'high' ? '97' : 'default', quotaPool,
     request: { event_id: id, delivery_key: id, diagnosis: 'Original operation failed', tc_fault_label: 'TC.MCP.PERMISSION',
@@ -451,4 +451,14 @@ it('does not log an admission or capacity rejection when the final duplicate loo
   expect(events).toHaveLength(1);
   expect(events[0]).toEqual(['session-recovery', 'session_recovery_quota', 'admission_failed', expect.objectContaining({ outcome: 'failed' })]);
   expect(events[0][3]).not.toHaveProperty('count');
+});
+
+it('keeps Repair and real-time recovery limits independent for the same Bot', async () => {
+  const f = await fixture();
+  await f.configure({ normal: { bot: 1, total: 1 }, high: limits.high });
+  await f.create(task('repair-a', 'repair'));
+  await expect(f.create(task('repair-b', 'repair'))).rejects.toMatchObject({ status: 429 });
+  await f.create(task('diagnosis'));
+  await expect(f.create(task('diagnosis-b'))).rejects.toMatchObject({ status: 429 });
+  expect(await f.count()).toBe(2);
 });

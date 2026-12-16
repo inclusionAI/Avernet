@@ -352,12 +352,18 @@ class PublishAttemptOrchestrator:
         operator: str,
     ) -> bool:
         try:
-            await self._device_service.destroy_device_by_uuid(
+            result = await self._device_service.destroy_device_by_uuid(
                 tenant=tenant,
                 device_uuid=record.device_uuid,
                 modifier=operator,
                 for_restart=True,
             )
+            if not result.success:
+                logger.error(
+                    f"[retry] sandbox destroy failed: "
+                    f"device_uuid={record.device_uuid} provider={provider_device_id}"
+                )
+                return False
             logger.info(
                 f"[retry] destroyed existing sandbox: "
                 f"device_uuid={record.device_uuid} provider={provider_device_id}"

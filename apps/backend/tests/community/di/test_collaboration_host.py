@@ -6,9 +6,7 @@ import pytest
 from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolverProtocol,
 )
-from agentclaw.community.core.bot_public.bot_discover_service_protocol import (
-    BotDiscoverServiceProtocol,
-)
+from agentclaw.community.api.bot_public_service import BotPublicServiceProtocol
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
 )
@@ -52,7 +50,7 @@ def test_di_installs_real_host_not_recording_fallback():
         for port in (
             OpenApiBotDeliveryPort,
             BotAddressResolverProtocol,
-            BotDiscoverServiceProtocol,
+            BotPublicServiceProtocol,
             BotCapabilityStateReaderProtocol,
             SkillsPoolRuntimeProtocol,
             DatabasePlugin,
@@ -84,7 +82,7 @@ def test_bound_but_unconfigured_delivery_still_fails_closed():
     def dependencies(binder):
         for port in (
             BotAddressResolverProtocol,
-            BotDiscoverServiceProtocol,
+            BotPublicServiceProtocol,
             BotCapabilityStateReaderProtocol,
             SkillsPoolRuntimeProtocol,
             DatabasePlugin,

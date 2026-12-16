@@ -7,7 +7,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 
 jest.mock('@/services/workspace/botSkillService');
 
-const mockedListSkills = botSkillService.listSkills as jest.Mock;
+const mockedListSkills = botSkillService.listCommandSkills as jest.Mock;
 
 const bot: ChatBotView = {
   botId: 'bot:2088',
@@ -47,10 +47,12 @@ it('懒加载模式不在进入会话时请求，打开子面板时才加载并�
   expect(mockedListSkills).toHaveBeenCalledTimes(1);
   await act(async () => { await result.current.loadSkills(); });
   expect(mockedListSkills).toHaveBeenCalledTimes(1);
+  await act(async () => { await result.current.loadSkills({ forceRefresh: true }); });
+  expect(mockedListSkills).toHaveBeenCalledTimes(2);
 });
 
 it('切 Bot 后忽略旧 Skills 响应，新的 owner 或阶段不会复用旧明细', async () => {
-  type Result = Awaited<ReturnType<typeof botSkillService.listSkills>>;
+  type Result = Awaited<ReturnType<typeof botSkillService.listCommandSkills>>;
   let finish!: (value: Result) => void;
   mockedListSkills.mockImplementationOnce(() => new Promise<Result>((resolve) => { finish = resolve; }));
   const { result, rerender } = renderHook(({ target }) => useBotSkills(target, 'viewer', false), {
@@ -63,5 +65,19 @@ it('切 Bot 后忽略旧 Skills 响应，新的 owner 或阶段不会复用旧�
   await act(async () => { finish({ ok: true, data: [] }); await oldRequest; });
   await act(async () => { await result.current.loadSkills(); });
   expect(mockedListSkills).toHaveBeenLastCalledWith(next, 'viewer');
+  expect(mockedListSkills).toHaveBeenCalledTimes(2);
+});
+
+it('同 Bot 切换会话 scope 时隔离 60 秒缓存并重新加载', async () => {
+  mockedListSkills.mockResolvedValue({ ok: true, data: [] });
+  const { result, rerender } = renderHook(
+    ({ scope }) => useBotSkills(bot, 'viewer', false, scope),
+    { initialProps: { scope: 'session-1' } },
+  );
+  await act(async () => { await result.current.loadSkills(); });
+  await act(async () => { await result.current.loadSkills(); });
+  expect(mockedListSkills).toHaveBeenCalledTimes(1);
+  rerender({ scope: 'session-2' });
+  await act(async () => { await result.current.loadSkills(); });
   expect(mockedListSkills).toHaveBeenCalledTimes(2);
 });

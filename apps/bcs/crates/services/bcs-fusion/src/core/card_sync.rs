@@ -89,6 +89,30 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
     if let Some(domains) = domains { caps.domains = domains; }
     if let Some(skills) = skills { caps.skills = skills; }
     if let Some(scopes) = scopes { caps.scopes = scopes; }
+    let display_name = if bot.name.trim().is_empty() { bot.bot_id.as_str() } else { bot.name.as_str() };
+    // Registered, updated and refreshed Cards publish verbatim; only the display
+    // name keeps control-plane precedence. Bots without a committed Card keep
+    // the generic projection so other bcs_bots flows publish as before.
+    let card = match agent_card {
+        Some(card) => {
+            // The projected fields stay authoritative for bcs_bots.bot_info;
+            // validating them here keeps the Card and any legacy Bot compatible.
+            let mut full = card.as_object().cloned().ok_or("agent_card must be an object")?;
+            full.insert("name".into(), json!(display_name));
+            Value::Object(full)
+        }
+        None => json!({
+            "name": display_name,
+            "description": caps.summary,
+            "skills": caps.skills.iter().map(|skill| json!({
+                "id": skill.name, "name": skill.name,
+                "description": skill.description.as_deref().unwrap_or_default(),
+                "tags": skill.tags,
+            })).collect::<Vec<_>>(),
+            "domains": caps.domains,
+            "scopes": caps.scopes,
+        }),
+    };
     Ok(Some(CardWriteRequest {
         resource_type: CardResourceType::Agent,
         labels: [
@@ -100,17 +124,7 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
                 UserVisibility::Private => "private",
             }.into()]),
         ].into(),
-        card: json!({
-            "name": if bot.name.trim().is_empty() { &bot.bot_id } else { &bot.name },
-            "description": caps.summary,
-            "skills": caps.skills.iter().map(|skill| json!({
-                "id": skill.name, "name": skill.name,
-                "description": skill.description.as_deref().unwrap_or_default(),
-                "tags": skill.tags,
-            })).collect::<Vec<_>>(),
-            "domains": caps.domains,
-            "scopes": caps.scopes,
-        }),
+        card,
     }))
 }
 
@@ -293,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn agent_card_fields_take_precedence_and_empty_lists_clear_fuse_fields() {
+    fn committed_agent_cards_publish_verbatim_and_empty_lists_still_clear() {
         let bot = BotControlPlaneRecord {
             bot_id: "agent".into(), name: "Billing".into(), visibility: "protected".into(),
             descriptor: BotControlPlaneDescriptor {
@@ -306,24 +320,35 @@ mod tests {
             friend_ext: Default::default(), friend_check_in_strategy: Default::default(),
         };
         let card = json!({
+            "version": "1.0.0",
             "description": "Card summary",
-            "skills": [{"id": "orders", "description": "Order queries", "tags": ["orders", "billing"]}],
+            "capabilities": {"streaming": true},
+            "defaultInputModes": ["text/plain"],
+            "defaultOutputModes": ["text/plain"],
+            "supportedInterfaces": [{"url": "https://example.org/agent", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+            "skills": [{"id": "orders", "name": "Orders", "description": "Order queries", "tags": ["orders", "billing"]}],
             "domains": ["billing"],
-            "scopes": ["orders:read"]
+            "scopes": ["orders:read"],
+            "extra": {"keep": true}
         });
+        // Card content publishes verbatim, including non-capability fields; only
+        // the display name keeps control-plane precedence.
+        let mut expected = card.clone();
+        expected["name"] = json!("Billing");
         let projected=agent_card(&bot,Some(&card)).unwrap().unwrap().card;
-        let ids=projected["skills"].as_array().unwrap().iter()
-            .map(|skill|skill["id"].as_str().unwrap()).collect::<Vec<_>>();
-        assert_eq!(ids,["orders"]);
-        assert_eq!(projected["description"],"Card summary");
-        assert_eq!(projected["skills"][0]["description"],"Order queries");
-        assert_eq!(projected["skills"][0]["tags"],json!(["orders","billing"]));
-        assert_eq!(projected["domains"],json!(["billing"]));
-        assert_eq!(projected["scopes"],json!(["orders:read"]));
+        assert_eq!(projected,expected);
+        let mut unnamed=bot.clone();
+        unnamed.name="  ".into();
+        let projected=agent_card(&unnamed,Some(&card)).unwrap().unwrap().card;
+        assert_eq!(projected["name"],"agent");
 
+        // Empty lists stay present as raw Card values, so Fuse merges still clear them.
         let card=json!({"description":"Card summary","skills":[{"id":"profile"}],"domains":[],"scopes":[]});
+        let mut expected = card.clone();
+        expected["name"] = json!("Billing");
         let projected=agent_card(&bot,Some(&card)).unwrap().unwrap().card;
-        assert_eq!(projected["skills"],json!([{"id":"profile","name":"profile","description":"","tags":[]}]));
+        assert_eq!(projected,expected);
+        assert_eq!(projected["skills"],json!([{"id":"profile"}]));
         assert_eq!(projected["domains"],json!([]));
         assert_eq!(projected["scopes"],json!([]));
     }

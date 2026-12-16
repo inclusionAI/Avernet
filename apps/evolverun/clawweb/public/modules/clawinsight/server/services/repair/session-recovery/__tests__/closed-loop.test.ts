@@ -1,4 +1,6 @@
 import { registerNotificationPersistenceTests } from './notification-persistence-cases.js';
+import { createHash } from "node:crypto";
+import { comparableRequestPayload } from "../../../../repositories/repair/agent-tool-call-record.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, appendFile, rm } from "node:fs/promises";
@@ -11,6 +13,7 @@ import { SqliteDatabase, runMigrations } from "@avernet/clawweb-shared/server/db
 import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve-repository";
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
+import { recoveryToolRequest } from "../tool-request.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
@@ -18,6 +21,8 @@ import { RecoverySessionReader } from "../session-reader.js";
 import { createSessionRecoveryRouter } from "../../../../routes/session-recovery.js";
 import { reconcileAgentExecutions } from "../../common/agent-execution-monitor.js";
 import type { RecoveryTaskResult, RecoveryPlan, RecoveryStoredTask } from "../task-contracts.js";
+import { guardTicketWrite } from "../../../../repositories/repair/ticket-write-guard.js";
+import { registerTicketTests } from "./ticket-cases.js";
 const exec = promisify(execFile), flush = () => new Promise(resolve => setImmediate(resolve));
 const actor = { userId: "owner", isAdmin: false };
 const request = { event_id: "event-fixture", tc_fault_label: "TC.MCP.PERMISSION", delivery_key: "initial-1", diagnosis: "原 MCP 操作失败", error_location: "原会话第1行",
@@ -66,10 +71,13 @@ beforeEach(async () => {
   const targets = { resolve: vi.fn(async () => target) };
   ais = { execute: vi.fn(async (_owner, params) => { submissions.push(JSON.parse(params["${clawevolve_params}"])); return `job-${submissions.length}`; }), getJobStatusDetail: vi.fn(async () => ({ status: "running", rawStatus: "RUNNING", errorMessage: null })), stopExecution: vi.fn(), getJobStatus: vi.fn() }; notifier = { notify: vi.fn() };
   actionNotifier = { after: vi.fn() };
-  agent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "pre", tasks, repo, audit: new AgentToolCallRepository(db, "session_recovery"), ais, runtime, targets, business: () => service, publicBaseUrl: "https://service.invalid", snapshotId: 1, nasRoots: [directory], leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now, actionNotifier });
+  agent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "pre", tasks, repo, audit: new AgentToolCallRepository(db, "session_recovery", guardTicketWrite), ais, runtime, targets, business: () => service, publicBaseUrl: "https://service.invalid", snapshotId: 1, nasRoots: [directory], leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now, actionNotifier });
   reporter = { report: async result => { callbacks.push(result); } };
   service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter, observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target), actionNotifier });
 });
+registerTicketTests(() => ({ service, agent, current, inspect, now, notifier, actor, runtime,
+  plan, submissions, callbacks, create, db, request, target }));
+
 it("queries private event tasks for administrators while preserving Owner and sharing filters", async () => {
   const task = await create();
   expect((await service.list(request.event_id, { userId: "admin", isAdmin: true })).map(value => value.task_id)).toEqual([task.taskId]);
@@ -556,7 +564,21 @@ it("accepts internal requests without independent tokens while execution tickets
     expect(created.status).toBe(202);
     const ack = await created.json();
     await vi.waitFor(async () => expect((await current(ack.task_id)).execution?.jobId).toBeTruthy());
-    const task = await toObserve(await current(ack.task_id)), input = submissions[0].input, worker = `${origin}/internal/monitoring/session-recoveries/${task.taskId}/executions/${task.execution!.executionId}`;
+    const assessing = await current(ack.task_id), input = submissions[0].input;
+    const worker = `${origin}/internal/monitoring/session-recoveries/${assessing.taskId}/executions/${assessing.execution!.executionId}`;
+    const auth = { Authorization: `Bearer ${input.credentials.executionTicket}` };
+    const readBootstrap = async (query: string) => {
+      const response = await fetch(`${worker}/bootstrap${query}`, { headers: auth });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const legacy = await readBootstrap("");
+    expect(JSON.stringify(legacy)).not.toContain(request.diagnosis);
+    expect((await readBootstrap("?assessment_hint=0")).task.request).toEqual(legacy.task.request);
+    const optedIn = await readBootstrap("?assessment_hint=1");
+    expect(optedIn.task.request).toEqual({ ...legacy.task.request, diagnosis: request.diagnosis });
+    const task = await toObserve(assessing);
+    expect(JSON.stringify(await readBootstrap("?assessment_hint=1"))).not.toContain(request.diagnosis);
     expect((await fetch(`${origin}/internal/monitoring/session-recoveries/${task.taskId}/continue`, { method: "POST" })).status).toBe(409);
     const headers = { "Content-Type": "application/json", Authorization: `Bearer ${input.credentials.executionTicket}` };
     expect((await fetch(`${worker}/bootstrap`)).status).toBe(401);
@@ -613,7 +635,14 @@ it("allows an approved business action without a prewritten command, and audits 
   expect(second.status).toBe("succeeded");
   const firstAudit = await agent.toolGet(await current(task.taskId), first.toolCallId);
   const secondAudit = await agent.toolGet(await current(task.taskId), second.toolCallId);
-  expect(firstAudit.request).toMatchObject({ actionId: "fix", command: "printf first-step" });
+  expect(firstAudit.request).toMatchObject({ actionId: "fix", command: "printf first-step", approvedScope: actionPlan.actions[0].operationScope });
+  // Restore a pre-upgrade receipt. Repeating the original operation must only return that receipt.
+  const { approvedScope: _scope, ...legacy } = firstAudit.request as Record<string, unknown>;
+  expect(legacy.requestDigest).toBe(createHash("sha256").update(comparableRequestPayload(operation)).digest("hex"));
+  const beforeRetry = vi.mocked(runtime.executeShell).mock.calls.length;
+  await db.exec("UPDATE ce_repair_tool_calls SET request_json = ? WHERE call_id = ?", [JSON.stringify(legacy), first.toolCallId]);
+  expect((await agent.apply(await current(task.taskId), operation)).toolCallId).toBe(first.toolCallId);
+  expect(runtime.executeShell).toHaveBeenCalledTimes(beforeRetry);
   expect(secondAudit.request).toMatchObject({ actionId: "fix", command: "printf corrected-step" });
   expect((await current(task.taskId)).plan).toEqual(frozen);
   await expect(agent.apply(await current(task.taskId), { ...operation, actionId: "outside-plan", clientRequestId: "outside" })).rejects.toMatchObject({ status: 422 });
@@ -638,13 +667,50 @@ it("accepts actual Engine parameters independent of the saved execution referenc
   expect((await current(task.taskId)).plan!.actions[0].engineOperation).toEqual(reference);
   expect(await agent.apply(await current(task.taskId), { clientRequestId: "shell-fallback", purpose: "通过受控Shell落实同一文件调整", actionId: "fix", command: "printf repaired > /workspace/memory.md" })).toMatchObject({ status: "succeeded" });
 });
+it.each(["failed", "unknown"] as const)("returns a legacy %s multipart receipt only for the original request without dispatch", async status => {
+  let task = await toPlan(await create());
+  await agent.report(task, { kind: "plan", phase: "plan", plan });
+  task = await current(task.taskId);
+  await service.decide(task.taskId, task.plan!.digest, true, actor);
+  task = await current(task.taskId);
+  const input = { clientRequestId: "legacy-upload", purpose: "按审批更新文件", actionId: "fix",
+    engineOperation: { method: "POST", path: "/api/file/upload", body: { target_path: "/workspace/memory.md", content: "old" },
+      ...(status === "unknown" && { upload: { filename: "memory.md", content: "old" } }) } };
+  // Seed the pre-upgrade receipt through the audit repository, without executing a write.
+  const audit = new AgentToolCallRepository(db, "session_recovery", guardTicketWrite);
+  const identity = { callId: "tc-legacy-upload", executionId: task.execution!.executionId,
+    authorizationScopeDigest: task.authorizationScopeDigest!, leaseOwner: "legacy-worker" };
+  await audit.createToolCall({ ...identity, taskId: task.taskId, stepId: task.current!.stepId, clientRequestId: input.clientRequestId,
+    actionId: input.actionId, toolName: "apply_action", operation: "apply_action", isWrite: true,
+    request: recoveryToolRequest(input, "apply_action", task.plan!.actions[0].operationScope) });
+  await audit.claimToolCall({ ...identity, leaseExpiresAt: Math.floor(now / 1000) + 180 });
+  const result = { dispatched: true, error: { code: "legacy_error" } };
+  await audit.completeToolCall({ ...identity, status, result });
+  await expect(agent.apply(task, input)).resolves.toMatchObject({ toolCallId: identity.callId, status, result });
+  await expect(agent.apply(task, { ...input, purpose: "不同请求内容" })).rejects.toThrow(/idempotency conflict/);
+  await expect(agent.apply(task, { ...input, clientRequestId: "fresh-upload" })).rejects.toMatchObject({ status: 422 });
+  expect(await audit.findToolCallByClientRequestId(task.current!.stepId, "fresh-upload")).toBeNull();
+  expect(runtime.request).not.toHaveBeenCalled();
+});
+
 it("lets an approved adjustment use an Engine request instead of the reference Shell", async () => {
   let task = await toPlan(await create()); await agent.report(task, { kind: "plan", phase: "plan", plan });
   task = await current(task.taskId); await service.decide(task.taskId, task.plan!.digest, true, actor);
   vi.mocked(runtime.request).mockResolvedValue({ status: 200, body: { success: true } });
   vi.mocked(runtime.executeShell).mockClear();
   const request = { method: "POST", path: "/api/file/upload", upload: { targetPath: "/workspace/memory.md", content: "adjusted" } };
-  await agent.apply(await current(task.taskId), { clientRequestId: "api-instead", purpose: "通过接口落实同一配置调整", actionId: "fix", engineOperation: request });
+  const approved = await current(task.taskId);
+  const apply = (engineOperation: unknown) => agent.apply(approved, {
+    clientRequestId: "api-instead", purpose: "通过接口落实同一配置调整", actionId: "fix", engineOperation,
+  });
+  const body = { target_path: request.upload.targetPath, content: "adjusted" };
+  for (const malformed of [{ body }, { body, upload: { filename: "memory.md", content: "adjusted" } }]) {
+    await expect(apply({ method: "POST", path: request.path, ...malformed })).rejects.toMatchObject({
+      status: 422, message: expect.stringContaining("upload.targetPath"),
+    });
+  }
+  expect(runtime.request).not.toHaveBeenCalled();
+  expect(await apply(request)).toMatchObject({ status: "succeeded" });
   expect(runtime.request).toHaveBeenCalledOnce(); expect(runtime.executeShell).not.toHaveBeenCalled();
   await expect(agent.apply(await current(task.taskId), { clientRequestId: "both-transports", purpose: "无效的双重操作", actionId: "fix", command: "true", engineOperation: request })).rejects.toMatchObject({ status: 422 });
   await expect(agent.apply(await current(task.taskId), { clientRequestId: "invalid-engine", purpose: "无效的空接口请求", actionId: "fix", engineOperation: null })).rejects.toMatchObject({ status: 422 });
@@ -866,7 +932,7 @@ it("isolates background recovery maintenance by control plane without hiding sha
   let task = await create();
   expect(task.controlPlaneEnvironment).toBe("pre");
   const prodAgent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "prod", tasks, repo,
-    audit: new AgentToolCallRepository(db, "session_recovery"), ais, runtime, targets: { resolve: async () => target },
+    audit: new AgentToolCallRepository(db, "session_recovery", guardTicketWrite), ais, runtime, targets: { resolve: async () => target },
     business: () => prod, publicBaseUrl: "https://clawweb.alipay.com", snapshotId: 1, nasRoots: [directory],
     leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now });
   const prod = new SessionRecoveryTaskService({ controlPlaneEnvironment: "prod", tasks, agent: prodAgent, notifier, reporter, observationMs: 3600000, now: () => now });

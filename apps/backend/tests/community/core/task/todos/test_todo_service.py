@@ -1441,3 +1441,15 @@ def test_create_todo_with_owner_persists_todo_owner_binding():
             subject_name="Owner One",
         ),
     )
+
+
+def test_get_todo_for_runtime_skips_space_membership():
+    """Runtime reads must not resolve the Todo owner as a Space visitor."""
+
+    service, repository, access, _bots, _collaboration, _execution = _service()
+
+    result = service.get_todo_for_runtime(todo_id="todo_1")
+
+    assert result.todo_id == "todo_1"
+    assert _calls(repository, "get_todo")[-1]["todo_id"] == "todo_1"
+    assert access.calls == []

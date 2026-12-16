@@ -1,6 +1,6 @@
 # Task Escort: management writes
 
-TeamClaw uses the existing same-origin HarnessFlow gateway. Mutating requests carry `X-Workflow-Management-CSRF: 1`, an explicit `X-User-Id` matching the verified gateway principal, and `Content-Type: application/json` (DELETE can omit the body). The host also validates `Origin` and requires workflow edit access. `user_id` query parameters do not authorize management writes. The browser never retries a mutation automatically; it refreshes after a version conflict.
+TeamClaw uses the existing same-origin HarnessFlow gateway. Mutating requests carry `X-Workflow-Management-CSRF: 1`, an explicit `X-User-Id` matching the verified gateway principal, and `Content-Type: application/json` (DELETE can omit the body). The host also validates `Origin` and requires workflow edit access. Management writes must not include `user_id` in the URL query. The browser never retries a mutation automatically; it refreshes after a version conflict. After workflow creation, both the permission PUT and its GET readback use the original requester’s `X-User-Id`, with no `user_id` query on either request. If either step fails, retry the grant for the existing workflow; do not create another workflow.
 
 The paths below are relative to `/openapi/v1/harnessflow/api`.
 

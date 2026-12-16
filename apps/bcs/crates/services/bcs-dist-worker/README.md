@@ -18,6 +18,16 @@ shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
 also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
 
+### Direct A2A terminal output
+
+A downstream final task can carry the full artifact that was already streamed as deltas.
+For a successful Direct A2A decision, the Worker validates and charges every action and
+archives the authoritative result. In the trailing output replacements, it publishes a
+new event only when the unit is new or its content or format changes. Comparisons include
+any deltas in the same decision. This preserves cursor replay without repeating the entire
+answer immediately before completion. Appends, tools, nonterminal decisions and other
+modes keep their original events.
+
 ## Output read boundary
 
 `WorkerOutputReader` implements

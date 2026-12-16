@@ -3,6 +3,8 @@ import type { AisStatusHandler } from "@avernet/clawevolve/server/services/ais/s
 import type { RecoveryStoredTask, RecoveryJudgment, RecoveryPlan, RecoveryEvidence, RecoveryOwnerHandoffContent, RecoveryReportSource } from "./task-contracts.js";
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-record.js";
 export type RecoveryRequest = {
+  /** Persisted V2 marker. Set only by the internal Repair adapter. Excluded from diagnosis and simulation input. */
+  ticket?: import("../repair-v2/ticket.js").RepairTicket;
   event_id: string;
   tc_fault_label: string | null;
   target: { bot_id: string; entity_id: string; env: "pre" | "prod"; engine: "OC" | "CC" | "TE"; runtime_identity?: BotRuntimeIdentity };
@@ -70,7 +72,7 @@ export interface SessionRecoveryTaskApi extends SessionRecoveryApi {
 export interface SessionRecoveryAgentApi {
   readonly handleAisStatus: AisStatusHandler;
   verify(taskId: string, executionId: string, ticket: string, control?: boolean, forBootstrap?: boolean): Promise<RecoveryStoredTask>;
-  bootstrap(task: RecoveryStoredTask): Promise<unknown>;
+  bootstrap(task: RecoveryStoredTask, assessmentHint?: boolean): Promise<unknown>;
   heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string): Promise<unknown>;
   sessionRead(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;
   trajectoryRead(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;
@@ -104,6 +106,13 @@ export interface RecoveryLogger { log(result: RecoveryDeliveryLog): void }
 /** Service assembly contract; HTTP authentication belongs to the router adapter. */
 export type SessionRecoveryRuntime = {
   service: SessionRecoveryApi;
+  repair?: {
+    plane: string;
+    publicBaseUrl: string;
+    find(id: string): Promise<RecoveryStoredTask | null>;
+    submit(input: ReturnType<typeof import("../repair-v2/intake.js").parseRepair>, signal: AbortSignal): Promise<{ task_id: string }>;
+  };
+  reconcileStoppedWrite?: ReturnType<typeof import("../repair-v2/stopped-write.js").stoppedWriteReconciler>;
   tasks?: SessionRecoveryTaskApi;
   agent?: SessionRecoveryAgentApi;
   maintenance?: () => Promise<void>;

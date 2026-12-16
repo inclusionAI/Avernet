@@ -105,3 +105,19 @@ describe('privateBotSessionController', () => {
     expect(r.data?.sockets[0].url).toBe('wss://gw/ws');
   });
 });
+
+
+describe('特殊 session ID 路径传输', () => {
+  const sessionId = 'dingtalk:bot:g:cidABC/DEF+==:user';
+  const encoded = Buffer.from(sessionId).toString('base64url');
+  it.each([
+    ['messages', () => listBotSessionMessages('bot', sessionId, { user_id: 'actor', owner_id: 'owner', stage: 'draft' }), '/messages', 'GET'],
+    ['delete', () => deleteBotSession('bot', sessionId, { user_id: 'actor', owner_id: 'owner', stage: 'draft' }), '', 'DELETE'],
+    ['detail', () => getBotSession('bot', sessionId, { user_id: 'actor', owner_id: 'owner', stage: 'draft' }), '', 'GET'],
+  ])('%s 编码整段 ID 并保留身份和阶段', async (_name, invoke, suffix, method) => {
+    await (invoke as () => Promise<unknown>)();
+    expect(backendRequest).toHaveBeenCalledWith(`/openapi/v1/bots/bot/sessions/${encoded}${suffix}`, {
+      method, params: { user_id: 'actor', owner_id: 'owner', stage: 'draft', session_id_encoding: 'base64url' },
+    });
+  });
+});

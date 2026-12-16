@@ -1,10 +1,11 @@
 import { Button } from '@/components/ui/Button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
-import type { BotCopyStatus, BotDomain } from '@/services/botWorkshop';
 import { BOT_COPY_FEATURE_ENABLED } from '@/hooks/useBotWorkshopCopyHost';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import type { BotCopyStatus, BotDomain } from '@/services/botWorkshop';
+import { ChevronDown, ChevronRight, LoaderCircle } from 'lucide-react';
 import React from 'react';
 import { BotStatusPublicationMenu } from './BotStatusPublicationMenu';
+import { CodingRestartProgress } from './CodingRestartProgress';
 import { botLifecycleLabel } from './config';
 
 export interface BotStatusCellProps {
@@ -20,8 +21,7 @@ export interface BotStatusCellProps {
  * 复制态文案:中间态一律「复制中」;终态只有成功(收敛后 copy_state 已为 null →
  * 不显徽标)与「复制失败」。故非 null 的 copy_state 必为进行中或 FAILED,二分即可。
  */
-const copyStatusLabel = (status: BotCopyStatus): string =>
-  status === 'FAILED' ? '复制失败' : '复制中';
+const copyStatusLabel = (status: BotCopyStatus): string => (status === 'FAILED' ? '复制失败' : '复制中');
 
 /**
  * 状态圆点配 dmore 稿（10/19 Bot管理首页）：8px 圆点 + 13px 文字，不再用彩色底 Badge。
@@ -62,10 +62,25 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
     return (
       <span className="inline-flex items-center gap-1.5">
         <span aria-hidden className={`size-2 shrink-0 rounded-full ${failed ? 'bg-destructive' : 'bg-info'}`} />
-        <span className="whitespace-nowrap text-[13px] text-muted-foreground">
-          {copyStatusLabel(copyState.status)}
-        </span>
+        <span className="whitespace-nowrap text-[13px] text-muted-foreground">{copyStatusLabel(copyState.status)}</span>
       </span>
+    );
+  }
+
+  if (bot.pendingRestart) {
+    const failed = bot.pendingRestart.status === 'FAILED';
+    return (
+      <div className="flex flex-col items-start gap-1.5 py-1">
+        <span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">
+          {failed ? (
+            <span aria-hidden className="size-2 rounded-full bg-destructive" />
+          ) : (
+            <LoaderCircle aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none text-primary" />
+          )}
+          {failed ? '重启失败' : '重启中'}
+        </span>
+        <CodingRestartProgress progress={bot.pendingRestart} />
+      </div>
     );
   }
 

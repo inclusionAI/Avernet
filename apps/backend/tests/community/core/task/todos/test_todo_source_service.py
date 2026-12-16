@@ -301,6 +301,31 @@ def test_loads_editable_draft_and_strips_basic_html() -> None:
     assert client.calls[0]["arguments"] == {"workItemId": "2026112000000000003"}
 
 
+def test_loads_full_dima_draft_beyond_the_previous_description_limit() -> None:
+    long_content = "<p>" + ("长" * 4_500) + "</p>"
+    service, _, _ = _service(
+        {
+            "queryWorkItemDetail": _mcp_text(
+                {
+                    "workitemId": "2026121400000000001",
+                    "subject": "长篇需求",
+                    "content": long_content,
+                }
+            )
+        }
+    )
+
+    draft = service.load_work_item_draft(
+        actor_id="149844",
+        auth_request=_request(),
+        project_id="P00000000001",
+        work_item_id="2026121400000000001",
+    )
+
+    assert len(draft.description) == 4_500
+    assert draft.description == "长" * 4_500
+
+
 def test_loads_editable_draft_normalizes_structured_content() -> None:
     service, _, _ = _service(
         {

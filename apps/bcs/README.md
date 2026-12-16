@@ -15,6 +15,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Local rules](AGENTS.md)
 - [API contracts](api-contracts/README.md)
 - [Direct and group A2A rollout configuration and operator permissions](crates/adapters/http/bcs-http/CONTEXT.md#chat-a2a-gray-policy)
+- [Plugin Bot gateway routing](crates/services/bcs-message-flow/CONTEXT.md#chat-gateway-routing) and [Connector target resolution](crates/services/bcs-bot/CONTEXT.md#provides)
 - [Chat gateway routing, fallback and queued delivery recovery](crates/services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
 - [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
 - [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status

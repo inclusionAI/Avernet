@@ -6,6 +6,7 @@ import { TodoProgressStageItem } from './TodoProgressStageItem';
 export function TodoProgressPanel({
   progress,
   ownerBotUserIdMap,
+  botNameMap,
   loading,
   error,
   onRetry,
@@ -13,6 +14,7 @@ export function TodoProgressPanel({
 }: {
   progress: TodoProgress | null;
   ownerBotUserIdMap: Record<string, string>;
+  botNameMap: Record<string, string>;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -64,6 +66,7 @@ export function TodoProgressPanel({
             stage={stage}
             canViewSession={progress.runtimeKind === 'product_collet'}
             ownerBotUserIdMap={ownerBotUserIdMap}
+            botNameMap={botNameMap}
             isCurrent={progress.currentStageCode === stage.code}
             isLast={index === progress.stages.length - 1}
             onExpandStage={onExpandStage}

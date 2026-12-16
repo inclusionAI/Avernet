@@ -40,11 +40,11 @@ it('shows the selected template supplier beside built-in models in the creation 
   const onChange = jest.fn();
   render(<ModelTemplateFieldControl label="默认模型" required={false} initialConfig={template} onChange={onChange} />);
   fireEvent.click(screen.getByText('请选择默认模型'));
-  expect(screen.getByText('Alpha')).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Alpha' })).toBeTruthy();
   expect(screen.getByText('GLM-5.2')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Provider Model' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Provider Model Alpha' }));
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ model: liveModel.id, runtime: 'codex' }));
-  expect(screen.getByText('Alpha / Provider Model')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Provider Model Alpha/ })).toBeTruthy();
 });
 
 it('keeps same-name models from different template suppliers distinct', () => {
@@ -62,8 +62,8 @@ it('keeps same-name models from different template suppliers distinct', () => {
   };
   render(<CodingModelConfigField initialConfig={config} onChange={onChange} />);
   fireEvent.click(screen.getByText('请选择默认模型'));
-  expect(screen.getByText('Beta')).toBeTruthy();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Provider Model' })[1]);
+  expect(screen.getByRole('group', { name: 'Beta' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Provider Model Beta' }));
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({
       model: 'codex/provider/beta/vendor/model',
@@ -80,20 +80,22 @@ it('retains engine filtering and the original built-in selection payload', () =>
   fireEvent.click(screen.getByText('请选择默认模型'));
   expect(screen.queryByText('Alpha')).toBeNull();
   expect(screen.queryByText('Codex')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'GLM-5.2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'GLM-5.2 Theta' }));
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'GLM-5.2', runtime: 'claude-code' }));
 });
 
-it.each([undefined, 'existing-bot'])('leaves externally supplied editor models unchanged (botId: %s)', (botId) => {
+it.each([undefined, 'existing-bot'])('preserves external editor selections while labeling their supplier (botId: %s)', (botId) => {
+  const onChange = jest.fn();
   render(
-    <CodingModelConfigField botId={botId} initialConfig={template} modelOptions={[liveModel]} onChange={jest.fn()} />,
+    <CodingModelConfigField botId={botId} initialConfig={template} modelOptions={[liveModel]} onChange={onChange} />,
   );
   fireEvent.click(screen.getByText('请选择默认模型'));
-  expect(screen.getByRole('button', { name: 'Provider Model' })).toBeTruthy();
-  expect(screen.queryByText('Alpha')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Provider Model Alpha' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Alpha' })).toBeTruthy();
   expect(screen.queryByRole('searchbox')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Provider Model' }));
-  expect(screen.getByText('Provider Model')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Provider Model Alpha' }));
+  expect(screen.getByRole('button', { name: /Provider Model Alpha/ })).toBeTruthy();
+  expect(onChange).toHaveBeenLastCalledWith({ model: liveModel.id, runtime: 'codex', support_engines: ['codex'] });
   expect(screen.queryByText('Alpha / Provider Model')).toBeNull();
 });
 
@@ -115,7 +117,7 @@ it('does not erase a template default model on the creation field first render',
       onChange={onChange}
     />,
   );
-  expect(screen.getByText('Alpha / Provider Model')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Provider Model Alpha/ })).toBeTruthy();
   expect(onChange.mock.calls.length).toBeGreaterThan(0);
   expect(onChange.mock.calls.every(([value]) => value.model === liveModel.id && value.runtime === 'codex')).toBe(true);
 });
@@ -123,7 +125,7 @@ it('does not erase a template default model on the creation field first render',
 it('replaces supplier models when the selected creation template changes', () => {
   const { rerender } = render(<CodingModelConfigField initialConfig={template} onChange={jest.fn()} />);
   fireEvent.click(screen.getByText('请选择默认模型'));
-  expect(screen.getByText('Alpha')).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Alpha' })).toBeTruthy();
   rerender(
     <CodingModelConfigField
       initialConfig={{
@@ -139,7 +141,7 @@ it('replaces supplier models when the selected creation template changes', () =>
   );
   expect(screen.queryByText('Alpha')).toBeNull();
   expect(screen.queryByText('Provider Model')).toBeNull();
-  expect(screen.getByText('Beta')).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Beta' })).toBeTruthy();
   expect(screen.getByText('Other Model')).toBeTruthy();
 });
 
@@ -161,15 +163,15 @@ it('keeps the CodeFuse source badge and runtime unchanged in existing editors', 
     />,
   );
   fireEvent.click(screen.getByText('请选择默认模型'));
-  expect(screen.getByText('CodeFuse')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Ling CodeFuse' }));
+  expect(screen.getByRole('group', { name: 'Codefuse' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Ling Codefuse' }));
   expect(onChange).toHaveBeenLastCalledWith({ model: 'codefuse-codex/source/builtin/ling', runtime: 'codefuse-codex' });
 });
 
 it('reveals the complete template model ID on keyboard focus', async () => {
   render(<CodingModelConfigField initialConfig={template} onChange={jest.fn()} />);
   fireEvent.click(screen.getByText('请选择默认模型'));
-  fireEvent.focus(screen.getByRole('button', { name: 'Provider Model' }));
+  fireEvent.focus(screen.getByRole('button', { name: 'Provider Model Alpha' }));
   expect((await screen.findByRole('tooltip')).textContent).toContain(`Alpha / Provider Model · ${liveModel.id}`);
 });
 
@@ -187,7 +189,7 @@ it('clears a template default without restoring it from template metadata', () =
   expect(screen.getByText('请选择默认模型')).toBeTruthy();
   expect(onChange).toHaveBeenLastCalledWith({ support_engines: ['codex'] });
   fireEvent.click(screen.getByText('请选择默认模型'));
-  expect(screen.getByText('Alpha')).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Alpha' })).toBeTruthy();
 });
 
 it('does not emit a template default whose runtime the template does not support', () => {

@@ -36,15 +36,23 @@ they differ for staff, project and team bots):
 ``entity_id`` defaults to ``owner_id`` when omitted, so a call site that
 predates the split keeps its current behavior.
 """
+
 from __future__ import annotations
 
 import dataclasses
+from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Optional
 
-from agentclaw.community.core.config_compose.models import ComposeOccasion, ComposeRequest
+from agentclaw.community.core.config_compose.models import (
+    ComposeOccasion,
+    ComposeRequest,
+)
 from agentclaw.community.core.devices.services.device_sync import DeviceSync
-from agentclaw.community.core.ports.manifest_delivery import ManifestDeliveryReceipt, ManifestDeliveryStatus
+from agentclaw.community.core.ports.manifest_delivery import (
+    ManifestDeliveryReceipt,
+    ManifestDeliveryStatus,
+)
 from agentclaw.community.core.service_bot.services.deploy.engine_ext_stage import (
     enrich_engine_ext,
 )
@@ -58,9 +66,13 @@ from agentclaw.community.plugin_api.http_client import (
 
 
 if TYPE_CHECKING:
-    from agentclaw.community.core.config_compose.services.config_composer import ConfigComposer
+    from agentclaw.community.core.config_compose.services.config_composer import (
+        ConfigComposer,
+    )
     from agentclaw.community.core.service_bot.services.baas_service import BaasService
-    from agentclaw.community.core.service_bot.services.bot_publish_service import BotPublishService
+    from agentclaw.community.core.service_bot.services.bot_publish_service import (
+        BotPublishService,
+    )
 
 logger = get_logger()
 
@@ -164,21 +176,27 @@ class TeclawDeviceSyncService(DeviceSync):
             desired_skills=desired_skills,
         )
 
-    def deliver_manifest_apply(self) -> dict[str, Any]:
+    def deliver_manifest_apply(
+        self, *, artifact_categories: frozenset[str] | None = None
+    ) -> dict[str, Any]:
         """The closing redeliver of a manifest apply (W8).
 
         The same whole-artifact delivery as every other method here, composed
         for the ``MANIFEST_APPLY`` occasion: the platform has just written
-        every category into its own state, so the artifact's ``ownership``
-        map says the platform owns every category and the file categories
-        are read from the platform's store. A runtime edit composes for the
+        participating categories into its own state. The artifact's ``ownership``
+        map and file collection use that participation; omitted file categories
+        remain engine-owned. A runtime edit composes for the
         default occasion and leaves them the engine's.
         """
         return self._compose_and_deliver(
-            caller="deliver_manifest_apply", occasion=ComposeOccasion.MANIFEST_APPLY
+            caller="deliver_manifest_apply",
+            occasion=ComposeOccasion.MANIFEST_APPLY,
+            artifact_categories=artifact_categories,
         )
 
-    def deliver_manifest_apply_with_receipt(self) -> ManifestDeliveryReceipt:
+    def deliver_manifest_apply_with_receipt(
+        self, *, artifact_categories: frozenset[str] | None = None
+    ) -> ManifestDeliveryReceipt:
         """Deliver and return only the non-secret MCP identities actually sent."""
         delivered: list[frozenset[str]] = []
 
@@ -187,20 +205,29 @@ class TeclawDeviceSyncService(DeviceSync):
             mcp = body.get("mcp")
             servers = mcp.get("servers") if isinstance(mcp, dict) else None
             if isinstance(servers, list) and all(
-                isinstance(item, dict) and isinstance(item.get("server_code"), str)
-                and item["server_code"] for item in servers
+                isinstance(item, dict)
+                and isinstance(item.get("server_code"), str)
+                and item["server_code"]
+                for item in servers
             ):
                 delivered.append(frozenset(item["server_code"] for item in servers))
 
         result = self._compose_and_deliver(
-            caller="deliver_manifest_apply", occasion=ComposeOccasion.MANIFEST_APPLY,
+            caller="deliver_manifest_apply",
+            occasion=ComposeOccasion.MANIFEST_APPLY,
             on_delivered=observe,
+            artifact_categories=artifact_categories,
         )
         if result.get("success") is not True:
-            return ManifestDeliveryReceipt(status=ManifestDeliveryStatus.FAILED, note=str(result.get("message") or "delivery failed"))
+            return ManifestDeliveryReceipt(
+                status=ManifestDeliveryStatus.FAILED,
+                note=str(result.get("message") or "delivery failed"),
+            )
         if not delivered:
             return ManifestDeliveryReceipt()
-        return ManifestDeliveryReceipt(status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=delivered[0])
+        return ManifestDeliveryReceipt(
+            status=ManifestDeliveryStatus.CONFIRMED, delivered_mcp_codes=delivered[0]
+        )
 
     def sync_bot_config(
         self,
@@ -251,6 +278,7 @@ class TeclawDeviceSyncService(DeviceSync):
         desired_skills: Optional[list[dict[str, Any]]] = None,
         occasion: ComposeOccasion = ComposeOccasion.RUNTIME,
         on_delivered: Callable[[BotConfigArtifact], None] | None = None,
+        artifact_categories: frozenset[str] | None = None,
     ) -> dict[str, Any]:
         """Compose this bot's whole artifact and POST it to its container.
 
@@ -278,6 +306,7 @@ class TeclawDeviceSyncService(DeviceSync):
                     engine_type=self._engine_type,
                     entity_type=self._entity_type,
                     occasion=occasion,
+                    artifact_categories=artifact_categories,
                     effective_mcps=(
                         None if effective_mcps is None else tuple(effective_mcps)
                     ),
@@ -309,6 +338,16 @@ class TeclawDeviceSyncService(DeviceSync):
             if isinstance(exc, _DeliveryNotDispatchedError):
                 delivery_attempted = False
                 exc = exc.cause
+            if isinstance(exc, SkillSetControlPlaneConflictError):
+                logger.warning("[TeclawDeviceSyncService] projection conflict bot_id=%s code=%s", self._bot_id, exc.detail)
+                # Boolean MCP delivery methods cannot carry diagnostics. Let their
+                # per-Bot orchestration boundary retain the typed conflict.
+                if caller in {"sync_single_mcp", "sync_all_mcp_servers", "sync_remove_mcp"}:
+                    raise exc
+                result = {"success": False, "synced": False, "reason": exc.detail, "dispatched": False}
+                if exc.conflict_context is not None:
+                    result["conflict_context"] = exc.conflict_context.to_dict()
+                return result
             if isinstance(exc, HttpClientStatusError):
                 message = f"HTTP 错误: {exc.response.status_code}"
             elif isinstance(exc, HttpClientRequestError):
@@ -317,7 +356,9 @@ class TeclawDeviceSyncService(DeviceSync):
                 message = f"投递失败: {exc}"
             logger.error(
                 "[TeclawDeviceSyncService.%s] error for bot=%s: %s",
-                caller, self._bot_id, type(exc).__name__,
+                caller,
+                self._bot_id,
+                type(exc).__name__,
             )
             result = {"success": False, "message": message}
             if not delivery_attempted:
@@ -328,11 +369,15 @@ class TeclawDeviceSyncService(DeviceSync):
             try:
                 on_delivered(artifact)
             except Exception:
-                logger.warning("[TeclawDeviceSyncService] delivery receipt unavailable", exc_info=True)
+                logger.warning(
+                    "[TeclawDeviceSyncService] delivery receipt unavailable",
+                    exc_info=True,
+                )
 
         logger.info(
             "[TeclawDeviceSyncService.%s] delivered artifact for bot=%s",
-            caller, self._bot_id,
+            caller,
+            self._bot_id,
         )
         return {"success": True, "message": "teclaw artifact delivered"}
 
@@ -354,7 +399,8 @@ class TeclawDeviceSyncService(DeviceSync):
         except Exception as e:
             logger.warning(
                 "[TeclawDeviceSyncService] draft artifact record failed bot=%s: %s",
-                self._bot_id, e,
+                self._bot_id,
+                e,
             )
 
     def _deliver(self, artifact: BotConfigArtifact) -> None:
@@ -367,7 +413,8 @@ class TeclawDeviceSyncService(DeviceSync):
         post(url, json=body, headers=headers, timeout=30).raise_for_status()
 
     def _prepare_delivery(
-        self, artifact: BotConfigArtifact,
+        self,
+        artifact: BotConfigArtifact,
     ) -> tuple[str, dict[str, Any], dict[str, str]]:
         """Prepare the endpoint and request for the running TeClaw container.
 
@@ -424,6 +471,8 @@ class TeclawDeviceSyncService(DeviceSync):
 
         logger.info(
             "[TeclawDeviceSyncService] POST %s for bot=%s teclaw_bot_id=%s",
-            info.http_url, self._bot_id, teclaw_bot_id,
+            info.http_url,
+            self._bot_id,
+            teclaw_bot_id,
         )
         return info.http_url, body, headers

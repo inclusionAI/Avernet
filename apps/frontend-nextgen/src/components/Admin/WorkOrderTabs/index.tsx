@@ -85,7 +85,13 @@ export function WorkOrderTabs() {
       const { todoId } = wo.todoTarget;
       if (!wo.isRead) await markOneRead(wo.notificationId);
       void refreshUnread(true);
-      navigate(`/lab/todos/${encodeURIComponent(todoId)}?focus=interaction`);
+      const query = new URLSearchParams({
+        focus: 'interaction',
+        from: 'todo_notification',
+        notification_id: String(wo.notificationId),
+        source: 'inbox',
+      });
+      navigate(`/lab/todos/${encodeURIComponent(todoId)}?${query.toString()}`);
       return;
     }
     setDetail(wo);
