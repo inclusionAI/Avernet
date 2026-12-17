@@ -210,7 +210,10 @@ async def _require_edit_lock(
     if not info.has_collaborators:
         return
     if info.lock is None or info.lock.holder_user_id != caller_id:
-        raise BotEditLockRequiredError("edit lock is not held by the caller")
+        raise BotEditLockRequiredError(
+            "edit lock is not held by the caller",
+            holder_name=info.holder_name if info.lock is not None else None,
+        )
 
 
 async def _uses_member_management_semantics(
