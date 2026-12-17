@@ -1,0 +1,30 @@
+apps/backend/tests/community/core/apply_engine/materialisers/test_nas_bot_file_sync.py
+  s_8748b5551c23f9::t_453012ff6d00ea 568-594
+  s_8748b5551c23f9::t_2d3136353ff886 147,152-153,595-602,643-651,657-659,671,677-678,685,687-689,693-696,704-706,708
+apps/backend/src/agentclaw/community/di/modules/apply_engine_module.py
+  s_8748b5551c23f9::t_6bdd099897b732 490,511
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/nas_bot_file_sync.py
+  s_8748b5551c23f9::t_6bdd099897b732 149-151,154-158,161-165,167-180,192-195,360-361,371-377,380-382
+  s_8748b5551c23f9::t_453012ff6d00ea 152-153,159-160,166,378-379
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bc57712236e2f59d14c957b61e984ed79fb70847",
+  "prompts": {},
+  "sessions": {
+    "s_8748b5551c23f9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2835b-4e89-73f2-a5b0-d33483338132",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2d3136353ff886": 1,
+    "t_453012ff6d00ea": 1,
+    "t_6bdd099897b732": 1
+  }
+}
