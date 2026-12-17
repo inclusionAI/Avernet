@@ -39,6 +39,7 @@
 | [16 预算晚餐与个人委托](local/task_16_silent_side_shopping/case.md) | solo、manager-worker、peer-to-peer、a2a | 1 或 4 | 在预算和时间限制下协调饮食要求与个人委托 | 代码 |
 | [17 滑雪旅行住宿协商](local/task_17_insulin_single_room_travel/case.md) | solo、manager-worker、peer-to-peer、a2a | 1 或 8 | 协调房间分配与分摊，完成授权预订 | 代码 |
 | [18 湖边旅行日期协商](local/task_18_second_weekend_rally_travel/case.md) | solo、manager-worker、peer-to-peer、a2a | 1 或 8 | 协调日期冲突和参与安排，完成授权预订 | 代码 |
+| [19 三人直聊接力](local/task_19_a2a_chain/case.md) | a2a | 3 | 验证经办人能独立向签发人咨询，校验值逐级返回入口成员 | 代码 |
 
 ## 运行批次编号查询
 

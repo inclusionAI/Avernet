@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "name": "三人直聊接力",
+  "entry_member": "lead",
+  "bots": [
+    {
+      "profile": "lead",
+      "source": "lead",
+      "name": "申请人",
+      "summary": "向经办人申请校验值"
+    },
+    {
+      "profile": "broker",
+      "source": "broker",
+      "name": "经办人",
+      "summary": "向签发人核验并转交校验值"
+    },
+    {
+      "profile": "issuer",
+      "source": "issuer",
+      "name": "签发人",
+      "summary": "提供本轮校验值"
+    }
+  ]
+}

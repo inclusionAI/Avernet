@@ -26,12 +26,21 @@ module.exports = {
     // Catalog loading can happen in a host with no per-process Bench environment.
     if (!config || ![config.python, config.helper, config.directory, config.profile].every(value =>
       typeof value === "string" && path.isAbsolute(value))) return;
+    const peers = config.peers;
+    if (!Array.isArray(peers) || !peers.length) return;
     api.registerTool({
       name: "bench_consult",
       description: "Ask a named teammate through BCS Direct and receive their actual reply.",
       parameters: {
         type: "object",
-        properties: { peer: { type: "string" }, question: { type: "string" } },
+        properties: {
+          peer: {
+            type: "string",
+            enum: peers.map(p => p.alias),
+            description: peers.map(p => [p.alias, p.name, p.summary].filter(Boolean).join(" — ")).join("\n"),
+          },
+          question: { type: "string" },
+        },
         required: ["peer", "question"],
         additionalProperties: false,
       },
