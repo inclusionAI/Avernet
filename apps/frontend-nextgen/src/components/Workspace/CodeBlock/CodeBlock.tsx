@@ -1,3 +1,4 @@
+import { IconButton } from '@/components/ui';
 import { getLanguageRenderer } from '@tc-chat/ui/es/MarkdownRender/plugins';
 import { Check, Copy } from 'lucide-react';
 import { isValidElement, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -120,15 +121,13 @@ function HighlightedCodeBlock({
       {language ? (
         <div className="flex min-h-[36px] items-center justify-between border-b border-border bg-muted px-3 text-xs text-muted-foreground">
           <span>{language}</span>
-          <button
-            type="button"
-            className="inline-flex items-center justify-center rounded p-1 hover:bg-background hover:text-foreground"
+          <IconButton
+            size="sm"
+            label={copyLabel}
             onClick={handleCopy}
-            aria-label={copyLabel}
-            title={copyLabel}
-          >
-            {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-          </button>
+            className="text-muted-foreground hover:text-foreground"
+            icon={copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+          />
         </div>
       ) : null}
       <div ref={scrollRef} className="overflow-auto" style={{ maxHeight: MAX_BLOCK_HEIGHT, background: language ? preStyle?.background : undefined }}>
