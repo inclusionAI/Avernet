@@ -126,6 +126,13 @@ class AgentSwarmOrchestrationConfig:
     worker_concurrency: int = 8
     wall_clock_seconds: float = 86400.0
     no_progress_threshold: int = 3
+    # A turn whose repair budget is spent is a transient orchestrator
+    # failure, not a verdict on the run: the PRE failures were three
+    # consecutive unparseable replies from the provider, and the run's
+    # finished siblings died with it. Retry the TURN this many times with
+    # exponential backoff before letting NO_DECISION terminate.
+    no_decision_retry_max: int = 2
+    no_decision_retry_backoff: float = 5.0
     # Simulator-only fault injection: artificial delay inside each
     # subagent's setup() — llm and bot kind alike — defaulting to zero
     # everywhere that does not configure it (prod/pre never set the key).
@@ -162,6 +169,10 @@ class AgentSwarmOrchestrationConfig:
                 block, "wall_clock_seconds", d.wall_clock_seconds, exclusive=True),
             no_progress_threshold=_as_int(
                 block, "no_progress_threshold", d.no_progress_threshold, minimum=1),
+            no_decision_retry_max=_as_int(
+                block, "no_decision_retry_max", d.no_decision_retry_max, minimum=0),
+            no_decision_retry_backoff=_as_float(
+                block, "no_decision_retry_backoff", d.no_decision_retry_backoff),
             subagent_setup_delay_seconds=_as_float(
                 block, "subagent_setup_delay_seconds", d.subagent_setup_delay_seconds),
         )
