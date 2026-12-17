@@ -1,0 +1,30 @@
+offline/clawinsight/llm_as_judge/cron_execution/judging.py
+  h_6e282997fdde87 8
+offline/clawinsight/llm_as_judge/evaluators/session_report/prompt.py
+  h_6e282997fdde87 76,91-93,159,170
+offline/clawinsight/llm_as_judge/insight_output/publishers.py
+  h_6e282997fdde87 218
+offline/clawinsight/llm_as_judge/parsers/normalizers.py
+  h_6e282997fdde87 128,131
+offline/clawinsight/llm_as_judge/tests/test_self_defined_tool_enum.py
+  h_6e282997fdde87 1-62
+offline/clawinsight/odps_scripts/claude_code_log/50_prepare_clawweb_daily.sql
+  h_6e282997fdde87 51
+offline/clawinsight/odps_scripts/execute_sql/sql_26_task_complete_cate_long_table.sql
+  h_6e282997fdde87 17
+offline/clawinsight/odps_scripts/execute_sql/sql_31_rpt_user_bot_error_dist_insert.sql
+  h_6e282997fdde87 95-97,133,205
+offline/clawinsight/odps_scripts/execute_sql/udtf_arca_json_explode_v2.py
+  h_6e282997fdde87 41,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0887bdb2ecfe47828451b09898392fe25922d3a",
+  "prompts": {},
+  "humans": {
+    "h_6e282997fdde87": {
+      "author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}

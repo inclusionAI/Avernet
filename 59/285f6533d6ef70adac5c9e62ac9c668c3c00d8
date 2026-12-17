@@ -1,0 +1,35 @@
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_config.py
+  s_72151c907b920b::t_6e23daf0b411d9 33,116-130
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_resource_lookup.py
+  s_72151c907b920b::t_2db11f1a451bd4 9,34-41
+apps/baas/src/secbaas/community/plugins/sandbox/arca/local_k8s/_sandbox_plugin.py
+  s_72151c907b920b::t_4e23fcdf389174 80,100,319-321,652
+apps/baas/tests/architecture/architecture-baseline.json
+  s_39ace1c57b3643::t_9556068d79291c 98,432
+apps/baas/tests/unit/plugins/sandbox/arca/local_k8s/test_sandbox_plugin.py
+  s_72151c907b920b::t_84979268f2fdbc 421-424,484-485,511-512,520-526,597
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "59285f6533d6ef70adac5c9e62ac9c668c3c00d8",
+  "prompts": {},
+  "sessions": {
+    "s_39ace1c57b3643": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27959-d2c6-7d43-b3aa-92ecdb4986be",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_72151c907b920b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27959-d0e1-7100-85a6-563218d27f4d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

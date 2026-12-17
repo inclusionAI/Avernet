@@ -1,0 +1,31 @@
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationDirectory.test.tsx
+  s_49cc4f6f1369e1::t_672d6792008678 28-32
+  s_49cc4f6f1369e1::t_7f273c73cd94d3 3
+  s_49cc4f6f1369e1::t_572991e89bf3b4 75
+  s_49cc4f6f1369e1::t_8edf8ea8e2d424 188-221
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "888819521436537c294c66d209d50b00ca9d56b5",
+  "prompts": {},
+  "sessions": {
+    "s_49cc4f6f1369e1": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ca6fe755-62f4-443c-892c-4f066ed25e9f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_572991e89bf3b4": 109,
+    "t_672d6792008678": 109,
+    "t_7f273c73cd94d3": 109,
+    "t_8edf8ea8e2d424": 109,
+    "t_90c361aadae1e6": 109,
+    "t_bec4f86362e80e": 106,
+    "t_c86e472b1102a8": 109
+  }
+}

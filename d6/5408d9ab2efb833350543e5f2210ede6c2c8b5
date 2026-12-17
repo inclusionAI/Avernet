@@ -1,0 +1,14 @@
+.gitmodules
+  h_059e888e5e4e82 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d65408d9ab2efb833350543e5f2210ede6c2c8b5",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

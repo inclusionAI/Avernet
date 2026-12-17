@@ -1,0 +1,19 @@
+apps/bcs/specs/2026-12-03-directed-default-edge/spec.md
+  s_3b361afc842b5d::t_ce17b1497a92eb 303-316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a1fe6ecbbbf96f0686b0c5aa9dac7e3f183d779",
+  "prompts": {},
+  "sessions": {
+    "s_3b361afc842b5d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23058-049e-7b82-bcb2-dafb55d30e89",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

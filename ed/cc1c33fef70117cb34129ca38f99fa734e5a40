@@ -1,0 +1,19 @@
+apps/bcs-internal/crates/external-clients/bcs-fuse-card-sofarpc/src/lib.rs
+  s_7b8661dea6ce2f::t_53ce753d8a8550 150-155,176,213-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "edcc1c33fef70117cb34129ca38f99fa734e5a40",
+  "prompts": {},
+  "sessions": {
+    "s_7b8661dea6ce2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a5f-8aed-7f10-b6de-f3387fc4754b",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

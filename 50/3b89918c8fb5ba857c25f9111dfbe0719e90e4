@@ -1,0 +1,121 @@
+apps/backend/src/agentclaw/corp/plugins/prod/oss_storage.py
+  s_cc4628b4a90982::t_ace5b5bc44d9f4 457-497
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_cc4628b4a90982::t_ace5b5bc44d9f4 12
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_cc4628b4a90982::t_cc62f671842b32 24
+  s_cc4628b4a90982::t_ace5b5bc44d9f4 22-23,25
+simulator/modules/baas/docker/local-k8s-command-env.patch
+  s_cc4628b4a90982::t_c086a59c0134b9 12
+  s_cc4628b4a90982::t_cc62f671842b32 22-54
+  s_cc4628b4a90982::t_684c9a5504a02a 1-11,13-21
+apps/backend/src/agentclaw/corp/configs/application-sim.yaml
+  s_cc4628b4a90982::t_ace5b5bc44d9f4 1-3
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  s_cc4628b4a90982::t_ace5b5bc44d9f4 18
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_cc4628b4a90982::t_ace5b5bc44d9f4 12
+apps/frontend-nextgen/test/internal/market/components/CliMarket.test.tsx
+  s_cc4628b4a90982::t_1d1b54a67f3b78 98,155,201
+  s_cc4628b4a90982::t_8b4f3584f5e058 15-17,19,25,65,129-130,135-152,154,165
+simulator/modules/mock-services/tests/unit/test_object_storage.py
+  s_cc4628b4a90982::t_24ce5dd25a5c21 37-86
+  s_cc4628b4a90982::t_b11db52b39067b 1-36
+apps/backend/tests/corp/di/test_managed_cli_integration.py
+  s_cc4628b4a90982::t_24ce5dd25a5c21 62-88
+  s_cc4628b4a90982::t_cc62f671842b32 48-50
+  s_cc4628b4a90982::t_431cc90a364b1b 1-47,51-61,89-97
+simulator/modules/mock-services/mock_services/main.py
+  s_cc4628b4a90982::t_cc62f671842b32 14-15,60,64-80
+  s_cc4628b4a90982::t_052e5f12ef1505 81
+simulator/scripts/prepare-mock-oss-tls.sh
+  s_cc4628b4a90982::t_cc62f671842b32 1-34,36
+  s_cc4628b4a90982::t_63fdf14be5c05b 35
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/object_storage.py
+  s_cc4628b4a90982::t_ace5b5bc44d9f4 9-10,12,18-40
+  s_cc4628b4a90982::t_d1a3c9134d39e0 41
+apps/gateway/tests/test_managed_cli_schema.py
+  s_cc4628b4a90982::t_24ce5dd25a5c21 9-12
+  s_cc4628b4a90982::t_db478398abc9fa 1-8,13-21
+simulator/modules/mock-services/mock_services/services/object_storage.py
+  s_cc4628b4a90982::t_24ce5dd25a5c21 36-47
+  s_cc4628b4a90982::t_1bff5f076b710e 1-35,48-109
+simulator/modules/baas/manifest/pod.yaml
+  s_cc4628b4a90982::t_cc62f671842b32 194-195
+simulator/modules/backend/manifest/pod.yaml
+  s_cc4628b4a90982::t_cc62f671842b32 176-177,254-256,309-312
+simulator/scripts/up.sh
+  s_cc4628b4a90982::t_cc62f671842b32 147-148
+  s_cc4628b4a90982::t_8e1931a18c25c7 146
+simulator/modules/mock-services/manifest/pod.yaml
+  s_cc4628b4a90982::t_cc62f671842b32 66-67,72-74,80-81,102-104,128-141
+  s_cc4628b4a90982::t_24ce5dd25a5c21 105
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_cc4628b4a90982::t_ace5b5bc44d9f4 267,282
+simulator/modules/mock-services/mock_services/core/http.py
+  s_cc4628b4a90982::t_cc62f671842b32 8-9,21-22,37-42,52-56,128-129,135-144,156-158
+apps/backend/src/agentclaw/corp/plugins/simulator/cli_bundle.py
+  s_cc4628b4a90982::t_24ce5dd25a5c21 18-49
+  s_cc4628b4a90982::t_dc0e981ee50ba2 1-17,50-59
+apps/frontend-nextgen/test/internal/market/controllers/MarketCliController.test.ts
+  s_cc4628b4a90982::t_094904b43bf51e 1-26
+simulator/modules/baas/docker/Dockerfile
+  s_cc4628b4a90982::t_2afbe78bcf2664 77-81
+simulator/modules/mock-services/README.md
+  s_cc4628b4a90982::t_859c77a69ccb85 144-158
+simulator/modules/storage/kustomization.yaml
+  s_37bbf6b9af99bb::t_f6a2638deee68b 20
+simulator/modules/storage/manifest/schema-init-job.yaml
+  s_37bbf6b9af99bb::t_dbc0d63abc0761 61,65,70,75,79-86,158-162,173,176-177,183
+simulator/modules/storage/sql/2026-12-07-managed-cli-bundle.sql
+  s_37bbf6b9af99bb::t_7fc714175e944d 1-18
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_37bbf6b9af99bb::t_ce6807166eba5e 13204-13223
+simulator/scripts/cluster-common.sh
+  s_fa2b4c4ffefb70::t_6d8139d8615feb 1050-1051,1567-1569
+simulator/scripts/start-service.sh
+  s_cc4628b4a90982::t_da96d2b4e7f794 82-83
+simulator/scripts/tests/test-cluster-scripts.sh
+  s_fa2b4c4ffefb70::t_00968ecd175e51 3251,3271
+simulator/scripts/tests/validate_managed_cli_schema.py
+  s_37bbf6b9af99bb::t_e50d411743dc5e 20-21,29,54-58,66-67,149-150,176-192,201,215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "503b89918c8fb5ba857c25f9111dfbe0719e90e4",
+  "prompts": {},
+  "sessions": {
+    "s_37bbf6b9af99bb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f6a-20e3-7721-905e-f2290ba80cbd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_cc4628b4a90982": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f6a-b6ed-7793-b17a-0fd3f7780ff3",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_fa2b4c4ffefb70": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24f79-d7e5-7873-a845-e97dc5368bde",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1d1b54a67f3b78": 1,
+    "t_24ce5dd25a5c21": 1,
+    "t_ace5b5bc44d9f4": 1,
+    "t_c086a59c0134b9": 1,
+    "t_cc62f671842b32": 1
+  }
+}
