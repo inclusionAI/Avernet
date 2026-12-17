@@ -2063,6 +2063,7 @@ dependencies = [
  "bcs-db-migrations",
  "bcs-db-mysql",
  "bcs-domain",
+ "bcs-edge-permission-store",
  "bcs-event-store",
  "bcs-service-api",
  "bcs-test-support",

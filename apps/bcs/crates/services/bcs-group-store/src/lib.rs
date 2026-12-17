@@ -39,6 +39,7 @@ use bcs_service_api::{
 
 pub mod authorization_snapshot;
 pub mod memory;
+pub mod public_group_admission;
 
 pub use bcs_service_api::port::repo::GroupRepoPort;
 pub use memory::{GroupBuilder, MemoryGroupRepo};
@@ -105,10 +106,19 @@ fn assert_empty_logical_db(logical_db: &str) -> DbResult<()> {
 }
 
 fn transaction_lock_row_is_missing(error: &DbError) -> bool {
+    transaction_row_is_missing_at(error, 0)
+}
+
+/// Exact-suffix match for a lack of the row a transaction step needed.
+///
+/// The message is generated verbatim as
+/// `... references missing row {row} from step {step}`. Comparing the full
+/// suffix keeps `1/10` from matching `10/1`.
+fn transaction_row_is_missing_at(error: &DbError, step: usize) -> bool {
     matches!(
         error,
         DbError::InvalidInput(message)
-            if message.contains("references missing row 0 from step 0")
+            if message.ends_with(&format!("references missing row 0 from step {step}"))
     )
 }
 
@@ -330,6 +340,8 @@ fn apply_db_group_mutation_candidate(
 /// Messages are NEVER persisted - they are lost on server restart.
 pub struct MySqlGroupStore {
     provider_scope_guard: bool,
+    /// Recheck `bot_policy` admission for Bots newly admitted to a public Group.
+    public_group_admission: bool,
     /// Database plugin selected by the composition root.
     db: DbPluginCompat,
     /// TODO: remove with DbPluginCompat once legacy helper signatures stop threading logical_db.
@@ -347,10 +359,23 @@ pub struct MySqlGroupStore {
 
 impl MySqlGroupStore {
     pub fn with_provider_scope_guard(mut self) -> Self { self.provider_scope_guard = true; self }
+    /// Enable the public-Group `bot_policy` admission guard.
+    ///
+    /// The production composition root wires this instead of the legacy
+    /// Provider-scope-only guard: every write that newly admits a Bot to a
+    /// public Group rechecks the exact stored policy inside the same SQL
+    /// transaction. The default constructor stays unguarded for unwired
+    /// legacy tests only.
+    pub fn with_public_group_admission(mut self) -> Self {
+        self.provider_scope_guard = true;
+        self.public_group_admission = true;
+        self
+    }
     /// Create a new MySqlGroupStore.
     pub fn new(db: Arc<dyn DbPlugin>, env: String) -> Self {
         Self {
             provider_scope_guard: false,
+            public_group_admission: false,
             db: DbPluginCompat::new(db),
             logical_db: String::new(),
             env,
@@ -364,6 +389,7 @@ impl MySqlGroupStore {
     pub fn sqlite(db: Arc<dyn DbPlugin>, env: String) -> Self {
         Self {
             provider_scope_guard: false,
+            public_group_admission: false,
             db: DbPluginCompat::new(db),
             logical_db: String::new(),
             env,
