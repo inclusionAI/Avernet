@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_agent_relay.py
+  h_d4c664c87f7cc5 170
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_bot_eval.py
+  h_d4c664c87f7cc5 382
+apps/backend/tests/corp/plugins/prod/test_rsi_agent_relay.py
+  h_d4c664c87f7cc5 168-199
+apps/backend/tests/corp/plugins/prod/test_rsi_bot_eval.py
+  h_d4c664c87f7cc5 200-204
+submodules/avernet
+  h_d4c664c87f7cc5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "48bf8c0e70dc7ad618b1e17710afc91c551f1e81",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
