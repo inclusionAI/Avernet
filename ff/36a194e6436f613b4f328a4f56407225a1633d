@@ -1,0 +1,45 @@
+apps/bcs/crates/bootstrap/bcs/src/server/catalog_wiring.rs
+  s_7b8661dea6ce2f::t_9a9cedb2f84d45 4,14-28,46-88
+apps/bcs/crates/bootstrap/bcs/src/server/lifecycle_wiring.rs
+  s_7b8661dea6ce2f::t_fe409e4871b22c 131,146-148,150,192-357
+apps/bcs/crates/bootstrap/bcs/src/server/server_construct.rs
+  s_7b8661dea6ce2f::t_faaf79c079dbd6 100,709
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_7b8661dea6ce2f::t_60dd5a4812e2a1 26-29,182
+apps/bcs/crates/bootstrap/bcs/src/server/state.rs
+  s_7b8661dea6ce2f::t_bd86a39e87fcc1 203-204,275,280
+apps/bcs/crates/external-clients/bcs-fuse-client/src/cards.rs
+  s_7b8661dea6ce2f::t_ce7d4fdcdb2cf7 29-32
+apps/bcs/crates/service-api/bcs-service-api/src/port/fuse_card_catalog_write.rs
+  s_7b8661dea6ce2f::t_b6fdec51c6722b 1-69
+apps/bcs/crates/service-api/bcs-service-api/src/port/mod.rs
+  s_7b8661dea6ce2f::t_aacc1f9610ac9b 19,79-82
+apps/bcs/crates/services/bcs-fusion/src/core/card_sync.rs
+  s_7b8661dea6ce2f::t_82288f80fa8c84 10-12,83,118-119,133,142-143,151,162,166,173,196-205,213-214,226,279-287,306
+apps/bcs/crates/services/bcs-fusion/src/core/http_fuse_card_catalog_write.rs
+  s_7b8661dea6ce2f::t_81b7f09f24a182 1-73
+apps/bcs/crates/services/bcs-fusion/src/core/mod.rs
+  s_7b8661dea6ce2f::t_a680dd386f5a57 2,22
+apps/bcs/crates/services/bcs-fusion/src/lib.rs
+  s_7b8661dea6ce2f::t_469ca737f0389a 15
+apps/bcs/crates/services/bcs-fusion/tests/http_fuse_card_catalog_write.rs
+  s_7b8661dea6ce2f::t_bc6280a8a753ff 1-82
+apps/bcs/crates/test-support/bcs-test-support/src/contract/a2a_catalog_stack.rs
+  s_7b8661dea6ce2f::t_a90ac1aba4ae8e 20,101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ff36a194e6436f613b4f328a4f56407225a1633d",
+  "prompts": {},
+  "sessions": {
+    "s_7b8661dea6ce2f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a5f-8aed-7f10-b6de-f3387fc4754b",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

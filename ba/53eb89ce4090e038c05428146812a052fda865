@@ -1,0 +1,19 @@
+apps/backend/tests/e2e/legacy/test_routines_harness.py
+  s_64cb776bd9c27c::t_9eaac161195e37 356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ba53eb89ce4090e038c05428146812a052fda865",
+  "prompts": {},
+  "sessions": {
+    "s_64cb776bd9c27c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27593-6ff8-7b51-95c4-553f2311e24d",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

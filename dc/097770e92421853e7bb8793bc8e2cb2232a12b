@@ -1,0 +1,14 @@
+apps/frontend-nextgen/src/components/rsi/RsiParamsForm.tsx
+  h_d4c664c87f7cc5 3-6,74,76-81,83-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "dc097770e92421853e7bb8793bc8e2cb2232a12b",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

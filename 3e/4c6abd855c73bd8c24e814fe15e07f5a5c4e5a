@@ -1,0 +1,40 @@
+apps/backend/tests/community/core/task/todos/test_todo_resource_control.py
+  s_af71df8cfcde13::t_0f2c76b62ba0e4 114
+  s_af71df8cfcde13::t_5e6b95d8dfd52a 71,73
+apps/backend/src/agentclaw/community/core/task/todos/resource_control.py
+  s_af71df8cfcde13::t_1399a81901b0fe 16
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todos.py
+  s_af71df8cfcde13::t_39050d04143c0c 99,103-104
+apps/backend/tests/community/repository/task/todos/test_todo_resource_scheduling.py
+  s_af71df8cfcde13::t_dc9ecbe1d7741f 100,118,122
+  s_af71df8cfcde13::t_070f3a7839b9e9 183,191
+  s_af71df8cfcde13::t_403a0c6f99e941 269,271,275-276,279
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_repository.py
+  s_af71df8cfcde13::t_a9a033edbdcbd6 403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3e4c6abd855c73bd8c24e814fe15e07f5a5c4e5a",
+  "prompts": {},
+  "sessions": {
+    "s_af71df8cfcde13": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "98864e45-8ee8-4194-b48a-c5905a697fee",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_070f3a7839b9e9": 4,
+    "t_0f2c76b62ba0e4": 4,
+    "t_1399a81901b0fe": 4,
+    "t_39050d04143c0c": 4,
+    "t_403a0c6f99e941": 4,
+    "t_5e6b95d8dfd52a": 4,
+    "t_a9a033edbdcbd6": 4,
+    "t_dc9ecbe1d7741f": 4
+  }
+}
