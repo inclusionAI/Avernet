@@ -1,0 +1,75 @@
+apps/backend/src/agentclaw/community/core/ports/bot_knowledge_authorization.py
+  s_b660e1f6e78323::t_c710d876236f26 15-18
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/errors.py
+  s_b660e1f6e78323::t_ef6b3963ed80ec 12-13
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/knowledge_effects.py
+  s_b660e1f6e78323::t_5018d04d044897 4,99-111
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_b660e1f6e78323::t_d989acd821a821 22-23,34-36
+  s_b660e1f6e78323::t_9344cd335fe335 224-265
+apps/backend/tests/community/knowledge_management/test_auto_authorization.py
+  s_b660e1f6e78323::t_35b8f5fcce38cc 1-9,12,15,18,21,26,29,32-401,405-444,449,459,461,470,475,477,486-488,490-491,494-495,500,502-505,507-508,516,518-520,523,525,527,529-530,535,538-539,542,547-548,554,559,563-564,582,584-585,587-588,642-645,649,653,708,710-711,713,715,724,734,740-741,749-750,755,762,766
+  s_b660e1f6e78323::t_d989acd821a821 23-24,402-404
+  s_b660e1f6e78323::t_788bba7b910977 448,450,474,476,492,499,501,515,517,534,536-537,544,561-562,566-569,571,574,578-579,593-595,609,615,618-623,635-636,640-641,654-703,707,709,723,725,730,738-739,754,756-757
+  s_b660e1f6e78323::t_e463e755591d4f 10-11,13-14,16-17,19-20,22,25,27-28,30-31,445-447,451-458,460,462-469,471-473,478-485,489,493,496-498,506,509-514,521-522,524,526,528,531-533,540-541,543,545-546,549-553,555-558,560,565,570,572-573,575-577,580-581,583,586,589-592,596-608,610-614,616-617,624-634,637-639,646-648,650-652,704-706,712,714,716-722,726-729,731-733,735-737,742-748,751-753,758-761,763-765,767-792
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/tasks.py
+  s_b660e1f6e78323::t_c710d876236f26 51
+  s_b660e1f6e78323::t_5018d04d044897 1-50,52-65
+apps/backend/src/agentclaw/community/di/modules/space_knowledge_module.py
+  s_b660e1f6e78323::t_d989acd821a821 328-333
+  s_b660e1f6e78323::t_788bba7b910977 274,281-282
+  s_b660e1f6e78323::t_2fe2be4452ecf7 82-123,235-236,238-243,271-273,275-279,283-327,334-369
+  s_b660e1f6e78323::t_951944ff9d60ef 280
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/router.py
+  s_b660e1f6e78323::t_ef6b3963ed80ec 60-61,338-378
+  s_b660e1f6e78323::t_c710d876236f26 7,41-47
+  s_b660e1f6e78323::t_c55f6d9e299e99 5-6,8,48
+apps/backend/tests/community/knowledge_management/test_automation_http.py
+  s_b660e1f6e78323::t_8d774ac76d12b0 69-74
+  s_b660e1f6e78323::t_788bba7b910977 208-218
+  s_b660e1f6e78323::t_cc1fef63abc9d3 78,120,123,136,143,156,193-199
+  s_b660e1f6e78323::t_8d9cee6009447f 1-68,75-77,79-119,121-122,124-135,137-142,144-155,157-192,200-207
+apps/backend/src/agentclaw/community/core/knowledge_management/services/service.py
+  s_b660e1f6e78323::t_5018d04d044897 46,55,305-306,308,312-320,372
+  s_b660e1f6e78323::t_f0946577dc727c 3-5,323-325,339-346,368-371
+apps/backend/src/agentclaw/community/core/space_knowledge/bot_authorization_tasks.py
+  s_b660e1f6e78323::t_c710d876236f26 5,9,37-38
+apps/backend/src/agentclaw/community/di/modules/knowledge_management_module.py
+  s_b660e1f6e78323::t_2fe2be4452ecf7 189,197
+  s_b660e1f6e78323::t_faceee369983f9 5-8
+apps/backend/src/agentclaw/community/di/container.py
+  s_b660e1f6e78323::t_788bba7b910977 365-366
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/manual.py
+  s_b660e1f6e78323::t_5018d04d044897 1-13,15-29,35-63
+  s_b660e1f6e78323::t_2fe2be4452ecf7 14
+  s_b660e1f6e78323::t_c710d876236f26 30-34
+  s_b660e1f6e78323::t_716194f167c21c 64-68
+apps/backend/src/agentclaw/community/core/knowledge_management/automation/executor.py
+  s_b660e1f6e78323::t_c710d876236f26 57-60,64-66,99-102,141-144,205,218-222,224-232,249,258-260
+  s_b660e1f6e78323::t_49c42c8edf1668 1-56,61-63,67-98,103-140,145-204,206-217,223,233-248,250-257,261-327,329
+  s_b660e1f6e78323::t_cd07d00fc44131 328,330-341
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/schemas.py
+  s_b660e1f6e78323::t_ef6b3963ed80ec 186-194
+apps/backend/specs/2026-11-27-bot-knowledge-lifecycle/tasks.md
+  s_b660e1f6e78323::t_cd636d49cb39de 70-71
+apps/backend/tests/community/core/space_knowledge/test_bot_knowledge_source_http.py
+  s_b660e1f6e78323::t_1d3fb20ee8bcf9 50-51,53-54,60
+apps/backend/tests/community/knowledge_management/test_fixed_contract.py
+  s_b660e1f6e78323::t_3c14eee931fade 41-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46d55856e465966d6718e6c788022f64816a5dc5",
+  "prompts": {},
+  "sessions": {
+    "s_b660e1f6e78323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20b74-2b1a-7db2-ba27-c69db6d8656c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  }
+}

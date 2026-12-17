@@ -1,0 +1,22 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
+  s_7a625a864009d9::t_95a9d47b8fafc3 130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ede320a8f38ff18d16403aecb9b3f6fd6ecd6c45",
+  "prompts": {},
+  "sessions": {
+    "s_7a625a864009d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631c-63d5-7df3-9a8a-afb408255138",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_95a9d47b8fafc3": 1
+  }
+}

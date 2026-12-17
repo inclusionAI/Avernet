@@ -1,0 +1,24 @@
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  s_6a65e1215daa61::t_7318b1373a5c7e 12469-12473
+  s_6a65e1215daa61::t_5d5dffa91fae7e 12437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8cdaa9fd5106db7de6a35ecd6543828168d15773",
+  "prompts": {},
+  "sessions": {
+    "s_6a65e1215daa61": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "432eb123-20cf-43d5-ba1d-2bb5a3a95c38",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5d5dffa91fae7e": 45,
+    "t_7318b1373a5c7e": 45
+  }
+}

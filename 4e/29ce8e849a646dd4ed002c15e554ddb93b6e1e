@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/services/botWorkshop/editorReadonlyGate.ts
+  s_b04fd03304eb1f::t_497c0447ac20ab 103
+  s_b04fd03304eb1f::t_2ce6b3ed3c3b1e 59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4e29ce8e849a646dd4ed002c15e554ddb93b6e1e",
+  "prompts": {},
+  "sessions": {
+    "s_b04fd03304eb1f": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "2dc2b0e4-a460-4d6d-9c2e-ec828abc845e",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2ce6b3ed3c3b1e": 2,
+    "t_497c0447ac20ab": 2
+  }
+}

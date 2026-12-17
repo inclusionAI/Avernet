@@ -1,0 +1,21 @@
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py
+  s_4beb429b0d3b58::t_56fc6619b74224 4-80
+  s_4beb429b0d3b58::t_822c015b1c8414 1-3
+  s_4beb429b0d3b58::t_9960a12ee71c7b 81-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "60059d146e865ff50fb1bb7b436b4fe7c0fde360",
+  "prompts": {},
+  "sessions": {
+    "s_4beb429b0d3b58": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "911b607f-25d2-41ca-90fd-66e265d55fa3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

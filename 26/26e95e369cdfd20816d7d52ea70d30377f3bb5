@@ -1,0 +1,39 @@
+apps/bcs/crates/adapters/http/bcs-api-http/tests/directed_edges_routes.rs
+  s_447b7b53283788::t_eadbbc0ba735d9 30,41,64-66,86,104,107-126,128-129
+apps/bcs/crates/bootstrap/bcs/tests/directed_friend_interop.rs
+  s_447b7b53283788::t_8322d8c2bf2bc3 1-201
+apps/bcs/docs/observability/edge-grant-logging.md
+  s_447b7b53283788::t_afcc9130d321b0 68,78-83
+apps/bcs/scripts/e2e-test/directed_edges_story.py
+  s_49c61bf075fd8d::t_63669f4c3db5b0 7,15,64-132,165,168,172,176-177
+apps/bcs/specs/2026-12-03-directed-default-edge/acceptance.md
+  s_447b7b53283788::t_34212f6e46fb95 1-101
+apps/bcs/specs/2026-12-03-directed-default-edge/directed-rest-api.md
+  s_49c61bf075fd8d::t_546f76d38cb8c4 132-140
+apps/bcs/specs/2026-12-03-directed-default-edge/spec.md
+  s_447b7b53283788::t_aee7a30dbc3953 3-7,9,11-15,17,24,54,75,77-87,103,105,107-116,122-124,133,135-140,156,158-167,169,175,192,196,198,200-210,220,222,224-229,233-236,267,270,287,295,328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2626e95e369cdfd20816d7d52ea70d30377f3bb5",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    },
+    "s_49c61bf075fd8d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f13-552d-71a2-8e4b-46de1796ae9a",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

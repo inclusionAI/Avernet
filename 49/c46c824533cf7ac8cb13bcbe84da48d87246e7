@@ -1,0 +1,21 @@
+.aci/zbcsfuse/zbcsfuse-pre-deploy.aci.yml
+  s_ee7faec72ec072::t_9582a0bc46daaf 145-161
+apps/bcsfuse/tests/ci/test_zbcsfuse_pipeline.py
+  s_ee7faec72ec072::t_75377121a4feca 43-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "49c46c824533cf7ac8cb13bcbe84da48d87246e7",
+  "prompts": {},
+  "sessions": {
+    "s_ee7faec72ec072": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20bb4-0877-7ef3-abef-b714be896d7a",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

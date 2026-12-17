@@ -1,0 +1,14 @@
+simulator/scripts/bcs-e2e-run.sh
+  h_61281d7158529e 614-638,642
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "256d9c9e93268118b3b3dc3e7da8c439abd23c38",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

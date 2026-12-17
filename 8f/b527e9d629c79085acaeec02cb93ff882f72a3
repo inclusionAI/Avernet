@@ -1,0 +1,40 @@
+.github/workflows/backend-singlebox.yml
+  s_7ef6c139b0c611::t_74df95a5240bf0 1-116
+docs/agents/validation.md
+  s_7ef6c139b0c611::t_56306342cf2d3b 90-118,136-140,142-143,154
+.github/workflows/singlebox-coverage.yml
+  s_7ef6c139b0c611::t_74df95a5240bf0 31-32,34-37,52-53,71-73,85-88,98,101,106-121,123-136,138-150
+singlebox/ci/tests/test_split_singlebox_coverage.py
+  s_7ef6c139b0c611::t_4d1a19d38a1b67 1-74
+singlebox/ci/singlebox_coverage.sh
+  s_7ef6c139b0c611::t_f71fca4034c399 32,134,160-163,279-290,369-376,407-409,684,698-699,710-712,715-775,787,820-826,839-845,880-892
+singlebox/ci/tests/test_verify_singlebox_coverage_artifacts.py
+  s_7ef6c139b0c611::t_0db0c0d1d8a113 56,70,87,97,105,109,131
+.github/actions/setup-singlebox-coverage/action.yml
+  s_7ef6c139b0c611::t_74df95a5240bf0 1-120
+.github/workflows/bcs-singlebox.yml
+  s_7ef6c139b0c611::t_56306342cf2d3b 90
+  s_7ef6c139b0c611::t_66db1055f8cec8 57
+  s_7ef6c139b0c611::t_74df95a5240bf0 1-56,58-78,84-89,95-98,100-118
+  s_7ef6c139b0c611::t_0edea10edf1e6b 79-83,91-94,99
+singlebox/ci/verify_singlebox_coverage_artifacts.py
+  s_7ef6c139b0c611::t_0db0c0d1d8a113 21,33-43,56,102-103,188-189,213,217,296-297,309-329
+singlebox/ci/tests/test_singlebox_coverage_workflow.py
+  s_7ef6c139b0c611::t_731fe585485a8e 9-11,52-53,55-61,84,99,117-118,123,125,131-132,146,152,158-159,162-163,181,186,189-196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8fb527e9d629c79085acaeec02cb93ff882f72a3",
+  "prompts": {},
+  "sessions": {
+    "s_7ef6c139b0c611": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c6d-0d0f-7c52-9ee3-a5b63cdb3040",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

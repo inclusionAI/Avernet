@@ -1,0 +1,57 @@
+src/mobile/test/pages/tc/tc_message_preview_test.dart
+  s_7d9f902091997e::t_c6ad6a1696b0d3 1-318
+src/mobile/test/pages/message_filter_alignment_test.dart
+  s_7d9f902091997e::t_9982c7559966c3 1-63
+src/mobile/lib/pages/message_tab.dart
+  s_7d9f902091997e::t_c6ad6a1696b0d3 1268-1271,1274-1276,1285-1302
+src/mobile/test/pages/cloud_chat_session_resolution_test.dart
+  s_ee361f0588bc46::t_23bb4125cbf022 76-77
+  s_ee361f0588bc46::t_217b208eced8ab 9,82
+  s_ee361f0588bc46::t_9d8212da7a6083 211-224
+  s_ee361f0588bc46::t_2674c48c995580 1-8,10-13,17-20,25-57,75,78-81,83-100,104-143,145-146,191-192,209-210,225-241
+  s_ee361f0588bc46::t_4c4d019a9699b0 14-16,61-73
+  s_ee361f0588bc46::t_474bb9001c1828 101-103,144,193
+  s_ee361f0588bc46::t_b0f591d6720e82 21-24
+  s_ee361f0588bc46::t_22633826ca7a6e 74,147-190,194-208
+  s_ee361f0588bc46::t_a54fb12ad8f271 58-60
+src/mobile/lib/pages/my_bot_chat_page.dart
+  s_ee361f0588bc46::t_7811cb85f425db 90,94,97,108-193,208-209,329-333,702,705,746-748,752,764-770,1159-1163,1215-1222,1233-1235,1241-1247,1272-1276,1292-1299,1307,1310-1312,1317-1319
+  s_ee361f0588bc46::t_0837057f54c9e2 105-106,1110,1112
+  s_ee361f0588bc46::t_ee4d6668d6d997 44-45,64,91-93,95-96,98
+src/mobile/test/services/tc_activity_test.dart
+  s_142ac424498828::t_0b98a3526f0720 1-93
+src/mobile/test/services/tc_local_store_test.dart
+  s_142ac424498828::t_9f2fceacc9a314 1-41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "3b594ef0c20002337ee1442f0bdb6c97f5f091b9",
+  "prompts": {},
+  "sessions": {
+    "s_142ac424498828": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ce57-0f3c-7c01-9f98-46cc30877ffa",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    },
+    "s_7d9f902091997e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e22c-b51a-7081-a9c4-2240ff3f748b",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    },
+    "s_ee361f0588bc46": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e2aa-6288-7741-90d1-aa0801d89aff",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

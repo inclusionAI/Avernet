@@ -1,0 +1,33 @@
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/HardeningTimeline.tsx
+  s_fe66b6d48917fb::t_75b40759a82e0c 1,5,7-9,46,51-99,114-115,118,125-126,136-138,148-177
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/__tests__/hardening-timeline.test.tsx
+  s_fe66b6d48917fb::t_f11f37702156de 33,45-71,77,99,107,109-115,117
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/__tests__/skill-task-launch.test.tsx
+  s_32226ebb21e66b::t_9205799a55e339 65,71-73,168
+apps/evolverun/clawweb/public/modules/clawevolve/web/src/components/hardening-steps.ts
+  s_32226ebb21e66b::t_64d25ea78b5357 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b28e5ad84570af0c11ec0e612cf63c44caaaf3f0",
+  "prompts": {},
+  "sessions": {
+    "s_32226ebb21e66b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278dc-a638-7b40-b3a6-d419f8c92a79",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    },
+    "s_fe66b6d48917fb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2788e-cba9-7ea0-9d15-5b0c4456d57a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

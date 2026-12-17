@@ -1,0 +1,138 @@
+apps/bcs-internal/README.md
+  h_9547b72f8f06cd 89
+apps/bcs-internal/sdks/a2a-agent-adapter/README.md
+  h_9547b72f8f06cd 197-200,213
+apps/bcs-internal/sdks/a2a-agent-client/.gitattributes
+  h_9547b72f8f06cd 1-2
+apps/bcs-internal/sdks/a2a-agent-client/.gitignore
+  h_9547b72f8f06cd 1-8
+apps/bcs-internal/sdks/a2a-agent-client/.mvn/maven.config
+  h_9547b72f8f06cd 1-2
+apps/bcs-internal/sdks/a2a-agent-client/.mvn/settings.xml
+  h_9547b72f8f06cd 1
+apps/bcs-internal/sdks/a2a-agent-client/.mvn/wrapper/maven-wrapper.properties
+  h_9547b72f8f06cd 1-3
+apps/bcs-internal/sdks/a2a-agent-client/README.md
+  h_9547b72f8f06cd 1-54
+apps/bcs-internal/sdks/a2a-agent-client/integration-tests/pom.xml
+  h_9547b72f8f06cd 1-17
+apps/bcs-internal/sdks/a2a-agent-client/integration-tests/triple/pom.xml
+  h_9547b72f8f06cd 1-77
+apps/bcs-internal/sdks/a2a-agent-client/integration-tests/triple/src/test/java/com/alipay/a2a/client/SofaAdapterClientTest.java
+  h_9547b72f8f06cd 1-144
+apps/bcs-internal/sdks/a2a-agent-client/mvnw
+  h_9547b72f8f06cd 1-294
+apps/bcs-internal/sdks/a2a-agent-client/mvnw.cmd
+  h_9547b72f8f06cd 1-189
+apps/bcs-internal/sdks/a2a-agent-client/pom.xml
+  h_9547b72f8f06cd 1-109
+apps/bcs-internal/sdks/a2a-agent-client/scripts/verify-integration.sh
+  h_9547b72f8f06cd 1-4
+apps/bcs-internal/sdks/a2a-agent-client/scripts/verify.sh
+  h_9547b72f8f06cd 1-4
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/A2aAgentClient.java
+  h_9547b72f8f06cd 1-146
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/A2aCallException.java
+  h_9547b72f8f06cd 1-63
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/AgentRequest.java
+  h_9547b72f8f06cd 1-133
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/CallerContext.java
+  h_9547b72f8f06cd 1-29
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/ClientOptions.java
+  h_9547b72f8f06cd 1-46
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/Conversation.java
+  h_9547b72f8f06cd 1-40
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/RemoteAgent.java
+  h_9547b72f8f06cd 1-268
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/Reply.java
+  h_9547b72f8f06cd 1-79
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/StreamHandle.java
+  h_9547b72f8f06cd 1-13
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/StreamListener.java
+  h_9547b72f8f06cd 1-39
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/ToolRecord.java
+  h_9547b72f8f06cd 1-20
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/card/AgentCards.java
+  h_9547b72f8f06cd 1-43
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/card/CardLoader.java
+  h_9547b72f8f06cd 1-141
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/card/InterfaceSelector.java
+  h_9547b72f8f06cd 1-51
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/card/SelectedInterface.java
+  h_9547b72f8f06cd 1-33
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/CallLimiter.java
+  h_9547b72f8f06cd 1-37
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/ClientRuntime.java
+  h_9547b72f8f06cd 1-59
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/ErrorClassifier.java
+  h_9547b72f8f06cd 1-109
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/Ids.java
+  h_9547b72f8f06cd 1-23
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/PayloadKeys.java
+  h_9547b72f8f06cd 1-23
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/ProtocolViolation.java
+  h_9547b72f8f06cd 1-16
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/Protos.java
+  h_9547b72f8f06cd 1-89
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/RequestFactory.java
+  h_9547b72f8f06cd 1-90
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/ResponseProjector.java
+  h_9547b72f8f06cd 1-303
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/SerialRunner.java
+  h_9547b72f8f06cd 1-48
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/StreamCall.java
+  h_9547b72f8f06cd 1-271
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/internal/ToolRecordDecoder.java
+  h_9547b72f8f06cd 1-51
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/A2aTransport.java
+  h_9547b72f8f06cd 1-31
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/CallContext.java
+  h_9547b72f8f06cd 1-41
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/RemoteError.java
+  h_9547b72f8f06cd 1-68
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/StreamSink.java
+  h_9547b72f8f06cd 1-35
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/TransportEndpoint.java
+  h_9547b72f8f06cd 1-34
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/grpc/DirectGrpcTransport.java
+  h_9547b72f8f06cd 1-89
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/grpc/GrpcEndpoint.java
+  h_9547b72f8f06cd 1-198
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/grpc/GrpcErrors.java
+  h_9547b72f8f06cd 1-42
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/grpc/MeshGrpcTransport.java
+  h_9547b72f8f06cd 1-165
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/http/HttpClients.java
+  h_9547b72f8f06cd 1-14
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/http/HttpJsonTransport.java
+  h_9547b72f8f06cd 1-134
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/http/HttpSupport.java
+  h_9547b72f8f06cd 1-243
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/http/JsonRpcTransport.java
+  h_9547b72f8f06cd 1-159
+apps/bcs-internal/sdks/a2a-agent-client/src/main/java/com/alipay/a2a/client/transport/http/SseSubscriber.java
+  h_9547b72f8f06cd 1-137
+apps/bcs-internal/sdks/a2a-agent-client/src/test/java/com/alipay/a2a/client/GrpcClientTest.java
+  h_9547b72f8f06cd 1-253
+apps/bcs-internal/sdks/a2a-agent-client/src/test/java/com/alipay/a2a/client/HttpTransportsTest.java
+  h_9547b72f8f06cd 1-190
+apps/bcs-internal/sdks/a2a-agent-client/src/test/java/com/alipay/a2a/client/card/InterfaceSelectorTest.java
+  h_9547b72f8f06cd 1-62
+devops/hook/pre_push.sh
+  h_9547b72f8f06cd 185-186,189
+devops/pipeline/PRChecker.aci.yml
+  h_9547b72f8f06cd 463,474-475,483
+tests/ci/test_harness_sdk_pre_push.py
+  h_9547b72f8f06cd 13,36,99-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e3a2c2cf385c87ce699a15732ae2c9f191ca7fb1",
+  "prompts": {},
+  "humans": {
+    "h_9547b72f8f06cd": {
+      "author": "ray <ray@U-PCF66F1V-2003.local>"
+    }
+  }
+}

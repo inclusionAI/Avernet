@@ -1,0 +1,48 @@
+apps/backend/specs/2026-09-16-distributed-relay-execution/bot-s1-s8-functional-contract.md
+  s_78caf263fbeaff::t_ae5b94db507b41 716
+apps/backend/tests/community/core/task/task_context/test_relay_report.py
+  s_78caf263fbeaff::t_d139cacf291b70 947
+  s_78caf263fbeaff::t_9a7281f3a529b8 920-935,937-946,948-967,969,971-972,974-992,994-1022
+  s_78caf263fbeaff::t_f7441b76b1aa1f 936,970,993
+  s_78caf263fbeaff::t_072d2c04b1d02f 968,973,1023-1044
+apps/backend/src/agentclaw/community/core/task/task_center/task_recovery.py
+  s_78caf263fbeaff::t_d5f4e09a90a07e 167-170
+apps/backend/specs/2026-09-23-task-cli/end-to-end-relay-design.md
+  s_78caf263fbeaff::t_5544766000a0f0 149
+apps/backend/src/agentclaw/community/core/task/task_context/relay_report.py
+  s_78caf263fbeaff::t_a254c03560a27c 290-294,296,365-366,369-373,375-393,398,453-463
+  s_78caf263fbeaff::t_18c3668b8a2cef 334-336,360-364,367-368,374
+  s_78caf263fbeaff::t_d6edaed948f48f 337-359,466
+  s_78caf263fbeaff::t_32f7fb420425b0 464
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "005ff02ed98ee843dc977a5ab88fe8acb7a4b96f",
+  "prompts": {},
+  "sessions": {
+    "s_78caf263fbeaff": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27c69-8813-7e91-95e0-7aac5b7da1f0",
+        "model": "GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_072d2c04b1d02f": 6,
+    "t_18c3668b8a2cef": 6,
+    "t_3990b7606c6f0f": 6,
+    "t_5544766000a0f0": 6,
+    "t_9a7281f3a529b8": 6,
+    "t_a254c03560a27c": 6,
+    "t_ae5b94db507b41": 6,
+    "t_d139cacf291b70": 6,
+    "t_d5f4e09a90a07e": 6,
+    "t_d6edaed948f48f": 6,
+    "t_e3b0b7b0c8446c": 6,
+    "t_f7441b76b1aa1f": 6,
+    "t_f8081781e44761": 6
+  }
+}

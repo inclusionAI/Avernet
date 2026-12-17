@@ -1,0 +1,42 @@
+apps/agentclawscs/docker/bcnruntime/Dockerfile
+  h_45bbed694cc8b0 4,9
+apps/agentclawscs/docker/bcnruntime/README.md
+  h_45bbed694cc8b0 7
+apps/agentclawscs/docker/bcnruntime/scripts/admin/bin/start.sh
+  h_45bbed694cc8b0 14
+apps/agentclawscs/docker/bcnruntime/tests/test_lifecycle.py
+  h_45bbed694cc8b0 263-265,267,271
+apps/bcs-internal/bcnruntime-configs/a2a-sofarpc.toml
+  h_45bbed694cc8b0 1-8
+apps/bcs-internal/bcnruntime-configs/connector-agents.yaml
+  h_45bbed694cc8b0 1-42
+apps/bcs-internal/bcnruntime-configs/dist-config-dev.toml
+  h_45bbed694cc8b0 3-15
+apps/bcs-internal/bcnruntime-configs/dist-config-gray.toml
+  h_45bbed694cc8b0 4-5
+apps/bcs-internal/bcnruntime-configs/dist-config-local.toml
+  h_45bbed694cc8b0 3-12,16-22
+apps/bcs-internal/bcnruntime-configs/dist-config-pre.toml
+  h_45bbed694cc8b0 4-11
+apps/bcs-internal/bcnruntime-configs/dist-config-prod.toml
+  h_45bbed694cc8b0 4-5
+apps/bcs-internal/bcnruntime-configs/dist-config.toml
+  h_45bbed694cc8b0 1-38,40,43,54-93
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_45bbed694cc8b0 16-17
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/lib.rs
+  h_45bbed694cc8b0 57,316-317,321,367,439,620
+apps/bcs-internal/scripts/package-bcnruntime.sh
+  h_45bbed694cc8b0 7,10,12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e0075b7a5d588e653ff7f8c9f6dea4bb4e31c528",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

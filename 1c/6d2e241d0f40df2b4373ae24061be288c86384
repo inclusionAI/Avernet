@@ -1,0 +1,84 @@
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/conversationSessionPageRequest.ts
+  s_49cc4f6f1369e1::t_45870a5ac61d31 55-58,64,69-76
+  s_49cc4f6f1369e1::t_2de8c14c323311 100-103
+  s_49cc4f6f1369e1::t_7f0fd8f6a7573b 162-165,168-175,180
+  s_49cc4f6f1369e1::t_b1b59d466bf33c 108-115
+  s_49cc4f6f1369e1::t_630f077855d57a 207,213
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.ts
+  s_49cc4f6f1369e1::t_7d3a41b80888da 126,129-131,134-142
+  s_49cc4f6f1369e1::t_6fdf239f71b9da 85-86,88,90-94,96
+  s_49cc4f6f1369e1::t_70b29e66726c43 5
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionCreation.ts
+  s_49cc4f6f1369e1::t_5b920963c1a8c5 95
+  s_49cc4f6f1369e1::t_fd96c2bdf52055 218
+  s_49cc4f6f1369e1::t_8be014bae2e448 112
+  s_49cc4f6f1369e1::t_640246fc79e3cd 79-83
+  s_49cc4f6f1369e1::t_6f93089f2fcf1c 120
+  s_49cc4f6f1369e1::t_798bda86142e21 145-149,155
+apps/frontend-nextgen/src/hooks/useSkillCenterPicker.ts
+  s_001bbe829a9b70::t_a2d5f42f6f90aa 2,16-19,29-30,32-38,42,46,49,60-62
+apps/frontend-nextgen/src/capabilities/defaultCapabilities.ts
+  s_557861e136a4db::t_f904426b34733f 407
+apps/frontend-nextgen/src/capabilities/types.ts
+  s_557861e136a4db::t_14b86a396cbb10 71-79,93-97
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/DebugChatPanel.tsx
+  s_557861e136a4db::t_bbae0c9fce03e5 2,120-123,128
+apps/frontend-nextgen/src/hooks/useBotWorkshopDetail.ts
+  s_557861e136a4db::t_b5f6f39c7afbcc 2,39-43,48-62,64,71
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotChat.ts
+  s_557861e136a4db::t_e1500926a89d06 278-283
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessionMap.ts
+  s_557861e136a4db::t_e0aacf07578ee1 5,49,53-58,65-66
+apps/frontend-nextgen/src/pages/Workspace/hooks/useBotSessions.ts
+  s_557861e136a4db::t_5bd5f35d74604d 4,85-88,90
+apps/frontend-nextgen/src/pages/Workspace/hooks/useExpandedBotLoader.ts
+  s_557861e136a4db::t_9bbc2f0293f6f6 2,17,26,31-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c6d2e241d0f40df2b4373ae24061be288c86384",
+  "prompts": {},
+  "sessions": {
+    "s_001bbe829a9b70": {
+      "agent_id": {
+        "tool": "antwork",
+        "id": "1bfaf444-6151-491e-aea8-ef46c25300a2",
+        "model": "enterprise-byok-32147d2a-23f5-471a-9dc5-90b92fb6bc3e"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_49cc4f6f1369e1": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ca6fe755-62f4-443c-892c-4f066ed25e9f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_557861e136a4db": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_557861e136a4db",
+        "model": "unknown"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2de8c14c323311": 99,
+    "t_45870a5ac61d31": 99,
+    "t_5b920963c1a8c5": 95,
+    "t_630f077855d57a": 99,
+    "t_640246fc79e3cd": 95,
+    "t_6f93089f2fcf1c": 95,
+    "t_6fdf239f71b9da": 99,
+    "t_70b29e66726c43": 99,
+    "t_798bda86142e21": 95,
+    "t_7d3a41b80888da": 99,
+    "t_7f0fd8f6a7573b": 99,
+    "t_8be014bae2e448": 95,
+    "t_b1b59d466bf33c": 99,
+    "t_fd96c2bdf52055": 95
+  }
+}

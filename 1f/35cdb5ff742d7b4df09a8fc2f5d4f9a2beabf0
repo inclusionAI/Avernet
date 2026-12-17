@@ -1,0 +1,172 @@
+src/mobile/test/pages/chat_stream_segmentation_test.dart
+  s_1e3db10338fe53::t_cdbddcb6b20b13 125-126,271,299,301
+  s_1e3db10338fe53::t_ee953b2131dc67 19-28,30-34,41,259,261-270,272-276,278-285,287-298,300,302-348
+  s_1e3db10338fe53::t_d9edb9e5cce8c2 10-11,29,153-154,260,277,286
+src/mobile/test/pages/chat_reply_tail_reconciliation_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-5,7-94
+  s_1e3db10338fe53::t_e0fc34b70fdd49 6
+src/mobile/test/services/aicoding_runtime_snapshot_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-27
+src/mobile/lib/pages/chat/chat_inline_code.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-68
+src/mobile/lib/services/aicoding/aicoding_session_watch.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-82
+src/mobile/lib/pages/chat/teclaw/teclaw_chat_mixin.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 300
+src/mobile/test/services/aicoding_tool_parent_context_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-174
+src/mobile/lib/pages/chat/tool_terminal_details.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-155
+src/mobile/lib/pages/chat/chat_response_progress.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-73
+src/mobile/test/pages/chat_tool_terminal_sync_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-475
+src/mobile/lib/utils/aicoding_event_time.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-59
+src/mobile/test/pages/aicoding_remote_run_indicator_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-160,162-187,189-196,198-215,217-218,220-239,241-267,269-273,276-288,290-315,317-331,333-427
+  s_1e3db10338fe53::t_f4b2364e412e29 161,188,197,216,219,240,268,274-275,289,316,332
+src/mobile/lib/pages/chat/chat_markdown_widgets.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 9-11,174,206,362-364,801-802,837,853-970,1146,1297-1303,1513,1516-1518,1549-1552,1587,1590-1593,1600-1601
+src/mobile/test/pages/chat_timeline_projection_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-132
+src/mobile/lib/pages/chat/chat_table_layout.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-61
+src/mobile/lib/pages/chat/base_chat_page.dart
+  s_1e3db10338fe53::t_cdbddcb6b20b13 3610,3612,4999,5035
+  s_1e3db10338fe53::t_ee953b2131dc67 30-35,51-56,175,185,194-199,202,220-227,229-236,239-240,244,675,712-725,1296-1298,1301-1305,1310,1312-1326,1417,1433-1435,1459,1477-1479,1484-1490,1555-1566,1587,1669-1670,1682-1683,1696-1709,1766-1769,1783-1791,1836-1842,2187-2194,2203,2205-2207,2248-2260,2262-2269,2271-2272,2274,2287-2289,2302,2517-2528,2573-2602,2628-2637,2681-2684,2687-2688,2693-2694,2726,2728-2740,2747-2755,2758-2759,2762-2763,2785-2786,2946,2957,2972,2979-2981,2983,2990,2993-3005,3007-3033,3035,3039-3056,3058,3060-3076,3080-3083,3085-3093,3126-3130,3165-3200,3224-3247,3507-3508,3512-3515,3540,3570,3586-3587,3593,3607-3609,3611,3640-3641,3651-3658,3672-3673,3681,3725,3729,3795,3811-3822,3824-3827,3843-3844,3846-3849,3857,3921,3977-3978,3988,4137-4139,4562-4563,4637-4640,4652-4661,4663-4664,4678,4708-4709,4742-4743,4758-4784,4790-4791,4801-4812,4827-4838,4848,4856-4864,4888,4951-4998,5000-5034,5036-5055,5057-5084,6044,6113-6125,6129-6134,6332-6335,6420,6439-6465,6481-6483,6528,6534-6536,6538-6540,6707-6722,6725,6755-6769,6803,6888,7220,8543,8557-8561,8582-8583,8587,8595-8598,9142-9144
+src/mobile/lib/utils/file_tool_presentation.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-143
+src/mobile/lib/utils/tool_history_state.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-41
+src/mobile/lib/services/aicoding/aicoding_ws_client.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 3,6,81-89,97,343-349,429-431,517
+src/mobile/lib/utils/chat_history_paging.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-24
+src/mobile/test/pages/aicoding_command_output_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-271
+src/mobile/test/pages/chat_timeline_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-431
+src/mobile/test/services/aicoding_model_update_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-182
+src/mobile/test/services/bot_chat_query_isolation_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-43,45-46,48-60,62-65,67-72
+  s_1e3db10338fe53::t_8290e5dcef444b 44,47,61,66
+src/mobile/lib/pages/chat/chat_process_projection.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-132
+src/mobile/test/pages/chat_history_loading_test.dart
+  s_1e3db10338fe53::t_cdbddcb6b20b13 166,174-185,187,335,340,348
+  s_1e3db10338fe53::t_f903ee5c98ce26 1-165,167-173,186,188-334,336-339,341-347,349-351
+src/mobile/test/pages/cloud_chat_session_resolution_test.dart
+  s_1e3db10338fe53::t_98a93cb52a3b8d 17-212,215-218,220-250,252-258,261,264-265,267,270,272,275-276,278-282,284,289-292
+  s_1e3db10338fe53::t_698f6380743f0f 1-16,213-214,219,251,259-260,262-263,266,268-269,271,273-274,277,283,285-288,293
+src/mobile/lib/pages/chat/chat_shared_widgets.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 2-8,20,1628-1631,1635-1640,1660-1663,1673,1692,1724-1728,1762-1797,1799-1820,1822-1824,1826-1840,1842-1855,1857-1858,1860-1869,1879-1903,1910-2029,2202-2207,2219-2249,2280,2285,2400,2408-2569,2613-2614
+src/mobile/lib/pages/chat/tool_agent_details.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-164
+src/mobile/test/pages/tool_history_state_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-266
+src/mobile/lib/utils/reconcile_tool_history.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-58
+src/mobile/test/services/aicoding_session_watch_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-10,12-129
+  s_1e3db10338fe53::t_10805a93a7af65 11
+src/mobile/docs/release/mobile-1.0.38-selective-migration.md
+  s_1e3db10338fe53::t_03759100f45d6d 1-76
+src/mobile/test/pages/chat_message_pagination_merge_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 5-17,19-32,34-47,49-58,60-66
+  s_1e3db10338fe53::t_a1871eb289fbbf 18,33,48,59
+src/mobile/lib/pages/chat/chat_turn_projection.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-86
+src/mobile/lib/pages/chat/chat_reasoning_process.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-56
+src/mobile/test/pages/chat_inline_code_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-187
+src/mobile/lib/services/bot_chat_service.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 3-4,41-50,70-78,87-89,139-141,145,197-209,529-531,548-553,555-580,1121,1146,1238,1327,1336-1340,1884,1904,1907,2227-2231,2239,2248-2249,2251,2253-2254,2263-2264,2269,2297,2322,2417-2421,2431,2442-2443,2446,2482,2922-2934,2968-2977,2979-2990,3008-3024,4153-4169,4251-4261,4641-4645,5029-5033,5360-5367,5369-5371,5373-5380,5384-5385,5394-5395,5401,5406,5415-5416,5422,5448,5462,5488,5495-5507,5524,5580,5594,5609,5623,5659,5674,5689,5705,5728,6026-6035,6037-6038,6044-6047,6281
+  s_1e3db10338fe53::t_7fe49dc74c69f9 554
+  s_1e3db10338fe53::t_c6cf1932628e4d 5368
+  s_1e3db10338fe53::t_a2af673eb993c0 5372
+src/mobile/test/pages/aicoding_model_session_isolation_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 17,21,112-117,125,437-460,685-689,694-698,767
+src/mobile/lib/pages/chat/chat_reply_body.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 7,16,24,36,55,69-107,113-126,130
+src/mobile/lib/pages/chat/chat_report_card.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-206
+src/mobile/lib/pages/chat/chat_table_viewer.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-285
+src/mobile/lib/pages/chat/tool_file_details.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-257
+src/mobile/lib/utils/reconcile_reply_tails.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-36,38-47,49-54,56-73,75-79,81-117
+  s_1e3db10338fe53::t_eaacdee01ac877 37
+  s_1e3db10338fe53::t_70aace859ab096 48
+  s_1e3db10338fe53::t_2e64ef29dba45d 55
+  s_1e3db10338fe53::t_4eae1fc02543d6 74
+  s_1e3db10338fe53::t_3a85eaf64109c4 80
+src/mobile/lib/utils/agent_message_context.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-36
+src/mobile/lib/utils/agent_nesting.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-71
+  s_1e3db10338fe53::t_b2bae40fba001e 72-73
+src/mobile/lib/utils/tool_description.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-49
+src/mobile/test/services/aicoding_reply_snapshot_test.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-67
+src/mobile/lib/pages/my_bot_chat_page.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1255-1256,1275,1299-1303,1318,1330,1355-1362,1373-1375,1379,1381-1387,1398,1404,1427,1437-1444,1450
+  s_1e3db10338fe53::t_cdbddcb6b20b13 84,88,91,93-101,108-109,111-172,182,194,197,199,888,1405-1409,1452-1457,1460,1462,1467,1469
+  s_1e3db10338fe53::t_441927d37fa546 15,40-41,58,85-87,89-90,92,173-181,183-193,195-196,198,200-202,216-220,314-318,842,845,886-887,892,904-910,1250,1252,1417-1421,1461,1468
+src/mobile/lib/pages/chat/aicoding/todo_panel.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 8,14,23-44,115-116,135,143-145,148-153,161
+src/mobile/lib/pages/chat/chat_reply_bubble.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-18
+src/mobile/lib/pages/chat/chat_turn_layout.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-191
+src/mobile/lib/pages/chat/chat_timeline_projection.dart
+  s_1e3db10338fe53::t_ee953b2131dc67 1-48
+src/mobile/test/pages/agent_child_tools_test.dart
+  s_1e3db10338fe53::t_42cfec7eefaac1 1-168
+src/mobile/test/pages/agent_group_order_test.dart
+  s_1e3db10338fe53::t_3f8b59d9eddefd 1-249
+src/mobile/test/pages/agent_parent_nesting_test.dart
+  s_1e3db10338fe53::t_bb9d8e7311221d 1-113
+src/mobile/test/pages/agent_parse_parent_test.dart
+  s_1e3db10338fe53::t_f771c7e72cff28 1-61
+src/mobile/test/pages/agent_stream_isolation_test.dart
+  s_1e3db10338fe53::t_5ce38dba6a9765 1-152
+src/mobile/test/pages/chat_reasoning_process_test.dart
+  s_1e3db10338fe53::t_cc86dc536ee7a8 1-54
+src/mobile/test/pages/chat_report_reading_test.dart
+  s_1e3db10338fe53::t_eb6c403881a2cc 1-110
+src/mobile/test/pages/chat_table_layout_test.dart
+  s_1e3db10338fe53::t_30637a5e2a7be8 1-136
+src/mobile/test/pages/chat_table_viewer_test.dart
+  s_1e3db10338fe53::t_c0a3de00a93e63 1-73
+src/mobile/test/pages/chat_turn_layout_test.dart
+  s_1e3db10338fe53::t_ab2f279abd06dc 1-111
+src/mobile/test/pages/chat_turn_projection_test.dart
+  s_1e3db10338fe53::t_a146c80017918c 1-118
+src/mobile/test/pages/sub_agent_child_rhythm_test.dart
+  s_1e3db10338fe53::t_9279a2a0b57533 1-119
+src/mobile/test/pages/sub_agent_children_block_test.dart
+  s_1e3db10338fe53::t_6796504a4259e1 1-73
+src/mobile/test/pages/tool_agent_details_test.dart
+  s_1e3db10338fe53::t_4ef7c34fce11be 1-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1f35cdb5ff742d7b4df09a8fc2f5d4f9a2beabf0",
+  "prompts": {},
+  "sessions": {
+    "s_1e3db10338fe53": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e2fc-7294-7c11-bf5a-26c40e065d74",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

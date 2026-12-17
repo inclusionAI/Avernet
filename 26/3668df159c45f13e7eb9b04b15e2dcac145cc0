@@ -1,0 +1,21 @@
+simulator/modules/baas/fake-acli/test_acli.py
+  s_1e4080583dacd6::t_8ed66ab1693775 150,155
+simulator/modules/storage/manifest/schema-init-job.yaml
+  s_1e4080583dacd6::t_e35d69fdf9134d 59,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "263668df159c45f13e7eb9b04b15e2dcac145cc0",
+  "prompts": {},
+  "sessions": {
+    "s_1e4080583dacd6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255c7-ef3f-7c23-897f-4d23b26c81c0",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

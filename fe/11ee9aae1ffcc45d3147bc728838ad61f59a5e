@@ -1,0 +1,24 @@
+apps/backend/tests/community/core/task/context_collab/product_profile_service/test_execution.py
+  s_4beb429b0d3b58::t_e2c84bcb977e3d 207,209-210
+  s_4beb429b0d3b58::t_844cf69be6c03d 191-193,198-200,202-206,208,211-212,214-216
+  s_4beb429b0d3b58::t_f9b042fe47aeba 218
+  s_4beb429b0d3b58::t_49f71d7e6f027b 201
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  s_4beb429b0d3b58::t_8a03d47f0d706a 232-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "fe11ee9aae1ffcc45d3147bc728838ad61f59a5e",
+  "prompts": {},
+  "sessions": {
+    "s_4beb429b0d3b58": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "911b607f-25d2-41ca-90fd-66e265d55fa3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
