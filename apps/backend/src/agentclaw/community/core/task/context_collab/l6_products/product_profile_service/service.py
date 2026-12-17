@@ -41,6 +41,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     AdjustTypeEnum as A,
     StatusEnum,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ProductRuntimeAuthorization,
     RolloutExecutionPort,
@@ -886,7 +889,10 @@ class ProductProfileService(ProductProfileQueryMixin, ProductProfileServiceProto
         if snapshot.stopped:
             return ProductShutdownResult(True, None, "Product runtime already stopped")
 
-        command = "请停止当前待办执行。"
+        # The generated command is interactive feedback and must satisfy the
+        # same explicit-stop consent grammar as a human stop request; otherwise
+        # every legitimate SHUTDOWN decision is rejected and the stop retries.
+        command = EXPLICIT_STOP_COMMAND
         payload = {"rollout_id": current_rollout_id, "content": command}
         state_request_id = "product_shutdown:" + sha256(
             shutdown_uuid.encode("utf-8")

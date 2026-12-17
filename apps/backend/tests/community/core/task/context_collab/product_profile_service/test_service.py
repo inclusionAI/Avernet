@@ -18,6 +18,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     StatusEnum as S,
     AdjustTypeEnum as A,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import Adjustment
 from agentclaw.community.core.task.context_collab.l6_products.persistence.rollout_repository import (
     SqlProductRuntimeRepository,
@@ -284,7 +287,7 @@ async def test_request_shutdown_persists_before_one_best_effort_notification(cre
     async def notification(snapshot, content, context):
         assert h.repository.get_collet(h.collet.id).stopped
         assert not snapshot.stopped
-        assert content == "请停止当前待办执行。"
+        assert content == EXPLICIT_STOP_COMMAND
         assert context == h.owner
         return Adjustment(A.SHUTDOWN, "stop requested")
 
@@ -339,6 +342,67 @@ async def test_request_shutdown_ignores_notification_failure(created):
     assert result.stopped and replay.stopped
     assert h.repository.get_collet(h.collet.id).stopped
     h.interaction.propose.assert_awaited_once()
+
+
+async def test_request_shutdown_delivers_a_consent_satisfying_stop_command(created):
+    """The generated stop command must pass the explicit-stop consent grammar.
+
+    The command is interactive feedback, judged exactly like a human stop
+    request. The pre-fix text ``请停止当前待办执行。`` missed the grammar, so
+    every legitimate replan SHUTDOWN decision was rejected and the todo
+    cancellation retried for hours (CDO 2026-12-16).
+    """
+    from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+        is_explicit_shutdown_request,
+    )
+
+    h = created
+    h.interaction.propose.return_value = Adjustment(A.SHUTDOWN, "stop requested")
+    await h.service.request_shutdown(h.collet.id, "todo_cancel:todo_1:v1")
+    command = h.interaction.propose.await_args.args[1]
+    assert is_explicit_shutdown_request(command)
+
+
+async def test_request_shutdown_falls_back_to_first_rollout_with_consent_command(created):
+    """Legacy fallback without a current rollout id also stops via the consent command.
+
+    When ``current_rollout_id`` is missing the service resolves the first
+    rollout of the runtime (``_first_shutdown_rollout_id``); the legacy path
+    then persists the stop and must deliver the same explicit-stop consent
+    command instead of a bare protocol object (CDO 2026-12-16).
+    """
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    h = created
+    saved = h.repository.get_collet(h.collet.id)
+
+    class _RolloutsWithoutCurrent:
+        stopped = False
+        current_rollout_id = None
+
+        def __iter__(self):
+            return iter([SimpleNamespace(rollout_id=saved.current_rollout_id)])
+
+    h.service.query_collet_rollout = AsyncMock(
+        return_value=_RolloutsWithoutCurrent()
+    )
+
+    async def notification(snapshot, content, context):
+        assert content == EXPLICIT_STOP_COMMAND
+        return Adjustment(A.SHUTDOWN, "stop requested")
+
+    h.interaction.propose.side_effect = notification
+
+    result = await h.service.request_shutdown(
+        h.collet.id, "todo_cancel:todo_1:fallback:v1"
+    )
+
+    assert result.stopped is True
+    assert result.collet_rollout_id == saved.current_rollout_id
+    assert h.repository.get_collet(h.collet.id).stopped
+    command = h.interaction.propose.await_args.args[1]
+    assert command == EXPLICIT_STOP_COMMAND
 
 
 async def test_di_resolves_protocol_and_single_storage_instance(runtime):

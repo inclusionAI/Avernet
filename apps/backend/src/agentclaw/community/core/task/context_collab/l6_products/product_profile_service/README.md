@@ -341,11 +341,14 @@ DDL, HTTP body or response-field change is required. See the
   stop operation. It avoids duplicate Product stops for an already-stopped Collet.
   For the ordinary runtime it first commits the stopped fact, cancellation intents,
   and a stable receipt atomically; only the request that committed that state then
-  makes one best-effort `请停止当前待办执行。` interaction. The interaction result or
-  failure cannot undo the stop or trigger another send. DSL collaboration retains
-  its typed `{"kind":"stop"}` command. Todo cancellation retries only when the
-  durable stop write itself is not confirmed, without exposing an intermediate
-  Product state.
+  makes one best-effort `请停止当前待办任务的执行。` interaction. That command is the
+  canonical `EXPLICIT_STOP_COMMAND` defined next to the explicit-stop consent
+  grammar in `l5_methods/feedback_shutdown.py`, so the generated stop is judged
+  like a human stop request instead of being rejected by the fail-closed grammar.
+  The interaction result or failure cannot undo the stop or trigger another send.
+  DSL collaboration retains its typed `{"kind":"stop"}` command. Todo cancellation
+  retries only when the durable stop write itself is not confirmed, without
+  exposing an intermediate Product state.
 
   DSL stop may also supply `settle_routeless` in the typed JSON command. It is
   not a retry or replacement for reconciliation: the caller must supply the exact

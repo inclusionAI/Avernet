@@ -3,6 +3,7 @@
 import pytest
 
 from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
     is_explicit_shutdown_request,
 )
 
@@ -63,3 +64,13 @@ def test_standalone_user_stop_command_is_explicit(feedback):
 )
 def test_ambiguous_negative_question_quoted_or_historical_text_is_not_consent(feedback):
     assert not is_explicit_shutdown_request(feedback)
+
+
+def test_system_generated_stop_command_satisfies_the_consent_grammar():
+    """The todo-cancellation command is itself explicit consent (CDO 20261216)."""
+    assert is_explicit_shutdown_request(EXPLICIT_STOP_COMMAND)
+
+
+def test_pre_fix_stop_command_still_misses_the_consent_grammar():
+    """Pin the exact regression: ``待办执行`` without ``的`` is not consent."""
+    assert not is_explicit_shutdown_request("请停止当前待办执行。")

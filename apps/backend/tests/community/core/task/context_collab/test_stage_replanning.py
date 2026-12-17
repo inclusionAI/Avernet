@@ -11,6 +11,9 @@ import pytest
 from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openapi_bot_delivery import (
     BotSendResult,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.replanning_conversation import (
     ReplanningConversation,
 )
@@ -493,7 +496,8 @@ async def test_failed_task_consultation_returns_answer_without_changes(replannin
 @pytest.mark.asyncio
 @pytest.mark.parametrize("success", [False, True])
 @pytest.mark.parametrize(
-    "feedback", ["停止", "请停止这个任务", "please stop this task"]
+    "feedback",
+    ["停止", "请停止这个任务", "please stop this task", EXPLICIT_STOP_COMMAND],
 )
 async def test_explicit_shutdown_stays_separate_from_planning(
     replanning, success, feedback
