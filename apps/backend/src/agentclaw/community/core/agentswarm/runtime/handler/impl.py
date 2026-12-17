@@ -177,6 +177,8 @@ class SwarmRunHandler:
                 termination_reason=TerminationReason.CANCELLED,
                 claim_epoch=claim_epoch,
             ):
+                await self._close_unfinished_agents(
+                    run_id, tenant, claim_epoch, TerminationReason.CANCELLED)
                 await run_blocking(
                     self._destroy_run_bot_personas, run_id, tenant,
                 )
@@ -204,6 +206,8 @@ class SwarmRunHandler:
         )
         if not ok:
             raise _SliceLost()
+        await self._close_unfinished_agents(
+            run_id, tenant, claim_epoch, TerminationReason.STUCK)
         await run_blocking(self._destroy_run_bot_personas, run_id, tenant)
         await self.store.apply_run_retention(run_id, tenant)
         await run_blocking(
@@ -230,6 +234,16 @@ class SwarmRunHandler:
             # D28 fence rejected this claim's write — a newer worker owns the
             # run and its outcome; this slice must not touch the dispatch either.
             return False
+        # Synchronous by contract (the worker calls this through
+        # asyncio.to_thread), so the sweep is the blocking form of the same
+        # call the async terminal paths make.
+        try:
+            self._agent_repo.kill_unfinished(run_id, tenant, claim_epoch)
+        except Exception:
+            logger.warning(
+                "[agentswarm][handler] closing unfinished agents failed run=%s "
+                "termination=error", run_id, exc_info=True,
+            )
         self._destroy_run_bot_personas(run_id, tenant)
         self.store.apply_run_retention_blocking(run_id, tenant)
         self._dispatch_repo.complete(run_id, tenant, self._worker_id, claim_epoch)
@@ -428,22 +442,54 @@ class SwarmRunHandler:
             self._config.orchestration.slice_interval, note, claim_epoch,
         )
 
-    async def _finalize(self, run_id: RunId, tenant: TenantId, term: TerminationReason,
-                        outcome: dict[str, Any], claim_epoch: int) -> str:
-        # Close out any agent that never ran BEFORE the run is declared
-        # terminal. FINISH means the orchestrator had an answer worth
-        # reporting, not that every spawned agent produced one — a sibling can
-        # still be waiting for capacity at that moment. Sweeping first keeps
-        # the two views consistent: no run reads COMPLETED while one of its
-        # agents reads "queued" forever.
-        killed = await run_blocking(
-            self._agent_repo.kill_unfinished, run_id, tenant, claim_epoch,
-        )
+    async def _close_unfinished_agents(
+        self, run_id: RunId, tenant: TenantId, claim_epoch: int,
+        term: TerminationReason,
+    ) -> None:
+        """Close agents still QUEUED or RUNNING when the run goes terminal.
+
+        A run reaches a terminal state before every spawned agent necessarily
+        has: FINISH fires once the orchestrator has an answer worth reporting,
+        a failure fires on the first agent that exhausts its attempts, a
+        cancel fires mid-slice. In all of those, siblings can still be waiting
+        for capacity. Left alone they read "queued" forever under a terminal
+        run — a detail page shows a round that will never move, and an operator
+        has to explain it.
+
+        KILLED is the accurate status: the agent did not fail and did not
+        complete; the run stopped before it could run. Both QUEUED (never
+        started) and RUNNING (mid-flight at the boundary) are swept, because
+        neither is ever resumed once the run is terminal.
+
+        Called from EVERY terminal path, not just the successful one. The
+        first version only swept on FINISH, so a failed run kept its queued
+        agents — visible on the simulator, where a CREATE_FAILED run left three
+        agents reading QUEUED while the run read FAILED.
+
+        Failures here must not derail the terminal write, so a sweep error is
+        logged and swallowed: the run is already going terminal, and a cleanup
+        miss is recoverable by the reaper's terminal pass, whereas an exception
+        would leave the dispatch un-completed.
+        """
+        try:
+            killed = await run_blocking(
+                self._agent_repo.kill_unfinished, run_id, tenant, claim_epoch,
+            )
+        except Exception:
+            logger.warning(
+                "[agentswarm][handler] closing unfinished agents failed run=%s "
+                "termination=%s", run_id, term.value, exc_info=True,
+            )
+            return
         if killed:
             logger.info(
                 "[agentswarm][handler] closed %d agent(s) the run did not wait "
                 "for run=%s termination=%s", killed, run_id, term.value,
             )
+
+    async def _finalize(self, run_id: RunId, tenant: TenantId, term: TerminationReason,
+                        outcome: dict[str, Any], claim_epoch: int) -> str:
+        await self._close_unfinished_agents(run_id, tenant, claim_epoch, term)
         ok = await run_blocking(
             self._run_repo.update_status,
             run_id, tenant,
@@ -477,6 +523,7 @@ class SwarmRunHandler:
         )
         if not ok:
             raise _SliceLost()
+        await self._close_unfinished_agents(run_id, tenant, claim_epoch, term)
         await run_blocking(self._destroy_run_bot_personas, run_id, tenant)
         await self.store.apply_run_retention(run_id, tenant)
         await run_blocking(
