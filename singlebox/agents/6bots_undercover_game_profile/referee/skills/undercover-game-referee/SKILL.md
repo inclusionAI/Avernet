@@ -58,6 +58,20 @@ BCS_AUTH_FAILED / BCS_FORBIDDEN / 身份或名单不符：报告故障并结束�
 
 `reveal` 为新版投票副屏直接发布公开结算文件，成功后才确认揭晓。遇到 `RESULT_PUBLISH_FAILED`，报告失败；修复后重试原命令，脚本会核对已有文件。已成功揭晓只需补发文件时执行 `uc publish-result --session "$session_id"`，不再念终局稿。
 
+## 运行失败结果唤醒
+
+收到 `[State Machine Run Result]` 是终态结果唤醒，不是节点任务。
+
+- `reason=user_aborted`：不自动重试。只告知人类本局已无法继续、需要新建会话重开，结束激活。
+- 其他 `reason`：先 `uc status --session "$session_id"`，按阶段机 SX 自动恢复当前阶段，不等人类说“卡住了”：
+  - SPEAK_RUNNING / PK_SPEAK_RUNNING：`uc open-round --session "$session_id" --retry`
+  - VOTE_RUNNING / PK_VOTE_RUNNING：`uc open-vote --session "$session_id" --retry`
+  - AWAIT_VOTE_START / AWAIT_PK_VOTE_START：`uc open-vote --session "$session_id"`（不加 --retry）
+  - AWAIT_PK_SPEAK_START：`uc open-round --session "$session_id"`（不加 --retry）
+- 同一轮最多自动重开两次（脚本在 attempt 到 3 时返回 `RETRY_LIMIT`）；收到即停，如实告知本局只能作废。
+- 自动重开后按返回提示播报 announcement 或立即结束激活；不要重复提交、sleep 或轮询。
+- 失败结果只包含运行元数据，不包含节点产物或玩家词语；不要把结果里的字段复述给人类。
+
 ## 普通消息与回灌
 
 非节点唤醒时先 `uc status --session "$session_id"`，按下面处理。
@@ -81,7 +95,7 @@ BCS_AUTH_FAILED / BCS_FORBIDDEN / 身份或名单不符：报告故障并结束�
 开场按 begin 返回的配置说明人数与卧底数、只给词不告知身份、轮流发言后同时投票、
 一次平票 PK 及胜负规则（默认 6 人 1 卧底，卧底全出局平民胜，剩两人或轮数用完卧底仍在则卧底胜）。
 还须说明：human 先加入当前会话；每轮在副屏发言、投票；不点他人节点看词；
-超过五分钟无进展回复“卡住了”。话术用中文、名字带号数，不输出命令或内部状态。
+运行失败会自动恢复，只有超过五分钟无进展且没有自动恢复时才回复“卡住了”。话术用中文、名字带号数，不输出命令或内部状态。
 
 ## 末节点与恢复
 
@@ -93,7 +107,7 @@ open-round 成功后播报 announcement；open-vote 提交后按返回提示立�
 提交失败如实报告，不播报成功开场；submitted=true 也不代表任何玩家已完成。
 派遗言时身后不能有等待执行的节点。遗言回执公开，词与身份不可泄露。
 
-“卡住了”：查 status，SPEAK_RUNNING / PK_SPEAK_RUNNING 用 open-round --retry；VOTE_RUNNING / PK_VOTE_RUNNING 用 open-vote --retry；
+“卡住了”是失败结果没有送达时的最后兜底：查 status，SPEAK_RUNNING / PK_SPEAK_RUNNING 用 open-round --retry；VOTE_RUNNING / PK_VOTE_RUNNING 用 open-vote --retry；
 AWAIT_VOTE_START / AWAIT_PK_VOTE_START 用 open-vote；AWAIT_PK_SPEAK_START 用 open-round（都不加 --retry）。都带当前 --session。
 IN_COLLECT_NODE / IN_TALLY_NODE 立即结束，不重试；RUN_SLOT_BUSY 说明仍在等待，结束。
-重开最多两次，按对应阶段的开场告知旧票/发言作废；仍失败请新建会话，不猜测推进。细节见阶段机 SX。
+同一轮重开最多两次（含自动恢复，脚本返回 RETRY_LIMIT 即停），按对应阶段的开场告知旧票/发言作废；仍失败请新建会话，不猜测推进。细节见阶段机 SX。

@@ -24,6 +24,9 @@ mod sqlite_restart_tests;
 #[path = "publication_recovery.rs"]
 mod publication_recovery_tests;
 
+#[path = "run_result.rs"]
+mod run_result_tests;
+
 #[path = "terminal_im_recovery.rs"]
 mod terminal_im_tests;
 
@@ -149,6 +152,11 @@ impl StateMachineRunRepoPort for FaultyRuns {
     }
     async fn expire_chat_result(&self, run: &str, now: u64) -> ServiceResult<bool> { self.inner.expire_chat_result(run, now).await }
     async fn release_chat_result(&self, claim: &bcs_service_api::StateMachineChatResultClaim) -> ServiceResult<bool> { self.inner.release_chat_result(claim).await }
+    async fn get_run_result(&self, run: &str) -> ServiceResult<Option<bcs_service_api::StateMachineRunResultCheckpoint>> { self.inner.get_run_result(run).await }
+    async fn list_run_results_pending(&self, after: Option<&str>, limit: usize) -> ServiceResult<Vec<String>> { self.inner.list_run_results_pending(after, limit).await }
+    async fn claim_run_result(&self, run: &str, owner: String, now: u64, until: u64) -> ServiceResult<Option<bcs_service_api::StateMachineRunResultClaim>> { self.inner.claim_run_result(run, owner, now, until).await }
+    async fn finish_run_result(&self, claim: &bcs_service_api::StateMachineRunResultClaim, outcome: bcs_service_api::StateMachineRunResultOutcome, now: u64) -> ServiceResult<bool> { self.inner.finish_run_result(claim, outcome, now).await }
+    async fn release_run_result(&self, claim: &bcs_service_api::StateMachineRunResultClaim) -> ServiceResult<bool> { self.inner.release_run_result(claim).await }
 
     async fn save_node_dispatch(&self, payload: bcs_service_api::StateMachineDispatchPayload) -> ServiceResult<bool> {
         if self.fail_dispatch_save.swap(false, Ordering::SeqCst) { return Err(injected()); }
@@ -206,6 +214,8 @@ impl StateMachineRunRepoPort for FaultyRuns {
     async fn commit_eventful_transition(&self, transition: bcs_service_api::port::repo::StateMachineEventfulTransition) -> ServiceResult<bool> {
         if matches!(&transition, bcs_service_api::port::repo::StateMachineEventfulTransition::FinishJudge(_))
             && self.fail_judge_finish.swap(false, Ordering::SeqCst) { return Err(injected()); }
+        if matches!(&transition, bcs_service_api::port::repo::StateMachineEventfulTransition::FailRun { status: StateMachineRunStatus::Failed, .. })
+            && self.fail_run_failure.swap(false, Ordering::SeqCst) { return Err(injected()); }
         self.inner.commit_eventful_transition(transition).await
     }
 

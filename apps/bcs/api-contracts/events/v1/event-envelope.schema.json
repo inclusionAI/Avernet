@@ -82,6 +82,8 @@
     { "$ref": "#/$defs/StateMachineRunCreatedEvent" },
     { "$ref": "#/$defs/StateMachineRunStartedEvent" },
     { "$ref": "#/$defs/StateMachineRunCompletedEvent" },
+    { "$ref": "#/$defs/StateMachineRunFailedEvent" },
+    { "$ref": "#/$defs/StateMachineRunAbortedEvent" },
     { "$ref": "#/$defs/StateMachineNodeStartedEvent" },
     { "$ref": "#/$defs/StateMachineNodeCompletedEvent" },
     { "$ref": "#/$defs/StateMachineNodeRetryScheduledEvent" },
@@ -322,6 +324,22 @@
         "data": { "$ref": "#/$defs/StateMachineRunCompletedData" }
       }
     },
+    "StateMachineRunFailedEvent": {
+      "type": "object",
+      "required": ["event_type", "data"],
+      "properties": {
+        "event_type": { "const": "state_machine.run.failed" },
+        "data": { "$ref": "#/$defs/StateMachineRunFailedData" }
+      }
+    },
+    "StateMachineRunAbortedEvent": {
+      "type": "object",
+      "required": ["event_type", "data"],
+      "properties": {
+        "event_type": { "const": "state_machine.run.aborted" },
+        "data": { "$ref": "#/$defs/StateMachineRunAbortedData" }
+      }
+    },
     "StateMachineNodeStartedEvent": {
       "type": "object",
       "required": ["event_type", "data"],
@@ -492,6 +510,40 @@
         "completed_at": { "$ref": "#/$defs/Timestamp" },
         "output": { "$ref": "#/$defs/ContentProjection" },
         "duration_ms": { "$ref": "#/$defs/NonNegativeInteger" }
+      }
+    },
+    "StateMachineRunResultReason": {
+      "type": "string",
+      "enum": ["node_failed", "human_timeout", "startup_failed", "publication_failed", "user_aborted"]
+    },
+    "StateMachineRunFailedData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["failed_at", "duration_ms", "reason", "completed_node_ids"],
+      "properties": {
+        "failed_at": { "$ref": "#/$defs/Timestamp" },
+        "duration_ms": { "$ref": "#/$defs/NonNegativeInteger" },
+        "reason": { "$ref": "#/$defs/StateMachineRunResultReason" },
+        "failed_node_id": { "$ref": "#/$defs/OpaqueId" },
+        "failed_attempt": { "$ref": "#/$defs/NonNegativeInteger" },
+        "completed_node_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OpaqueId" }
+        }
+      }
+    },
+    "StateMachineRunAbortedData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["aborted_at", "duration_ms", "reason", "completed_node_ids"],
+      "properties": {
+        "aborted_at": { "$ref": "#/$defs/Timestamp" },
+        "duration_ms": { "$ref": "#/$defs/NonNegativeInteger" },
+        "reason": { "$ref": "#/$defs/StateMachineRunResultReason" },
+        "completed_node_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/OpaqueId" }
+        }
       }
     },
     "StateMachineLoopFrame": {

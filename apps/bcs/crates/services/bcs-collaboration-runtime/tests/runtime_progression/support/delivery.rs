@@ -20,6 +20,7 @@ use super::super::{
     ServiceResult,
     StateMachineResultPublishCommand,
     StateMachineResultPublisherPort,
+    StateMachineRunResultPublishCommand, StateMachineRunResultPublishOutcome,
     async_trait,
     json
 };
@@ -146,6 +147,7 @@ impl FrontendDeliveryPort for RecordingFrontendDelivery {
 #[derive(Default)]
 pub(in super::super) struct RecordingResultPublisher {
     pub(in super::super) commands: Mutex<Vec<StateMachineResultPublishCommand>>,
+    pub(in super::super) run_result_commands: Mutex<Vec<StateMachineRunResultPublishCommand>>,
 }
 
 #[async_trait]
@@ -156,6 +158,14 @@ impl StateMachineResultPublisherPort for RecordingResultPublisher {
     ) -> ServiceResult<()> {
         self.commands.lock().await.push(cmd);
         Ok(())
+    }
+
+    async fn publish_state_machine_run_result(
+        &self,
+        cmd: StateMachineRunResultPublishCommand,
+    ) -> ServiceResult<StateMachineRunResultPublishOutcome> {
+        self.run_result_commands.lock().await.push(cmd);
+        Ok(StateMachineRunResultPublishOutcome::Accepted)
     }
 }
 
@@ -169,6 +179,15 @@ impl StateMachineResultPublisherPort for FailingResultPublisher {
     ) -> ServiceResult<()> {
         Err(ServiceError::InternalError(
             "simulated result persistence failure".to_string(),
+        ))
+    }
+
+    async fn publish_state_machine_run_result(
+        &self,
+        _cmd: StateMachineRunResultPublishCommand,
+    ) -> ServiceResult<StateMachineRunResultPublishOutcome> {
+        Err(ServiceError::InternalError(
+            "simulated run result delivery failure".to_string(),
         ))
     }
 }

@@ -241,6 +241,7 @@ pub use port::{
     SessionChannelDeliveryOutcome, SessionChannelOutboundPort,
     SessionRepoPort, StateMachineDefinitionRepoPort, StateMachineResultPublishCommand,
     StateMachineResultPublisherPort, StateMachineRunRepoPort, StateMachineTerminalEvent,
+    StateMachineRunResultPublishCommand, StateMachineRunResultPublishOutcome,
     StateMachineTerminalStatus, UserIdentity, UserIdentityRepoPort,
     UpdateSessionParticipantMessageViewScopeWithEvent,
     CollaborationTemplateEntry, CollaborationTemplateRepoPort,
@@ -338,8 +339,9 @@ pub use bcs_domain::{
 // Note: bcs-bot-connectors has been removed. Bot communication uses the streaming adapter.
 
 pub use port::repo::{StateMachineChatResultPayload, StateMachineChatResultCheckpoint, StateMachineChatResultStatus, StateMachineChatResultClaim, StateMachineChatResultOutcome};
+pub use port::repo::{StateMachineRunResultCheckpoint, StateMachineRunResultCheckpointStatus, StateMachineRunResultClaim, StateMachineRunResultOutcome, StateMachineRunResultPayload, StateMachineRunResultReason, StateMachineRunResultStatus, STATE_MACHINE_RUN_RESULT_DEADLINE_MS};
 
 pub use port::repo::{StateMachineTerminalImPayload, StateMachineTerminalImProgress, StateMachineTerminalImDelivery, StateMachineTerminalImStatus, StateMachineTerminalImCheckpoint, StateMachineTerminalImClaim};
 pub use port::session_channel_outbound::StateMachineTerminalNotification;
 
-pub use port::repo::{FailStateMachineStartup, StateMachineMissingStartupFact, StateMachineStartupFailure, STATE_MACHINE_PREPARATION_GRACE_MS};
+pub use port::repo::{FailStateMachineStartup, StateMachineMissingStartupFact, StateMachineStartupFailure, STATE_MACHINE_PREPARATION_GRACE_MS, state_machine_startup_failure};

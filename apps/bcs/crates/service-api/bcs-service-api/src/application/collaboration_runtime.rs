@@ -944,6 +944,17 @@ pub trait CollaborationRuntimeService: Send + Sync {
         Err(CollaborationRuntimeError::InvalidRequest("terminal IM recovery is not configured".into()))
     }
 
+    /// Recover persisted bot-only failed/aborted Run result notices. Uses an
+    /// independent bounded Run cursor; delivery is idempotent per Run.
+    async fn recover_state_machine_run_results(
+        &self,
+        after_run_id: Option<String>,
+        limit: usize,
+    ) -> Result<StateMachineProgressionRecoveryPage, CollaborationRuntimeError> {
+        let _ = (after_run_id, limit);
+        Ok(StateMachineProgressionRecoveryPage::default())
+    }
+
     /// Complete still-Running Service Sessions from their terminal Run's saved
     /// result and activation, preserving normal callback dispatch and preparing
     /// terminal IM intents before the Session leaves the recovery page.

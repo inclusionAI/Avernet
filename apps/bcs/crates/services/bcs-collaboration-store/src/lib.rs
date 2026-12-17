@@ -36,6 +36,7 @@ use bcs_service_api::port::repo::collaboration_history::*;
 mod opening;
 mod dispatch;
 mod publication;
+mod run_result;
 mod terminal_im;
 mod recovery_gap;
 mod terminal_cleanup;
@@ -97,6 +98,7 @@ struct StoreInner {
     openings: BTreeMap<String, bcs_service_api::StateMachineOpeningCheckpoint>,
     dispatches: BTreeMap<String, StateMachineDispatchCheckpoint>,
     publications: BTreeMap<String, bcs_service_api::StateMachineChatResultCheckpoint>,
+    run_results: BTreeMap<String, bcs_service_api::StateMachineRunResultCheckpoint>,
     startup_failures: BTreeMap<String, bcs_service_api::StateMachineStartupFailure>,
     terminal_notifications: BTreeMap<String, bcs_service_api::StateMachineTerminalImCheckpoint>,
     judge_leases: BTreeMap<(String, String), judge::JudgeLease>,
@@ -406,6 +408,12 @@ impl StateMachineRunRepoPort for MemoryCollaborationStore {
     async fn finish_chat_result(&self, claim: &bcs_service_api::StateMachineChatResultClaim, outcome: bcs_service_api::StateMachineChatResultOutcome, now: u64) -> ServiceResult<bool> { self.finish_publication(claim, outcome, now).await }
     async fn expire_chat_result(&self, run: &str, now: u64) -> ServiceResult<bool> { self.expire_publication(run, now).await }
     async fn release_chat_result(&self, claim: &bcs_service_api::StateMachineChatResultClaim) -> ServiceResult<bool> { self.release_publication(claim).await }
+
+    async fn get_run_result(&self, run: &str) -> ServiceResult<Option<bcs_service_api::StateMachineRunResultCheckpoint>> { self.run_result_get(run).await }
+    async fn list_run_results_pending(&self, after: Option<&str>, limit: usize) -> ServiceResult<Vec<String>> { self.run_result_list_pending(after, limit).await }
+    async fn claim_run_result(&self, run: &str, owner: String, now: u64, until: u64) -> ServiceResult<Option<bcs_service_api::StateMachineRunResultClaim>> { self.run_result_claim(run, owner, now, until).await }
+    async fn finish_run_result(&self, claim: &bcs_service_api::StateMachineRunResultClaim, outcome: bcs_service_api::StateMachineRunResultOutcome, now: u64) -> ServiceResult<bool> { self.run_result_finish(claim, outcome, now).await }
+    async fn release_run_result(&self, claim: &bcs_service_api::StateMachineRunResultClaim) -> ServiceResult<bool> { self.run_result_release(claim).await }
 
     async fn save_node_dispatch(&self, payload: StateMachineDispatchPayload) -> ServiceResult<bool> { self.save_dispatch(payload).await }
     async fn get_node_dispatch(&self, run: &str, node: &str, attempt: i32) -> ServiceResult<Option<StateMachineDispatchCheckpoint>> { self.get_dispatch(run, node, attempt).await }
@@ -1136,6 +1144,7 @@ fn state_machine_transition_events(
         | StateMachineEventfulTransition::CompleteNode { event, .. }
         | StateMachineEventfulTransition::ScheduleNodeRetry { event, .. }
         | StateMachineEventfulTransition::CompleteRun { event, .. } => vec![event.clone()],
+        StateMachineEventfulTransition::FailRun { event, .. } => event.iter().cloned().collect(),
     }
 }
 
@@ -1293,6 +1302,103 @@ fn apply_memory_state_machine_transition(
             run.error = None;
             run.updated_at = *completed_at_ms;
             run.completed_at = Some(*completed_at_ms);
+            Ok(true)
+        }
+        StateMachineEventfulTransition::FailRun {
+            run_id,
+            status,
+            error,
+            completed_at_ms,
+            result,
+            startup_failure,
+            startup_grace_required,
+            ..
+        } => {
+            if !matches!(
+                status,
+                StateMachineRunStatus::Failed | StateMachineRunStatus::Aborted
+            ) {
+                return Err(ServiceError::InvalidOperation {
+                    message: "FailRun requires a Failed or Aborted status".to_string(),
+                    request_id: None,
+                });
+            }
+            let Some(run) = inner.runs.get(run_id) else {
+                return Err(ServiceError::InternalError(format!(
+                    "state machine run not found: {run_id}"
+                )));
+            };
+            if !matches!(
+                run.status,
+                StateMachineRunStatus::Pending | StateMachineRunStatus::Running
+            ) {
+                return Ok(false);
+            }
+            if let Some(failure) = startup_failure {
+                if failure.run_id != *run_id
+                    || failure.group_id != run.group_id
+                    || failure.session_id != run.session_id
+                    || failure.session_activation_count != run.session_activation_count
+                    || failure.run_created_at_ms != run.created_at
+                    || failure.failed_at_ms != *completed_at_ms
+                    || (*startup_grace_required
+                        && failure.failed_at_ms < run.created_at.saturating_add(
+                            bcs_service_api::STATE_MACHINE_PREPARATION_GRACE_MS,
+                        ))
+                {
+                    return Ok(false);
+                }
+                let missing_absent = match failure.missing {
+                    bcs_service_api::StateMachineMissingStartupFact::Snapshot => {
+                        !inner.run_snapshots.contains_key(run_id)
+                    }
+                    bcs_service_api::StateMachineMissingStartupFact::Opening => {
+                        !inner.openings.contains_key(run_id)
+                    }
+                };
+                if !missing_absent {
+                    return Ok(false);
+                }
+            }
+            if let Some(payload) = result {
+                run_result::validate_run_result_payload(payload)?;
+                if payload.run_id != *run_id
+                    || payload.group_id != run.group_id
+                    || payload.session_id != run.session_id
+                    || payload.created_at_ms != *completed_at_ms
+                {
+                    return Err(ServiceError::InvalidOperation {
+                        message: "Run result payload does not match its terminal transition".to_string(),
+                        request_id: None,
+                    });
+                }
+                if inner.run_results.contains_key(run_id) {
+                    return Ok(false);
+                }
+            }
+            let run = inner.runs.get_mut(run_id).expect("checked run");
+            run.status = *status;
+            run.output = None;
+            run.error = error.clone();
+            run.updated_at = *completed_at_ms;
+            run.completed_at = Some(*completed_at_ms);
+            if let Some(failure) = startup_failure {
+                inner.startup_failures.insert(run_id.clone(), failure.clone());
+            }
+            if let Some(payload) = result {
+                inner.run_results.insert(
+                    run_id.clone(),
+                    bcs_service_api::StateMachineRunResultCheckpoint {
+                        payload: payload.clone(),
+                        status: bcs_service_api::StateMachineRunResultCheckpointStatus::Pending,
+                        lease_owner: None,
+                        lease_token: 0,
+                        lease_until_ms: None,
+                        error: None,
+                        delivered_at_ms: None,
+                    },
+                );
+            }
             Ok(true)
         }
     }
@@ -2040,6 +2146,12 @@ impl StateMachineRunRepoPort for MySqlCollaborationStore {
     async fn expire_chat_result(&self, run: &str, now: u64) -> ServiceResult<bool> { self.expire_publication(run, now).await }
     async fn release_chat_result(&self, claim: &bcs_service_api::StateMachineChatResultClaim) -> ServiceResult<bool> { self.release_publication(claim).await }
 
+    async fn get_run_result(&self, run: &str) -> ServiceResult<Option<bcs_service_api::StateMachineRunResultCheckpoint>> { self.run_result_get(run).await }
+    async fn list_run_results_pending(&self, after: Option<&str>, limit: usize) -> ServiceResult<Vec<String>> { self.run_result_list_pending(after, limit).await }
+    async fn claim_run_result(&self, run: &str, owner: String, now: u64, until: u64) -> ServiceResult<Option<bcs_service_api::StateMachineRunResultClaim>> { self.run_result_claim(run, owner, now, until).await }
+    async fn finish_run_result(&self, claim: &bcs_service_api::StateMachineRunResultClaim, outcome: bcs_service_api::StateMachineRunResultOutcome, now: u64) -> ServiceResult<bool> { self.run_result_finish(claim, outcome, now).await }
+    async fn release_run_result(&self, claim: &bcs_service_api::StateMachineRunResultClaim) -> ServiceResult<bool> { self.run_result_release(claim).await }
+
     async fn save_node_dispatch(&self, payload: StateMachineDispatchPayload) -> ServiceResult<bool> { self.save_dispatch(payload).await }
     async fn get_node_dispatch(&self, run: &str, node: &str, attempt: i32) -> ServiceResult<Option<StateMachineDispatchCheckpoint>> { self.get_dispatch(run, node, attempt).await }
     async fn claim_node_dispatch(&self, run: &str, node: &str, attempt: i32, owner: String, now: u64, until: u64) -> ServiceResult<Option<StateMachineDispatchClaim>> { self.claim_dispatch(run, node, attempt, owner, now, until).await }
@@ -2304,6 +2416,144 @@ impl StateMachineRunRepoPort for MySqlCollaborationStore {
                     ),
                 ));
             }
+            StateMachineEventfulTransition::FailRun {
+                run_id,
+                status,
+                error,
+                completed_at_ms,
+                result,
+                startup_failure,
+                startup_grace_required,
+                ..
+            } => {
+                let status_name = match status {
+                    StateMachineRunStatus::Failed => "failed",
+                    StateMachineRunStatus::Aborted => "aborted",
+                    _ => {
+                        return Err(ServiceError::InvalidOperation {
+                            message: "FailRun requires a Failed or Aborted status".to_string(),
+                            request_id: None,
+                        });
+                    }
+                };
+                let condition = match startup_failure {
+                    Some(failure) => {
+                        let mut condition = String::new();
+                        if *startup_grace_required {
+                            condition.push_str(" AND created_at_ms = ? AND created_at_ms + ? <= ?");
+                        }
+                        match failure.missing {
+                            bcs_service_api::StateMachineMissingStartupFact::Snapshot => {
+                                condition.push_str(
+                                    " AND NOT EXISTS (SELECT 1 FROM bcs_state_machine_definition_snapshots s \
+                                     WHERE s.env = bcs_state_machine_runs.env AND s.run_id = bcs_state_machine_runs.run_id)",
+                                );
+                            }
+                            bcs_service_api::StateMachineMissingStartupFact::Opening => {
+                                condition.push_str(
+                                    " AND NOT EXISTS (SELECT 1 FROM bcs_collaboration_delivery_checkpoints c \
+                                     WHERE c.env = bcs_state_machine_runs.env AND c.operation_key = ?)",
+                                );
+                            }
+                        }
+                        condition
+                    }
+                    None => String::new(),
+                };
+                let mut update_params = vec![
+                    DbValue::from(status_name),
+                    DbValue::from(error.as_deref()),
+                    DbValue::from(*completed_at_ms),
+                    DbValue::from(*completed_at_ms),
+                    DbValue::from(self.env.as_str()),
+                    DbValue::from(run_id.as_str()),
+                ];
+                if let Some(failure) = startup_failure {
+                    if *startup_grace_required {
+                        update_params.push(DbValue::from(failure.run_created_at_ms));
+                        update_params.push(DbValue::from(
+                            bcs_service_api::STATE_MACHINE_PREPARATION_GRACE_MS,
+                        ));
+                        update_params.push(DbValue::from(failure.failed_at_ms));
+                    }
+                    if failure.missing == bcs_service_api::StateMachineMissingStartupFact::Opening {
+                        update_params.push(DbValue::from(format!("smrun:{}:opening", run_id)));
+                    }
+                }
+                steps.push(DbTransactionStep::Execute(
+                    DbStatement::with_params(
+                        format!(
+                            "UPDATE bcs_state_machine_runs SET status = ?, output_text = NULL, \
+                             error_message = ?, updated_at_ms = ?, completed_at_ms = ?, {} \
+                             WHERE env = ? AND run_id = ? AND status IN ('pending', 'running') \
+                               AND record_status = 'active'{condition}",
+                            self.flavor.set_modified_now()
+                        ),
+                        update_params,
+                    )
+                    .with_transaction_stop_on_no_rows(),
+                ));
+                let suffix = match self.flavor {
+                    DbSqlFlavor::Mysql => "ON DUPLICATE KEY UPDATE operation_key = operation_key",
+                    DbSqlFlavor::Sqlite => "ON CONFLICT(env, operation_key) DO NOTHING",
+                };
+                if let Some(payload) = result {
+                    run_result::validate_run_result_payload(payload)?;
+                    if payload.run_id != *run_id || payload.created_at_ms != *completed_at_ms {
+                        return Err(ServiceError::InvalidOperation {
+                            message: "Run result payload does not match its terminal transition".to_string(),
+                            request_id: None,
+                        });
+                    }
+                    steps.push(DbTransactionStep::Execute(DbStatement::with_params(
+                        format!(
+                            "INSERT INTO bcs_collaboration_delivery_checkpoints \
+                             (env, operation_key, aggregate_kind, aggregate_id, operation_kind, \
+                              payload_json, status, created_at_ms, deadline_ms) \
+                             SELECT r.env, ?, 'state_machine_run', r.run_id, 'run_result', ?, 'pending', ?, ? \
+                             FROM bcs_state_machine_runs r WHERE r.env = ? AND r.run_id = ? \
+                               AND r.status = ? AND r.completed_at_ms = ? AND r.record_status = 'active' {suffix}"
+                        ),
+                        vec![
+                            DbValue::from(format!("run-result:{}", run_id)),
+                            DbValue::from(serde_json::to_string(payload).map_err(|error| {
+                                ServiceError::InvalidOperation {
+                                    message: format!("Run result payload serialization failed: {error}"),
+                                    request_id: None,
+                                }
+                            })?),
+                            DbValue::from(payload.created_at_ms),
+                            DbValue::from(payload.deadline_ms),
+                            DbValue::from(self.env.as_str()),
+                            DbValue::from(run_id.as_str()),
+                            DbValue::from(status_name),
+                            DbValue::from(*completed_at_ms),
+                        ],
+                    )));
+                }
+                if let Some(failure) = startup_failure {
+                    steps.push(DbTransactionStep::Execute(DbStatement::with_params(
+                        format!(
+                            "INSERT INTO bcs_collaboration_delivery_checkpoints \
+                             (env, operation_key, aggregate_kind, aggregate_id, operation_kind, \
+                              payload_json, status, created_at_ms) \
+                             VALUES (?, ?, 'state_machine_run', ?, 'startup_failure', ?, 'failed', ?) {suffix}"
+                        ),
+                        vec![
+                            DbValue::from(self.env.as_str()),
+                            DbValue::from(format!("smrun:{}:startup-failure", run_id)),
+                            DbValue::from(run_id.as_str()),
+                            DbValue::from(serde_json::to_string(failure).map_err(|error| {
+                                ServiceError::InvalidOperation {
+                                    message: format!("startup failure serialization failed: {error}"),
+                                    request_id: None,
+                                }
+                            })?),
+                            DbValue::from(failure.failed_at_ms),
+                        ],
+                    )));
+                }
+            }
             StateMachineEventfulTransition::CompleteRun {
                 run_id,
                 output,
@@ -2350,11 +2600,18 @@ impl StateMachineRunRepoPort for MySqlCollaborationStore {
                 })?;
             steps.extend(event_plan.steps);
         }
-        self.db.transaction(steps).await.map_err(|error| {
+        let fail_run = matches!(&transition, StateMachineEventfulTransition::FailRun { .. });
+        let results = self.db.transaction(steps).await.map_err(|error| {
             ServiceError::Conflict(format!(
                 "state-machine transition changed concurrently: {error}"
             ))
         })?;
+        if fail_run {
+            return Ok(matches!(
+                results.first(),
+                Some(DbTransactionStepResult::Executed(result)) if result.affected_rows > 0
+            ));
+        }
         Ok(true)
     }
 

@@ -7,14 +7,13 @@ fn key(run: &str) -> String { format!("smrun:{run}:startup-failure") }
 fn dispatch_key(run: &str, node: &str, attempt: i32) -> String { format!("smnode:{run}:{node}:{attempt}:dispatch") }
 fn error(e: impl std::fmt::Display) -> ServiceError { ServiceError::InternalError(format!("missing facts recovery: {e}")) }
 fn failure(run: &StateMachineRun, c: &Command) -> ServiceResult<Failure> {
-    if c.failed_at_ms > i64::MAX as u64 || c.preparation_error.as_ref().is_some_and(|e| e.trim().is_empty()) {
-        return Err(error("invalid startup failure"));
-    }
-    Ok(Failure { run_id: run.run_id.clone(), group_id: run.group_id.clone(), session_id: run.session_id.clone(),
-        session_activation_count: run.session_activation_count, run_created_at_ms: run.created_at, failed_at_ms: c.failed_at_ms,
-        missing: c.missing, error: c.preparation_error.clone().unwrap_or_else(|| format!(
-            "state-machine startup failed: original {} missing after preparation grace; no work replayed",
-            match c.missing { Missing::Snapshot => "snapshot", Missing::Opening => "opening payload" })) })
+    bcs_service_api::state_machine_startup_failure(
+        run,
+        c.missing,
+        c.failed_at_ms,
+        c.preparation_error.clone(),
+    )
+    .map_err(error)
 }
 const DISPATCH_ERROR: &str = "state-machine dispatch failed: original payload missing at deadline; delivery may have started, attempt not resent";
 

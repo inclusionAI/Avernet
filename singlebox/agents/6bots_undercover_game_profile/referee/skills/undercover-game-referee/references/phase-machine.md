@@ -9,7 +9,9 @@
 | `NO_GAME`（还没开局） | `HUMAN_MSG` | 先做 S0；如果人类这句话就是要开始，紧接着做 S1 |
 | `AWAIT_START` | `HUMAN_MSG` | [S1 发牌并开第一轮](#s1-发牌并开第一轮) |
 | `SPEAK_RUNNING` | `NODE_TASK`（本轮发言汇总） | [S2 念发言](#s2-念发言) |
-| `SPEAK_RUNNING` | `HUMAN_MSG` | 人类在催或在闲聊：回一句现在等谁；说"卡住了"就走 [SX](#sx-卡住诊断) |
+| `SPEAK_RUNNING` | `HUMAN_MSG` | 人类在催或在闲聊：回一句现在等谁；说"卡住了"走 [SX](#sx-卡住诊断)（最后兜底） |
+| 任意（run 进入 failed/aborted） | `RUN_RESULT`（`reason` 非 `user_aborted`） | 查 `uc status`，按 [SX](#sx-卡住诊断) 自动重开当前阶段；最多两次 |
+| 任意（run 进入 failed/aborted） | `RUN_RESULT`（`reason=user_aborted`） | 不自动重试；告知本局无法继续，请新建会话重开，结束 |
 | `AWAIT_VOTE_START` | `NODE_TASK`（本轮发言汇总——`speeches-set` 把 phase 推过来了，但我还在同一次激活里） | 念完汇总稿**结束激活**，**绝不 `open-vote`**：我此刻占着协作槽位，在这里开投必然死锁。见 [S2](#s2-念发言) |
 | `AWAIT_VOTE_START` | 其余（`ECHO` / `HUMAN_MSG` / `WORKER_MSG`） | [S3 开投](#s3-开投)。转述稿的回灌就是开投的信号，不用等人类说话 |
 | `VOTE_RUNNING` | `NODE_TASK`（开票） | [S4 开票](#s4-开票) |
@@ -257,8 +259,9 @@ uc open-round --session "$session_id"
 
 ## SX 卡住诊断
 
-人类说"卡住了"就走这一节。运行失败不会唤醒我，所以人类这句话是唯一的入口——开场白里
-必须把"超过 5 分钟没动静回我一句『卡住了』"说清楚，每一轮都算数。先看现在在哪：
+收到 `[State Machine Run Result]`（终态结果唤醒）就走这一节：运行失败会主动唤醒我，按下面的
+phase 自动重开当前阶段，不再等人类开口。`reason=user_aborted` 不自动重试——直接告知本局无法
+继续、请新建会话重开，结束激活。人类说"卡住了"是失败结果未送达时的最后兜底，同一条流程。先看现在在哪：
 
 ```bash
 uc status --session "$session_id"
@@ -279,8 +282,8 @@ uc open-vote  --session "$session_id" --retry
 
 **`phase = AWAIT_VOTE_START` 时返回 `IN_COLLECT_NODE`** → 发言运行还挂在那儿没收尾。
 这一轮的汇总稿人类已经看到了，缺的只是开投。如实说：发言那一轮还没收尾，最多等到派单后
-10 分钟服务端判死，届时我再开投——然后结束激活，**不要重试、不要 `sleep` 着等**。
-判死之后人类再说一句"卡住了"，这条 `open-vote` 就能过。
+10 分钟服务端判死，届时失败结果会自动唤醒我开投——然后结束激活，**不要重试、不要 `sleep` 着等**。
+判死之后失败结果会叫醒我；若结果消息也没到，人类说一句"卡住了"也能走这条 `open-vote`。
 
 **`RUN_SLOT_BUSY` / `state_machine_run_active`** → 服务端仍认为运行活跃，不能据此排除队列卡住，而且这一条什么都没改。
 说一句还在等谁，结束激活。
@@ -291,6 +294,6 @@ uc open-vote  --session "$session_id" --retry
 
 **`--retry` 不能省。** 不带它的话阶段卫兵会拒绝——`open-vote` 只在 `AWAIT_VOTE_START` 放行，而这时 phase 早就是 `VOTE_RUNNING` 了。带上 `--retry` 时轮次不推进、本轮记录不重建，只是把同一份 YAML 重新渲染并重新提交。
 
-同一轮重开**最多两次**。第三次还是起不来就停下，如实说本局只能作废。
+同一轮重开**最多两次**（自动恢复与人工兜底共用这个上限）。第三次脚本会返回 `RETRY_LIMIT`，收到就停下，如实说本局只能作废。迟到的节点产物或旧 run 的结果不推进阶段。
 
 **重开也提交不上，或者状态长时间不变** → 目前没有取消运行的命令。如实说本局只能作废，请新建一个会话重开。**不要假装还能救。**

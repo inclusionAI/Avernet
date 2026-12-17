@@ -59,7 +59,7 @@ NEXT_ACTION = {
     "AWAIT_START": "开第一轮：先用工具调用前的消息告诉人类座位和 human_word，然后最后调用 open-round；不要把发牌告知留到提交后的最终回复。",
     "SPEAK_RUNNING": "等发言协作把汇总节点派给你；拿到全部发言后调 speeches-set。",
     "AWAIT_VOTE_START": "**如果这次激活是「本轮发言汇总」节点：念完汇总稿就结束激活，不要在那里开投。**你正占着协作槽位，在那个节点里跑 open-vote 一定失败，重试会卡死整局。其余情况（汇总稿的回灌、人类说话）：直接开投，不用等人类说话，跑 open-vote。",
-    "VOTE_RUNNING": "等投票协作把计票节点派给你；计票节点上调 votes-set。运行超时未回就走卡住诊断。",
+    "VOTE_RUNNING": "等投票协作把计票节点派给你；计票节点上调 votes-set。运行失败结果会唤醒你走 SX 自动恢复。",
     "AWAIT_NEXT_ROUND": "pending_ping 非空（有 Bot 出局，要念遗言）：派出遗言任务，"
     "等它的回执把你叫醒，再 open-round。"
     "pending_ping 为空（平票，或出局的是人类）：**不要派任何任务**，直接 open-round——"
@@ -1438,9 +1438,14 @@ def prepare_speak_run(session_id: str, retry: bool) -> dict[str, Any]:
         state = load_state(session_id)
         pk = state["phase"] in ("AWAIT_PK_SPEAK_START", "PK_SPEAK_RUNNING")
         if retry:
-            # 重开当前这一轮：上一次提交的运行失败了，而运行失败不会唤醒裁判。
-            # 轮次不推进、本轮记录不重建，只把同一份 YAML 重新渲染一次。
+            # 重开当前这一轮：运行失败会由结果消息唤醒裁判，自动/人工重开共用
+            # 同一轮的上限；轮次不推进、本轮记录不重建，只重新渲染同一份 YAML。
             require_phase(state, "SPEAK_RUNNING", "PK_SPEAK_RUNNING")
+            if current_stage(state).get("renders", {}).get("speak", 0) >= 3:
+                die(
+                    "RETRY_LIMIT",
+                    "同一轮重开最多两次，第三次仍起不来，本局只能作废；请如实告知人类并新建会话重开。",
+                )
             if current_stage(state)["speeches"]:
                 die(
                     "ALREADY_SPOKEN",
@@ -1579,9 +1584,14 @@ def prepare_vote_run(session_id: str, retry: bool) -> dict[str, Any]:
     with locked(session_id):
         state = load_state(session_id)
         if retry:
-            # 投票运行失败不会唤醒裁判，phase 却已经推到 VOTE_RUNNING 了。
-            # 没有这条路，卡住诊断走到重开那一步就会被阶段卫兵拦死。
+            # 投票运行失败会由结果消息唤醒裁判，phase 却已经推到 VOTE_RUNNING 了。
+            # 没有这条路，自动恢复走到重开那一步就会被阶段卫兵拦死。
             require_phase(state, "VOTE_RUNNING", "PK_VOTE_RUNNING")
+            if current_stage(state).get("renders", {}).get("vote", 0) >= 3:
+                die(
+                    "RETRY_LIMIT",
+                    "同一轮重开最多两次，第三次仍起不来，本局只能作废；请如实告知人类并新建会话重开。",
+                )
         else:
             require_phase(state, "AWAIT_VOTE_START", "AWAIT_PK_VOTE_START")
         state["phase"] = "PK_VOTE_RUNNING" if is_pk(state) else "VOTE_RUNNING"

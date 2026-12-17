@@ -393,6 +393,15 @@ pub trait MessageFlowService: Send + Sync {
         Err(service_not_configured("state-machine result publication"))
     }
 
+    /// Publish a bot-only terminal Run result notice (failed/aborted) through
+    /// the existing Group Send queue, presented only to the Run creator Bot.
+    async fn publish_state_machine_run_result(
+        &self,
+        _cmd: crate::StateMachineRunResultPublishCommand,
+    ) -> ServiceResult<crate::StateMachineRunResultPublishOutcome> {
+        Err(service_not_configured("state-machine run result publication"))
+    }
+
     async fn handle_web_send(&self, cmd: WebSendCommand) -> ServiceResult<WebSendOutcome>;
 
     async fn handle_group_chat(&self, _cmd: GroupChatCommand) -> ServiceResult<GroupChatOutcome> {
