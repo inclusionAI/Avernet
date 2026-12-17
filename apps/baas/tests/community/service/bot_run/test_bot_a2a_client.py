@@ -13,6 +13,7 @@ import socket
 import threading
 import time
 from typing import Any
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -2803,6 +2804,80 @@ def test_chat_inject_flattens_metadata_carries_token_and_parts():
     assert meta["timeoutMs"] == "1500"
     assert meta["traceId"] == body["id"], "traceId 必须回填请求 id"
     assert state["headers"]["x-iam-token"] == "tok-inj"
+
+
+def make_trace_recording_send_app() -> tuple[FastAPI, dict]:
+    app = FastAPI()
+    state: dict[str, Any] = {"bodies": []}
+
+    @app.get("/.well-known/agent-card.json")
+    def card() -> dict:
+        return {
+            "supportedInterfaces": [
+                {"protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+            ]
+        }
+
+    @app.post("/rpc")
+    async def rpc(request: Request) -> Any:
+        body = await request.json()
+        state["bodies"].append(body)
+        session = body["params"]["message"]["contextId"]
+
+        async def gen():
+            yield _sse(
+                {
+                    "statusUpdate": {
+                        "taskId": "t1",
+                        "contextId": session,
+                        "status": {"state": "TASK_STATE_COMPLETED"},
+                        "metadata": {"final": "true", "lastSeq": 1},
+                    }
+                }
+            )
+
+        return StreamingResponse(gen(), media_type="text/event-stream")
+
+    return app, state
+
+
+_TRACER_PATH = "secbaas.community.core.service.bot_run._bot_a2a_client.get_tracer_plugin"
+
+
+def test_chat_send_uses_active_trace_id_when_span_exists():
+    app, state = make_trace_recording_send_app()
+    srv = LiveServer(app)
+    try:
+
+        async def scenario():
+            client = await _connect_async(srv.base)
+            ack = await client.chat_send(session_key="s-trace", message="hi")
+            await asyncio.sleep(0.2)
+            await client.close()
+            return ack
+
+        with patch(_TRACER_PATH) as get_plugin:
+            get_plugin.return_value.get_trace_id.return_value = "f" * 32
+            ack = _run(scenario())
+    finally:
+        srv.stop()
+    assert ack["ok"] is True, ack
+    body = state["bodies"][0]
+    assert body["params"]["metadata"]["traceId"] == "f" * 32
+
+
+def test_chat_inject_uses_active_trace_id_when_span_exists():
+    app, state = make_inject_app(_accepted_inject)
+    srv = LiveServer(app)
+    try:
+        with patch(_TRACER_PATH) as get_plugin:
+            get_plugin.return_value.get_trace_id.return_value = "e" * 32
+            out = _run(_inject_scenario(srv))
+    finally:
+        srv.stop()
+    assert out["ok"] is True, out
+    body = state["bodies"][0]
+    assert body["params"]["metadata"]["traceId"] == "e" * 32
 
 
 def test_chat_inject_non_structured_messages_fall_back_to_string():

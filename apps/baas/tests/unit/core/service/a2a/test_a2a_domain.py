@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import pytest
@@ -144,6 +145,60 @@ async def test_a2a_run_dispatcher_uses_one_id_for_task_and_run(task_id: str) -> 
     assert chunk_repo.chunks[0].run_id == receipt.run_id
     assert json.loads(chunk_repo.chunks[0].content)["task_id"] == receipt.task_id
     assert chunk_repo.chunks[0].chunk_type == "A2A_TASK"
+
+
+@pytest.mark.asyncio
+async def test_a2a_run_dispatcher_stamps_traceparent_into_queue_meta() -> None:
+    run_repo = FakeRunRepository()
+    queue_repo = FakeQueueRepository()
+    chunk_repo = FakeChunkRepository()
+    event_store = A2aEventStore(chunk_repo)
+    dispatcher = A2aRunDispatcher(run_repo, queue_repo, event_store)
+    carrier = {"traceparent": "00-abc-def-03"}
+    mock_tracer = MagicMock()
+    mock_tracer.inject_context = MagicMock(side_effect=lambda c: c.update(carrier))
+
+    with patch(
+        "secbaas.community.core.service.a2a._dispatch.get_tracer_plugin",
+        return_value=mock_tracer,
+    ):
+        receipt = await dispatcher.dispatch(
+            A2aGatewayRequest(
+                tenant="bot-123",
+                task_id="run-trace",
+                context_id="session-123",
+                message="hello",
+                metadata={},
+            )
+        )
+
+    queue_meta = queue_repo.queued[0]["meta"]
+    assert queue_meta["traceparent"] == carrier
+    assert queue_meta["task_id"] == receipt.task_id
+    assert "traceparent" not in run_repo.runs[receipt.run_id]["metadata"]
+    event_payload = json.loads(chunk_repo.chunks[0].content)
+    assert "traceparent" not in event_payload
+
+
+@pytest.mark.asyncio
+async def test_a2a_run_dispatcher_omits_traceparent_without_active_span() -> None:
+    run_repo = FakeRunRepository()
+    queue_repo = FakeQueueRepository()
+    dispatcher = A2aRunDispatcher(
+        run_repo, queue_repo, A2aEventStore(FakeChunkRepository())
+    )
+
+    await dispatcher.dispatch(
+        A2aGatewayRequest(
+            tenant="bot-123",
+            task_id="run-no-trace",
+            context_id="session-123",
+            message="hello",
+            metadata={},
+        )
+    )
+
+    assert "traceparent" not in queue_repo.queued[0]["meta"]
 
 
 def test_a2a_task_engine_looks_up_the_run_by_task_id() -> None:

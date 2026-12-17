@@ -28,6 +28,7 @@ import httpx
 
 from secbaas.community.api.bot_interaction import InteractionResolution
 from secbaas.community.logger import get_logger
+from secbaas.community.tracer import get_tracer_plugin
 
 from ._interaction_protocol import EngineInteractionResolveExchange
 
@@ -102,6 +103,12 @@ def _message_to_text(message: Any) -> str:
         if isinstance(content, list):
             return "".join(p.get("text", "") for p in content if isinstance(p, dict))
     return str(message)
+
+
+def _resolve_trace_id(fallback: str) -> str:
+    """与 WS 客户端同源：优先下发活跃 span 的 trace id，无 span 时退回请求 id。"""
+    trace_id = get_tracer_plugin().get_trace_id()
+    return fallback if not trace_id or trace_id == "-" else trace_id
 
 
 def _flatten_metadata(
@@ -299,7 +306,7 @@ class BotA2aClient:
             "parts": [{"text": _message_to_text(message)}],
         }
         metadata = _flatten_metadata(chat_metadata, app_id, timeout_ms)
-        metadata.setdefault("traceId", rid)
+        metadata.setdefault("traceId", _resolve_trace_id(rid))
         body = {
             "jsonrpc": "2.0",
             "id": rid,
@@ -804,7 +811,7 @@ class BotA2aClient:
             }
         mid = f"inj-{uuid.uuid4().hex[:12]}"
         metadata = _flatten_metadata(chat_metadata, None, timeout_ms)
-        metadata.setdefault("traceId", mid)
+        metadata.setdefault("traceId", _resolve_trace_id(mid))
         payload = {
             "jsonrpc": "2.0",
             "id": mid,
