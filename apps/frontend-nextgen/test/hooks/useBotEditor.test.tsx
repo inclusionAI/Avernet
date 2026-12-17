@@ -187,7 +187,7 @@ it.each([
     Object.assign(new Error('Forbidden'), { data: { code }, toastKey: 'mcp', alreadyHandled: true }),
   );
   await expect(result.current.setSkillSetMcp('set-1', 'mcp.test', active)).rejects.toThrow(message);
-  expect(toast.error).toHaveBeenCalledTimes(cancelled ? 1 : 0);
-  if (cancelled) expect(toast.error).toHaveBeenCalledWith(expect.stringContaining(message), expect.anything());
+  const expectedCall = [expect.stringContaining(message), expect.anything()];
+  expect(jest.mocked(toast.error).mock.calls).toEqual(cancelled ? [expectedCall] : []);
   expect(Boolean(queue.drain().find((item) => item.toastKey === 'mcp')?.cancelled)).toBe(cancelled);
 });
