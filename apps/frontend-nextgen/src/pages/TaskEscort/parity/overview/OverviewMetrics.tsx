@@ -22,8 +22,10 @@ export function OverviewMetrics({
             label: '健康度',
             value: h?.overallScore ?? '—',
             detail:
-              h?.overallScore === null || h?.overallScore === undefined
+              h?.overallScore === undefined
                 ? '等待健康数据'
+                : h.overallScore === null
+                ? '评分数据不足'
                 : h.overallScore >= 80
                 ? '运行稳定'
                 : h.overallScore >= 60
@@ -111,7 +113,7 @@ export function OverviewRisk({
           <p className="mt-1 text-[11px] text-muted-foreground">优先关注影响成功率与耗时的节点</p>
         </div>
         <span className="rounded-full bg-muted px-2 py-1 text-[10px] text-muted-foreground">
-          {health?.overallScore === null || health?.overallScore === undefined ? '待计算' : `${health.overallScore} 分`}
+          {health?.overallScore === undefined ? '待计算' : health.overallScore === null ? '暂无评分' : `${health.overallScore} 分`}
         </span>
       </div>
       <div className="mt-4 space-y-2">

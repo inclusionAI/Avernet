@@ -274,6 +274,28 @@ describe('task escort overview layout', () => {
     }
   })
 
+  it('shows terminal success without inventing a score or duration when no nodes were observed', () => {
+    mockQueries()
+    const { data } = mocks.useFlowRuns()
+    data.runs = [{ flow_id: 'no-nodes', workflow_id: workflow.workflow_id, status: 'succeeded', node_count: 0, failed_count: 0, succeeded_count: 0 }]
+    data.total = 1
+    data.statusCounts = { succeeded: 1 }
+    mocks.useWorkflowHealth.mockReturnValue({ data: {
+      overallScore: null, successRate: 100, nodeFailureRate: null, p95DurationMs: null, retryRate: null,
+      totalTokens: null, bottleneckNode: null, fragileNode: null, recommendation: '暂无节点观测',
+    } })
+    render(<MemoryRouter><OverviewTab workflow={workflow} /></MemoryRouter>)
+
+    const metrics = within(screen.getByRole('region', { name: '工作流关键指标' }))
+    const score = metrics.getByText('健康度').nextElementSibling
+    expect(score).toHaveTextContent('—')
+    expect(score).not.toHaveClass('text-rose-600')
+    expect(metrics.getByText('评分数据不足')).toBeInTheDocument()
+    expect(metrics.getByText('节点耗时 P95').nextElementSibling).toHaveTextContent('—')
+    expect(metrics.getByText('运行成功率').nextElementSibling).toHaveTextContent('100%')
+    expect(within(screen.getByRole('region', { name: '运行风险摘要' })).getByText('暂无评分')).toBeInTheDocument()
+  })
+
   it('uses a consistent window, terminal success rate, abnormal endings and live-state breakdown', () => {
     mockQueries()
     render(<MemoryRouter><OverviewTab workflow={workflow} /></MemoryRouter>)

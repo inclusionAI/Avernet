@@ -16,6 +16,8 @@ launching, and product boundaries.
 
 ## Workflow safety
 
+- [Run overview statistics](public/modules/workflow/docs/workflow-access.md#run-overview-statistics): which runs contribute to status counts, trends and node health for a Bot-scoped reader.
+
 - [Verified browser Run actions](public/modules/workflow/docs/run-actions.md): exact-run capabilities, analysis, diagnosis adapter expectations, recovery/approval/delete authority and native CSRF compatibility.
 
 - [HTTP callback subscriptions](public/modules/workflow/docs/http-callback-notifications.md): configure workflow and platform lifecycle subscriptions, including opt-in workflow cancellation, without changing existing defaults.

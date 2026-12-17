@@ -43,7 +43,8 @@ import { readActivePackVersionFromRemote, readPackOperationFromRemote, reconcile
 import { createPackScriptsRouter } from "@avernet/workflow/server/routes/pack-scripts";
 import { createExecutableWorkflowsRouter } from "@avernet/workflow/server/routes/workflows-executable";
 import { readPackScriptsFromRemote } from "@avernet/workflow/server/services/pack-script-read-service";
-import { createWorkflowNodeStatsRouter } from "@avernet/workflow/server/routes/workflow-node-stats";
+import { NodeStatsRepository } from "@avernet/workflow/server/repositories/node-stats-repository";
+import { createWorkflowNodeStatsRouter, type WorkflowOverviewPrincipalResolver } from "@avernet/workflow/server/routes/workflow-node-stats";
 import { createWorkflowVersionComparisonService } from "@avernet/workflow/server/services/workflow-version-comparison-service";
 import { createWorkflowVersionSourceService } from "@avernet/workflow/server/services/workflow-version-source-service";
 import { WorkflowSpecRepository } from "@avernet/workflow/server/repositories/workflow-spec-repository";
@@ -130,6 +131,8 @@ export function createClawWebBootstrap(options: {
   aistudioTrain?: AIStudioTrainPublicAuth;
   callbackCompensation?: CallbackCompensationHost;
   runRecovery?: RunRecoveryHost;
+  /** Server-verified browser identity for live overview statistics; never a display cookie. */
+  resolveVerifiedWorkflowOverviewPrincipal?: WorkflowOverviewPrincipalResolver;
   auditedRetryCanary?: AuditedRetryCanary;
   /** Verify the session and admin role server-side. Without a verifier, todo administration is denied even in dev. */
   resolveVerifiedTodoAdminPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
@@ -444,7 +447,12 @@ export function createClawWebBootstrap(options: {
         createWorkflowVersionSourceService(db),
       ));
       app.use("/api/workflows", createWorkflowNodeStatsRouter(
-        null, null, createWorkflowVersionComparisonService(db), botPermRepo,
+        {
+          repository: new NodeStatsRepository(db),
+          permissions: botPermRepo,
+          resolveVerifiedPrincipal: options.resolveVerifiedWorkflowOverviewPrincipal ?? (async () => null),
+        },
+        null, createWorkflowVersionComparisonService(db), botPermRepo,
       ));
       // The public host only has a verified local-development identity. Production
       // hosts must inject their own verified principal instead of trusting headers.
