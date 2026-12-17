@@ -20,6 +20,12 @@ Error:
   properties:
     error_code:
       type: string
+    # Optional error-specific detail. Group admission
+    # (`non_public_participant`) may carry
+    # {"blocking_bot_ids": ["<bot id>"]}, restricted to the Bots the caller is
+    # authorized to see. The key is omitted entirely when absent so existing
+    # consumers keep the original envelope shape. Kept structurally open so
+    # adding a detail does not change the resolved schema of every operation.
     details:
       type: object
       additionalProperties: true

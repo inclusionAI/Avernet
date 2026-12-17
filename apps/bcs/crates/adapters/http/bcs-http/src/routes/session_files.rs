@@ -256,6 +256,14 @@ fn err_to_response(err: SessionFileUseCaseError) -> Response {
 
 fn application_err_to_response(err: ApplicationError) -> Response {
     use ApplicationError::*;
+    // Never relay any variant-specific detail into the file protocol; the
+    // Group admission denial keeps a static message even though `Display`
+    // no longer carries the ids.
+    let message = if matches!(&err, NonPublicParticipants { .. }) {
+        "Bot is not eligible for this public group".to_string()
+    } else {
+        err.to_string()
+    };
     let (code, status) = match &err {
         InvalidInput { .. } => ("INVALID_INPUT", StatusCode::BAD_REQUEST),
         Unauthenticated => ("UNAUTHORIZED", StatusCode::UNAUTHORIZED),
@@ -268,11 +276,13 @@ fn application_err_to_response(err: ApplicationError) -> Response {
         Unprocessable { .. } => ("INVALID_STATE", StatusCode::UNPROCESSABLE_ENTITY),
         BadGateway { .. } => ("STORAGE_BACKEND", StatusCode::BAD_GATEWAY),
         Unavailable { .. } => ("SERVICE_UNAVAILABLE", StatusCode::SERVICE_UNAVAILABLE),
+        // Never forward the V1 Group blocking detail into the file protocol.
+        NonPublicParticipants { .. } => ("CONFLICT", StatusCode::CONFLICT),
         Internal(_) => ("INTERNAL", StatusCode::INTERNAL_SERVER_ERROR),
     };
     (
         status,
-        Json(json!({ "error": code, "message": err.to_string() })),
+        Json(json!({ "error": code, "message": message })),
     )
         .into_response()
 }

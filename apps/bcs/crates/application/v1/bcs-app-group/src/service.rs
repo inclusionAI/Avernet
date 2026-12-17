@@ -651,6 +651,10 @@ impl GroupService for GroupServiceImpl {
             }
             Principal::Bot(_) => None,
         };
+        // This request's authorized check set is exactly the one new Actor.
+        // Already-present members may appear in a concurrent commit denial,
+        // but they must never be disclosed by THIS request.
+        let visible_check = vec![bot_id.clone()];
         let result = self
             .management
             .add_member(GroupAddMemberCommand {
@@ -661,7 +665,7 @@ impl GroupService for GroupServiceImpl {
                 message_view_scope: command.message_view_scope,
             })
             .await
-            .map_err(map_group_error)?;
+            .map_err(|error| map_group_error_with_visible_bots(error, &visible_check))?;
         // Design §5.1: the shared Participant response model carries the
         // current avatar — one display-profile read for the returned actor.
         let mut participant = participant_view_to_v1(result.member);

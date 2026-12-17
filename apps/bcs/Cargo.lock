@@ -787,6 +787,7 @@ dependencies = [
  "bcs-db-local",
  "bcs-db-migrations",
  "bcs-domain",
+ "bcs-edge-permission",
  "bcs-edge-permission-store",
  "bcs-group",
  "bcs-group-store",

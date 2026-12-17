@@ -93,6 +93,16 @@ pub(super) fn reply(
                 ApplicationError::Internal(_) => Some("Unable to complete AgentCard management; contact support with request_id for diagnosis"),
                 _ => None,
             };
+            // A2A is not the Group protocol: never forward the V1 Group
+            // blocking list. Any such error degrades to the generic conflict
+            // envelope (which carries no details).
+            let error = match error {
+                ApplicationError::NonPublicParticipants { .. } => ApplicationError::conflict(
+                    "non_public_participant",
+                    "Bot is not eligible for this public group",
+                ),
+                other => other,
+            };
             let response = application_error_response(id, error);
             match public_message {
                 Some(message) => response.with_public_message(message).into_response(),

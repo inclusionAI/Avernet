@@ -293,6 +293,16 @@ pub enum ApplicationError {
     /// maps this to 503 / 50300 / `auth_dependency_unavailable`.
     #[error("{code}: {message}")]
     Unavailable { code: String, message: String },
+    /// Public-group admission was denied by the Bot policy for one or more
+    /// participants. The ids are already restricted to the set the caller is
+    /// authorized to see; callers that cannot establish that set must emit the
+    /// generic `Conflict` form instead.
+    ///
+    /// `Display` is deliberately detail-free: adapters that serialize
+    /// `to_string()` (legacy file/context protocols) must never relay the ids.
+    /// The typed V1 response reads `blocking_bot_ids` directly.
+    #[error("Bot is not eligible for this public group")]
+    NonPublicParticipants { blocking_bot_ids: Vec<String> },
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -361,6 +371,12 @@ impl ApplicationError {
 
     pub fn internal(message: impl Into<String>) -> Self {
         Self::Internal(message.into())
+    }
+
+    /// Public-group admission denial carrying only the caller-visible
+    /// blocking Bot ids.
+    pub fn non_public_participants(blocking_bot_ids: Vec<String>) -> Self {
+        Self::NonPublicParticipants { blocking_bot_ids }
     }
 
     pub fn event_subscription_not_found(message: impl Into<String>) -> Self {
@@ -440,6 +456,7 @@ impl ApplicationError {
             Self::Unauthenticated => "unauthenticated",
             Self::Forbidden(_) => "forbidden",
             Self::ForbiddenCode { code, .. } => code,
+            Self::NonPublicParticipants { .. } => "non_public_participant",
             Self::Internal(_) => "internal_error",
         }
     }

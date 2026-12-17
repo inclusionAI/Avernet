@@ -49,6 +49,8 @@ impl GroupServiceImpl {
         let patch = command.patch;
         let mut persistence_patch = GroupMutableFieldsPatch::default();
         persistence_patch.catalog_labels=catalog_labels;
+        // The exact Bot ids this request is authorized to observe blocking.
+        let mut public_check_ids: Vec<String> = Vec::new();
         if let Some(name) = patch.name {
             group.label = Some(name.clone());
             persistence_patch.label = Some(name);
@@ -62,26 +64,31 @@ impl GroupServiceImpl {
             persistence_patch.opening_message = Some(opening_message);
         }
         if let Some(visibility) = patch.visibility {
-            if visibility == GroupVisibility::Public {
-                for participant in &group.participants {
-                    if participant.actor_kind != ActorKind::Bot {
-                        continue;
-                    }
-                    let bot = self.load_bot(&participant.bot_uuid).await?;
-                    // The registry row is the actor-kind source of truth, mirroring
-                    // `ensure_all_bots_public` in the services layer: participant
-                    // rows persisted before `actor_kind` existed deserialize as
-                    // `Bot`, so a personal-account member would otherwise be
-                    // held to the Bot public-visibility rule on the very path the
-                    // group-management UI's publish toggle uses.
-                    if bot.actor_kind != ActorKind::Bot {
-                        continue;
-                    }
-                    if bot.capabilities.visibility != "public" {
-                        return Err(ApplicationError::conflict(
-                            "non_public_participant",
-                            "All Bot participants must be public before Group visibility is public",
-                        ));
+            if visibility == GroupVisibility::Public
+                && group.visibility != visibility_name(GroupVisibility::Public)
+            {
+                // Genuine private→public transition: every fixed Bot is newly
+                // admitted. An already-public Group performs ZERO reads. The
+                // stored policy alone decides — visibility is never
+                // compared, and a missing policy wiring fails closed.
+                public_check_ids = group
+                    .participants
+                    .iter()
+                    .filter(|participant| participant.actor_kind == ActorKind::Bot)
+                    .map(|participant| participant.bot_uuid.clone())
+                    .collect();
+                if !public_check_ids.is_empty() {
+                    let policy = self.bot_policy.as_ref().ok_or_else(|| {
+                        ApplicationError::internal("public group policy unavailable")
+                    })?;
+                    let denied = policy
+                        .blocking(&public_check_ids)
+                        .await
+                        .map_err(map_service_error)?;
+                    if !denied.is_empty() {
+                        return Err(ApplicationError::NonPublicParticipants {
+                            blocking_bot_ids: denied,
+                        });
                     }
                 }
             }
@@ -118,7 +125,7 @@ impl GroupServiceImpl {
                 mutation: GroupMutationKind::PatchMutableFields(persistence_patch),
             })
             .await
-            .map_err(map_service_error)?;
+            .map_err(|error| map_service_error_with_visible_bots(error, &public_check_ids))?;
         self.project_detail_with_labels(persisted.group, state_machine_projection, persisted.catalog_labels)
             .await
     }
