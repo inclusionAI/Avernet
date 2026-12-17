@@ -78,14 +78,18 @@ def _make_bot(bot_id, status="ACTIVE", device_id="dev-1", owner_id="u001",
 class TestPeriodicScanAllBots:
     @pytest.mark.asyncio
     async def test_scan_processes_non_terminal_bots(self):
-        """Periodic scan checks ACTIVE/OFFLINE/PENDING/RELEASING/FAILED, skips RELEASED."""
+        """Periodic scan checks ACTIVE/OFFLINE/PENDING/RELEASING/FAILED.
+
+        RELEASED is excluded at SQL level by the repo, but _needs_check
+        remains a defense-in-depth filter: see
+        test_needs_check_still_drops_released_rows_if_present.
+        """
         lifecycle, bot_repo, svc = _make_lifecycle()
         bots = [
             _make_bot("b1", status="ACTIVE"),
-            _make_bot("b2", status="RELEASED"),  # should be skipped
             _make_bot("b3", status="OFFLINE"),
         ]
-        bot_repo.search_bots.return_value = (3, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "device_status": "ALL_ONLINE", "bot_status": "ACTIVE",
         }
@@ -93,9 +97,70 @@ class TestPeriodicScanAllBots:
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
             await lifecycle._scan_all_bots(threading.Event())
 
-        # b1 and b3 checked, b2 (RELEASED) skipped
+        # b1 and b3 checked
         assert svc.query_device_status.call_count == 2
         assert svc._apply_decision.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_needs_check_still_drops_released_rows_if_present(self):
+        """Defense in depth: if a RELEASED row ever slips into a page
+        (e.g. a row flips to RELEASED mid-scan), the memory filter still
+        drops it — no BaaS query, no decision applied."""
+        lifecycle, bot_repo, svc = _make_lifecycle()
+        bots = [
+            _make_bot("b1", status="ACTIVE"),
+            _make_bot("b2", status="RELEASED"),
+        ]
+        bot_repo.search_bots_for_health_scan.return_value = bots
+        svc.query_device_status.return_value = {
+            "device_status": "ALL_ONLINE", "bot_status": "ACTIVE",
+        }
+
+        with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
+            await lifecycle._scan_all_bots(threading.Event())
+
+        assert svc.query_device_status.call_count == 1
+
+    @pytest.mark.asyncio
+    async def test_scan_uses_bounded_query_excluding_released(self):
+        """The scan must read via the bounded single-table repo method
+        (no publish JOIN / COUNT(*) / cross-table sort) and hand RELEASED
+        down as an SQL-level exclusion."""
+        lifecycle, bot_repo, svc = _make_lifecycle()
+        bot_repo.search_bots_for_health_scan.return_value = []
+        svc.query_device_status.return_value = {
+            "device_status": "ALL_ONLINE", "bot_status": "ACTIVE",
+        }
+
+        with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
+            await lifecycle._scan_all_bots(threading.Event())
+
+        assert bot_repo.search_bots_for_health_scan.called
+        kwargs = bot_repo.search_bots_for_health_scan.call_args.kwargs
+        assert kwargs["bot_type"] == "desktop"
+        assert list(kwargs["exclude_status_list"]) == ["RELEASED"]
+        assert kwargs["page_size"] == _SCAN_BATCH_SIZE
+
+    @pytest.mark.asyncio
+    async def test_scan_never_calls_user_facing_search_bots(self):
+        """Regression guard for the production MySQL 4012 finding:
+        the periodic scan used the user-facing
+        search_bots — full ac_bots⟕ac_bot_publish JOIN + COUNT(*) +
+        cross-table gmt_create sort per page, a full-table scan on
+        OceanBase that blew the 10s max query timeout every round. The
+        scan must never go through that path again."""
+        lifecycle, bot_repo, svc = _make_lifecycle()
+        bot_repo.search_bots_for_health_scan.return_value = [
+            _make_bot("b1", status="ACTIVE")
+        ]
+        svc.query_device_status.return_value = {
+            "device_status": "ALL_ONLINE", "bot_status": "ACTIVE",
+        }
+
+        with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
+            await lifecycle._scan_all_bots(threading.Event())
+
+        bot_repo.search_bots.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_scan_paginates_large_bot_sets(self):
@@ -103,9 +168,9 @@ class TestPeriodicScanAllBots:
         lifecycle, bot_repo, svc = _make_lifecycle()
         page1 = [_make_bot(f"b{i}") for i in range(_SCAN_BATCH_SIZE)]
         page2 = [_make_bot(f"b{_SCAN_BATCH_SIZE + i}") for i in range(3)]
-        bot_repo.search_bots.side_effect = [
-            (_SCAN_BATCH_SIZE, page1),
-            (3, page2),
+        bot_repo.search_bots_for_health_scan.side_effect = [
+            page1,
+            page2,
         ]
         svc.query_device_status.return_value = {
             "device_status": "ALL_ONLINE", "bot_status": "ACTIVE",
@@ -116,7 +181,7 @@ class TestPeriodicScanAllBots:
 
         # All bots from both pages checked
         assert svc.query_device_status.call_count == _SCAN_BATCH_SIZE + 3
-        assert bot_repo.search_bots.call_count == 2
+        assert bot_repo.search_bots_for_health_scan.call_count == 2
 
     @pytest.mark.asyncio
     async def test_scan_skips_recently_checked_bots(self):
@@ -131,7 +196,7 @@ class TestPeriodicScanAllBots:
             _make_bot("b2", ext={"last_health_check": old_check}),     # check
             _make_bot("b3", ext={}),                                     # check (no timestamp)
         ]
-        bot_repo.search_bots.return_value = (3, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "device_status": "ALL_ONLINE", "bot_status": "ACTIVE",
         }
@@ -150,7 +215,7 @@ class TestPeriodicScanAllBots:
             _make_bot("b1"),
             _make_bot("b2"),
         ]
-        bot_repo.search_bots.return_value = (2, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.side_effect = [
             DesktopBotServiceError("timeout"),
             {"device_status": "ALL_ONLINE", "bot_status": "ACTIVE"},
@@ -167,7 +232,7 @@ class TestPeriodicScanAllBots:
         """Periodic scan detects orphan bots via 404."""
         lifecycle, bot_repo, svc = _make_lifecycle()
         bots = [_make_bot("b1", status="ACTIVE")]
-        bot_repo.search_bots.return_value = (1, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.side_effect = DesktopBotOrphanError("not found")
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
@@ -184,7 +249,7 @@ class TestPeriodicScanAllBots:
         """Bots without device_id are skipped."""
         lifecycle, bot_repo, svc = _make_lifecycle()
         bots = [_make_bot("b1", device_id="")]
-        bot_repo.search_bots.return_value = (1, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
 
         with patch("agentclaw.community.core.desktop_bot.lifecycle.asyncio.sleep"):
             await lifecycle._scan_all_bots(threading.Event())
@@ -197,7 +262,9 @@ class TestPeriodicLifecycle:
     async def test_shutdown_stops_periodic_task(self):
         """shutdown() cancels the periodic loop."""
         lifecycle, bot_repo, svc = _make_lifecycle()
+        # startup() runs PENDING recovery (search_bots) before arming the loop.
         bot_repo.search_bots.return_value = (0, [])
+        bot_repo.search_bots_for_health_scan.return_value = []
 
         await lifecycle.startup()
         assert lifecycle._running is True
@@ -211,7 +278,9 @@ class TestPeriodicLifecycle:
     async def test_startup_starts_periodic_task(self):
         """startup() creates a background periodic task."""
         lifecycle, bot_repo, svc = _make_lifecycle()
+        # startup() runs PENDING recovery (search_bots) before arming the loop.
         bot_repo.search_bots.return_value = (0, [])
+        bot_repo.search_bots_for_health_scan.return_value = []
 
         await lifecycle.startup()
 
@@ -250,7 +319,9 @@ class TestKillSwitches:
     async def test_disabled_in_config_skips_task_creation(self):
         """enabled=False → startup runs recovery only, periodic task not started."""
         lifecycle, bot_repo, _ = _make_lifecycle(_cfg(enabled=False))
+        # startup() runs PENDING recovery (search_bots) before checking the flag.
         bot_repo.search_bots.return_value = (0, [])
+        bot_repo.search_bots_for_health_scan.return_value = []
 
         await lifecycle.startup()
 
@@ -267,7 +338,7 @@ class TestKillSwitches:
             _make_bot("b1", owner_id="u1", status="ACTIVE"),
             _make_bot("b2", owner_id="u2", status="ACTIVE"),
         ]
-        bot_repo.search_bots.return_value = (2, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "device_status": "ALL_OFFLINE", "bot_status": "ACTIVE",
         }
@@ -290,7 +361,7 @@ class TestKillSwitches:
             _make_bot("b2", owner_id="u2"),  # outside      → log only
             _make_bot("b3", owner_id="u3"),  # outside      → log only
         ]
-        bot_repo.search_bots.return_value = (3, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "device_status": "ALL_OFFLINE", "bot_status": "ACTIVE",
         }
@@ -314,7 +385,7 @@ class TestKillSwitches:
             _make_bot("b1", owner_id="u1"),
             _make_bot("b2", owner_id="u2"),
         ]
-        bot_repo.search_bots.return_value = (2, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "device_status": "ALL_OFFLINE", "bot_status": "ACTIVE",
         }
@@ -335,7 +406,7 @@ class TestKillSwitches:
             _make_bot("b1", owner_id="u1"),
             _make_bot("b2", owner_id="u2"),
         ]
-        bot_repo.search_bots.return_value = (2, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "device_status": "ALL_ONLINE", "bot_status": "ACTIVE",
         }
@@ -352,7 +423,7 @@ class TestKillSwitches:
             _cfg(whitelist=frozenset({"u1"}), global_dry_run=True),
         )
         bots = [_make_bot("b1", owner_id="u1")]
-        bot_repo.search_bots.return_value = (1, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "device_status": "ALL_OFFLINE", "bot_status": "ACTIVE",
         }
@@ -371,12 +442,12 @@ class TestSingleInstanceGuard:
         cache.release_lock.return_value = True
         lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
         # one empty page so _scan_all_bots returns quickly
-        bot_repo.search_bots.return_value = (0, [])
+        bot_repo.search_bots_for_health_scan.return_value = []
 
         await lifecycle._guarded_scan()
 
         cache.acquire_lock_strict.assert_called_once()
-        assert bot_repo.search_bots.called  # scan actually ran
+        assert bot_repo.search_bots_for_health_scan.called  # scan actually ran
         cache.release_lock.assert_called_once_with(lifecycle._scan_lock_key, "tok-1")
 
     @pytest.mark.asyncio
@@ -388,7 +459,7 @@ class TestSingleInstanceGuard:
         await lifecycle._guarded_scan()
 
         cache.acquire_lock_strict.assert_called_once()
-        assert not bot_repo.search_bots.called  # scan did NOT run
+        assert not bot_repo.search_bots_for_health_scan.called  # scan did NOT run
         assert not cache.release_lock.called
 
     @pytest.mark.asyncio
@@ -397,7 +468,7 @@ class TestSingleInstanceGuard:
         cache.acquire_lock_strict.return_value = "tok-2"
         cache.release_lock.return_value = True
         lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
-        bot_repo.search_bots.side_effect = RuntimeError("boom")
+        bot_repo.search_bots_for_health_scan.side_effect = RuntimeError("boom")
 
         with pytest.raises(RuntimeError):
             await lifecycle._guarded_scan()
@@ -413,7 +484,7 @@ class TestSingleInstanceGuard:
         # _guarded_scan should swallow the acquire error and not scan
         await lifecycle._guarded_scan()
 
-        assert not bot_repo.search_bots.called
+        assert not bot_repo.search_bots_for_health_scan.called
         assert not cache.release_lock.called
 
     @pytest.mark.asyncio
@@ -428,7 +499,7 @@ class TestSingleInstanceGuard:
             await lifecycle._guarded_scan()
 
         assert cache.acquire_lock_strict.called
-        assert not bot_repo.search_bots.called
+        assert not bot_repo.search_bots_for_health_scan.called
         assert not cache.release_lock.called
         records = [
             record
@@ -456,7 +527,7 @@ class TestScanThrottle:
         # lock acquired but scan skipped because too recent
         cache.acquire_lock_strict.assert_called_once()
         cache.get.assert_called_once_with(lifecycle._scan_ts_key)
-        assert not bot_repo.search_bots.called  # did NOT scan
+        assert not bot_repo.search_bots_for_health_scan.called  # did NOT scan
         # lock released so others aren't blocked
         cache.release_lock.assert_called_once()
         # did NOT overwrite the timestamp
@@ -475,11 +546,11 @@ class TestScanThrottle:
         cache.release_lock.return_value = True
         cache.get.return_value = old
         lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
-        bot_repo.search_bots.return_value = (0, [])
+        bot_repo.search_bots_for_health_scan.return_value = []
 
         await lifecycle._guarded_scan()
 
-        assert bot_repo.search_bots.called  # scanned
+        assert bot_repo.search_bots_for_health_scan.called  # scanned
         cache.set.assert_called_once()  # stamped new ts
         assert cache.set.call_args[0][0] == lifecycle._scan_ts_key
         cache.release_lock.assert_called_once()
@@ -491,11 +562,11 @@ class TestScanThrottle:
         cache.release_lock.return_value = True
         cache.get.return_value = None  # first run, never scanned
         lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
-        bot_repo.search_bots.return_value = (0, [])
+        bot_repo.search_bots_for_health_scan.return_value = []
 
         await lifecycle._guarded_scan()
 
-        assert bot_repo.search_bots.called  # scanned
+        assert bot_repo.search_bots_for_health_scan.called  # scanned
         cache.set.assert_called_once()  # stamped ts
 
     @pytest.mark.asyncio
@@ -505,11 +576,11 @@ class TestScanThrottle:
         cache.release_lock.return_value = True
         cache.get.return_value = "not-a-timestamp"  # corrupt → treat as scannable
         lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
-        bot_repo.search_bots.return_value = (0, [])
+        bot_repo.search_bots_for_health_scan.return_value = []
 
         await lifecycle._guarded_scan()
 
-        assert bot_repo.search_bots.called  # scanned despite bad ts
+        assert bot_repo.search_bots_for_health_scan.called  # scanned despite bad ts
         cache.set.assert_called_once()
 
 
@@ -529,7 +600,7 @@ class TestPendingTransitionProtection:
             "b1", status="PENDING",
             ext={"pending_since": datetime.now().isoformat()},  # 刚进入 PENDING
         )
-        bot_repo.search_bots.return_value = (1, [bot])
+        bot_repo.search_bots_for_health_scan.return_value = [bot]
         svc.query_device_status.return_value = {
             "bot_status": "ACTIVE", "device_status": "ALL_OFFLINE",
         }
@@ -552,7 +623,7 @@ class TestPendingTransitionProtection:
             gmt_create=long_ago,  # 7 天前创建的老 bot
             ext={"pending_since": datetime.now().isoformat()},  # 刚刚重启
         )
-        bot_repo.search_bots.return_value = (1, [bot])
+        bot_repo.search_bots_for_health_scan.return_value = [bot]
         svc.query_device_status.return_value = {
             "bot_status": "ACTIVE", "device_status": "ALL_OFFLINE",
         }
@@ -571,7 +642,7 @@ class TestPendingTransitionProtection:
         old = (datetime.now() - _PENDING_TIMEOUT - timedelta(minutes=1)).isoformat()
         lifecycle, bot_repo, svc = _make_lifecycle()
         bot = _make_bot("b1", status="PENDING", ext={"pending_since": old})
-        bot_repo.search_bots.return_value = (1, [bot])
+        bot_repo.search_bots_for_health_scan.return_value = [bot]
         svc.query_device_status.return_value = {
             "bot_status": "ACTIVE", "device_status": "ALL_OFFLINE",
         }
@@ -593,7 +664,7 @@ class TestPendingTransitionProtection:
             gmt_create=long_ago,
             ext={},  # 没有 pending_since
         )
-        bot_repo.search_bots.return_value = (1, [bot])
+        bot_repo.search_bots_for_health_scan.return_value = [bot]
         svc.query_device_status.return_value = {
             "bot_status": "ACTIVE", "device_status": "ALL_OFFLINE",
         }
@@ -613,7 +684,7 @@ class TestPendingTransitionProtection:
             "b1", status="PENDING",
             ext={"pending_since": datetime.now().isoformat()},
         )
-        bot_repo.search_bots.return_value = (1, [bot])
+        bot_repo.search_bots_for_health_scan.return_value = [bot]
         svc.query_device_status.return_value = {
             "bot_status": "ACTIVE", "device_status": "ALL_ONLINE",
         }
@@ -766,7 +837,7 @@ class TestConcurrentScan:
     async def test_all_bots_checked_concurrently(self):
         lifecycle, bot_repo, svc = _make_lifecycle()
         bots = [_make_bot(f"b{i}", status="ACTIVE") for i in range(10)]
-        bot_repo.search_bots.return_value = (10, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "bot_status": "ACTIVE", "device_status": "ALL_ONLINE",
         }
@@ -786,7 +857,7 @@ class TestConcurrentScan:
         )
         lifecycle, bot_repo, svc = _make_lifecycle(scan_cfg=cfg)
         bots = [_make_bot(f"b{i}", status="ACTIVE") for i in range(_SCAN_CONCURRENCY * 2)]
-        bot_repo.search_bots.return_value = (len(bots), bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
 
         # Hold the first five requests open until all five have started.
         lock = threading.Lock()
@@ -823,7 +894,7 @@ class TestConcurrentScan:
         bots = [_make_bot("b1", status="ACTIVE"), _make_bot("b2", status="ACTIVE")]
         bots[0]["device_id"] = "dev-1"
         bots[1]["device_id"] = "dev-2"
-        bot_repo.search_bots.return_value = (2, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
 
         def query(device_id):
             if device_id == "dev-1":
@@ -841,9 +912,9 @@ class TestConcurrentScan:
         lifecycle, bot_repo, svc = _make_lifecycle()
         page1 = [_make_bot(f"b{i}", status="ACTIVE") for i in range(_SCAN_BATCH_SIZE)]
         page2 = [_make_bot(f"b{_SCAN_BATCH_SIZE + i}", status="ACTIVE") for i in range(3)]
-        bot_repo.search_bots.side_effect = [
-            (_SCAN_BATCH_SIZE, page1),
-            (3, page2),
+        bot_repo.search_bots_for_health_scan.side_effect = [
+            page1,
+            page2,
         ]
         svc.query_device_status.return_value = {
             "bot_status": "ACTIVE", "device_status": "ALL_ONLINE",
@@ -852,7 +923,7 @@ class TestConcurrentScan:
         await lifecycle._scan_all_bots(threading.Event())
 
         assert svc.query_device_status.call_count == _SCAN_BATCH_SIZE + 3
-        assert bot_repo.search_bots.call_count == 2
+        assert bot_repo.search_bots_for_health_scan.call_count == 2
 
     @pytest.mark.asyncio
     async def test_filtered_bots_not_queried(self):
@@ -864,7 +935,7 @@ class TestConcurrentScan:
             _make_bot("b3", ext={"last_health_check": recent}),
             _make_bot("b4", status="ACTIVE"),
         ]
-        bot_repo.search_bots.return_value = (4, bots)
+        bot_repo.search_bots_for_health_scan.return_value = bots
         svc.query_device_status.return_value = {
             "bot_status": "ACTIVE", "device_status": "ALL_ONLINE",
         }
@@ -926,12 +997,12 @@ class TestEnvScopedKeys:
                 scan_config=_make_lifecycle()[0]._scan_cfg,
                 cache=cache,
             )
-            lc._bot_repo.search_bots.return_value = (0, [])
+            lc._bot_repo.search_bots_for_health_scan.return_value = []
             await lc._guarded_scan()
 
         # pre read its OWN (empty) ts key, saw no recent scan, and ran.
         cache.get.assert_called_once_with(lc._scan_ts_key)
-        assert lc._bot_repo.search_bots.called  # scan actually ran
+        assert lc._bot_repo.search_bots_for_health_scan.called  # scan actually ran
 
 
 @pytest.mark.asyncio
@@ -944,7 +1015,9 @@ async def test_slow_baas_scan_renews_lease_past_initial_ttl(monkeypatch):
     cache = MemoryCachePlugin()
     lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
     contender, contender_repo, _ = _make_lifecycle(cache=cache)
-    bot_repo.search_bots.return_value = (5, [_make_bot(f"slow-{i}") for i in range(5)])
+    bot_repo.search_bots_for_health_scan.return_value = [
+        _make_bot(f"slow-{i}") for i in range(5)
+    ]
     all_queries_started = asyncio.Event()
     started = threading.Barrier(5, action=lambda: loop.call_soon_threadsafe(all_queries_started.set()))
     finish_query = threading.Event()
@@ -963,7 +1036,7 @@ async def test_slow_baas_scan_renews_lease_past_initial_ttl(monkeypatch):
         await asyncio.wait_for(all_queries_started.wait(), timeout=2)
         await asyncio.sleep(1.1)
         await contender._guarded_scan()
-        contender_repo.search_bots.assert_not_called()
+        contender_repo.search_bots_for_health_scan.assert_not_called()
         svc._apply_decision.assert_not_called()
     finally:
         finish_query.set()
@@ -984,7 +1057,9 @@ async def test_scan_stops_queries_and_writes_after_losing_lease(monkeypatch):
     cache.acquire_lock_strict.return_value = "token"
     cache.get.return_value = None
     lifecycle, bot_repo, svc = _make_lifecycle(cache=cache)
-    bot_repo.search_bots.return_value = (6, [_make_bot(f"b{i}") for i in range(6)])
+    bot_repo.search_bots_for_health_scan.return_value = [
+        _make_bot(f"b{i}") for i in range(6)
+    ]
 
 
     original_scan = lifecycle._scan_all_bots

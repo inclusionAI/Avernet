@@ -35,6 +35,11 @@ _DOWNLOADING_PENDING_TIMEOUT = timedelta(minutes=60)
 _SCAN_INTERVAL_MINUTES = 2
 _SCAN_BATCH_SIZE = 50
 _SCAN_SKIP_IF_CHECKED_WITHIN_SECONDS = 240  # 4min — less than scan interval
+# Terminal statuses excluded from the scan at SQL level. RELEASED bots are
+# never health-checked; pushing the exclusion into the paged read (instead of
+# filtering in memory after fetching) keeps each page bounded to what the
+# scan will actually consider.
+_SCAN_EXCLUDE_STATUSES = ("RELEASED",)
 
 # Shared by all environments. The scan lease coordinates workers per environment.
 _SCAN_CONCURRENCY = 5
@@ -562,10 +567,19 @@ class DesktopBotLifecycle(LifecycleBase):
     async def _scan_all_bots(self, stop_checks: Event) -> None:
         """Paginated, bounded-concurrency scan of all non-terminal desktop bots.
 
-        Per page: filter synchronously (_needs_check), then fan out the
-        survivors through a Semaphore-bounded gather (_check_one_bot). The
-        single-instance lock (in _guarded_scan) still serializes across
-        workers; _SCAN_CONCURRENCY caps in-flight BaaS queries per round.
+        Per page: fetch through the scan-shaped single-table repository read
+        (``search_bots_for_health_scan`` — no publish JOIN, no COUNT(*), no
+        cross-table sort; RELEASED excluded at SQL level), filter
+        synchronously (_needs_check), then fan out the survivors through a
+        Semaphore-bounded gather (_check_one_bot). The single-instance lock
+        (in _guarded_scan) still serializes across workers; _SCAN_CONCURRENCY
+        caps in-flight BaaS queries per round.
+
+        The scan must NOT reuse the user-facing search_bots path: that query
+        JOINs ac_bot_publish and sorts by both tables' gmt_create with a
+        COUNT(*) per page, which is a full-table scan on OceanBase — in
+        production every 2-minute round hit the 10s max query timeout
+        (MySQL 4012) and the whole scan aborted.
 
         - Skip bots recently checked by frontend polling / released / no device
         - Single bot failure → tagged 'failed', does not block others
@@ -581,12 +595,12 @@ class DesktopBotLifecycle(LifecycleBase):
         total_failed = 0
 
         while not stop_checks.is_set():
-            _, bots = await asyncio.to_thread(
-                self._bot_repo.search_bots,
+            bots = await asyncio.to_thread(
+                self._bot_repo.search_bots_for_health_scan,
                 bot_type="desktop",
-                bot_status=None,
                 page=page,
                 page_size=_SCAN_BATCH_SIZE,
+                exclude_status_list=list(_SCAN_EXCLUDE_STATUSES),
             )
             if not bots:
                 break
