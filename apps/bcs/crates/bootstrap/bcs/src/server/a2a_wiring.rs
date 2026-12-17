@@ -63,11 +63,12 @@ pub(super) fn build_chat_stores(
 }
 
 pub(super) fn build_delivery(
-    runs: Arc<dyn ChatGatewayRepoPort>, config: &crate::BcsConfig,
+    runs: Arc<dyn ChatGatewayRepoPort>, chats: Arc<bcs_message_flow::a2a_chat::ChatRunStore>,
+    config: &crate::BcsConfig,
     access: Arc<dyn bcs_service_api::port::SecretAccessPort>,
     http: Option<Arc<dyn bcs_a2a_binding_api::delivery::HttpDeliveryPeer>>,
 ) -> crate::Result<Arc<A2aTaskDriver>> {
-    let mut core = A2aDeliveryCoreServiceImpl::new(runs);
+    let mut core = A2aDeliveryCoreServiceImpl::new(runs, chats);
     if let Some(gateway) = &config.chat_a2a_gateway {
         let (mode, _) = config.chat_a2a_gray.settings(bcs_config_api::A2aGrayScene::DirectA2a);
         if mode != bcs_config_api::ChatA2aGrayMode::Disable || gateway != &Default::default() {

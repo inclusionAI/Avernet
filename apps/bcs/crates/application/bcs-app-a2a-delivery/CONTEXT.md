@@ -7,7 +7,7 @@ the host's [HTTP peer](../../plugin-api/bcs-a2a-binding-api/src/delivery.rs)
 for JSON-RPC and publishes output through Provider event ingestion.
 
 The [delivery core](../../service-api/bcs-service-api/src/core/a2a_delivery.rs)
-reserves the original route on the ChatRun before sending. The first valid
+checks the ChatRun identity and guards initial session establishment. The first valid
 Task binds its ID to this Run and establishes the Bot's session mapping in
 one transaction. Later turns reuse that context. A standalone Message can
 also establish a context. The [conformance tests](tests/conformance_a2a_delivery.rs)
@@ -64,7 +64,8 @@ deduplication permits one additional attempt with the same `messageId`.
 An uncertain inline submission fails the ChatRun and reports the unconfirmed
 remote result. Managed delivery records `unknown`. Neither switches transport.
 
-Cancellation requires the original Run, frozen destination and exact Task ID.
+Cancellation requires the original Run, current validated gateway for the Bot
+and exact Task ID. The driver checks the Task ID and context on the response.
 A confirmed cancellation is idempotent. A typed non-cancelable Task triggers
 one query within the same deadline to distinguish a terminal race from an
 unconfirmed cancellation.
@@ -94,7 +95,8 @@ For the chat gateway, the driver marks every HTTP operation from the frozen
 credential kind and supplies only the gateway Bearer. Application identity
 stays off this route, including during recovery and cancellation.
 Initial Stream and Poll requests carry nonempty `chat.send` tags in
-`message.metadata.tags`. The submission digest includes the same ordered tags,
+`message.metadata.tags`. The live driver keeps the request digest for replay
+checks while the Run is active. The digest includes the same ordered tags,
 including duplicates. Untagged submissions and other routes keep their existing
 parts-only digest. The [gateway tests](tests/support/chat_gateway.rs) cover
 the request, retries, recovery, cancellation and target validation.

@@ -3,10 +3,11 @@ use async_trait::async_trait;
 use bcs_service_api::core::a2a_delivery::{
     A2aDeliveryCoreService, A2aRunChange, A2aSubmission, SubmissionStatus,
 };
-use bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort;
+use bcs_service_api::port::repo::chat_run::{ChatGatewayRepoPort, ChatGatewayRun};
+use crate::a2a_chat::ChatRunStore;
 use bcs_service_api::port::SecretAccessPort;
 use bcs_service_api::types::{
-    a2a::ChatGatewayConfig,
+    a2a::{A2aInterface, ChatGatewayConfig},
     a2a_auth::CHAT_GATEWAY,
     a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState},
 };
@@ -15,12 +16,21 @@ use std::sync::Arc;
 
 pub struct A2aDeliveryCoreServiceImpl {
     runs: Arc<dyn ChatGatewayRepoPort>,
+    chats: Arc<ChatRunStore>,
     gateway: Option<(ChatGatewayConfig, Arc<dyn SecretAccessPort>)>,
 }
 
 impl A2aDeliveryCoreServiceImpl {
-    pub fn new(runs: Arc<dyn ChatGatewayRepoPort>) -> Self {
-        Self { runs, gateway: None }
+    pub fn new(runs: Arc<dyn ChatGatewayRepoPort>, chats: Arc<ChatRunStore>) -> Self {
+        Self { runs, chats, gateway: None }
+    }
+
+    async fn lookup(&self, run_id: &str, scope: &A2aContextScope) -> ServiceResult<ChatGatewayRun> {
+        let run = self.runs.gateway_run(run_id).await?.ok_or_else(|| invalid("Run not found"))?;
+        if run.bot_id != scope.bot_id || run.session_id != scope.session_id {
+            return Err(invalid("Run identity conflict"));
+        }
+        Ok(run)
     }
 
     pub fn with_chat_gateway(mut self, config: ChatGatewayConfig, access: Arc<dyn SecretAccessPort>) -> Self {
@@ -38,46 +48,47 @@ fn invalid(message: &str) -> ServiceError {
 
 #[async_trait]
 impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
-    async fn check_submission(
-        &self,
-        run_id: &str,
-        scope: &A2aContextScope,
-        digest: &str,
-    ) -> ServiceResult<SubmissionStatus> {
-        if let Some(existing) = self.runs.gateway_run(run_id).await? {
-            if &existing.scope != scope || existing.request_digest != digest {
-                return Err(invalid("Run identity conflict"));
-            }
-            if existing.remote_task_id.is_some() {
-                return Ok(SubmissionStatus::ExistingTask);
-            }
-            return Err(invalid(
-                "submission already exists; query outcome before retry",
-            ));
-        }
-        Ok(SubmissionStatus::Available)
-    }
-
-    async fn prepare(&self, submission: A2aSubmission) -> ServiceResult<A2aRunRecord> {
+    fn prepare(&self, submission: A2aSubmission) -> ServiceResult<A2aRunRecord> {
         if submission.credential_kind != CHAT_GATEWAY || !submission.group_id.is_empty() {
             return Err(invalid("only direct chat gateway delivery is enabled"));
         }
-        let context_id = self.runs.dist_session(&submission.scope.session_id, &submission.scope.bot_id).await?;
         Ok(A2aRunRecord {
             run_id: submission.run_id,
             scope: submission.scope,
             interface: submission.interface,
             extensions: submission.extensions,
-            request_digest: submission.request_digest,
             deadline_ms: submission.deadline_ms,
-            context_id,
+            context_id: None,
             remote_task_id: None,
             state: A2aRunState::Submitting,
         })
     }
 
-    async fn reserve(&self, record: &A2aRunRecord) -> ServiceResult<()> {
-        self.runs.reserve_gateway(record).await
+    async fn reserve(&self, record: &mut A2aRunRecord) -> ServiceResult<SubmissionStatus> {
+        let current = self.lookup(&record.run_id, &record.scope).await?;
+        if current.state.is_terminal() {
+            return Err(invalid("Run already terminal"));
+        }
+        if current.remote_task_id.is_some() {
+            return Ok(SubmissionStatus::ExistingTask);
+        }
+        record.context_id = current.context_id;
+        if record.context_id.is_none() {
+            let claimed = self.runs.claim_first_session(record).await?;
+            let session = self.runs.dist_session(&record.scope.session_id, &record.scope.bot_id).await;
+            if claimed && !matches!(session, Ok(None)) {
+                self.runs.release_first_session(record).await?;
+            }
+            record.context_id = session?;
+            if record.context_id.is_none() && !claimed {
+                return Err(ServiceError::DeliveryNotSent { code: "a2a_session_establishing", retryable: true });
+            }
+        }
+        Ok(SubmissionStatus::Available)
+    }
+
+    async fn release_first_session(&self, record: &A2aRunRecord) -> ServiceResult<()> {
+        self.runs.release_first_session(record).await
     }
 
     async fn bearer(&self, record: &A2aRunRecord) -> ServiceResult<RedactedToken> {
@@ -110,6 +121,11 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
                 "A2A run/Task correlation changed or already terminal".into(),
             ));
         }
+        if record.context_id.is_none() && matches!(change, A2aRunChange::Completed | A2aRunChange::Failed)
+            && self.runs.release_first_session(record).await.is_err()
+        {
+            tracing::warn!(run_id = %record.run_id, "first gateway session claim will expire");
+        }
         record.state = match change {
             A2aRunChange::BindTask { task_id, context_id } => {
                 if record.state != A2aRunState::Submitting || task_id.is_empty() || record.remote_task_id.is_some() {
@@ -131,10 +147,7 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
                 }
                 A2aRunState::Completed
             }
-            A2aRunChange::Canceled => {
-                self.runs.confirm_gateway_cancel(record).await?;
-                A2aRunState::Canceled
-            }
+            A2aRunChange::Canceled => A2aRunState::Canceled,
             A2aRunChange::Failed => A2aRunState::Failed,
             A2aRunChange::Unknown => A2aRunState::Unknown,
         };
@@ -142,52 +155,42 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
     }
 
     async fn reconcile_tracking(&self, observed: &mut A2aRunRecord) -> ServiceResult<()> {
-        let mut current = self
-            .runs
-            .gateway_run(&observed.run_id)
-            .await?
-            .ok_or_else(|| invalid("tracking correlation missing"))?;
-        if !current.state.is_terminal()
-            && current.remote_task_id.is_none()
-            && current.run_id == observed.run_id
-            && current.scope == observed.scope
-            && current.interface == observed.interface
-            && current.request_digest == observed.request_digest
-            && (current.context_id.is_none() || current.context_id == observed.context_id)
-        {
-            current.remote_task_id.clone_from(&observed.remote_task_id);
-            current.context_id.clone_from(&observed.context_id);
+        let current = self.lookup(&observed.run_id, &observed.scope).await?;
+        if current.remote_task_id.is_some() && current.remote_task_id != observed.remote_task_id {
+            return Err(invalid("tracking Task mismatch"));
         }
-        *observed = current;
+        observed.observe_context(current.context_id)?;
+        observed.state = current.state;
         Ok(())
     }
 
-    async fn cancel_target(&self, run_id: &str, scope: &A2aContextScope) -> ServiceResult<A2aRunRecord> {
-        let record = self.runs.gateway_run(run_id).await?.ok_or_else(|| invalid("cancel Run not found"))?;
-        if &record.scope != scope {
-            return Err(invalid("cancel scope mismatch"));
+    async fn cancel_target(
+        &self, run_id: &str, scope: A2aContextScope, interface: A2aInterface,
+    ) -> ServiceResult<A2aRunRecord> {
+        let current = self.lookup(run_id, &scope).await?;
+        if !current.state.is_terminal() && (current.remote_task_id.is_none() || current.context_id.is_none()) {
+            return Err(invalid("cancel requires a bound Task"));
         }
-        Ok(record)
+        Ok(A2aRunRecord {
+            run_id: current.run_id, scope, interface, extensions: Vec::new(), state: current.state,
+            remote_task_id: current.remote_task_id, context_id: current.context_id, deadline_ms: current.deadline_ms,
+        })
     }
 
     async fn confirm_canceled(&self, record: &mut A2aRunRecord) -> ServiceResult<bool> {
         for _ in 0..3 {
-            if record.state.is_terminal() {
-                return Ok(record.state == A2aRunState::Canceled);
+            let current = self.lookup(&record.run_id, &record.scope).await?;
+            if current.remote_task_id.is_none() || current.remote_task_id != record.remote_task_id
+                || current.context_id != record.context_id {
+                return Err(invalid("cancel Task mismatch"));
             }
-            match self.transition(record, A2aRunChange::Canceled).await {
-                Ok(()) => return Ok(true),
-                Err(ServiceError::Conflict(_)) => {}
-                Err(error) => return Err(error),
+            if current.state.is_terminal() {
+                return Ok(current.state == A2aRunState::Canceled);
             }
-            *record = self
-                .runs
-                .gateway_run(&record.run_id)
-                .await?
-                .ok_or_else(|| invalid("cancel correlation missing"))?;
-        }
-        if record.state.is_terminal() {
-            return Ok(record.state == A2aRunState::Canceled);
+            if current.managed || self.chats.mark_cancelled(&record.run_id).await {
+                record.state = A2aRunState::Canceled;
+                return Ok(true);
+            }
         }
         Err(invalid("cancel persistence unconfirmed"))
     }

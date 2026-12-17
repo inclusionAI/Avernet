@@ -99,7 +99,7 @@ impl A2aTaskDriver {
                     }
                     return;
                 }
-                _ => tracing::warn!(run_id = %record.run_id, "A2A cleanup unconfirmed; context remains blocked"),
+                _ => tracing::warn!(run_id = %record.run_id, "A2A cleanup unconfirmed"),
             }
         }
         if !record.state.is_terminal() && self.inner.core.transition(record, A2aRunChange::Unknown).await.is_err() {
@@ -192,7 +192,7 @@ impl A2aTaskDriver {
         let scope = A2aContextScope { bot_id: bot_id.clone(), provider_id: provider_id.clone(), provider_bot_ref: provider_bot_ref.clone(),
             session_id: cmd.session_id.clone(), interface_url: interface.url.clone(), tenant: interface.tenant.clone() };
         let run_id = cmd.run_id.as_deref().ok_or_else(||invalid("gateway cancellation requires an exact Run ID"))?;
-        let mut record = self.inner.core.cancel_target(run_id, &scope).await?;
+        let mut record = self.inner.core.cancel_target(run_id, scope, interface.clone()).await?;
         if record.state.is_terminal() {
             return Ok(BotAbortDeliveryResult {target_bot_id:bot_id.clone(),
                 aborted_run_ids:if record.state==A2aRunState::Canceled {vec![record.run_id]} else {vec![]}});
@@ -203,10 +203,10 @@ impl A2aTaskDriver {
             aborted.push(record.run_id.clone());
         }
         if !aborted.is_empty() {
-            if let Some(stop) = self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.get(&record.run_id) {
+            if let Some(active) = self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.get(&record.run_id) {
                 // No receiver means the stream already ended; remote cancellation
                 // is still confirmed by the response and durable state above.
-                stop.send_replace(true);
+                active.stop.send_replace(true);
             }
         }
         Ok(BotAbortDeliveryResult { target_bot_id: bot_id.clone(), aborted_run_ids: aborted })

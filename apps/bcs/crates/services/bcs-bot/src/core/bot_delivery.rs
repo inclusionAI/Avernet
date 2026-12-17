@@ -81,13 +81,13 @@ impl BotCore {
 
         let plugin = binding.is_none();
         let gateway_card = match (route, &self.a2a_cards) {
-            (Some(ChatRoute::Gateway { .. }), Some(cards)) => cards.get(bot_id).await?,
+            (Some(ChatRoute::Gateway { .. } | ChatRoute::GatewayCancel { .. }), Some(cards)) => cards.get(bot_id).await?,
             _ => None,
         };
         let (provider_id, provider_bot_ref, webhook_url) = if let Some(binding) = binding {
             (binding.provider_id, binding.provider_bot_ref, binding.webhook_url)
         } else {
-            if gateway_card.is_none() && connector.is_none() && !matches!(route, Some(ChatRoute::FrozenGateway(_))) {
+            if gateway_card.is_none() && connector.is_none() && !matches!(route, Some(ChatRoute::FrozenGateway(_) | ChatRoute::GatewayCancel { .. })) {
                 if self.repo.local_provider_affiliation(bot_id).await? {
                     self.active_plugin_owner(bot_id).await?;
                 }
@@ -144,7 +144,7 @@ impl BotCore {
             }
         }
         let gateway = match route {
-            Some(ChatRoute::Gateway { url }) => {
+            Some(ChatRoute::Gateway { url } | ChatRoute::GatewayCancel { url }) => {
                 let selected = card.as_ref().and_then(|record| {
                     let interface = gateway_interface(&record.agent_card, url, bot_id)?;
                     let dedup = record.agent_card.pointer("/capabilities/extensions")
@@ -152,15 +152,22 @@ impl BotCore {
                         .is_some_and(|items| items.iter().any(|item| item["uri"] == DEDUP_EXTENSION));
                     Some((interface, record.revision, dedup))
                 });
-                if selected.is_none() {
+                if matches!(route, Some(ChatRoute::GatewayCancel { .. })) {
+                    Some(selected.unwrap_or_else(|| (A2aInterface {
+                        url: url.clone(), tenant: None, binding: A2aBinding::JsonRpc,
+                        protocol_version: "1.0".into(), update_mode: A2aUpdateMode::Poll,
+                    }, 0, false)))
+                } else if selected.is_none() {
                     let reason = if card.is_none() { "agent_card_missing" } else { "bcn_http_interface_missing" };
                     if plugin {
                         warn_fallback(run_id, bot_id, reason, "websocket");
                         return Ok(BotDeliveryTarget::WebSocket { bot_id: bot.bot_uuid });
                     }
                     warn_fallback(run_id, bot_id, reason, "http_provider");
+                    None
+                } else {
+                    selected
                 }
-                selected
             }
             Some(ChatRoute::FrozenGateway(frozen)) => Some((frozen.interface.clone(), frozen.card_revision,
                 frozen.extensions.iter().any(|uri| uri == DEDUP_EXTENSION))),

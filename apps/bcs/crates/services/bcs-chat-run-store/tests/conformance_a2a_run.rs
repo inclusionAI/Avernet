@@ -34,7 +34,9 @@ async fn gateway_rounds_without_execution_tables_or_duplicate_session_writes() {
     assert_eq!(calls.iter().filter(|sql| sql.contains("bcs_a2a_")).count(), 0);
     assert_eq!(calls.iter().filter(|sql| sql.contains("INTO bcs_chat_dist_sessions")).count(), 1);
     assert_eq!(calls.iter().filter(|sql| sql.contains("SET dist_task_id=")).count(), 100);
-    assert_eq!(calls.iter().filter(|sql| sql.contains("SET dist_route=")).count(), 100);
+    let columns = db.inner.query(DbStatement::new("SELECT name FROM pragma_table_info('bcs_chat_runs') WHERE name LIKE 'dist_%'")).await.unwrap();
+    assert_eq!(columns.len(), 1);
+    assert_eq!(columns[0].get_string("name").unwrap().as_deref(), Some("dist_task_id"));
     let counts = db.inner.query(DbStatement::new(
         "SELECT COUNT(*) AS runs, COUNT(DISTINCT dist_task_id) AS tasks, \
          (SELECT COUNT(*) FROM bcs_chat_dist_sessions) AS sessions FROM bcs_chat_runs")).await.unwrap();
@@ -61,6 +63,25 @@ async fn gateway_memory_retains_session_after_chat_history_cleanup() {
 }
 
 #[tokio::test]
+async fn first_session_claim_is_shared_across_instances_and_scoped_to_the_environment_and_bot() {
+    let (db, _) = gateway_store().await;
+    let cache = Arc::new(bcs_cache_local::InMemoryCachePlugin::new());
+    let instance = |env: &str| SqlChatRunRepo::new(db.clone(), DbSqlFlavor::Sqlite, cache.clone(),
+        "shared:".into(), 60_000, env.into());
+    let first = instance("test");
+    let second = instance("test");
+    let owner = gateway::direct(initial(), "first");
+    let mut contender = gateway::direct(initial(), "second");
+    assert!(first.claim_first_session(&owner).await.unwrap());
+    assert!(!second.claim_first_session(&contender).await.unwrap());
+    assert!(instance("other").claim_first_session(&contender).await.unwrap());
+    first.release_first_session(&owner).await.unwrap();
+    assert!(second.claim_first_session(&contender).await.unwrap());
+    contender.scope.bot_id = "other-bot".into();
+    assert!(first.claim_first_session(&contender).await.unwrap());
+}
+
+#[tokio::test]
 async fn first_task_failure_rolls_back_session_and_concurrent_mapping_cannot_overwrite() {
     let (db, repo) = gateway_store().await;
     let mut first = gateway::direct(initial(), "first");
@@ -69,7 +90,6 @@ async fn first_task_failure_rolls_back_session_and_concurrent_mapping_cannot_ove
         let mut row = gateway::chat(run);
         row.delivery_id = Some(run.run_id.clone());
         repo.create(row).await.unwrap();
-        repo.reserve_gateway(run).await.unwrap();
         run.remote_task_id = Some(format!("task-{}", run.run_id));
         run.context_id = Some(format!("session-{}", run.run_id));
     }

@@ -99,6 +99,9 @@ async fn chat_gateway_rpc_requires_the_configured_origin_and_raw_bot_tenant() {
     ]});
     db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
     assert!(matches!(registry.resolve_chat_target(id, &route, "run").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
+    let cancel = ChatRoute::GatewayCancel { url: url.into() };
+    assert!(matches!(registry.resolve_chat_target(id, &cancel, "run").await.unwrap(),
+        BotDeliveryTarget::A2a { interface, .. } if interface.url == url && interface.tenant.is_none()));
     let shared = json!({"url":rpc,"protocolBinding":"JSONRPC","protocolVersion":"1.0","tenant":id});
     let agent = json!({"url":url,"protocolBinding":"JSONRPC","protocolVersion":"1.0"});
     for (interfaces, expected, tenant) in [
@@ -108,7 +111,9 @@ async fn chat_gateway_rpc_requires_the_configured_origin_and_raw_bot_tenant() {
     ] {
         card["supportedInterfaces"] = interfaces;
         db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
-        assert!(matches!(registry.resolve_chat_target(id, &route, "run").await.unwrap(),
+        let target = registry.resolve_chat_target(id, &route, "run").await.unwrap();
+        assert_eq!(registry.resolve_chat_target(id, &cancel, "run").await.unwrap(), target);
+        assert!(matches!(target,
             BotDeliveryTarget::A2a { interface, .. } if interface.url == expected && interface.tenant.as_deref() == tenant
                 && interface.update_mode == A2aUpdateMode::Stream));
     }

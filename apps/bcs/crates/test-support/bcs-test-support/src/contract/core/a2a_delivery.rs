@@ -22,20 +22,18 @@ pub async fn a2a_delivery_core_service_contract_tests(core: &dyn A2aDeliveryCore
         run_id: "first".into(), scope: scope.clone(), group_id: String::new(),
         interface: A2aInterface { binding: A2aBinding::JsonRpc, protocol_version: "1.0".into(),
             url: scope.interface_url.clone(), tenant: None, update_mode: A2aUpdateMode::Stream },
-        credential_kind: CHAT_GATEWAY.into(), extensions: vec![], request_digest: "digest".into(), deadline_ms: 121000,
+        credential_kind: CHAT_GATEWAY.into(), extensions: vec![], deadline_ms: 121000,
     };
-    assert!(matches!(core.check_submission("first", &scope, "digest").await.unwrap(), SubmissionStatus::Available));
-    let mut record = core.prepare(submission).await.unwrap();
-    core.reserve(&record).await.unwrap();
-    assert!(core.reserve(&record).await.is_err());
-    assert!(core.check_submission("first", &scope, "digest").await.is_err());
+    let mut record = core.prepare(submission).unwrap();
+    assert!(matches!(core.reserve(&mut record).await.unwrap(), SubmissionStatus::Available));
+    assert!(core.reserve(&mut record).await.is_err());
     core.transition(&mut record, A2aRunChange::BindTask { task_id: "task".into(), context_id: "session1".into() }).await.unwrap();
-    assert!(matches!(core.check_submission("first", &scope, "digest").await.unwrap(), SubmissionStatus::ExistingTask));
-    assert!(core.check_submission("first", &scope, "different").await.is_err());
+    core.release_first_session(&record).await.unwrap();
+    assert!(matches!(core.reserve(&mut record).await.unwrap(), SubmissionStatus::ExistingTask));
     let mut foreign = scope.clone();
     foreign.bot_id = "foreign".into();
-    assert!(core.cancel_target("first", &foreign).await.is_err());
-    let mut loaded = core.cancel_target("first", &scope).await.unwrap();
+    assert!(core.cancel_target("first", foreign, record.interface.clone()).await.is_err());
+    let mut loaded = core.cancel_target("first", scope, record.interface.clone()).await.unwrap();
     assert_eq!(loaded.remote_task_id.as_deref(), Some("task"));
     assert!(core.confirm_canceled(&mut loaded).await.unwrap());
     core.reconcile_tracking(&mut record).await.unwrap();

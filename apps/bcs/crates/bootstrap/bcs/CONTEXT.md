@@ -262,6 +262,9 @@ from continuing to run. See `apps/bcs/specs/2026-10-27-retire-service-session-po
 [Server wiring](src/server/a2a_wiring.rs) uses the selected memory or SQL
 ChatRun repository for ordinary chat and gateway correlation. The driver
 accepts only a registered Direct Chat Run and a matching gateway interface.
+The same ChatRun store publishes inline cancellations. Persistent instances
+share the cache for initial session creation. Keep the gateway configured for
+Task cancellation even while the rollout is disabled.
 The monolith no longer selects business Card endpoints or resumes Structured
 Input. Remove obsolete human-wait and outbound application identity settings
 from host overlays. The distributed Connector assembles its own clients.

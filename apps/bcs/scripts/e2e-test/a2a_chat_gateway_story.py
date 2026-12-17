@@ -34,7 +34,7 @@ class DeliveryPeer(BaseHTTPRequestHandler):
                      "message": {"role": "assistant", "content": [{"type": "text", "text": "webhook"}]}}
             return self.reply("text/event-stream", "event: chat\ndata: " + json.dumps(event) + "\n\n")
 
-        if self.path == self.server.gateway_path:
+        if self.path in (self.server.gateway_path, "/rpc"):
             if (self.headers.get_all("Authorization") != ["Bearer " + self.server.gateway_token]
                     or "x-e2e-app-identity" in self.headers):
                 return self.send_error(401)
@@ -50,7 +50,8 @@ class DeliveryPeer(BaseHTTPRequestHandler):
         if self.path == "/rpc":
             if params.get("tenant") != self.server.tenant:
                 return self.send_error(400)
-            return self.stream(request)
+            if method != "CancelTask":
+                return self.stream(request)
         task = {"id": "active-task", "contextId": "active-context",
                 "status": {"state": "TASK_STATE_WORKING"}}
         if method == "SendMessage":
@@ -65,7 +66,7 @@ class DeliveryPeer(BaseHTTPRequestHandler):
             self.server.polled.set()
             result = task
         elif method == "CancelTask" and params["id"] == task["id"]:
-            self.server.cancel_route = route
+            self.server.cancel_route = (route, self.path, params["id"])
             task["status"]["state"] = "TASK_STATE_CANCELED"
             result = task
         else:
@@ -168,12 +169,19 @@ def exercise_routes(story, peer, origin, database):
 
     # Wait for the remote task to be bound before removing the Bot and cancelling.
     allow(target)
-    active = submit(chat, "cancel me")
+    active = submit(chat, "cancel me", session_id="bcs-cli:overlap")
     assert peer.polled.wait(15), "Gateway task was never polled"
+    completed(submit(chat, "overlap", session_id="bcs-cli:overlap"), "gateway")
+    assert peer.messages[-1][1]["contextId"] == "active-context"
+    peer.tenant = target
+    rpc = {"url": origin + "/rpc", "tenant": target, "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}
+    switched = dict(updated_card, supportedInterfaces=[rpc, *updated_card["supportedInterfaces"]])
+    story.request("PUT", f"/a2a/agents/{target}/agent-card", {"agent_card": switched}, token=admin)
     allow()
     cancelled = story.request("POST", active + "/cancel", {}, token=token)
     assert cancelled["cancelled"] and cancelled["state"] == "cancelled", cancelled
-    assert peer.cancel_route == "gateway"
+    assert peer.cancel_route == ("gateway", "/rpc", "active-task")
+    story.request("PUT", f"/a2a/agents/{target}/agent-card", {"agent_card": updated_card}, token=admin)
 
     # Change the policy between queue admission and dispatch.
     set_queue_paused(True)
@@ -185,13 +193,12 @@ def exercise_routes(story, peer, origin, database):
     set_queue_paused(False)
     completed(pending, "gateway")
     assert [(route, message["parts"][0]["text"]) for route, message in peer.messages] == [
-        ("gateway", "cancel me"), ("gateway", "queued"),
+        ("gateway", "cancel me"), ("gateway", "overlap"), ("gateway", "queued"),
     ]
     assert peer.messages[-1][1]["metadata"]["tags"] == ["first", "second"]
     assert len(peer.webhooks) == 3
 
     peer.gateway_path = "/rpc"
-    peer.tenant = target
     peer.calls = []
     updated_card["supportedInterfaces"][-1].update(url=origin + "/rpc", tenant=target)
     dedup = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md"

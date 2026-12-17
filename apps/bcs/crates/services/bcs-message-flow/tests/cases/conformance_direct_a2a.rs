@@ -185,7 +185,9 @@ async fn chat_gateway_keeps_the_admission_route_when_the_allowlist_changes() {
     let rpc_prepared = runtime.preparation.prepare(&rpc).await.unwrap();
     assert!(runtime.preparation.still_valid(&rpc_prepared).await);
     rpc.transport_context_json = Some(rpc_prepared.transport_context_json);
-    assert_eq!(runtime.preparation.prepare_abort(&rpc).await.unwrap().target, rpc_prepared.command.target);
+    assert_eq!(runtime.preparation.prepare_abort(&rpc).await.unwrap().target, prepared.command.target);
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("other");
+    assert!(runtime.preparation.prepare_abort(&rpc).await.is_err());
     let mut changed = included.clone();
     changed.semantic_projection_json["chat_route"]["owner"]["provider_id"] = json!("changed");
     assert!(runtime.preparation.prepare(&changed).await.is_err());
@@ -229,6 +231,7 @@ async fn check_gateway_cancel(stream_wins: bool, rpc: bool) {
     }).await.unwrap();
     let BotDeliveryTarget::A2a { mut interface, provider_id, provider_bot_ref, bot_id, .. } =
         harness.support.bot_delivery.targets().await.remove(0) else { panic!("expected A2A"); };
+    let canonical = interface.clone();
     if rpc {
         interface.url = "https://gateway.example.org/rpc".into();
         interface.tenant = Some(bot_id.clone());
@@ -237,17 +240,19 @@ async fn check_gateway_cancel(stream_wins: bool, rpc: bool) {
     let mut record = A2aRunRecord {
         run_id: run.into(), scope: A2aContextScope { bot_id, provider_id, provider_bot_ref, session_id: "direct:cancel".into(),
             interface_url: interface.url.clone(), tenant: interface.tenant.clone() },
-        interface: interface.clone(), extensions: vec![], request_digest: "digest".into(), remote_task_id: None, context_id: None,
+        interface: interface.clone(), extensions: vec![], remote_task_id: None, context_id: None,
         state: A2aRunState::Submitting, deadline_ms: 60_000,
     };
-    runs.reserve_gateway(&record).await.unwrap();
     record.remote_task_id = Some("task".into());
     record.context_id = Some("context".into());
     record.state = A2aRunState::Running;
     runs.bind_gateway(&record, true).await.unwrap();
     policy.replace_gray_bots(A2aGrayScene::DirectA2a, vec![], "tester".into()).await.unwrap();
+    let unconfigured = harness.direct.as_ref().clone().with_chat_routing(policy.clone(), None, runs.clone());
+    let error = A2aChatService::cancel_run(&unconfigured, caller(), run).await.unwrap_err();
+    assert!(error.to_string().contains("requires a configured gateway"));
+    assert!(harness.support.bot_delivery.aborts().await.is_empty());
     if stream_wins {
-        runs.confirm_gateway_cancel(&record).await.unwrap();
         let event = json!({"type":"event","event":"chat.event","payload":{"state":"aborted"}});
         assert!(harness.direct.record_run_event(run, &event.to_string()).await.unwrap());
         assert_eq!(harness.status(run).await["state"], "cancelled");
@@ -258,7 +263,7 @@ async fn check_gateway_cancel(stream_wins: bool, rpc: bool) {
     assert_eq!(aborts.len(), 1);
     assert_eq!(aborts[0].run_id.as_deref(), Some(run));
     assert!(matches!(&aborts[0].target, BotDeliveryTarget::A2a { credential_kind, interface: selected, .. }
-        if credential_kind == bcs_domain::a2a_auth::CHAT_GATEWAY && selected == &interface));
+        if credential_kind == bcs_domain::a2a_auth::CHAT_GATEWAY && selected == &canonical));
 }
 
 #[tokio::test]
