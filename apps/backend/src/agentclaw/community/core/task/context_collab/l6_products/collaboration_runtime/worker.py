@@ -13,7 +13,7 @@ from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
 )
-from .interpreter import tick, _roster, append_plan, FINAL
+from .interpreter import tick, _roster, append_plan, failed, FINAL
 from ...runtime_logging import runtime_logged, runtime_span, runtime_event
 from .runtime_context import new_runtime_logging_for_snapshot
 
@@ -424,9 +424,7 @@ class CollaborationWorker:
             if group is not None and route["session_id"] != group["session_id"]:
                 raise Invalid("group delivery must use the actual shared session")
             member["route"], member["status"] = route, "RUNNING"
-            stage = next(
-                s for s in state.stages if s["id"] == dispatch["stage_id"]
-            )
+            stage = next(s for s in state.stages if s["id"] == dispatch["stage_id"])
             stage["session_id"] = route["session_id"]
             if all(m["status"] == "RUNNING" for m in dispatch["members"].values()):
                 dispatch["status"] = "RUNNING"
@@ -464,7 +462,7 @@ class CollaborationWorker:
                     else 3
                 )
                 if count >= maximum:
-                    record["status"] = "FAILED"
+                    failed(record, "host_operation_retry_exhausted")
                     op["status"] = "FAILED"
                 else:
                     budget_record["failure_retries"] = count + 1

@@ -27,6 +27,10 @@ from agentclaw.community.core.skill_center.errors import (
     SkillOfflineBlockedError,
     SkillSetControlPlaneConflictError,
 )
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabTaskValidationError,
+    ContextCollabTaskConflict,
+)
 from agentclaw.community.core.task.todos.errors import (
     TodoSourceAlreadyImportedError,
 )
@@ -34,6 +38,8 @@ from agentclaw.community.core.task.todos.errors import (
 
 def error_data(exc: Exception) -> object | None:
     """Return caller-actionable error data for explicitly admitted types."""
+    if isinstance(exc, ContextCollabTaskValidationError | ContextCollabTaskConflict):
+        return {"reason": exc.reason.value}
     if isinstance(exc, SkillSetControlPlaneConflictError):
         data = {}
         if exc.cli_owner is not None:

@@ -2,7 +2,12 @@
 
 import asyncio
 from ...runtime_logging import runtime_logged
-from ...errors import ContextCollabValidationError as Invalid
+from ...errors import (
+    ContextCollabValidationError as Invalid,
+    ContextCollabTaskValidationError,
+    TaskRejectionReason as Reason,
+)
+from ..collaboration_runtime.task_validation import validate_finish_evidence
 
 
 class HostEvidence:
@@ -34,6 +39,8 @@ class HostEvidence:
         else:
             handoff, evidence = payload["handoff"], payload["evidence"]
             task = handoff["task"]
+            if event == "propose_finish":
+                validate_finish_evidence(evidence)
             refs = (
                 evidence.get("evidence_refs")
                 if event == "propose_finish"
@@ -75,8 +82,10 @@ class HostEvidence:
                     or artifact["attempt_id"] != handoff["attempt_id"]
                     or artifact["creator_bot"] not in workers
                 ):
-                    raise Invalid(
-                        "artifact does not belong to this assigned task/attempt"
+                    raise ContextCollabTaskValidationError(
+                        Reason.ARTIFACT_NOT_IN_FINISH_SCOPE
+                        if event == "propose_finish"
+                        else Reason.ARTIFACT_NOT_IN_TASK_SCOPE
                     )
             group = handoff["execution_context"].get("group")
             if group:
