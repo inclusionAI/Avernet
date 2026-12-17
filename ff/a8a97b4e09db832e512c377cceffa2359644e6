@@ -1,0 +1,25 @@
+apps/evolverun/clawweb/public/modules/workflow/server/contracts/workflow-instance-rollout.ts
+  s_e4ed4d5228b23c::t_e21715a7421ec7 1-31
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/workflow-instance-rollout-binding.test.ts
+  s_e4ed4d5228b23c::t_ea86c4b1c40a7b 1-62
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/workflow-instance-release-selection.test.ts
+  s_e4ed4d5228b23c::t_442b4909a501fa 1-130
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-instance-release-selection.ts
+  s_e4ed4d5228b23c::t_e123e126f199c6 1-98
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ffa8a97b4e09db832e512c377cceffa2359644e6",
+  "prompts": {},
+  "sessions": {
+    "s_e4ed4d5228b23c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fc-70d4-79d1-836e-42b1d845510f",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

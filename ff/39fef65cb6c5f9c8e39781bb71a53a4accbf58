@@ -1,0 +1,24 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/evals/recovery-behavior-cases.json
+  s_d53263993a86f6::t_02a9b90532b571 700-734
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/session-recovery-schema-command.test.ts
+  s_d53263993a86f6::t_02a9b90532b571 1-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ff39fef65cb6c5f9c8e39781bb71a53a4accbf58",
+  "prompts": {},
+  "sessions": {
+    "s_d53263993a86f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26466-147f-7d90-92a2-8a48d2890e95",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02a9b90532b571": 23
+  }
+}

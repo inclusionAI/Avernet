@@ -1,0 +1,36 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.fixture.ts
+  s_d7ab770ee6918c::t_fc21ff18d71b39 154,159,161,175,214
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-draft-version.test.ts
+  s_d7ab770ee6918c::t_fc21ff18d71b39 1-147
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-recovery-device-proof.ts
+  s_d7ab770ee6918c::t_f52139a9202505 217,219-220
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-native-registry.fixture.ts
+  s_d7ab770ee6918c::t_fc21ff18d71b39 11-13,31
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-device-proof.test.ts
+  s_d7ab770ee6918c::t_fab2b7f74b2ed9 219-226,228-276
+  s_d7ab770ee6918c::t_8b4c01c79eb40f 227
+apps/evolverun/clawweb/docs/run-recovery.md
+  s_d7ab770ee6918c::t_9f8600cbaf4e18 148-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "77c94a7f57c00135b1c95c55b5e753c0f6ef3b19",
+  "prompts": {},
+  "sessions": {
+    "s_d7ab770ee6918c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26447-429c-71f2-a6fe-16fe3cb9eb3f",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_8b4c01c79eb40f": 1,
+    "t_f52139a9202505": 1,
+    "t_fab2b7f74b2ed9": 1,
+    "t_fc21ff18d71b39": 1
+  }
+}

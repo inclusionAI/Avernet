@@ -1,0 +1,87 @@
+apps/bcs/crates/adapters/http/bcs-api-http/CONTEXT.md
+  s_1f855e42b9a323::t_bc2d98919281ce 233-235
+apps/bcs/crates/adapters/http/bcs-http/src/routes/onboard.rs
+  s_1f855e42b9a323::t_3cfb4955701039 128
+apps/bcs/crates/adapters/http/bcs-http/src/routes/providers/registration.rs
+  s_1f855e42b9a323::t_26b023d8ea7c28 101
+apps/bcs/crates/application/bcs-app-a2a-bot/CONTEXT.md
+  s_1f855e42b9a323::t_aff06d49725ec0 160-166
+apps/bcs/crates/application/bcs-app-a2a-bot/src/management.rs
+  s_1f855e42b9a323::t_5d0a8939d57a52 152
+apps/bcs/crates/application/bcs-app-a2a-bot/src/names.rs
+  s_1f855e42b9a323::t_080b0ad0fc59f3 34
+apps/bcs/crates/application/bcs-app-a2a-bot/tests/conformance_agentcard_backfill.rs
+  s_1f855e42b9a323::t_55e03d7ed6aa9f 528-570
+apps/bcs/crates/application/bcs-app-a2a-bot/tests/conformance_provider_a2a_registration.rs
+  s_1f855e42b9a323::t_a215a5bb5ea5ef 46
+apps/bcs/crates/bootstrap/bcs/src/server.rs
+  s_1f855e42b9a323::t_ff80a19b15a62a 332
+apps/bcs/crates/bootstrap/bcs/tests/integration_catalog_labels.rs
+  s_1f855e42b9a323::t_80c6fda0d317c3 91
+apps/bcs/crates/bootstrap/bcs/tests/integration_fuse_cards.rs
+  s_1f855e42b9a323::t_ffea3290a1320d 342
+apps/bcs/crates/bootstrap/bcs/tests/provider_plugin_coordination.rs
+  s_1f855e42b9a323::t_dcf018cd1705b7 204
+apps/bcs/crates/contracts/bcs-protocol/src/http/onboard.rs
+  s_1f855e42b9a323::t_72a1d7996930fc 34,132-133,138
+apps/bcs/crates/contracts/bcs-protocol/src/http/provider.rs
+  s_1f855e42b9a323::t_fd4d9538af42da 217,477-478,483
+apps/bcs/crates/service-api/bcs-service-api/src/application/bot_onboarding.rs
+  s_1f855e42b9a323::t_bdc6e52d5feee2 34
+apps/bcs/crates/service-api/bcs-service-api/src/application/provider.rs
+  s_1f855e42b9a323::t_bca9e372d39bfc 100
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/a2a_bot.rs
+  s_1f855e42b9a323::t_2fad4a8c755fab 13-17,41-44,50-51
+apps/bcs/crates/services/bcs-bot-store/CONTEXT.md
+  s_1f855e42b9a323::t_800e278f172226 541-562
+apps/bcs/crates/services/bcs-bot-store/src/a2a/generated_card.rs
+  s_1f855e42b9a323::t_5b763ddb01be1d 8-11,16-18,21,24,28-33,35-73,84,88-89,91-92,96,98-99,102-104,108,110,113-122
+apps/bcs/crates/services/bcs-bot-store/tests/conformance_generated_card_storage.rs
+  s_1f855e42b9a323::t_7b22f6a76a21a0 237-258
+apps/bcs/crates/services/bcs-bot-store/tests/support/a2a_mysql_cases.rs
+  s_1f855e42b9a323::t_a0302c430aa75f 4-5,89
+apps/bcs/crates/services/bcs-bot-store/tests/support/generated_card_binding.rs
+  s_1f855e42b9a323::t_863a30baa38637 1-120
+apps/bcs/crates/services/bcs-bot/src/application/onboarding.rs
+  s_1f855e42b9a323::t_f7ea90de450ac3 405,435
+apps/bcs/crates/services/bcs-bot/src/application/onboarding_tests/names.rs
+  s_1f855e42b9a323::t_e6c0c6a148b7cf 396,439
+apps/bcs/crates/services/bcs-bot/src/application/onboarding_tests/profile_avatar.rs
+  s_1f855e42b9a323::t_cb229951e0f75a 15,176,188,200,216
+apps/bcs/crates/services/bcs-bot/src/application/provider.rs
+  s_1f855e42b9a323::t_3c15b2c097d74b 420
+apps/bcs/crates/services/bcs-bot/src/core/provider_core.rs
+  s_1f855e42b9a323::t_13c746b29ad55a 210,251,297,371,379,382
+apps/bcs/crates/services/bcs-bot/src/core/provider_core/initial_authority.rs
+  s_1f855e42b9a323::t_66525f6792acaa 16,31,49,63
+apps/bcs/crates/services/bcs-bot/tests/authority_provider.rs
+  s_1f855e42b9a323::t_97834ed55d2cbb 252,298,597,706,789,847,952
+apps/bcs/crates/services/bcs-bot/tests/provider_initial_managers.rs
+  s_1f855e42b9a323::t_46a97958084cc4 52,344
+apps/bcs/crates/services/bcs-bot/tests/provider_management.rs
+  s_1f855e42b9a323::t_968d9de1150d17 195
+apps/bcs/crates/services/bcs-bot/tests/provider_registration/subbots.rs
+  s_1f855e42b9a323::t_9546de96300ca1 157
+apps/bcs/docs/bcsfuse-catalog.md
+  s_1f855e42b9a323::t_d6dbcf4b0d2cc8 49,87-100
+apps/bcs/scripts/e2e-test/agentcard_generation_story.py
+  s_1f855e42b9a323::t_6e6b5227b3739a 6-8,300-323,325,335,339,341,347,354,393,440-464,553-567,571
+apps/bcs/scripts/test_agentcard_generation_story.py
+  s_1f855e42b9a323::t_f3c27532c3b257 67-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5120d021d0c4f359ee9c7cfa4d1a2819e7ffa76b",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

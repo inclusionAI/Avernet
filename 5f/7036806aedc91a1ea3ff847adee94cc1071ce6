@@ -1,0 +1,42 @@
+autocoding/skills/teamclaw-verifier/tests/test_vm_apply.py
+  s_04834938bf9815::t_176355501db192 1-46,48-84
+  s_04834938bf9815::t_6a8e3fa1321085 85-100
+  s_04834938bf9815::t_031602b1d7dcd9 47
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  s_04834938bf9815::t_4e120f5a447240 13-14,18,40-48,50-58,65-70,72-77,81-106,111-115,232-244,306,329-330
+  s_04834938bf9815::t_176355501db192 107-110
+  s_04834938bf9815::t_6a8e3fa1321085 49,318-319,327-328
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_vm_apply.py
+  s_04834938bf9815::t_6a8e3fa1321085 85-100
+  s_04834938bf9815::t_176355501db192 1-46,48-84
+  s_04834938bf9815::t_39305e1a179aae 47
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_04834938bf9815::t_4e120f5a447240 13-14,18,40-48,50-58,65-70,72-77,81-106,111-115,232-244,306,329-330
+  s_04834938bf9815::t_6a8e3fa1321085 49,318-319,327-328
+  s_04834938bf9815::t_176355501db192 107-110
+autocoding/skills/teamclaw-verifier/references/vm-funnel.md
+  s_04834938bf9815::t_4e120f5a447240 123-132
+autocoding/skills/teamclaw-pr-handoff-patrol/references/vm-funnel.md
+  s_04834938bf9815::t_4e120f5a447240 124-133
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5f7036806aedc91a1ea3ff847adee94cc1071ce6",
+  "prompts": {},
+  "sessions": {
+    "s_04834938bf9815": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277ce-8b96-7c71-88cf-6b2c1c5044c3",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_176355501db192": 1,
+    "t_4e120f5a447240": 1,
+    "t_6a8e3fa1321085": 1
+  }
+}
