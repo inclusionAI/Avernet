@@ -43,11 +43,11 @@ pub struct ChatGatewayConfig {
 impl ChatGatewayConfig {
     pub fn validate(&self) -> Result<(), &'static str> {
         let origin = url::Url::parse(&self.base_url).map_err(|_| "invalid chat gateway URL")?;
-        if origin.scheme() != "https" || origin.host_str().is_none()
+        if !matches!(origin.scheme(), "http" | "https") || origin.host_str().is_none()
             || self.base_url.trim_end_matches('/') != origin.origin().ascii_serialization()
             || self.token_secret.trim().is_empty()
         {
-            return Err("chat gateway requires an HTTPS origin and a secret reference");
+            return Err("chat gateway requires an HTTP or HTTPS origin and a secret reference");
         }
         Ok(())
     }

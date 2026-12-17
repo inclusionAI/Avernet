@@ -164,7 +164,6 @@ impl BotCore {
         };
         if let Some((interface, card_revision, dedup)) = gateway {
             if interface.binding != A2aBinding::JsonRpc || interface.protocol_version != "1.0"
-                || !interface.url.starts_with("https://")
                 || self.a2a_url_guard.validate_configured_http_url(&interface.url).is_err()
             {
                 return Err(ServiceError::InvalidOperation { message: "chat gateway destination rejected".into(), request_id: None });
