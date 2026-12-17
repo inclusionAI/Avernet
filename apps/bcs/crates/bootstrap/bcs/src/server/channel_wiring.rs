@@ -93,6 +93,13 @@ impl StateMachineResultPublisherPort for MessageFlowStateMachineResultPublisher 
     ) -> ServiceResult<()> {
         self.message_flow.publish_state_machine_result(cmd).await
     }
+
+    async fn publish_state_machine_run_result(
+        &self,
+        cmd: bcs_service_api::StateMachineRunResultPublishCommand,
+    ) -> ServiceResult<bcs_service_api::StateMachineRunResultPublishOutcome> {
+        self.message_flow.publish_state_machine_run_result(cmd).await
+    }
 }
 
 #[derive(Default)]

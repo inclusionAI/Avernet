@@ -17,7 +17,7 @@ use bcs_domain::{
     Group, GroupMessageType, GroupStrategy, HumanMessageView, MessageAudience, MessagePage,
     MessageRole, MessageViewScope, MessageVisibilityDomain, NewMessage, OpeningMessage,
     Participant, ParticipantMode, ParticipantRole, PersistedMessage, ResolvedParticipantBinding,
-    RuntimeParticipantBinding, SessionStatus, StateMachineNodeStatus, StateMachineRun,
+    RuntimeParticipantBinding, SessionStatus, StateMachineNodeRun, StateMachineNodeStatus, StateMachineRun,
     StateMachineRunStatus, StateMachineTransition,
 };
 
@@ -31,7 +31,7 @@ use bcs_message_store::MemoryMessageRepo;
 
 use bcs_protocol::{BcsFrame, ChatSendParams};
 
-use bcs_service_api::port::repo::{AppendEventRecord, MessageRepoError, MessageRepoPort};
+use bcs_service_api::port::repo::{AppendEventRecord, EventRepoPort, MessageRepoError, MessageRepoPort};
 
 use bcs_service_api::port::{EventRecordError, EventRecordFactoryPort, NewEvent};
 
@@ -50,7 +50,8 @@ use bcs_service_api::{
     SessionManagementService, SessionStateMachinePermissionCommand,
     StartSessionStateMachineRunCommand, StartStateMachineRunCommand,
     StateMachineDefinitionRepoPort, StateMachineNodeSubStatus, StateMachineResultPublishCommand,
-    StateMachineResultPublisherPort, StateMachineRunAccessCommand, StateMachineRunRepoPort,
+    StateMachineResultPublisherPort, StateMachineRunResultPublishCommand, StateMachineRunResultPublishOutcome,
+    StateMachineRunAccessCommand, StateMachineRunRepoPort,
     ValidateCollaborationDefinitionYamlCommand,
 };
 

@@ -7,6 +7,8 @@ pub use collaboration_recovery::*;
 pub use collaboration_terminal_im::{StateMachineTerminalImPayload, StateMachineTerminalImProgress, StateMachineTerminalImDelivery, StateMachineTerminalImStatus, StateMachineTerminalImCheckpoint, StateMachineTerminalImClaim};
 pub mod collaboration_publication;
 pub use collaboration_publication::{StateMachineChatResultPayload, StateMachineChatResultCheckpoint, StateMachineChatResultStatus, StateMachineChatResultClaim, StateMachineChatResultOutcome};
+pub mod collaboration_run_result;
+pub use collaboration_run_result::{StateMachineRunResultCheckpoint, StateMachineRunResultCheckpointStatus, StateMachineRunResultClaim, StateMachineRunResultOutcome, StateMachineRunResultPayload, StateMachineRunResultReason, StateMachineRunResultStatus, STATE_MACHINE_RUN_RESULT_DEADLINE_MS};
 pub mod bot;
 pub mod bot_authority;
 pub mod bot_provider;

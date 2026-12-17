@@ -51,6 +51,7 @@ use bcs_service_api::{
     StateMachineDefinitionRepoPort, StateMachineGraphDefinitionView, StateMachineGraphEdgeView,
     StateMachineGraphNodeView, StateMachineJudgeOutputView, StateMachineNodeRunView,
     StateMachineNodeSubStatus, StateMachineResultPublishCommand, StateMachineResultPublisherPort,
+    StateMachineRunResultReason, StateMachineRunResultStatus,
     StateMachineRunAccessCommand, StateMachineRunGraphView, StateMachineRunRepoPort,
     StateMachineRunView, StateMachineTerminalEvent, StateMachineTerminalStatus,
     UpgradeGroupCollaborationDefinitionCommand, ValidateCollaborationDefinitionYamlCommand,
@@ -114,6 +115,9 @@ mod terminal_im;
 
 #[path = "runtime_publication.rs"]
 mod publication;
+
+#[path = "runtime_run_result.rs"]
+mod run_result_notice;
 
 #[path = "runtime_opening.rs"]
 mod opening_recovery;
@@ -930,7 +934,7 @@ impl CollaborationRuntime {
             run_id: run.run_id.clone(), node_id: node_id.to_string(), attempt,
             error: error.clone(), completed_at_ms: now, action: StateMachineFailureAction::FailRun,
         }).await? {
-            self.fail_run(run, error).await?;
+            self.fail_run(run, error, StateMachineRunResultReason::NodeFailed).await?;
         }
         Ok(())
     }
@@ -1147,7 +1151,7 @@ impl CollaborationRuntime {
             return Ok(RerunStateMachineOutcome { view, created });
         }
         if let Err(error) = self.save_opening_payload(&run, opening_message).await {
-            self.fail_run(&run, error.to_string()).await?;
+            self.fail_run(&run, error.to_string(), StateMachineRunResultReason::StartupFailed).await?;
             return Err(error);
         }
         self.ensure_materialized_run_started(&mut run).await?;
@@ -1164,7 +1168,7 @@ impl CollaborationRuntime {
             .persist_saved_opening(&run)
             .await
         {
-            self.fail_run(&run, error.to_string()).await?;
+            self.fail_run(&run, error.to_string(), StateMachineRunResultReason::StartupFailed).await?;
             return Err(error);
         }
         self.publish_state_machine_panel_event(group, &run, opening_message)
@@ -1904,6 +1908,7 @@ impl CollaborationRuntime {
         self.run_view(&run.run_id).await
     }
 
+    #[allow(dead_code)]
     async fn is_chat_session(&self, session_id: &str) -> Result<bool, CollaborationRuntimeError> {
         self.sessions
             .get(session_id)
@@ -1916,21 +1921,73 @@ impl CollaborationRuntime {
         &self,
         run: &StateMachineRun,
         error: String,
+        reason: StateMachineRunResultReason,
     ) -> Result<Option<StateMachineRunView>, CollaborationRuntimeError> {
         let now = bcs_protocol::now_ms();
-        let failed = self.runs
-            .update_run_status(
-                &run.run_id,
-                StateMachineRunStatus::Failed,
-                None,
-                Some(error.clone()),
-                now,
-                Some(now),
-            )
+        let session = self
+            .sessions
+            .get(&run.session_id)
+            .await
+            .map_err(|error| CollaborationRuntimeError::InvalidRequest(error.to_string()))?;
+        let info = self
+            .collect_terminal_run_info(run, StateMachineRunResultStatus::Failed)
             .await?;
+        let result = self.build_run_result_payload(
+            run,
+            session.as_ref(),
+            StateMachineRunResultStatus::Failed,
+            reason,
+            &info,
+            now,
+        );
+        let event = self.prepare_run_terminal_event(
+            run,
+            StateMachineRunResultStatus::Failed,
+            reason,
+            &info,
+            now,
+        )?;
+        let failed = match self
+            .runs
+            .commit_eventful_transition(StateMachineEventfulTransition::FailRun {
+                run_id: run.run_id.clone(),
+                status: StateMachineRunStatus::Failed,
+                error: Some(error.clone()),
+                completed_at_ms: now,
+                event,
+                result,
+                startup_failure: None,
+                startup_grace_required: false,
+            })
+            .await
+        {
+            Ok(failed) => failed,
+            Err(ServiceError::Conflict(_))
+                if self.runs.get_run(&run.run_id).await?.is_some_and(|current| {
+                    matches!(
+                        current.status,
+                        StateMachineRunStatus::Completed
+                            | StateMachineRunStatus::Failed
+                            | StateMachineRunStatus::Aborted
+                    )
+                }) =>
+            {
+                return self.run_view(&run.run_id).await;
+            }
+            Err(error) => return Err(error.into()),
+        };
         self.runs.supersede_inactive_node_dispatches(&run.run_id).await?;
         if !failed { return self.run_view(&run.run_id).await; }
-        let is_chat_session = self.is_chat_session(&run.session_id).await?;
+        if let Err(error) = self.deliver_run_result(&run.run_id).await {
+            warn!(
+                run_id = %run.run_id,
+                error = %error,
+                "state_machine: run result delivery deferred to recovery"
+            );
+        }
+        let is_chat_session = session
+            .as_ref()
+            .is_some_and(|session| session.session_kind == SessionKind::Chat);
         if !is_chat_session && self.session_channel_outbound.is_some() {
             let snapshot = self.definitions.get_run_snapshot(&run.run_id).await?.ok_or_else(||
                 CollaborationRuntimeError::InvalidRequest("terminal IM requires original Run snapshot".into()))?;
@@ -2099,7 +2156,15 @@ impl CollaborationRuntime {
             }
             return self.run_view(&run.run_id).await;
         }
-        self.fail_run(run, error).await
+        let is_human_timeout = error.contains("timed out")
+            && matches!(&compiled.definition.runtime, CollaborationRuntimeDefinition::StateMachine(machine)
+                if machine.nodes.get(node_id).is_some_and(|node| node.kind == StateMachineNodeKind::HumanInput));
+        let reason = if is_human_timeout {
+            StateMachineRunResultReason::HumanTimeout
+        } else {
+            StateMachineRunResultReason::NodeFailed
+        };
+        self.fail_run(run, error, reason).await
     }
 
     async fn evaluate_node_outcome(
@@ -3085,7 +3150,7 @@ impl CollaborationRuntimeService for CollaborationRuntime {
             match render_state_machine_opening_message(&group, &run, session_title.as_deref()) {
                 Ok(message) => message,
                 Err(error) => {
-                    self.fail_run(&run, error.to_string()).await?;
+                    self.fail_run(&run, error.to_string(), StateMachineRunResultReason::StartupFailed).await?;
                     return Err(error);
                 }
             };
@@ -3209,7 +3274,7 @@ impl CollaborationRuntimeService for CollaborationRuntime {
             .persist_saved_opening(&run)
             .await
         {
-            self.fail_run(&run, error.to_string()).await?;
+            self.fail_run(&run, error.to_string(), StateMachineRunResultReason::StartupFailed).await?;
             return Err(error);
         }
         self.publish_state_machine_panel_event(&group, &run, &opening_message)
@@ -4042,22 +4107,74 @@ impl CollaborationRuntimeService for CollaborationRuntime {
             .ok_or_else(|| CollaborationRuntimeError::RunNotFound(cmd.run_id.clone()))?;
         let now = bcs_protocol::now_ms();
         let reason = cmd.reason.clone();
-        let aborted = self.runs
-            .update_run_status(
-                &cmd.run_id,
-                StateMachineRunStatus::Aborted,
-                None,
-                cmd.reason,
-                now,
-                Some(now),
-            )
+        let session = self
+            .sessions
+            .get(&run.session_id)
+            .await
+            .map_err(|error| CollaborationRuntimeError::InvalidRequest(error.to_string()))?;
+        let info = self
+            .collect_terminal_run_info(&run, StateMachineRunResultStatus::Aborted)
             .await?;
+        let result = self.build_run_result_payload(
+            &run,
+            session.as_ref(),
+            StateMachineRunResultStatus::Aborted,
+            StateMachineRunResultReason::UserAborted,
+            &info,
+            now,
+        );
+        let event = self.prepare_run_terminal_event(
+            &run,
+            StateMachineRunResultStatus::Aborted,
+            StateMachineRunResultReason::UserAborted,
+            &info,
+            now,
+        )?;
+        let aborted = match self
+            .runs
+            .commit_eventful_transition(StateMachineEventfulTransition::FailRun {
+                run_id: cmd.run_id.clone(),
+                status: StateMachineRunStatus::Aborted,
+                error: cmd.reason,
+                completed_at_ms: now,
+                event,
+                result,
+                startup_failure: None,
+                startup_grace_required: false,
+            })
+            .await
+        {
+            Ok(aborted) => aborted,
+            Err(ServiceError::Conflict(_))
+                if self.runs.get_run(&cmd.run_id).await?.is_some_and(|current| {
+                    matches!(
+                        current.status,
+                        StateMachineRunStatus::Completed
+                            | StateMachineRunStatus::Failed
+                            | StateMachineRunStatus::Aborted
+                    )
+                }) =>
+            {
+                return self.run_view(&cmd.run_id).await?
+                    .ok_or_else(|| CollaborationRuntimeError::RunNotFound(cmd.run_id));
+            }
+            Err(error) => return Err(error.into()),
+        };
         self.runs.supersede_inactive_node_dispatches(&run.run_id).await?;
         if !aborted {
             return self.run_view(&cmd.run_id).await?
                 .ok_or_else(|| CollaborationRuntimeError::RunNotFound(cmd.run_id));
         }
-        let is_chat_session = self.is_chat_session(&run.session_id).await?;
+        if let Err(error) = self.deliver_run_result(&cmd.run_id).await {
+            warn!(
+                run_id = %run.run_id,
+                error = %error,
+                "state_machine: run result delivery deferred to recovery"
+            );
+        }
+        let is_chat_session = session
+            .as_ref()
+            .is_some_and(|session| session.session_kind == SessionKind::Chat);
         let (completed_session, session_missing) = if is_chat_session {
             (None, false)
         } else {
@@ -4626,6 +4743,11 @@ impl CollaborationRuntimeService for CollaborationRuntime {
             }
         }
         Ok(page)
+    }
+
+    async fn recover_state_machine_run_results(&self, after_run_id: Option<String>, limit: usize)
+        -> Result<bcs_service_api::StateMachineProgressionRecoveryPage, CollaborationRuntimeError> {
+        self.recover_run_results_impl(after_run_id.as_deref(), limit).await
     }
 
     async fn recover_state_machine_sessions(

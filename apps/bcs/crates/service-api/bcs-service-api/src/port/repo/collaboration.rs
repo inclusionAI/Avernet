@@ -11,6 +11,8 @@ use super::AppendEventRecord;
 use super::collaboration_history::*;
 use super::collaboration_dispatch::*;
 use super::collaboration_publication::*;
+use super::collaboration_recovery::*;
+use super::collaboration_run_result::*;
 use super::collaboration_terminal_im::*;
 
 /// Maximum identities in a node-status read or atomic branch-skip write.
@@ -164,6 +166,21 @@ pub enum StateMachineEventfulTransition {
         completed_at_ms: u64,
         event: AppendEventRecord,
     },
+    /// First terminal transition to Failed/Aborted, atomically with the
+    /// public terminal Event, the optional bot-only Run result checkpoint,
+    /// and the optional startup failure fact.
+    FailRun {
+        run_id: String,
+        status: StateMachineRunStatus,
+        error: Option<String>,
+        completed_at_ms: u64,
+        event: Option<AppendEventRecord>,
+        result: Option<StateMachineRunResultPayload>,
+        startup_failure: Option<StateMachineStartupFailure>,
+        /// Startup recovery waits for the original preparation grace; a
+        /// foreground preparation error may fail immediately.
+        startup_grace_required: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -314,10 +331,10 @@ pub trait StateMachineRunRepoPort: Send + Sync {
     /// is still absent. Recovery waits the saved creation time + preparation
     /// grace; foreground errors may fail immediately. Save a typed failure fact
     /// with the Run CAS so missing-snapshot Session completion can recover.
-    async fn fail_missing_startup(&self, _command: super::FailStateMachineStartup) -> ServiceResult<bool> {
+    async fn fail_missing_startup(&self, _command: FailStateMachineStartup) -> ServiceResult<bool> {
         Err(crate::ServiceError::InternalError("missing startup recovery is not configured".into()))
     }
-    async fn get_startup_failure(&self, _run: &str) -> ServiceResult<Option<super::StateMachineStartupFailure>> {
+    async fn get_startup_failure(&self, _run: &str) -> ServiceResult<Option<StateMachineStartupFailure>> {
         Err(crate::ServiceError::InternalError("startup failure read is not configured".into()))
     }
     /// Running Bot attempt only, no artifact, Provider run ID or dispatch checkpoint. Wait
@@ -728,6 +745,54 @@ pub trait StateMachineRunRepoPort: Send + Sync {
         updated_at: u64,
         completed_at: Option<u64>,
     ) -> ServiceResult<bool>;
+
+    /// Read the immutable terminal Run result checkpoint written in the same
+    /// transaction as the first Failed/Aborted status transition.
+    async fn get_run_result(
+        &self,
+        _run_id: &str,
+    ) -> ServiceResult<Option<StateMachineRunResultCheckpoint>> {
+        Ok(None)
+    }
+
+    /// Bounded ascending page of Pending Run result checkpoints.
+    async fn list_run_results_pending(
+        &self,
+        _after_run_id: Option<&str>,
+        _limit: usize,
+    ) -> ServiceResult<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    /// CAS a Pending checkpoint to a short delivery lease. Expired deadlines
+    /// become terminal Failed and return None; a concurrent owner returns None.
+    async fn claim_run_result(
+        &self,
+        _run_id: &str,
+        _owner: String,
+        _now: u64,
+        _until: u64,
+    ) -> ServiceResult<Option<StateMachineRunResultClaim>> {
+        Ok(None)
+    }
+
+    /// Commit this exact lease's Delivered/Skipped/Failed outcome.
+    async fn finish_run_result(
+        &self,
+        _claim: &StateMachineRunResultClaim,
+        _outcome: StateMachineRunResultOutcome,
+        _now: u64,
+    ) -> ServiceResult<bool> {
+        Ok(false)
+    }
+
+    /// Release only this owner/token/lease, leaving Pending for recovery.
+    async fn release_run_result(
+        &self,
+        _claim: &StateMachineRunResultClaim,
+    ) -> ServiceResult<bool> {
+        Ok(false)
+    }
 
     async fn upsert_delivery_correlation(
         &self,

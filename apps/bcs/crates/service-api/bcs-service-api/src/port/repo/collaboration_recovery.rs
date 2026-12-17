@@ -31,3 +31,33 @@ pub struct StateMachineStartupFailure {
     pub missing: StateMachineMissingStartupFact,
     pub error: String,
 }
+
+/// Build the typed startup failure fact shared by runtime and stores.
+pub fn state_machine_startup_failure(
+    run: &crate::types::StateMachineRun,
+    missing: StateMachineMissingStartupFact,
+    failed_at_ms: u64,
+    preparation_error: Option<String>,
+) -> Result<StateMachineStartupFailure, &'static str> {
+    if failed_at_ms > i64::MAX as u64
+        || preparation_error.as_ref().is_some_and(|error| error.trim().is_empty())
+    {
+        return Err("invalid startup failure");
+    }
+    Ok(StateMachineStartupFailure {
+        run_id: run.run_id.clone(),
+        group_id: run.group_id.clone(),
+        session_id: run.session_id.clone(),
+        session_activation_count: run.session_activation_count,
+        run_created_at_ms: run.created_at,
+        failed_at_ms,
+        missing,
+        error: preparation_error.unwrap_or_else(|| format!(
+            "state-machine startup failed: original {} missing after preparation grace; no work replayed",
+            match missing {
+                StateMachineMissingStartupFact::Snapshot => "snapshot",
+                StateMachineMissingStartupFact::Opening => "opening payload",
+            }
+        )),
+    })
+}

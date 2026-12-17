@@ -141,6 +141,7 @@ Event Subscription 的 `payload.mode` 默认为 `metadata_only`。该模式下�
 | --- | --- | --- | --- |
 | 自定义协作群的单个节点 | `state_machine.node.completed` | `data.output.json` | 该节点本次成功 attempt 的 Bot 输出产物 |
 | 自定义协作群的整个 Run | `state_machine.run.completed` | `data.output.json` | 标记为 `final_output` 的节点产物；没有该标记时回退为最后一个有产物的节点 |
+| 自定义协作群的整个 Run（失败/中止） | `state_machine.run.failed` / `state_machine.run.aborted` | 无正文（仅元数据） | `reason` 类别、失败节点/attempt、已完成节点 ID；不含节点产物或原始错误 |
 | 任务协作群的单个 Worker 子任务 | `task.completed` | `data.result.text` | Worker 返回并被 BCS 接收的 final result |
 | 任务协作群的整个 Session | `session.completed` | `data.summary.json` | Manager 调用 `bcs_task_complete` 时提交的 `summary`，不保证等于 Manager 的原始 assistant 消息 |
 
@@ -176,6 +177,8 @@ state_machine.run.completed
 | `state_machine.node.started` | 一个节点的某次 attempt 开始 | `scope.run_id`；`data.run_id`、`node_id`、`attempt`、`predecessor_node_ids?`、`assignee_id?`、`started_at` |
 | `state_machine.node.completed` | 一个节点的某次 attempt 成功完成 | `scope.run_id`；`data.run_id`、`node_id`、`attempt`、`outcome`、`output`、`completed_at`、`duration_ms` |
 | `state_machine.run.completed` | 整个 Run 成功完成 | `scope.run_id`；`data.completed_at`、`output`、`duration_ms` |
+| `state_machine.run.failed` | 整个 Run 首次进入 Failed | `scope.run_id`；`data.failed_at`、`reason`、`failed_node_id?`、`failed_attempt?`、`completed_node_ids`、`duration_ms` |
+| `state_machine.run.aborted` | 整个 Run 首次进入 Aborted | `scope.run_id`；`data.aborted_at`、`reason`、`completed_node_ids`、`duration_ms` |
 
 多节点状态机会为每个实际执行的节点分别发送
 `state_machine.node.started` 和 `state_machine.node.completed`。
