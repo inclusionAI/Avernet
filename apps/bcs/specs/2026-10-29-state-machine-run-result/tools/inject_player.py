@@ -27,6 +27,61 @@ def now():
     return int(time.time() * 1000)
 
 
+DISPATCHED_STATUSES = {"delivering", "delivered"}
+
+
+def actual_dispatch_keys(db, run_id):
+    """Return WebSocket dispatch identities that have reached the bot.
+
+    A node can be durable ``running`` while its dispatch checkpoint is still
+    ``pending``. The latter is not an injectable player task because no
+    request has reached the worker yet.
+    """
+    rows = db.execute(
+        "SELECT node_id, aggregate_attempt, payload_json, status "
+        "FROM bcs_collaboration_delivery_checkpoints "
+        "WHERE aggregate_id = ? AND operation_kind = 'bot_dispatch'",
+        (run_id,),
+    ).fetchall()
+    keys = set()
+    for node_id, attempt, payload_text, status in rows:
+        if status not in DISPATCHED_STATUSES:
+            continue
+        try:
+            payload = json.loads(payload_text)
+        except (TypeError, ValueError):
+            continue
+        target = payload.get("target")
+        if not isinstance(target, dict) or target.get("kind") not in {"web_socket", "websocket"}:
+            continue
+        if (payload.get("run_id") != run_id or payload.get("node_id") != node_id
+                or payload.get("attempt") != attempt):
+            continue
+        keys.add((node_id, attempt, payload.get("assignee_bot_id"), payload.get("delivery_request_id")))
+    return keys
+
+
+def dispatch_key(node):
+    return (node.get("node_id"), node.get("attempt"), node.get("assignee_bot_id"), node.get("delivery_request_id"))
+
+
+def record_successor_observation(evidence, observed_at_ms, successor_run_id):
+    """Record the first running successor observation and keep it stable."""
+    if evidence.get("T4_new_run_running_ms") is None:
+        evidence["T4_new_run_running_ms"] = observed_at_ms
+        evidence["successor_run_id"] = successor_run_id
+
+
+def eligible_candidates(nodes, workers, dispatched=None):
+    return sorted(
+        (n for n in nodes if n["status"] == "running" and n.get("assignee_bot_id") in workers
+         and n["node_id"] != "vote_start"
+         and (n["node_id"].startswith("speak_") or n["node_id"].startswith("vote_"))
+         and (dispatched is None or dispatch_key(n) in dispatched)),
+        key=lambda n: (n["assignee_bot_id"], n["node_id"], n["attempt"]),
+    )
+
+
 def get(url):
     with urllib.request.urlopen(url, timeout=5) as response:
         return json.load(response)
@@ -55,13 +110,8 @@ def save(path, evidence):
     os.replace(tmp, path)
 
 
-def select_candidate(nodes, workers, seed, minimum=1):
-    candidates = sorted(
-        (n for n in nodes if n["status"] == "running" and n.get("assignee_bot_id") in workers
-         and n["node_id"] != "vote_start"
-         and (n["node_id"].startswith("speak_") or n["node_id"].startswith("vote_"))),
-        key=lambda n: (n["assignee_bot_id"], n["node_id"], n["attempt"]),
-    )
+def select_candidate(nodes, workers, seed, minimum=1, dispatched=None):
+    candidates = eligible_candidates(nodes, workers, dispatched)
     if len(candidates) < minimum:
         raise ValueError(f"only {len(candidates)} eligible candidates; need {minimum}")
     return random.Random(seed).choice(candidates), candidates
@@ -101,7 +151,9 @@ def main():
     if run["run"]["session_id"] != args.session or run["run"]["status"] != "running":
         raise ValueError("Run is not active in the requested session")
     seed = args.seed if args.seed is not None else secrets.randbits(64)
-    node, eligible = select_candidate(run["nodes"], workers, seed, args.min_candidates)
+    with sqlite3.connect(f"file:{args.sqlite}?mode=ro", uri=True) as db:
+        dispatched = actual_dispatch_keys(db, args.run)
+    node, eligible = select_candidate(run["nodes"], workers, seed, args.min_candidates, dispatched)
     bot = node["assignee_bot_id"]
     if bot == run["run"].get("created_by"):
         raise ValueError("refusing to kill the Run creator")
@@ -127,8 +179,15 @@ def main():
     pid, home = workers[bot]
     start, argv, env, cwd = process(pid, home)
     latest = get(f"{url}/state-machine-runs/{args.run}")
-    if latest["run"]["status"] != "running" or not any(n["node_id"] == node["node_id"] and n["status"] == "running" and n["attempt"] == node["attempt"] and n.get("assignee_bot_id") == bot for n in latest["nodes"]):
+    latest_node = next((n for n in latest["nodes"] if n["node_id"] == node["node_id"]
+                        and n["status"] == "running" and n["attempt"] == node["attempt"]
+                        and n.get("assignee_bot_id") == bot), None)
+    with sqlite3.connect(f"file:{args.sqlite}?mode=ro", uri=True) as db:
+        latest_dispatched = actual_dispatch_keys(db, args.run)
+    if latest["run"]["status"] != "running" or latest_node is None \
+            or dispatch_key(latest_node) not in latest_dispatched:
         raise ValueError("worker node changed before injection")
+    node = latest_node
     if process(pid, home)[0] != start:
         raise ValueError("PID was reused before injection")
     with sqlite3.connect(f"file:{args.sqlite}?mode=ro", uri=True) as db:
@@ -204,8 +263,7 @@ def main():
                         and current.get("scope", "").startswith(str(original_round) + ":") and (not expected_scope or current.get("scope") == expected_scope) and successor and successor != args.run:
                     new = get(f"{url}/state-machine-runs/{successor}")
                     if new["run"]["session_id"] == args.session and new["run"]["status"] == "running":
-                        evidence["T4_new_run_running_ms"] = now()  # conservative observation time
-                        evidence["successor_run_id"] = successor
+                        record_successor_observation(evidence, now(), successor)
             save(args.output, evidence)
             if all(evidence[k] is not None for k in ("T1_terminal_ms", "T2_send_started_ms", "T3_manager_started_ms", "T4_new_run_running_ms", "worker_restart_online_ms")):
                 break

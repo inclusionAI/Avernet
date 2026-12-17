@@ -13,7 +13,7 @@ import sys
 import time
 import urllib.request
 
-from inject_player import credentials, process
+from inject_player import actual_dispatch_keys, credentials, eligible_candidates, process
 
 
 def get(url):
@@ -69,9 +69,9 @@ def main():
         if len(rows) == 1:
             run_id = rows[0][0]
             view = get(f'{args.base_url.rstrip("/")}/state-machine-runs/{run_id}')
-            eligible = [n for n in view['nodes'] if n['status'] == 'running' and n.get('assignee_bot_id') in workers
-                        and n['node_id'] != 'vote_start'
-                        and (n['node_id'].startswith('speak_') or n['node_id'].startswith('vote_'))]
+            with sqlite3.connect(f'file:{args.sqlite}?mode=ro', uri=True) as db:
+                dispatched = actual_dispatch_keys(db, run_id)
+            eligible = eligible_candidates(view['nodes'], workers, dispatched)
             if len(eligible) >= args.min_candidates:
                 print(f"Selected run {run_id}; choosing randomly among {len(eligible)} eligible nodes.", flush=True)
                 cmd = [sys.executable, str(Path(__file__).with_name('inject_player.py')), '--base-url', args.base_url,
