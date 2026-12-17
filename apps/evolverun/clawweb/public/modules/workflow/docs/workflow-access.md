@@ -298,7 +298,7 @@ the request arrived. Existing runs keep their admitted release and snapshot.
   `lock` requests or responses. The rollout-only
   reader requires v173, reads the exact physical grant and scope, and preserves
   permission IDs, release IDs and revisions as decimal strings. Keep the column
-  on binary rollback; the current runtime does not require it on MySQL/ZDAS.
+  on binary rollback. Launch v1 requires it; legacy permission reads do not.
 - SQLite migration v174 creates `workflow_launch_admissions` without backfilling
   existing runs. On MySQL/ZDAS, operators apply [v174](../../../../scripts/sql/workflow-bindings-v174.mysql.sql)
   after v173 and verify the column definitions, binary collations, checks and
@@ -311,16 +311,18 @@ the request arrived. Existing runs keep their admitted release and snapshot.
   business input or secrets. A null `flow_id` means the admission awaits engine
   binding; a bound flow ID is unique and case-sensitive (up to 128 ASCII
   characters). `gmt_create` and `gmt_modified` use the normal database timestamps.
-- `selectWorkflowInstanceRelease` is an internal, transport-independent candidate
-  selector, **not** a Service API or process authenticator. It is not wired to any
-  startup route, UI, or launch entry point in this change. No process is admitted
-  and no run is created by this function.
-- A future coordinator supplies the exact physical ACL row, binding revision,
+- Apply [v175](../../../../scripts/sql/workflow-bindings-v175.mysql.sql) after v174
+  on managed databases. `workflow_instance_rollouts` keeps one current plan
+  per permission, including terminal process fences. It does not backfill grants.
+- `WorkflowRolloutLifecycle` validates host-confirmed transitions and updates
+  the ACL and plan in one transaction. `selectWorkflowInstanceRelease` only
+  selects a candidate for a new run, not an execution right.
+- The coordinator supplies the exact physical ACL row, binding revision,
   and a frozen mapping from the previous and target Bot publications and their
   BaaS online attempts to the two immutable workflow release IDs. The mapping
   must be looked up uniquely from the binding, including Bot, Owner, workflow,
   and environment; it must not be reconstructed from “latest publication”.
-- The future process-eligibility authority must verify the current serving
+- The host process-eligibility authority must verify the current serving
   generation for the exact scope, online attempt, and binding revision. A
   deployment status (including `success` or `upgraded`), device UUID, startup
   version, historical success, or verification instance alone is not proof.
@@ -332,16 +334,16 @@ the request arrived. Existing runs keep their admitted release and snapshot.
 | `rolling` | Frozen target online attempt | `primary_release_id` |
 | `draining` | Frozen target online attempt | `primary_release_id` |
 | `draining` | Previous attempt still reached by stale routing | Reject and re-route or retry; do not start the old or new release on it |
-| Closed, rolling back, linkage missing, or evidence mismatched | Any | No candidate from this selector |
+| `closed` | Target attempt only | Current permission policy; former processes stay retired |
+| `rolling_back` | Neither | Stop new admissions until a verified recovery |
+| `restored` | Previous publication on a distinct restoration attempt only | Restored or subsequently edited policy |
 
-`draining` means the linked target online attempt is successful and the old
-new-run gate has been closed; cleanup can still be outstanding. It is not an
-alias for an OCB screen status. Candidate selection does not commit a run. The [stable lock API](internal-version-contract.md#fixed-bot-workflow-launch-v1-opt-in-stable-locks-only) rejects dual-version bindings. Before
-exposing a rolling launch API, the authoritative writer must revalidate the ACL, revision,
-association and process admission in the durable admission boundary. Confirm the
-selected release is still a published deployment of that exact workflow (e.g., a
-legacy rename can invalidate a binding). Deduplicate by a scoped launch key and
-persist the immutable workflow release before dispatch; no fall back to the active
-default if a configured release fails validation.
-Keep activation unavailable until that path covers every new-run entry point in
-the opted-in scope and old-run recovery is validated.
+`draining` closes the old new-run gate before final cleanup. A verified stop
+can withdraw a closed target. Only the same verified target succeeding again
+may return to draining without a restoration attempt. A later explicit policy
+edit is not undone by withdrawal. Renaming a shared workflow detaches linked
+plans and requires explicit binding repair; old admissions retain their original keys.
+
+The [launch service](internal-version-contract.md#bot-workflow-launch-v1-opt-in)
+revalidates the grant, plan, process and immutable release at admission. Do not
+enroll a scope until its entry points use this path and recovery is verified.

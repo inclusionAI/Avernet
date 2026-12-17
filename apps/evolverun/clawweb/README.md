@@ -19,6 +19,9 @@ launching, and product boundaries.
 
 ## Workflow safety
 
+- [Instance-linked workflow launches](public/modules/workflow/docs/workflow-access.md#instance-linked-fixed-version-rollout-foundation): version selection, schema prerequisites, cutover and rollback.
+- [Signed scheduler API](public/modules/workflow/docs/scheduled-triggers-internal-contract.md): occurrence times and concurrency checks.
+
 - [Discard an unpublished draft](public/modules/workflow/docs/workflow-access.md#discarding-an-unpublished-database-draft): management deletes the database draft and its configuration, retaining the Git Pack and protecting releases and runtime references.
 
 - [Run overview statistics](public/modules/workflow/docs/workflow-access.md#run-overview-statistics): which runs contribute to status counts, trends and node health for a Bot-scoped reader.
