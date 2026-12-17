@@ -1,0 +1,35 @@
+autocoding/skills/teamclaw-verifier/tests/test_convergence.py
+  s_6266fdaa60251a::t_e710cb17ca1528 8,86,98-104,106,110,118
+  s_6266fdaa60251a::t_dc33faa6125eb2 119,124-125
+autocoding/skills/teamclaw-verifier/scripts/verification_reuse.py
+  s_6266fdaa60251a::t_4d356ef5913db1 17
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_convergence.py
+  s_6266fdaa60251a::t_e710cb17ca1528 8,86,98-104,106,110,118
+  s_6266fdaa60251a::t_d8f691cb4f43a9 119,124-125
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verification_reuse.py
+  s_6266fdaa60251a::t_6afdded53ad354 17
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/vm_tests.py
+  s_6266fdaa60251a::t_99dd963c6b9feb 463-467
+autocoding/skills/teamclaw-verifier/scripts/verifier/vm_tests.py
+  s_6266fdaa60251a::t_fd111d1694aa58 463-467
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "31ca9865d97d77d01570d720f15874aeb2807328",
+  "prompts": {},
+  "sessions": {
+    "s_6266fdaa60251a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28386-ec43-7fe2-8a5c-0fa68fb69314",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4d356ef5913db1": 1,
+    "t_e710cb17ca1528": 1
+  }
+}
