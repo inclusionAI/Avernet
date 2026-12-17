@@ -1,0 +1,57 @@
+apps/bcs/crates/services/bcs-db-migrations/src/lib.rs
+  s_fa209cc98a1921::t_497eaa1b3db1c5 247-251,306-310
+apps/bcs/crates/tools/bcs-admin/src/migrate/history.rs
+  s_fa209cc98a1921::t_3bab10a75ae881 131-132,137-165,250
+  s_fa209cc98a1921::t_7d35d132ddcdc3 133-136
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/src/group_client.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 3-6,9,29-32,85-88,91-94,98-104,108-131,135-136,138-150,152-165,167-171,173-174,176-204,207-220,222-238,241-281,283-284,286-294
+apps/bcs/crates/tools/bcs-admin/src/migrate.rs
+  s_fa209cc98a1921::t_48459dd36010ec 272-273,277,329-330,334,355-356,360
+apps/bcs/migrations/README.md
+  s_fa209cc98a1921::t_7d35d132ddcdc3 633
+  s_fa209cc98a1921::t_11e92aeee74815 6-11
+apps/bcs/crates/services/bcs-db-migrations/src/group_support.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 160-164,166-170
+  s_fa209cc98a1921::t_d8fee2d6e7a983 43-63,68-71
+apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/group_http.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 3
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_fa209cc98a1921::t_1b09b8502d08a1 754,787
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 402-418
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/tests/support/group_test_peer.rs
+  s_fa209cc98a1921::t_7d35d132ddcdc3 4-7,14-20,23-32,37-52,61-62,66-82
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_card_routes.rs
+  s_fa209cc98a1921::t_05e637a2387719 22-23,25-26,28,30
+apps/bcs/crates/adapters/http/bcs-api-http/tests/group_a2a_http/common/mod.rs
+  s_fa209cc98a1921::t_8dc6786e075e2c 23-24,26-27,29,31
+apps/bcs/crates/auxiliary/bcs-a2a-client-support/tests/group_call_params.rs
+  s_fa209cc98a1921::t_5cb871e3b1ea2c 479-498
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/collaboration_checkpoint_tests.rs
+  s_fa209cc98a1921::t_209c37c87e5e45 70
+apps/bcs/crates/services/bcs-db-migrations/src/migrations/tests.rs
+  s_fa209cc98a1921::t_922291355790a4 291
+apps/bcs/crates/services/bcs-group/tests/group_a2a_patch_authority.rs
+  s_fa209cc98a1921::t_94ebdfefe6420a 122,137
+apps/bcs/specs/2026-12-01-group-a2a-publication/spec.md
+  s_fa209cc98a1921::t_ae5a5a419f8362 57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "06a364578373bf60fcc82ef7054e8d162a4fd75e",
+  "prompts": {},
+  "sessions": {
+    "s_fa209cc98a1921": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fe2-de76-78c2-9356-b1ef1b14640c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "zhangwu.zh <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7d35d132ddcdc3": 9
+  }
+}

@@ -1,0 +1,370 @@
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-approval-consumption-auth.test.ts
+  s_0d918bca886afb::t_4351b891d4b4ea 125-156,217-218,500
+  s_0d918bca886afb::t_81643e46853ebf 157-210,213,215-216
+  s_c00d4b37c3bc39::t_609abb92cb458e 211-212,214
+  s_c00d4b37c3bc39::t_bb1fa11e20317e 241,247,257,263
+  s_027bee15ef698d::t_4f4b3de6810b5a 471,475,484,495-499
+  s_027bee15ef698d::t_7ced770323305f 9,219,501
+apps/evolverun/clawweb/public/modules/workflow/server/config/__tests__/approval-ready-poll-provider.test.ts
+  s_c00d4b37c3bc39::t_e374b2256c49a8 1-5,8,12,14-20,24-25,28,31,42,44,51-52,62-63,66-67,87-93,95,97-98,100-106
+  s_0d918bca886afb::t_4351b891d4b4ea 21,27,39,41,69
+  s_0d918bca886afb::t_2264c38e2e3cfb 49,75,77,83
+  s_027bee15ef698d::t_e171902e44ffce 6-7,9-11,13,22-23,26,29-30,32-38,40,43,45-48,50,53-61,64-65,68,70-74,76,78-82,84-86,94,96,99
+apps/evolverun/clawweb/public/modules/workflow/docs/approval-ready-rollout.md
+  s_027bee15ef698d::t_249bc1b7760c1a 5
+  s_027bee15ef698d::t_8e6e2f5daf5c66 10,12-13,29-30,39
+  s_c00d4b37c3bc39::t_2a8fbd84c57197 1-2,4,6,19
+  s_c00d4b37c3bc39::t_9f1bd7169eab6c 11,15,17
+  s_c00d4b37c3bc39::t_d0cf4bf830d0cd 21,23,25-27
+  s_0d918bca886afb::t_39139186f752cf 3,7-8,14,18,20,22,24,28,31-38
+  s_0d918bca886afb::t_f7357158849b45 9,16
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-ready-backfill.mysql.test.ts
+  s_c00d4b37c3bc39::t_c91a533afe4306 1-87
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/approval-cards.ts
+  s_c00d4b37c3bc39::t_1af4e5f017e425 73,267-268
+  s_bfe9a462d35a07::t_34470d1336791e 24-25,33-34,48-49,74,79-81,222,238,244-248,252-255,266,269-275,277-288
+  s_c00d4b37c3bc39::t_16fa5fc064daf6 13,71-72,75,77-78,258-260,263,265,276
+  s_0d918bca886afb::t_3060efd16aa6da 11,262
+  s_0d918bca886afb::t_8c7cad185873c6 241
+  s_027bee15ef698d::t_6aa9d3815f97b4 12,26-32,240,242-243,256,261,264
+apps/evolverun/clawweb/scripts/approval-ready/tests/mysql57.e2e.mjs
+  s_0d918bca886afb::t_3060efd16aa6da 88
+  s_0d918bca886afb::t_17b56f39d90881 5,75-87,89-92,163,190-191
+  s_c00d4b37c3bc39::t_e147e30a6754eb 37-71,93-98,102,106-108,111-161,164-169,174-175,177-187,189
+  s_027bee15ef698d::t_d92dde26725596 1-4,6-36,72-74,99-101,103-105,109-110,162,170-173,176,188,192-194
+apps/evolverun/clawweb/public/modules/workflow/server/config/approval-ready-polling.ts
+  s_0d918bca886afb::t_4351b891d4b4ea 6
+  s_0d918bca886afb::t_2264c38e2e3cfb 9-14,36-47,51
+  s_c00d4b37c3bc39::t_d791e72478eecc 18
+  s_0d918bca886afb::t_3060efd16aa6da 30,50
+  s_0d918bca886afb::t_773018724ec8df 1,17,27-29,31-35
+  s_c00d4b37c3bc39::t_16fa5fc064daf6 2-5,7-8,15-16,19-26,49
+  s_027bee15ef698d::t_10754edba1e164 48
+apps/evolverun/clawweb/public/modules/workflow/server/config/__tests__/approval-ready-polling.test.ts
+  s_0d918bca886afb::t_3060efd16aa6da 3,8
+  s_c00d4b37c3bc39::t_e374b2256c49a8 4-5,9-10,14,16,22-23,26-27
+  s_0d918bca886afb::t_f7357158849b45 13
+  s_027bee15ef698d::t_9ef0f4790674a7 1-2,6-7,11-12,15,17-21,24-25,28
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-ready-backfill.ts
+  s_c00d4b37c3bc39::t_ba5455a2c92c48 1,5-29,31-32,34-41,43-44,47-48,50-51,62-64,67-87,94,96,102-106,112-132,135-138,140,143-150,154,156-166,174-178,180-181,183
+  s_c00d4b37c3bc39::t_0e889c4564977a 3-4,182
+  s_c00d4b37c3bc39::t_ec44126b226017 45-46,58
+  s_c00d4b37c3bc39::t_2baac4be71caa5 2,33,42,49,65-66,167-172,179
+  s_c00d4b37c3bc39::t_f6710a8706412f 30,52-57,59-61,107-111,139,141-142,151-153,155,173
+  s_c00d4b37c3bc39::t_b59df778b1f22c 88-93,95,97-101
+  s_027bee15ef698d::t_74af51653efcfb 133-134
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/approval-card-legacy-restart.test.ts
+  s_0d918bca886afb::t_8ffd2ad711c70a 161,171
+  s_c00d4b37c3bc39::t_bb1fa11e20317e 175-191
+  s_c00d4b37c3bc39::t_a63ab6d5fc93c3 65-67,162-170,172-173
+  s_027bee15ef698d::t_852bd1b3acadf8 174
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/approval-ready-polling.test.ts
+  s_c00d4b37c3bc39::t_af6284cf64ee92 48
+  s_0d918bca886afb::t_ebdb5c7622b6bc 60-85,89
+  s_c00d4b37c3bc39::t_30161cc7b4f48b 1-40,46-47,49,51-59,86-88,90-114,116-122,124-139
+  s_027bee15ef698d::t_e992cc63ac62d9 41-45,50,115,123
+apps/evolverun/clawweb/public/modules/workflow/server/config/approval-ready-poll-provider.ts
+  s_c00d4b37c3bc39::t_16fa5fc064daf6 2-3,5-8,10,12-13,18-20,25,31-38,40,42-44,47-49
+  s_c00d4b37c3bc39::t_9d53d8df9a2c9e 11,14,16-17,39,41,46
+  s_0d918bca886afb::t_2264c38e2e3cfb 4,21,26
+  s_0d918bca886afb::t_773018724ec8df 15,22-24,28-30
+  s_0d918bca886afb::t_4351b891d4b4ea 1,9,27,45
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-ready-capture.test.ts
+  s_c00d4b37c3bc39::t_11b8b77ba9f35f 163
+  s_c00d4b37c3bc39::t_2d87e38948ffc7 50-52,64,73,81,92,102,108,120,124,133,147,151,155,164,170,174-176,181,185-204,211,220
+  s_027bee15ef698d::t_e84f2e0235cae2 1-49,53-63,65-72,74-80,82-91,93-101,103-107,109-119,121-123,125-132,134-146,148-150,152-154,156-162,165-169,171-173,177-180,182-184,205-210,212-219,221
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-card-routing.test.ts
+  s_0d918bca886afb::t_8ffd2ad711c70a 109,124-126
+  s_027bee15ef698d::t_77d9748f3409c7 36,91
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/approval-todo-admin.test.ts
+  s_027bee15ef698d::t_d5df35c92e23f8 16,38,46-63
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-card-repository.ts
+  s_0d918bca886afb::t_8ffd2ad711c70a 551-553
+  s_027bee15ef698d::t_53ce4b21ff728d 18-20,123-124
+apps/evolverun/clawweb/public/modules/workflow/web/api/approval-todo-admin.ts
+  s_027bee15ef698d::t_e0250dd5236a7e 2,10-14
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/ApprovalTodoAdmin.tsx
+  s_027bee15ef698d::t_0ac8c0a23beff2 70
+  s_027bee15ef698d::t_fde25317c67ff3 4,10-12,14,30-31,35,75-76,78-80,95
+apps/evolverun/clawweb/public/modules/workflow/server/services/approval-ready-polling.ts
+  s_c00d4b37c3bc39::t_af6284cf64ee92 36
+  s_027bee15ef698d::t_ba382d7b233f81 1-35,37-81
+apps/evolverun/clawweb/public/modules/workflow/docs/approval-consumption-contract.md
+  s_0d918bca886afb::t_f7357158849b45 68-98
+  s_c00d4b37c3bc39::t_bb1fa11e20317e 151
+  s_027bee15ef698d::t_e452db2c1ff719 152
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-ready-comparisons.ts
+  s_c00d4b37c3bc39::t_2602c555f27519 1-12,23-45,55,57-60,65,74,87-88,94-96,98,100-105,107-109
+  s_c00d4b37c3bc39::t_05bb806782c6eb 46-50,52-54
+  s_c00d4b37c3bc39::t_2baac4be71caa5 106
+  s_c00d4b37c3bc39::t_a697f67e461ece 61-64
+  s_c00d4b37c3bc39::t_b59df778b1f22c 85-86,97,99
+  s_c00d4b37c3bc39::t_fdb6eb0704254e 13-22,51,56,66-73,75-76,79-84,89-93
+  s_027bee15ef698d::t_6527a0289c04c1 77-78
+apps/evolverun/clawweb/scripts/approval-ready/README.md
+  s_c00d4b37c3bc39::t_b877995d0207e3 1-2,11-23,32-62,65,69,80,117-128,130-133,139-146,148,154-156,159-163,165-193,202,210-222
+  s_0d918bca886afb::t_4351b891d4b4ea 3-9
+  s_c00d4b37c3bc39::t_2e36d68ba5ac16 10,24-31,99-115,134-138,226-228
+  s_0d918bca886afb::t_ea881cae6138e3 194-201,203-209
+  s_027bee15ef698d::t_5c66c1875a711c 63-64,66-68,70-79,81-98,116,129,147,149-153,157-158,164,223-225
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-ready-capture.ts
+  s_c00d4b37c3bc39::t_26f4717b44e2ee 76,87
+  s_c00d4b37c3bc39::t_b940ac90b3b6d5 101-109,120-124,128-132,148-149,162-164,170-177
+  s_c00d4b37c3bc39::t_2d87e38948ffc7 99,141-143,178-179
+  s_c00d4b37c3bc39::t_17d75db1634c76 1-28,33-39,42-43,49,66-70,72-75,77-81,83-86,89-98,100,119,133-140,144-147,150-161,180-197
+  s_027bee15ef698d::t_685a278d41fec8 29-32,40-41,44-48,50-65,71,82,88,110-118,125-127,165-169
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-approval-card-snapshots.test.ts
+  s_c00d4b37c3bc39::t_a63ab6d5fc93c3 32,219-221
+  s_c00d4b37c3bc39::t_8dc4f7f9da33dc 77-93
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-ready-backfill.test.ts
+  s_c00d4b37c3bc39::t_0e889c4564977a 113-129
+  s_c00d4b37c3bc39::t_2baac4be71caa5 61,159
+  s_c00d4b37c3bc39::t_fdb6eb0704254e 25,28
+  s_c00d4b37c3bc39::t_a356e339904a39 171-188
+  s_c00d4b37c3bc39::t_3d2de413ffcdec 1-24,26-27,29,31-60,62-104,130-158,160-170,189-200
+  s_c00d4b37c3bc39::t_ec44126b226017 105-112
+  s_027bee15ef698d::t_fcd17d219fdcf9 30
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-approval-ready-batch.test.ts
+  s_c00d4b37c3bc39::t_16fa5fc064daf6 47
+  s_c00d4b37c3bc39::t_247c0af03c350f 24,26
+  s_0d918bca886afb::t_ebdb5c7622b6bc 53,55,59,83,94-114,116-124,126-127
+  s_0d918bca886afb::t_3060efd16aa6da 46
+  s_c00d4b37c3bc39::t_f03aad6fb536d1 1-23,25,27-45,48-52,54,56-58,60,63-68,70-74,76-78,80-82,85-86,89-90,92,129-130
+  s_027bee15ef698d::t_8b8d7ccd0271d2 61-62,69,75,79,84,87-88,91,93,115,125,128
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-ready-comparisons.test.ts
+  s_c00d4b37c3bc39::t_05bb806782c6eb 23,28,135-142,147-148,190-195
+  s_c00d4b37c3bc39::t_d35501a23068b4 42-44,48,88-98,101-107,110,155-166,196-204
+  s_0d918bca886afb::t_3060efd16aa6da 14,84-85,99-100,108-109,122,143-146,221-222
+  s_c00d4b37c3bc39::t_146c54a2f7dbb2 1-13,15-22,27,31-41,45-47,49-83,86-87,111-121,123-134,149-154,167-189,223-237
+  s_c00d4b37c3bc39::t_fdb6eb0704254e 24-26,29-30
+  s_c00d4b37c3bc39::t_ec44126b226017 205-220
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/app-config-repository.test.ts
+  s_4830cbc08a0cb8::t_65dad95484cb39 99-108,171-179
+  s_4830cbc08a0cb8::t_c8104132b97cb1 44,48,164-170,180-187
+  s_4830cbc08a0cb8::t_bac7bffb8b4ed9 65-66,109-114,133-134,188-198
+  s_c00d4b37c3bc39::t_d791e72478eecc 4,57,73-77,79-85
+  s_0d918bca886afb::t_7741047f14fc3d 5,143,146,154,208-259
+  s_4830cbc08a0cb8::t_6bb00a09f20176 2,42-43,45-47,49-56,61-64,67-68,70-72,86-87,89-94,97-98,115-119,121-132,135-136,138-142,157,199-207
+  s_027bee15ef698d::t_a339cf3cd8b19f 58-60,69,78,88,95-96,120,137,144-145,147-153,155-156,158-163
+apps/evolverun/clawweb/scripts/approval-ready/cli.mjs
+  s_c00d4b37c3bc39::t_35458b48bbb211 7
+  s_0d918bca886afb::t_4351b891d4b4ea 12
+  s_c00d4b37c3bc39::t_2e36d68ba5ac16 105
+  s_027bee15ef698d::t_0bf240ff761e1c 1-6,8-11,13-104,106-107
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-ready-read.ts
+  s_c00d4b37c3bc39::t_b877995d0207e3 6-10,13,74-75
+  s_c00d4b37c3bc39::t_9d5374794564ba 1,4,14-56,61-62,65,70-73,77-106,108-116
+  s_0d918bca886afb::t_3060efd16aa6da 76
+  s_c00d4b37c3bc39::t_f0a5d912344f90 107
+  s_027bee15ef698d::t_83a00adceffc72 2-3,5,11-12,57-60,63-64,66-69
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/internal-approval-cards.test.ts
+  s_0d918bca886afb::t_c232a8ec4203fd 634,650-654
+  s_0d918bca886afb::t_8ffd2ad711c70a 227-228,237,241,243-251,253-264,267-273,275-290,299,302-303,389,404-406,661
+  s_0d918bca886afb::t_3060efd16aa6da 229-230,292-298,636-648,655
+  s_c00d4b37c3bc39::t_8dc4f7f9da33dc 6,606-610,612-629
+  s_c00d4b37c3bc39::t_a63ab6d5fc93c3 301,304-312,349,352,359,361
+  s_c00d4b37c3bc39::t_8977fa5578cd3f 375-380,611,667,670-671,676,678
+  s_027bee15ef698d::t_205c98f91c7604 9,111-112,115,208,222-226,231-236,238-240,300,630-633,635,649,656-660,662,772
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/app-config-repository.ts
+  s_4830cbc08a0cb8::t_d308fc644fc699 42-44,199,208-212
+  s_4830cbc08a0cb8::t_bac7bffb8b4ed9 132,136,164-165,167-170
+  s_c00d4b37c3bc39::t_d791e72478eecc 10,45-46,98,100-101,200,207
+  s_0d918bca886afb::t_773018724ec8df 4-5
+  s_4830cbc08a0cb8::t_65dad95484cb39 99,102,214
+  s_4830cbc08a0cb8::t_8d823349d5713c 8,91,96-97,103,202,218
+  s_4830cbc08a0cb8::t_7b24ed96a36778 9,47-48,114,166
+  s_027bee15ef698d::t_beba02b7fe3bdd 49-57,80,104-113,124-131,133-135,137,171-176,179,213,215-217,219,221,230,232-249,251-253
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/todo-admin/PollPolicyPanel.tsx
+  s_027bee15ef698d::t_e0250dd5236a7e 1-6,8-9,12-26,28-31,37,39-40
+  s_027bee15ef698d::t_a0974702f64995 27,32-36,38
+  s_027bee15ef698d::t_78dc7c872fad8e 7,10-11
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-todo-admin-store.test.ts
+  s_027bee15ef698d::t_d5df35c92e23f8 5,34-45
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  s_c00d4b37c3bc39::t_0f3c27bdbcc26a 20,343-344,488
+  s_c00d4b37c3bc39::t_9d53d8df9a2c9e 492
+apps/evolverun/clawweb/scripts/approval-ready/tests/mysql57-daemon.mjs
+  s_c00d4b37c3bc39::t_e147e30a6754eb 35-42
+  s_027bee15ef698d::t_c38402f0303408 1-34,43-47
+apps/evolverun/clawweb/scripts/approval-ready/tests/cli.test.mjs
+  s_0d918bca886afb::t_4351b891d4b4ea 13
+  s_c00d4b37c3bc39::t_2e36d68ba5ac16 12,68-70
+  s_c00d4b37c3bc39::t_35458b48bbb211 33-34
+  s_027bee15ef698d::t_23414c074666b2 2,14-26,43-62
+  s_027bee15ef698d::t_5bddaf0e1b89c8 1,3-11,27-32,35-42,63-67,71-95
+apps/evolverun/clawweb/public/modules/workflow/server/services/__tests__/approval-ready-batch.test.ts
+  s_c00d4b37c3bc39::t_5fccc10f5066df 1-77
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/ApprovalTodoAdmin.test.tsx
+  s_027bee15ef698d::t_05d6ea066732e1 264-266,268,270,272-281
+  s_027bee15ef698d::t_8be3b8af9cccf0 267,269
+  s_2668575583aee9::t_23c159f38ee3db 201,203-213,223-227
+  s_2668575583aee9::t_605fbd94df6e7c 149-170,172-181,183,185-200,214-222,228-256
+  s_027bee15ef698d::t_9167bf2d8a5676 171,184,202
+  s_2668575583aee9::t_470546ce6403de 182
+  s_027bee15ef698d::t_a0974702f64995 257-263,271,282
+apps/evolverun/clawweb/scripts/approval-ready/connection.mjs
+  s_c00d4b37c3bc39::t_b877995d0207e3 45-50
+  s_027bee15ef698d::t_23414c074666b2 17-18
+  s_027bee15ef698d::t_85b57103380bff 1-16,19-44,51-54
+apps/evolverun/clawweb/public/modules/workflow/docs/approval-todo-admin.md
+  s_027bee15ef698d::t_249bc1b7760c1a 5-6
+  s_027bee15ef698d::t_e4a4895beb26b6 17
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-ready-read.test.ts
+  s_c00d4b37c3bc39::t_b877995d0207e3 49,60,67-68,71,75,90,93,95-116,122,127-128,135,138,143,146,154,158,162,166
+  s_027bee15ef698d::t_de473e5e7780a4 1-48,50-59,61-66,69-70,72-74,76-89,91-92,94,117-121,123-126,129-134,136-137,139-142,144-145,147-153,155-157,159-161,163-165,167
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-card-persistence.test.ts
+  s_027bee15ef698d::t_1b9ae89f16f2b0 69,77
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/approval-card-snapshot.test.ts
+  s_027bee15ef698d::t_d8bf867a696456 21,101
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-ready-sql.ts
+  s_027bee15ef698d::t_762ca3df4071d7 1-36
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/approval-todo-admin-store.ts
+  s_027bee15ef698d::t_f424558046fef9 4-5,167,169-173
+apps/evolverun/clawweb/public/modules/workflow/server/routes/approval-todo-admin.ts
+  s_027bee15ef698d::t_da3a818c7656ab 2,9-10,66-68,82,91-95
+apps/evolverun/clawweb/public/modules/workflow/server/services/approval-ready-batch.ts
+  s_027bee15ef698d::t_7d8e57eafbbb53 1-26
+apps/evolverun/clawweb/public/modules/workflow/shared/approval-todo-admin.ts
+  s_027bee15ef698d::t_29de6813e11bd2 30-31,34
+apps/evolverun/clawweb/public/shared/server/db.ts
+  s_027bee15ef698d::t_f8d8c0598a248f 67,69-70
+apps/evolverun/clawweb/public/shared/server/db/__tests__/mysql-database.test.ts
+  s_027bee15ef698d::t_168231c2962c21 34-53
+apps/evolverun/clawweb/public/shared/server/db/mysql-database.ts
+  s_027bee15ef698d::t_8c8a3a55df637c 36-37,40-42,44,50-51,54,91
+apps/evolverun/clawweb/scripts/approval-ready/tests/helpers.mjs
+  s_027bee15ef698d::t_b102605c8b30c2 1-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7452fc2152ca540784b03c17bf59665b5f801772",
+  "prompts": {},
+  "sessions": {
+    "s_027bee15ef698d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d72-c514-7b73-a341-70577bcd944e",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    },
+    "s_0d918bca886afb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cb1-aea4-73c1-a3aa-5395a510ba51",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    },
+    "s_2668575583aee9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d78-f100-7f40-bd9f-f217dfa40043",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    },
+    "s_4830cbc08a0cb8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27c9e-8ed8-7bc0-9153-52ec9d295dc6",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    },
+    "s_bfe9a462d35a07": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27baf-291b-7281-ae72-4a5242e5e977",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    },
+    "s_c00d4b37c3bc39": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277a6-9579-7d63-a5c8-21dd5037b632",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_05bb806782c6eb": 3,
+    "t_05d6ea066732e1": 4,
+    "t_0ac8c0a23beff2": 3,
+    "t_0e889c4564977a": 2,
+    "t_0f3c27bdbcc26a": 2,
+    "t_11b8b77ba9f35f": 4,
+    "t_146c54a2f7dbb2": 3,
+    "t_16fa5fc064daf6": 2,
+    "t_17b56f39d90881": 7,
+    "t_17d75db1634c76": 2,
+    "t_183b8ffcd25f74": 1,
+    "t_1af4e5f017e425": 2,
+    "t_2264c38e2e3cfb": 4,
+    "t_23414c074666b2": 1,
+    "t_247c0af03c350f": 5,
+    "t_249bc1b7760c1a": 2,
+    "t_2602c555f27519": 2,
+    "t_26f4717b44e2ee": 2,
+    "t_2a8fbd84c57197": 2,
+    "t_2baac4be71caa5": 2,
+    "t_2d87e38948ffc7": 3,
+    "t_2e36d68ba5ac16": 5,
+    "t_30161cc7b4f48b": 3,
+    "t_3060efd16aa6da": 9,
+    "t_35458b48bbb211": 2,
+    "t_39139186f752cf": 2,
+    "t_3d2de413ffcdec": 1,
+    "t_4351b891d4b4ea": 10,
+    "t_4f4b3de6810b5a": 2,
+    "t_5fccc10f5066df": 1,
+    "t_609abb92cb458e": 2,
+    "t_773018724ec8df": 1,
+    "t_7741047f14fc3d": 6,
+    "t_78dc7c872fad8e": 3,
+    "t_7e6e986619c51b": 3,
+    "t_81643e46853ebf": 1,
+    "t_8977fa5578cd3f": 1,
+    "t_8be3b8af9cccf0": 4,
+    "t_8c7cad185873c6": 5,
+    "t_8dc4f7f9da33dc": 1,
+    "t_8e6e2f5daf5c66": 8,
+    "t_8ffd2ad711c70a": 5,
+    "t_9167bf2d8a5676": 3,
+    "t_9d5374794564ba": 1,
+    "t_9d53d8df9a2c9e": 2,
+    "t_9f1bd7169eab6c": 132,
+    "t_a0974702f64995": 4,
+    "t_a356e339904a39": 5,
+    "t_a63ab6d5fc93c3": 1,
+    "t_a697f67e461ece": 3,
+    "t_a7f4555eb6a35b": 2,
+    "t_af6284cf64ee92": 131,
+    "t_b59df778b1f22c": 5,
+    "t_b877995d0207e3": 2,
+    "t_b940ac90b3b6d5": 3,
+    "t_ba5455a2c92c48": 2,
+    "t_bb1fa11e20317e": 1,
+    "t_c232a8ec4203fd": 1,
+    "t_c91a533afe4306": 3,
+    "t_d0cf4bf830d0cd": 129,
+    "t_d35501a23068b4": 5,
+    "t_d5df35c92e23f8": 2,
+    "t_d791e72478eecc": 2,
+    "t_e0250dd5236a7e": 3,
+    "t_e147e30a6754eb": 5,
+    "t_e374b2256c49a8": 2,
+    "t_ea881cae6138e3": 6,
+    "t_ebdb5c7622b6bc": 1,
+    "t_ec44126b226017": 132,
+    "t_f03aad6fb536d1": 132,
+    "t_f0a5d912344f90": 2,
+    "t_f6710a8706412f": 2,
+    "t_f7357158849b45": 10,
+    "t_fdb6eb0704254e": 5,
+    "t_fde25317c67ff3": 3
+  }
+}

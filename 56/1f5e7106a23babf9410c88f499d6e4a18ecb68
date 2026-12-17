@@ -1,0 +1,27 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_7ba0d4ea4e814b::t_7c3b0d1dd8315b 135,149
+apps/backend/tests/e2e/legacy/test_publication.py
+  s_7ba0d4ea4e814b::t_1755a42b818a98 231
+apps/backend/tests/e2e/legacy/test_resources.py
+  s_7ba0d4ea4e814b::t_4aa78f2336ac7d 238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "561f5e7106a23babf9410c88f499d6e4a18ecb68",
+  "prompts": {},
+  "sessions": {
+    "s_7ba0d4ea4e814b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27b26-995a-74b3-a80b-e49a50e7a4a0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3df692e8d21626": 1,
+    "t_56d8687d37181e": 1
+  }
+}
