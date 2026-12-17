@@ -9,7 +9,11 @@ for:
    level (that ERROR log was the original online-error noise);
 2. an adapter 400 that must NOT be degraded (request body carrying
    unrecognized/typo'd keys) still surfaces as ``success=False`` with the
-   adapter's HTTP status code — again without an ERROR-level log.
+   adapter's HTTP status code — again without an ERROR-level log;
+3. an adapter 5xx is a runtime-side true positive: it keeps the ERROR log
+   and the historical ``error_code=500`` semantics instead of being
+   downgraded to a WARNING with the raw adapter status (patrol P2 — the
+   noise reduction must not mask real positive alarms).
 """
 
 from __future__ import annotations
@@ -150,3 +154,23 @@ async def test_legacy_put_unrecognized_keys_rejection_keeps_status_without_error
     assert "No fields to update" in response.message
     assert service.last_call_kwargs["body"] == {"modle": "typo-key"}
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.asyncio
+async def test_legacy_put_adapter_5xx_keeps_error_log_and_500_code(caplog):
+    """An adapter 500/502 on update is a runtime-side true positive, not a
+    client-visible deterministic rejection: it must keep the ERROR log and
+    the historical ``error_code=500`` (not be rewritten to the raw adapter
+    status at WARNING level) so noise reduction does not mask real alarms."""
+    exc = DeviceAdapterHTTPStatusError(502, '{"detail":"adapter boom"}')
+    service = _RejectingCronService(exc)
+
+    with caplog.at_level(logging.WARNING, logger="start"):
+        response = await _invoke(service, b'{"name": "Daily"}')
+
+    assert response.success is False
+    assert response.error_code == 500
+    assert "adapter boom" in response.message
+    error_records = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert error_records, "adapter 5xx must stay an ERROR-level log"
+    assert any("[update_cron]" in r.getMessage() for r in error_records)

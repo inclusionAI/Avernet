@@ -502,10 +502,15 @@ async def update_cron(
         logger.warning(f"[update_cron] Business error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=e.error_code)
     except DeviceAdapterHTTPStatusError as e:
-        # Adapter 400（如仅含未识别/拼错键的更新）是客户端可见的确定性拒绝：
+        # Adapter 4xx（如仅含未识别/拼错键的更新）是客户端可见的确定性拒绝：
         # 保留其 HTTP 状态码返回，不落 ERROR 日志，避免回归线上误报。
-        logger.warning(f"[update_cron] Adapter rejected update: {e}")
-        return ApiResponse(success=False, message=str(e), error_code=e.status_code)
+        # 5xx 属于运行侧真阳性故障，仍记 ERROR 并保持 error_code=500 口径，
+        # 降噪不得误伤真阳性告警（巡检 P2）。
+        if 400 <= e.status_code < 500:
+            logger.warning(f"[update_cron] Adapter rejected update: {e}")
+            return ApiResponse(success=False, message=str(e), error_code=e.status_code)
+        logger.error(f"[update_cron] Error: {e}")
+        return ApiResponse(success=False, message=str(e), error_code=500)
     except Exception as e:
         logger.error(f"[update_cron] Error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=500)

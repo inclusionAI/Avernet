@@ -8,8 +8,11 @@ the public answer. The production no-op helper
 task back so its ``data`` is the current record — then PATCH
 ``/bots/{bot_id}/routines/{routine_id}`` answers 200 with the routine,
 not 404 "Routine not found" for a routine that exists. When the read-back
-fails (e.g. the task was deleted concurrently), ``data`` stays None and
-the handler's missing-data collapse keeps expressing "not found".
+fails with a 404 shape (e.g. the task was deleted concurrently), ``data``
+stays None and the handler's missing-data collapse keeps expressing "not
+found"; any other read-back failure (timeout, adapter 5xx) propagates so
+the public surface keeps its real failure semantics instead of collapsing
+to a lying 404.
 
 The factory below pipes the REAL helper output into the REAL handler, so a
 drift in either the no-op result shape or the handler mapping fails here.
@@ -37,6 +40,7 @@ from agentclaw.community.core.cron.services.cron_runtime_operations import (
     CronRuntimeOperationsMixin,
 )
 from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
 )
 
@@ -176,3 +180,64 @@ async def test_noop_read_back_failure_still_answers_404_not_found():
     assert not cron_runtime_operations._is_no_fields_to_update_error(
         DeviceAdapterHTTPStatusError(404, '{"detail":"cron not found"}')
     )
+
+
+@pytest.mark.asyncio
+async def test_noop_read_back_endpoint_not_found_still_answers_404_not_found():
+    """The transport's canonical 404 shape (``DeviceAdapterEndpointNotFoundError``)
+    is the same "confirmed gone" proof: data stays None and PATCH answers 404."""
+    read_back = _ReadBackCronService(
+        read_back_error=DeviceAdapterEndpointNotFoundError('{"detail":"Task not found"}')
+    )
+    service = _NoopCronRelayProtocol(read_back)
+
+    with pytest.raises(HTTPException) as exc:
+        await _patch(service, RoutineUpdate())
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_noop_read_back_transient_5xx_is_not_downgraded_to_success(caplog):
+    """Patrol P3: a routine that exists but whose read-back fails transiently
+    (adapter 5xx) must NOT be answered as an idempotent no-op success — that
+    collapsed to a lying 404 "Routine not found". The real adapter error is
+    mapped by the public PATCH surface to its 502 envelope semantics (the
+    public-error trace at ERROR level is by design: a real failure must stay
+    observable)."""
+    import json
+
+    from starlette.responses import JSONResponse
+
+    boom = DeviceAdapterHTTPStatusError(502, '{"detail":"adapter boom"}')
+    read_back = _ReadBackCronService(read_back_error=boom)
+    service = _NoopCronRelayProtocol(read_back)
+
+    response = await _patch(service, RoutineUpdate())
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 502
+    body = json.loads(response.body)
+    assert "not found" not in str(body).lower()
+
+
+@pytest.mark.asyncio
+async def test_noop_read_back_timeout_maps_to_504_instead_of_404():
+    """A read-back timeout cannot prove the routine gone either: the public
+    PATCH surface keeps its timeout semantics (504 envelope), never a 404."""
+    import json
+
+    from starlette.responses import JSONResponse
+
+    from agentclaw.community.core.cron.errors import CronApiTimeoutError
+
+    read_back = _ReadBackCronService(
+        read_back_error=CronApiTimeoutError("/api/cron/t1", 3.0)
+    )
+    service = _NoopCronRelayProtocol(read_back)
+
+    response = await _patch(service, RoutineUpdate())
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 504
+    body = json.loads(response.body)
+    assert "not found" not in str(body).lower()

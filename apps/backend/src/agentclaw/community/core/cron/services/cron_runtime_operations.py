@@ -15,6 +15,7 @@ from agentclaw.community.core.cron.services.cron_runtime_targets import (
 )
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
 )
 
@@ -441,7 +442,9 @@ class CronRuntimeOperationsMixin:
         data 为任务当前记录（与其它 update 成功响应返回 adapter job 的形状
         一致，也与 bot 空变更回读当前记录的先例一致）；OpenAPI routines PATCH
         等消费方据此返回幂等成功而不是把空变更误映射为 404。任务已不存在的
-        竞态下回读失败，data 保持 None，由消费方按"任务不存在"语义表达。
+        竞态下（回读 404）data 保持 None，由消费方按"任务不存在"语义表达；
+        其它读回失败（超时、5xx 等）不能证明任务不存在，按真实失败上抛，
+        不再降级为可能误报 404 的幂等成功。
         """
         result: dict = {
             "success": True,
@@ -464,16 +467,31 @@ class CronRuntimeOperationsMixin:
             data = fresh.get("data") if isinstance(fresh, dict) else None
             if isinstance(data, dict):
                 result["data"] = data
-        except Exception:
-            # 回读失败（例如任务已被并发删除）不改变 no-op 语义；
-            # data 保持 None，让"任务不存在"由消费方按事实表达。
-            logger.warning(
-                "[update_cron] no-op read-back failed "
-                "(bot_id=%s, task_id=%s)",
-                bot_id,
-                task_id,
-                exc_info=True,
-            )
+        except Exception as exc:
+            # 只有 404 形状的回读失败证明"任务已不存在"（如并发删除）：
+            # data 保持 None，消费方据此按"任务不存在"语义表达（404）。
+            if isinstance(exc, DeviceAdapterEndpointNotFoundError) or (
+                isinstance(exc, DeviceAdapterHTTPStatusError) and exc.status_code == 404
+            ):
+                logger.warning(
+                    "[update_cron] no-op read-back confirmed task gone "
+                    "(bot_id=%s, task_id=%s)",
+                    bot_id,
+                    task_id,
+                )
+            else:
+                # 其它读回失败（超时、adapter 5xx 等）不能证明任务不存在：
+                # 沿用 no-op 结果会把"routine 存在但回读瞬时失败"误报为
+                # 404（巡检 P3）。按真实失败上抛，由各公开面保留其原有
+                # 错误语义（如 5xx/504），不虚构幂等成功。
+                logger.warning(
+                    "[update_cron] no-op read-back failed "
+                    "(bot_id=%s, task_id=%s): %s",
+                    bot_id,
+                    task_id,
+                    exc,
+                )
+                raise
         return result
 
     async def update_cron(
