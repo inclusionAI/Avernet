@@ -14,8 +14,21 @@ from agentclaw.community.core.cron.services.cron_runtime_targets import (
     VALID_RUNTIME_STAGES,
 )
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterHTTPStatusError,
+)
 
 logger = get_logger()
+
+
+def _is_no_fields_to_update_error(exc: DeviceAdapterHTTPStatusError) -> bool:
+    """Adapter 对未携带可更新字段的 PUT /api/cron/{task_id} 返回 400。
+
+    该响应是"本次更新无变更"的确定性拒绝（非故障），调用方视为幂等 no-op，
+    与 bot 更新工作流对空变更集的处理语义一致。
+    """
+    text = getattr(exc, "response_text", "") or ""
+    return exc.status_code == 400 and "no fields to update" in text.lower()
 
 
 class CronRuntimeOperationsMixin:
@@ -383,6 +396,17 @@ class CronRuntimeOperationsMixin:
             body=body,
         )
 
+    @staticmethod
+    def _no_fields_to_update_result() -> dict:
+        """无可更新字段时返回的幂等 no-op 响应。"""
+        return {
+            "success": True,
+            "data": None,
+            "message": "No fields to update",
+            "error_code": 200,
+            "failed_targets": [],
+        }
+
     async def update_cron(
         self,
         *,
@@ -398,23 +422,47 @@ class CronRuntimeOperationsMixin:
     ) -> dict:
         """更新定时任务；发布态仅支持启停同步。"""
         if device_uuid is not None or operator_id is not None:
-            return await self._forward_targeted_cron_request(
-                bot_id=bot_id, user_id=user_id, runtime_stage=runtime_stage or "draft",
-                device_uuid=device_uuid, operator_id=operator_id, authenticated_user_id=authenticated_user_id,
-                method="PUT", path=f"/api/cron/{task_id}",
-                body=body,
-            )
+            try:
+                return await self._forward_targeted_cron_request(
+                    bot_id=bot_id, user_id=user_id, runtime_stage=runtime_stage or "draft",
+                    device_uuid=device_uuid, operator_id=operator_id, authenticated_user_id=authenticated_user_id,
+                    method="PUT", path=f"/api/cron/{task_id}",
+                    body=body,
+                )
+            except DeviceAdapterHTTPStatusError as exc:
+                if _is_no_fields_to_update_error(exc):
+                    logger.warning(
+                        "[update_cron] adapter rejected empty update as no-op "
+                        "(bot_id=%s, task_id=%s): %s",
+                        bot_id,
+                        task_id,
+                        exc,
+                    )
+                    return self._no_fields_to_update_result()
+                raise
 
         # 草稿态允许完整更新，并且只转发到当前草稿 binding。
         if runtime_stage == RUNTIME_STAGE_DRAFT:
-            return await self._forward_single_stage_request(
-                bot_id=bot_id,
-                user_id=user_id,
-                runtime_stage=runtime_stage,
-                method="PUT",
-                path=f"/api/cron/{task_id}",
-                body=body,
-            )
+            try:
+                return await self._forward_single_stage_request(
+                    bot_id=bot_id,
+                    user_id=user_id,
+                    runtime_stage=runtime_stage,
+                    method="PUT",
+                    path=f"/api/cron/{task_id}",
+                    body=body,
+                )
+            except DeviceAdapterHTTPStatusError as exc:
+                if _is_no_fields_to_update_error(exc):
+                    logger.warning(
+                        "[update_cron] adapter rejected empty update as no-op "
+                        "(bot_id=%s, task_id=%s): %s",
+                        bot_id,
+                        task_id,
+                        exc,
+                    )
+                    return self._no_fields_to_update_result()
+                raise
 
         # 发布态只接受 enabled，并同步到该 stage 的所有运行实例。
         if body is not None and not isinstance(body, dict):

@@ -7,6 +7,7 @@ import pytest
 
 from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveError
 from agentclaw.community.core.cron.errors import CronRelayError
+from agentclaw.community.core.cron.services import cron_runtime_operations
 from agentclaw.community.core.cron.services.cron_relay import CronRelayService
 from agentclaw.community.core.devices.services.device_context import (
     DeviceConnectionUnavailableError,
@@ -17,6 +18,9 @@ from agentclaw.community.core.runtime_binding.models import (
     RuntimeBindingSource,
 )
 from agentclaw.community.core.runtime_binding.errors import CallerInstanceNotReadyError
+from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterHTTPStatusError,
+)
 
 
 def service(*, caller=False, provider="baas", devices=("instance-a", "instance-b")):
@@ -1017,3 +1021,35 @@ async def test_draft_history_without_operator_keeps_instance_and_authorization(o
         assert request.stage == "draft"
         svc._resolver.resolve_for_binding.assert_called_once_with(99, owner, bot_id="bot", device_uuid=selected_device)
     svc._resolver.resolve_for_bot.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_targeted_update_cron_adapter_no_fields_response_is_noop():
+    """Adapter 400 "No fields to update" 在定向路径同样按幂等 no-op 返回。"""
+    svc = service(caller=True)
+    exc = DeviceAdapterHTTPStatusError(400, '{"detail":"No fields to update"}')
+    assert cron_runtime_operations._is_no_fields_to_update_error(exc)
+
+    async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
+        raise exc
+
+    svc._transport.invoke = AsyncMock(side_effect=invoke)
+
+    result = await svc.update_cron(
+        bot_id="bot",
+        user_id="owner",
+        nick_name="Owner",
+        task_id="job",
+        body={"command": "Edited task"},
+        runtime_stage="online",
+        device_uuid="instance-a",
+        operator_id="caller",
+        authenticated_user_id="owner",
+    )
+
+    assert result["success"] is True
+    assert result["message"] == "No fields to update"
+    assert result["error_code"] == 200
+    assert result["data"] is None
+    assert result["failed_targets"] == []
+    assert svc._transport.invoke.await_count == 1

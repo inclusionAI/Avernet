@@ -27,6 +27,7 @@ import pytest
 from agentclaw.community.core.cron.protocols import DeviceBindingStatus
 from agentclaw.community.core.cron.errors import CronRelayError
 from agentclaw.community.core.cron.services.cron_relay import CronRelayService
+from agentclaw.community.core.cron.services import cron_runtime_operations
 from agentclaw.community.core.cron.services import cron_runtime_targets
 from agentclaw.community.core.cron.services.cron_runtime_targets import (
     CronRuntimeTarget,
@@ -36,6 +37,9 @@ from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
+from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterHTTPStatusError,
+)
 
 
 def _make_service(
@@ -2852,3 +2856,119 @@ class TestGetCronDetailBotContext:
             "publish_id",
             "publish_status",
         }.isdisjoint(result["data"])
+
+
+class TestUpdateCronNoFieldsToUpdate:
+    """update_cron 将 Adapter 400 "No fields to update" 降级为幂等 no-op。
+
+    背景：更新请求未携带任何可更新字段时，Adapter 返回
+    HTTP 400 {"detail":"No fields to update"}；此前该异常一路上抛，
+    在 router 层被记为 ERROR 并触发线上误报。该响应是"本次无变更"
+    的确定性结果，应按 no-op 成功返回，而不是报错。
+    """
+
+    def _raise(self, status_code: int, response_text: str):
+        exc = DeviceAdapterHTTPStatusError(status_code, response_text)
+
+        async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
+            raise exc
+        return invoke
+
+    def test_helper_matches_only_the_no_fields_detail(self):
+        assert cron_runtime_operations._is_no_fields_to_update_error(
+            DeviceAdapterHTTPStatusError(400, '{"detail":"No fields to update"}')
+        )
+        assert cron_runtime_operations._is_no_fields_to_update_error(
+            DeviceAdapterHTTPStatusError(400, '{"detail":"no FIELDS to UPDATE"}')
+        )
+        assert not cron_runtime_operations._is_no_fields_to_update_error(
+            DeviceAdapterHTTPStatusError(400, '{"detail":"cron not found"}')
+        )
+        assert not cron_runtime_operations._is_no_fields_to_update_error(
+            DeviceAdapterHTTPStatusError(500, '{"detail":"No fields to update"}')
+        )
+
+    @pytest.mark.asyncio
+    async def test_draft_update_cron_adapter_no_fields_response_is_noop(self):
+        bot_provider = MagicMock()
+        bot_provider.get_bot.return_value = {
+            "id": 7,
+            "bot_id": "personal-bot",
+            "owner_id": "owner-1",
+            "binding_id": 42,
+            "bot_name": "Personal Bot",
+            "bot_type": "personal",
+        }
+        device_provider = MagicMock()
+        device_provider.get_device.return_value = _make_device()
+        resolver = MagicMock()
+        resolver.resolve_for_bot.return_value = _make_ctx(
+            bot_id="personal-bot", user_id="owner-1"
+        )
+        transport = MagicMock()
+        transport.invoke = AsyncMock(
+            side_effect=self._raise(
+                400, '{"detail":"No fields to update"}'
+            )
+        )
+
+        svc = _make_service(
+            bot_provider=bot_provider,
+            device_provider=device_provider,
+            resolver=resolver,
+            transport=transport,
+        )
+
+        result = await svc.update_cron(
+            bot_id="personal-bot",
+            user_id="owner-1",
+            nick_name="Owner",
+            task_id="task-x",
+            body={},
+            runtime_stage="draft",
+        )
+
+        assert result["success"] is True
+        assert result["message"] == "No fields to update"
+        assert result["error_code"] == 200
+        assert result["data"] is None
+        assert result["failed_targets"] == []
+
+    @pytest.mark.asyncio
+    async def test_draft_update_cron_adapter_400_other_detail_still_raises(self):
+        bot_provider = MagicMock()
+        bot_provider.get_bot.return_value = {
+            "id": 7,
+            "bot_id": "personal-bot",
+            "owner_id": "owner-1",
+            "binding_id": 42,
+            "bot_name": "Personal Bot",
+            "bot_type": "personal",
+        }
+        device_provider = MagicMock()
+        device_provider.get_device.return_value = _make_device()
+        resolver = MagicMock()
+        resolver.resolve_for_bot.return_value = _make_ctx(
+            bot_id="personal-bot", user_id="owner-1"
+        )
+        transport = MagicMock()
+        transport.invoke = AsyncMock(
+            side_effect=self._raise(400, '{"detail":"cron not found"}')
+        )
+
+        svc = _make_service(
+            bot_provider=bot_provider,
+            device_provider=device_provider,
+            resolver=resolver,
+            transport=transport,
+        )
+
+        with pytest.raises(DeviceAdapterHTTPStatusError):
+            await svc.update_cron(
+                bot_id="personal-bot",
+                user_id="owner-1",
+                nick_name="Owner",
+                task_id="task-x",
+                body={"name": "renamed"},
+                runtime_stage="draft",
+            )
