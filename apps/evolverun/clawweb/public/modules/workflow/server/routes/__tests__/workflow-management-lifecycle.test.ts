@@ -4,6 +4,8 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import type { Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppConfigRepository } from '../../repositories/app-config-repository.js';
+import { createAutoAnalysisSettings } from '../../services/task-guard/auto-analysis-settings.js';
 import { createWorkflowManagementDeleteRouter } from '../workflow-management-delete.js';
 import { createWorkflowRestoreRouter } from '../workflow-restore.js';
 
@@ -35,6 +37,11 @@ beforeEach(async () => {
   db = new SqliteDatabase(new Database(':memory:'));
   await db.exec(`CREATE TABLE workflow_specs (id INTEGER PRIMARY KEY, workflow_id TEXT UNIQUE, pack_id TEXT, spec_json TEXT,
       title TEXT, version INTEGER, owner_id TEXT, gmt_create INTEGER, gmt_modified INTEGER);
+    CREATE TABLE cm_app_config (id INTEGER PRIMARY KEY, config_key TEXT UNIQUE COLLATE NOCASE, config_yaml TEXT NOT NULL,
+      version INTEGER, enabled INTEGER, description TEXT, updated_by TEXT, gmt_create INTEGER, gmt_modified INTEGER);
+    CREATE TABLE flow_runs (workflow_id TEXT);
+    CREATE TABLE scheduled_triggers (workflow_id TEXT);
+    CREATE TABLE webhook_triggers (workflow_id TEXT);
     CREATE TABLE workflow_deploy_history (id INTEGER PRIMARY KEY, workflow_id TEXT, pack_id TEXT, deploy_number INTEGER, version INTEGER, tag_name TEXT,
       action TEXT, from_deploy_number INTEGER, spec_json TEXT, note TEXT, bot_id TEXT, owner_id TEXT, is_active INTEGER, gmt_create INTEGER, gmt_modified INTEGER);
     INSERT INTO workflow_specs VALUES (1, 'flow', 'pack', '{}', 'Current draft', 7, 'editor', 0, 0), (2, 'draft', NULL, '{}', 'Draft only', 0, 'editor', 0, 0);
@@ -144,5 +151,122 @@ describe('draft-only workflow deletion', () => {
         expect(await db.query(`SELECT DISTINCT workflow_id FROM ${table} ORDER BY workflow_id`)).toEqual([{ workflow_id: 'draft' }, { workflow_id: 'flow' }]);
       }
     } finally { log.mockRestore(); }
+  });
+});
+
+describe('discard a database draft while retaining its Git Pack', () => {
+  const discard = (actor = 'editor', admin = false) => request('/draft?retainPack=true', actor, 'DELETE', undefined, admin);
+  const tables = [...configTables, 'bot_workflow_permissions', 'workflow_specs'];
+  beforeEach(async () => {
+    // Normal create/clone provisions a same-name Pack before the first release.
+    await db.exec("UPDATE workflow_specs SET pack_id = 'draft', version = NULL WHERE workflow_id = 'draft'");
+  });
+
+  it('lets a verified administrator remove an ACL-less draft without touching unrelated state', async () => {
+    await db.exec("DELETE FROM bot_workflow_permissions WHERE workflow_id = 'draft'");
+    expect((await discard('platform-admin')).status).toBe(403);
+    const before = await history();
+    const response = await discard('platform-admin', true);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true, workflowId: 'draft' });
+    for (const table of tables) {
+      expect(await db.query(`SELECT DISTINCT workflow_id FROM ${table}`)).toEqual([{ workflow_id: 'flow' }]);
+    }
+    expect(await history()).toEqual(before);
+  });
+
+  it('requires explicit retention even for an editor and does not confer edit access', async () => {
+    const ordinary = await request('/draft', 'editor', 'DELETE');
+    expect(ordinary.status).toBe(409);
+    expect(await ordinary.json()).toEqual({ code: 'WORKFLOW_RETIREMENT_REQUIRED' });
+    expect((await discard('viewer')).status).toBe(403);
+    expect((await discard()).status).toBe(200);
+    expect((await discard()).status).toBe(403);
+  });
+
+  it.each(['false', '1', 'true&retainPack=true'])('rejects ambiguous retention: %s', async value => {
+    expect((await request(`/draft?retainPack=${value}`, 'editor', 'DELETE')).status).toBe(400);
+    expect(await db.query("SELECT id FROM workflow_specs WHERE workflow_id = 'draft'")).toHaveLength(1);
+  });
+
+  it.each([
+    ['custom Pack', "UPDATE workflow_specs SET pack_id = 'custom' WHERE workflow_id = 'draft'"],
+    ['shared Pack', "UPDATE workflow_specs SET pack_id = 'draft' WHERE workflow_id = 'flow'"],
+    ['release marker', "UPDATE workflow_specs SET version = 1 WHERE workflow_id = 'draft'"],
+    ['active history', "INSERT INTO workflow_deploy_history (workflow_id, pack_id, is_active) VALUES ('draft', 'prior', 1)"],
+    ['inactive history', "INSERT INTO workflow_deploy_history (workflow_id, pack_id, is_active) VALUES ('draft', 'prior', 0)"],
+    ['history under another identity', "INSERT INTO workflow_deploy_history (workflow_id, pack_id) VALUES ('prior', 'draft')"],
+    ['run', "INSERT INTO flow_runs VALUES ('draft')"],
+    ['schedule', "INSERT INTO scheduled_triggers VALUES ('draft')"],
+    ['webhook', "INSERT INTO webhook_triggers VALUES ('draft')"],
+  ])('refuses %s even for administrators and leaves configuration intact', async (_reason, change) => {
+    await db.exec(change);
+    const response = await discard('admin', true);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: 'WORKFLOW_RETIREMENT_REQUIRED' });
+    for (const table of tables) {
+      expect(await db.query(`SELECT DISTINCT workflow_id FROM ${table} ORDER BY workflow_id`)).toEqual([{ workflow_id: 'draft' }, { workflow_id: 'flow' }]);
+    }
+  });
+
+  it('checks runtime references even for an unbound legacy draft', async () => {
+    await db.exec("UPDATE workflow_specs SET pack_id = NULL, version = 0 WHERE workflow_id = 'draft'; INSERT INTO flow_runs VALUES ('draft')");
+    expect((await discard()).status).toBe(409);
+    await db.exec("DELETE FROM flow_runs WHERE workflow_id = 'draft'");
+    expect((await discard()).status).toBe(200);
+  });
+
+  it('fails closed if runtime references cannot be read', async () => {
+    await db.exec('DROP TABLE webhook_triggers');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const response = await discard();
+      expect(response.status).toBe(500);
+      expect(await response.json()).toEqual({ code: 'DRAFT_DELETE_FAILED' });
+      expect(await db.query("SELECT id FROM workflow_specs WHERE workflow_id = 'draft'")).toHaveLength(1);
+    } finally { log.mockRestore(); }
+  });
+
+  async function configureAutomation() {
+    const settings = createAutoAnalysisSettings({ repo: new AppConfigRepository(db), environmentDefault: '' });
+    const policy = { enabled: true, autoDraft: true, dailyTime: '09:00' };
+    await settings.save('draft', { ...policy, expectedVersion: 0 }, 'editor');
+    await settings.save('draft', { ...policy, expectedVersion: 1, notificationRecipients: ['reviewer'], expectedNotificationVersion: 0 }, 'editor');
+    await settings.set('flow', true, 'editor');
+    return settings;
+  }
+
+  it('removes only the discarded workflow from policy discovery and repair notifications', async () => {
+    const settings = await configureAutomation();
+    expect(await settings.get('draft')).toMatchObject({ enabled: true, notificationRecipients: ['reviewer'] });
+    expect((await discard()).status).toBe(200);
+    expect((await settings.list()).map(item => item.workflowId)).toEqual(['flow']);
+    expect(await settings.get('draft')).toMatchObject({ version: 0, notificationVersion: 0, notificationRecipients: [] });
+    expect(await settings.isEnabled('flow')).toBe(true);
+  });
+
+  it.each([
+    ['a failed draft write', "CREATE TRIGGER reject_delete BEFORE DELETE ON workflow_specs BEGIN SELECT RAISE(ABORT, 'storage failure'); END"],
+    ['a mismatched identity', `UPDATE cm_app_config SET config_yaml = '{"workflowId":"other"}' WHERE config_key LIKE 'workflow_repair_notify_%'`],
+    ['an ignored settings delete', 'CREATE TRIGGER skip_config BEFORE DELETE ON cm_app_config BEGIN SELECT RAISE(IGNORE); END'],
+  ])('rolls back draft, grants and automation settings on %s', async (_reason, change) => {
+    await configureAutomation();
+    await db.exec(change);
+    const before = await db.query('SELECT * FROM cm_app_config ORDER BY id');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect((await discard()).status).toBe(500);
+      expect(await db.query('SELECT * FROM cm_app_config ORDER BY id')).toEqual(before);
+      for (const table of tables) expect(await db.query(`SELECT DISTINCT workflow_id FROM ${table} WHERE workflow_id = 'draft'`)).toEqual([{ workflow_id: 'draft' }]);
+    } finally { log.mockRestore(); }
+  });
+
+  it('does not bypass the legacy operation fence', async () => {
+    await db.exec(`CREATE TABLE clawweb_pack_operations (workflow_id TEXT, phase TEXT, lock_workflow_id TEXT, request_id TEXT);
+      INSERT INTO clawweb_pack_operations VALUES ('draft', 'pending', 'draft', 'unresolved')`);
+    const response = await discard();
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: 'LEGACY_PACK_OPERATION_UNRESOLVED' });
+    expect(await db.query("SELECT id FROM workflow_specs WHERE workflow_id = 'draft'")).toHaveLength(1);
   });
 });
