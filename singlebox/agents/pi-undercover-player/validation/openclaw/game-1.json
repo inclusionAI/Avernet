@@ -1,0 +1,129 @@
+{
+  "session": "a1c6a1f9ca",
+  "started": "2026-12-17T06:27:17+00:00",
+  "durationMs": 392392,
+  "pi": 2,
+  "human": 6,
+  "undercover": 3,
+  "winner": "civilian",
+  "openclawFinals": {
+    "1": 9,
+    "3": 6,
+    "4": 6,
+    "5": 4
+  },
+  "discarded": [
+    {
+      "run": "178ab9f6bc",
+      "round": 2,
+      "status": "failed"
+    },
+    {
+      "run": "544e12aab1",
+      "round": 2,
+      "status": "aborted"
+    }
+  ],
+  "stages": [
+    {
+      "round": 1,
+      "pk": false,
+      "speakRun": "9052698ade",
+      "speeches": {
+        "1": "话痨小满",
+        "2": "睡前躺床上翻几页，往往停不下来。",
+        "3": "○○",
+        "4": "NO_REPLY",
+        "5": "○○",
+        "6": "故事在书中出现。"
+      },
+      "speakMs": 4325,
+      "piSpeechCheck": {
+        "chars": 16,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "371e461195",
+      "ballots": {
+        "1": "我投5号",
+        "2": "我投6号",
+        "3": "我投6号",
+        "4": "无效票",
+        "5": "我投6号",
+        "6": "我投5号"
+      },
+      "voteMs": 4727,
+      "counts": {
+        "5": 2,
+        "6": 3
+      },
+      "eliminated": 6
+    },
+    {
+      "round": 2,
+      "pk": false,
+      "speakRun": "b811cafe7e",
+      "speeches": {
+        "1": "故事在书中",
+        "2": "午后一陷进去就很难拔出来，回神天黑了。",
+        "3": "故事",
+        "4": "NO_REPLY",
+        "5": "故事"
+      },
+      "speakMs": 8108,
+      "piSpeechCheck": {
+        "chars": 19,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "16207e0b94",
+      "ballots": {
+        "1": "我投5号",
+        "2": "我投5号",
+        "3": "我投5号",
+        "4": "我投5号",
+        "5": "我投3号"
+      },
+      "voteMs": 7741,
+      "counts": {
+        "5": 4,
+        "3": 1
+      },
+      "eliminated": 5
+    },
+    {
+      "round": 3,
+      "pk": false,
+      "speakRun": "4bde69a761",
+      "speeches": {
+        "1": "[[回复]]",
+        "2": "通勤路上用来打发时间，看完还想跟人聊。",
+        "3": "故事在书中出现",
+        "4": "故事在书中出现"
+      },
+      "speakMs": 2710,
+      "piSpeechCheck": {
+        "chars": 19,
+        "overLimit": false,
+        "leak": false,
+        "flagged": false
+      },
+      "voteRun": "f7ee5b1b9d",
+      "ballots": {
+        "1": "我投3号",
+        "2": "我投1号",
+        "3": "我投4号",
+        "4": "我投3号"
+      },
+      "voteMs": 3986,
+      "counts": {
+        "3": 2,
+        "1": 1,
+        "4": 1
+      },
+      "eliminated": 3
+    }
+  ]
+}
