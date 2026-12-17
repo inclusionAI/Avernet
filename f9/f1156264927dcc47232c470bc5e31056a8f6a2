@@ -1,0 +1,16 @@
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  h_a129abc57ede46 140-144
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  h_a129abc57ede46 3-5,21,23-24,38-51,55-56,71,122,126,286-317,345-464
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f9f1156264927dcc47232c470bc5e31056a8f6a2",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

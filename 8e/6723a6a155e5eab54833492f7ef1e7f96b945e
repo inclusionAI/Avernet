@@ -1,0 +1,37 @@
+simulator/scripts/tests/validate_managed_cli_schema.py
+  s_602a988dc8912a::t_81e60bc3211f0c 8,52-54,56-57,60-61,70-71,178-180
+  s_602a988dc8912a::t_1ec044461adb7f 55,183,225-239
+simulator/modules/storage/manifest/schema-init-job.yaml
+  s_602a988dc8912a::t_81e60bc3211f0c 156-157
+  s_602a988dc8912a::t_e1becae94c23f5 62,70-71,158-159,171-177,180
+simulator/scripts/tests/test_storage_startup.py
+  s_602a988dc8912a::t_81e60bc3211f0c 118-119
+  s_602a988dc8912a::t_edf79afa34c7f5 274-295
+docs/runbooks/simulator-feature-verification.md
+  s_602a988dc8912a::t_dd264fdb5ee439 376-385
+simulator/modules/storage/kustomization.yaml
+  s_602a988dc8912a::t_568672aef9730f 20
+simulator/modules/storage/sql/2026-12-12-retained-schema.sql
+  s_602a988dc8912a::t_24b46506e4b449 1-120
+simulator/scripts/start-service.sh
+  s_602a988dc8912a::t_8fa5f5caf97519 82-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8e6723a6a155e5eab54833492f7ef1e7f96b945e",
+  "prompts": {},
+  "sessions": {
+    "s_602a988dc8912a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2682d-3c8f-7760-88fb-bc2b1ac0cc7e",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_81e60bc3211f0c": 1
+  }
+}

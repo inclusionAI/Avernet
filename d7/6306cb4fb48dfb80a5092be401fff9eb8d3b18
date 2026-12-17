@@ -1,0 +1,74 @@
+apps/backend/specs/2026-08-24-installation-single-source-of-truth/tasks.md
+  s_248f7e7180a01e::t_ada27f1607e297 213
+docs/specs/2026-09-08-desktop-skill-capabilities/decisions.md
+  s_248f7e7180a01e::t_03912358893902 193
+docs/research/2026-09-23-desktop-web-migration/evidence.md
+  s_248f7e7180a01e::t_ada27f1607e297 29
+apps/backend/specs/2026-10-12-task-loop-runtime-readiness/spec.md
+  s_248f7e7180a01e::t_03912358893902 8,210
+apps/baas/README.md
+  s_248f7e7180a01e::t_f93edd7a693c4a 189
+apps/baas/tests/architecture/test_adapter_thinness.py
+  s_248f7e7180a01e::t_03912358893902 147-148,192-193
+  s_248f7e7180a01e::t_f93edd7a693c4a 20
+apps/baas/tests/architecture/test_core_rules.py
+  s_248f7e7180a01e::t_f93edd7a693c4a 14,27
+  s_248f7e7180a01e::t_03912358893902 111-112
+docs/agents/development.md
+  s_248f7e7180a01e::t_f93edd7a693c4a 70-71
+apps/backend/tests/community/api/skill_center/test_legacy_skill_upload_validation.py
+  s_248f7e7180a01e::t_03912358893902 38-41,45-50,55-90,93-101,103-105,116-118,122-124,131-133,139-144,146-148,165-170,172-174,181-183,198-203,205-207,214-216,338,734,757,761-763,768-770,786,789-791
+AGENTS.md
+  s_248f7e7180a01e::t_f93edd7a693c4a 21
+apps/backend/tests/community/repository/skill_center/test_skill_installation_sources.py
+  s_248f7e7180a01e::t_03912358893902 11-16,30-39,50-55,61-68,71-73,75-79,85-90,93-95,103-105,111-114,125-127,159-161,166-168,182-184,187-189,199-202,206,209,219-221,223-228,236-240,247-250
+apps/backend/specs/2026-10-28-rsi-04-direct-delivery/tasks.md
+  s_248f7e7180a01e::t_ada27f1607e297 41,50,139
+apps/baas/src/secbaas/community/plugins/file_transfer/_http_proxy.py
+  s_248f7e7180a01e::t_f93edd7a693c4a 58
+apps/baas/docs/e2e/README.md
+  s_248f7e7180a01e::t_f93edd7a693c4a 25
+apps/backend/tests/community/core/skill_center/test_skill_set_management_service_part3.py
+  s_248f7e7180a01e::t_03912358893902 95,107-109,114-116,128-130,135-136,145-146,151-153,158-159,465-467,474-480,519-522,541-548,600-606
+docs/arch/waivers/2026-08-30-hermes-service-build-layout.md
+  s_248f7e7180a01e::t_f93edd7a693c4a 14-15
+apps/backend/specs/2026-10-28-rsi-04-direct-delivery/plan.md
+  s_248f7e7180a01e::t_ada27f1607e297 254,280
+apps/baas/tests/architecture/test_structure_rules.py
+  s_248f7e7180a01e::t_f93edd7a693c4a 48,94
+apps/backend/specs/2026-10-28-rsi-04-direct-delivery/spec.md
+  s_248f7e7180a01e::t_03912358893902 201
+apps/baas/AGENTS.md
+  s_248f7e7180a01e::t_f93edd7a693c4a 59
+apps/baas/tests/README.md
+  s_248f7e7180a01e::t_f93edd7a693c4a 166,352
+scripts/check_agent_docs.py
+  s_248f7e7180a01e::t_03912358893902 60-62,96-102,119-121,126-128
+docs/specs/2026-09-08-desktop-skill-capabilities/spec.md
+  s_248f7e7180a01e::t_ada27f1607e297 299
+apps/backend/tests/community/core/skill_center/test_direct_activation_service.py
+  s_248f7e7180a01e::t_03912358893902 69,73,318-320,343-345,358-360,378-380,391-394,397-401,415-417,423,431-433,461-463,487-489,505-507,531-533,542-545,557-564,570-572,597-604,610-612,620-622,651-653,675-678,694-697,745-748,768-771,788-791,827-834,839-843,849-853,869-878,908-917,938-945,950-953,958-961,975-982,987-989,993-995,997-1001,1005-1008,1013-1016,1019-1021,1028-1033,1035-1037,1044-1046,1050-1057
+apps/baas/tests/architecture/architecture-baseline.json
+  s_248f7e7180a01e::t_db77d0b449f5eb 55,93,99,437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d76306cb4fb48dfb80a5092be401fff9eb8d3b18",
+  "prompts": {},
+  "sessions": {
+    "s_248f7e7180a01e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25159-e879-7ce2-a2be-01de2300b4f6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03912358893902": 1,
+    "t_ada27f1607e297": 1,
+    "t_f93edd7a693c4a": 1
+  }
+}

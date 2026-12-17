@@ -1,0 +1,49 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/assessment_review.py
+  s_7a625a864009d9::t_2d60f55c70905f 278-279,321-322,328-330,332-334,339,357,364-368,384-392,407,434-436
+  s_7a625a864009d9::t_c28a15b8a293c5 432-433
+  s_7a625a864009d9::t_1bcef04fd9816a 8,276-277,331,335,337-338,345-356,358,360,369-383,393-398,400-404,415-416,456,458-459
+  s_7a625a864009d9::t_2b33a9829bad01 399
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  s_7a625a864009d9::t_2d60f55c70905f 477,485,694,989-990
+  s_7a625a864009d9::t_1bcef04fd9816a 688,987
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_assessment_review.py
+  s_7a625a864009d9::t_2b33a9829bad01 159,161,1127-1128,1430-1431,1468-1469,1517-1518
+  s_7a625a864009d9::t_e553b821d1a7a8 176-255,269-281
+  s_7a625a864009d9::t_51ca29923fc1f0 7,146,155,160,163
+  s_7a625a864009d9::t_6d39b0c4eb7e91 42,48,51-53,56-57,353-357,1169,1177-1182,1363,1367,1369,1378-1379
+  s_7a625a864009d9::t_c28a15b8a293c5 256-268
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
+  s_7a625a864009d9::t_a29aef9b7a8233 127
+apps/evolverun/docs/session-recovery-integration.md
+  s_7a625a864009d9::t_a29aef9b7a8233 60-63
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/mcp_server.py
+  s_7a625a864009d9::t_83b6754152ee9f 19,57-63,66,119,123-126,173-174
+  s_7a625a864009d9::t_a29aef9b7a8233 64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a105ccb20b9797580f191fde5b3dcf89791d38d1",
+  "prompts": {},
+  "sessions": {
+    "s_7a625a864009d9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2631c-63d5-7df3-9a8a-afb408255138",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1bcef04fd9816a": 1,
+    "t_2b33a9829bad01": 1,
+    "t_2d60f55c70905f": 1,
+    "t_51ca29923fc1f0": 1,
+    "t_6d39b0c4eb7e91": 1,
+    "t_83b6754152ee9f": 1,
+    "t_a29aef9b7a8233": 1,
+    "t_c28a15b8a293c5": 1,
+    "t_e553b821d1a7a8": 1
+  }
+}

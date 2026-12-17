@@ -1,0 +1,61 @@
+apps/backend/tests/community/endpoints/test_acli_clis_router.py
+  s_fe36d252b893e9::t_9fb52e5673921c 25-26,237-249,252,254,266,485
+engine/adapter/src/engine/community/api/tests/test_cli_acli_router.py
+  s_43a23367e3afcf::t_cf0647cc7a5bdc 79,81,97-98,283-301
+  s_fe36d252b893e9::t_2f2ba7e02128a6 302-303
+apps/backend/tests/community/endpoints/test_skillset_cli_resources.py
+  s_43a23367e3afcf::t_46bfaefb18ca85 137-138,326
+  s_fe36d252b893e9::t_9fb52e5673921c 23,129
+engine/adapter/src/engine/community/core/acli/tests/test_runner.py
+  s_fe36d252b893e9::t_4d3a2c61bab2e4 420-441
+engine/adapter/src/engine/community/core/acli/tests/conftest.py
+  s_43a23367e3afcf::t_233d2218b08873 16-18
+engine/adapter/src/engine/community/core/acli/tests/test_snapshot.py
+  s_fe36d252b893e9::t_4d3a2c61bab2e4 355-514
+apps/backend/tests/e2e/test_market_clis.py
+  s_fe36d252b893e9::t_f63e56b1aea9a0 1-72
+engine/adapter/src/engine/community/core/acli/tests/test_operations.py
+  s_fe36d252b893e9::t_9fb52e5673921c 246-253,258-259
+apps/gateway/configs/schemas/bots.openapi.json
+  s_6264950e1f77c2::t_0f081966721b59 34277-34333,34343-34484,34546-34560,35478,107051,107299,107575
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f77e0b56829d829f4090abc163db083174ba054e",
+  "prompts": {},
+  "sessions": {
+    "s_43a23367e3afcf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25149-3f17-75a1-b7be-0f994c6dea34",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_6264950e1f77c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2514f-543d-7512-a1f4-2a66c7ab314a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_fe36d252b893e9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25147-1d6e-7002-ba81-4c4a7c934021",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_233d2218b08873": 1,
+    "t_46bfaefb18ca85": 1,
+    "t_4d3a2c61bab2e4": 1,
+    "t_9fb52e5673921c": 1,
+    "t_cf0647cc7a5bdc": 1,
+    "t_f63e56b1aea9a0": 2
+  }
+}

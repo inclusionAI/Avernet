@@ -1,0 +1,16 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  h_9d7cfd405752f5 168-169,264-265,333-334
+apps/baas/tests/unit/core/service/bot_run/test_exact_run_abort.py
+  h_9d7cfd405752f5 243-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "eeda389c7c3cc3fb0a7bba425b4cc8536d0a95e7",
+  "prompts": {},
+  "humans": {
+    "h_9d7cfd405752f5": {
+      "author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

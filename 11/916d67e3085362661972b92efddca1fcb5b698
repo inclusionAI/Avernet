@@ -1,0 +1,55 @@
+apps/backend/src/agentclaw/community/core/resources/storage.py
+  s_65f229793a7e78::t_23dc5cceb68d64 1-6
+apps/backend/src/agentclaw/community/core/resources/README.md
+  s_65f229793a7e78::t_adfbf0af5baf57 51-55
+apps/backend/src/agentclaw/community/adapters/http/resources/router.py
+  s_65f229793a7e78::t_adfbf0af5baf57 21,567-571,573,575-579,660,665,699-701,831,833-840,844,849,877,884-888,890,892,896,920,925,951-959,961
+  s_65f229793a7e78::t_23dc5cceb68d64 61-62,572,574,832
+  s_65f229793a7e78::t_043b2d2a9aa090 889,960
+apps/backend/src/agentclaw/community/core/resources/services/resource_service.py
+  s_65f229793a7e78::t_23dc5cceb68d64 16
+  s_65f229793a7e78::t_adfbf0af5baf57 674,716-718,723
+apps/backend/tests/community/endpoints/test_legacy_resource_reads.py
+  s_65f229793a7e78::t_30387426acd4f6 3-5,11-15,20-22,26-29,266-384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "11916d67e3085362661972b92efddca1fcb5b698",
+  "prompts": {},
+  "sessions": {
+    "s_65f229793a7e78": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27b1e-871a-76a2-b58c-c4b64cebc7ed",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_23dc5cceb68d64": 1,
+    "t_28abd4f37e78db": 1,
+    "t_36f63f5e3b2261": 1,
+    "t_424a2141a11e40": 1,
+    "t_484c35af8c507d": 1,
+    "t_4e7acf06cd198c": 1,
+    "t_509f0d2590bc16": 1,
+    "t_5c32675562d5ed": 1,
+    "t_6176207ed1340d": 1,
+    "t_6511b19007a52f": 1,
+    "t_6fa2139ffebdf5": 1,
+    "t_7742ae06c3e287": 1,
+    "t_7ba19b9e1a65e1": 1,
+    "t_8b44d9fbdc093d": 1,
+    "t_9eb22c63ab2fab": 1,
+    "t_a2ec8c3be77583": 1,
+    "t_ac9e6465e76892": 1,
+    "t_adfbf0af5baf57": 1,
+    "t_b2869d9b712be2": 1,
+    "t_b79941f728c05c": 1,
+    "t_bbfcd615dc0afa": 1,
+    "t_db2f2698307399": 1,
+    "t_dfaee4ec28a41d": 1
+  }
+}

@@ -1,0 +1,48 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/models.py
+  h_059e888e5e4e82 228,802,864
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/progress_projection_repository.py
+  h_059e888e5e4e82 21,328
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_platform_auto_stage_mixin.py
+  h_059e888e5e4e82 1-126
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/todo_repository.py
+  h_059e888e5e4e82 21-23,61-65
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todos.py
+  h_059e888e5e4e82 117-127,220-226
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_059e888e5e4e82 83,512,584,586-590,603-610
+apps/backend/src/agentclaw/community/core/task/todos/platform_auto_progress_projection_service.py
+  h_059e888e5e4e82 1-395
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_models.py
+  h_059e888e5e4e82 18
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_scheduler.py
+  h_059e888e5e4e82 10-12,30,35,71,93-101,106-110
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_service.py
+  h_059e888e5e4e82 5,40-44,215,229,231
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_support.py
+  h_059e888e5e4e82 1-54
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_11_10_todos.sql
+  h_059e888e5e4e82 40
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_11_27_todo_progress_projection.sql
+  h_059e888e5e4e82 7,27
+apps/backend/src/agentclaw/community/core/task/todos/sql/2026_12_12_platform_auto_stage_materialization.sql
+  h_059e888e5e4e82 1-10
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_059e888e5e4e82 115-117,663-678,684,688-690
+apps/backend/tests/community/core/task/todos/test_todo_platform_auto_progress_projection.py
+  h_059e888e5e4e82 1-382
+apps/backend/tests/community/core/task/todos/test_todo_progress_projection_scheduler.py
+  h_059e888e5e4e82 15-18,26-33,66-68,70-72,78-79,84,95,97,102
+apps/backend/tests/community/repository/task/todos/test_platform_auto_todos.py
+  h_059e888e5e4e82 17,64-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d89440f616fec6f9928385c9bd930de0d5712b23",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

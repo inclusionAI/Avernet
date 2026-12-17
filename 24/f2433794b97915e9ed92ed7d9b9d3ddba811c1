@@ -1,0 +1,39 @@
+apps/baas/tests/unit/adapters/web/routers/a2a/test_auth.py
+  s_73a3bfec05df66::t_8c9c101047d0a4 9,12-15,17-21,23-28,34,36-41,46,53,58,65,70,76-77,82-103,105,107
+  s_73a3bfec05df66::t_6f8ae305d3ee3c 63-64
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/route_registrar.py
+  s_73a3bfec05df66::t_130a5906f3b137 3-4,13,17-21,33,39,74-78,83-93
+  s_73a3bfec05df66::t_cec619ea627277 67-71
+apps/baas/tests/unit/adapters/web/routers/a2a/test_route_registrar.py
+  s_73a3bfec05df66::t_3a2990e95fbef3 10,13-22,46-50,53,59,73-78,93
+  s_73a3bfec05df66::t_6d6c89c004fb84 80
+  s_73a3bfec05df66::t_3dc82a07ca5dcb 79
+apps/baas/src/secbaas/community/bootstrap/_container.py
+  s_73a3bfec05df66::t_6f95c90e487a98 232
+apps/baas/docs/flows/a2a-gateway.md
+  s_73a3bfec05df66::t_45fcabf4e4731e 22-28
+  s_73a3bfec05df66::t_200e27f0f48a16 10-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "24f2433794b97915e9ed92ed7d9b9d3ddba811c1",
+  "prompts": {},
+  "sessions": {
+    "s_73a3bfec05df66": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "efd3e5f8-b8d1-41bf-97c6-d8ec0d74125b",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_200e27f0f48a16": 3,
+    "t_45fcabf4e4731e": 3,
+    "t_6d6c89c004fb84": 1,
+    "t_6f8ae305d3ee3c": 1,
+    "t_cec619ea627277": 1
+  }
+}
