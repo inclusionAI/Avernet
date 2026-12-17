@@ -17,6 +17,7 @@ bcs-db-api = { workspace = true }
 bcs-db-local = { workspace = true }
 bcs-db-mysql = { workspace = true }
 bcs-domain = { workspace = true }
+bcs-edge-permission-store = { workspace = true }
 bcs-service-api = { workspace = true }
 clap = { workspace = true }
 hex = { workspace = true }
@@ -36,7 +37,6 @@ bcs-message-store = { workspace = true }
 bcs-session-store = { workspace = true }
 bcs-config-api = { workspace = true }
 bcs-edge-permission = { workspace = true }
-bcs-edge-permission-store = { workspace = true }
 mysql_async = { workspace = true }
 tempfile = { workspace = true }
 async-trait = { workspace = true }

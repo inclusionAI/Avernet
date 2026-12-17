@@ -1,0 +1,178 @@
+//! Pure SQL builders for the dedicated `bot_policy` profile.
+//!
+//! The store assembles these statements; core/application callers never see
+//! SQL. Everything caller-supplied is a positional parameter — IDs, the bound
+//! environment and the canonical JSON texts are never interpolated. MySQL
+//! keeps the indexable equality predicates and adds byte-exact residuals so a
+//! retained case-insensitive / PAD SPACE collation cannot change which Bot or
+//! profile a row belongs to.
+
+use std::collections::HashSet;
+
+use bcs_db_api::{DbRow, DbSqlFlavor, DbStatement, DbValue};
+use bcs_service_api::types::bot_policy::{
+    merge_policy, policy_value, BotPolicyFact, POLICY_NAME,
+};
+use bcs_service_api::ServiceResult;
+
+use crate::mapping::sha256_hex;
+
+fn in_placeholders(count: usize) -> String {
+    if count == 0 {
+        "NULL".to_string()
+    } else {
+        vec!["?"; count].join(", ")
+    }
+}
+
+fn binary_in_placeholders(count: usize) -> String {
+    if count == 0 {
+        "NULL".to_string()
+    } else {
+        vec!["CAST(? AS BINARY)"; count].join(", ")
+    }
+}
+
+/// `(bot_uuid, rules_template)` read for the requested live entity Bots.
+///
+/// Only an active non-default profile named exactly `bot_policy` joins. The
+/// caller deduplicates/sorts complete IDs and passes at most
+/// [`POLICY_BATCH`](bcs_service_api::types::bot_policy::POLICY_BATCH) per
+/// statement.
+pub fn facts_statement(flavor: DbSqlFlavor, env: &str, ids: &[String]) -> DbStatement {
+    let placeholders = in_placeholders(ids.len());
+    let mut params = Vec::with_capacity(2 + ids.len() * 2);
+    params.push(DbValue::from(env));
+    params.extend(ids.iter().cloned().map(DbValue::from));
+
+    let sql = match flavor {
+        DbSqlFlavor::Sqlite => format!(
+            "SELECT b.bot_uuid,p.rules_template \
+             FROM bcs_bots b JOIN permission_profiles p \
+               ON p.env=b.env AND p.bot_id=b.bot_uuid \
+             WHERE b.env=? AND b.bot_uuid IN ({placeholders}) \
+               AND b.actor_kind='bot' AND b.is_deleted=0 \
+               AND p.name='{POLICY_NAME}' AND p.is_default=0 AND p.status='active' \
+             ORDER BY b.bot_uuid"
+        ),
+        DbSqlFlavor::Mysql => {
+            params.push(DbValue::from(env));
+            params.extend(ids.iter().cloned().map(DbValue::from));
+            format!(
+                "SELECT b.bot_uuid,p.rules_template \
+                 FROM bcs_bots b JOIN permission_profiles p \
+                   ON p.env=b.env AND p.bot_id=b.bot_uuid \
+                 WHERE b.env=? AND b.bot_uuid IN ({placeholders}) \
+                   AND b.actor_kind='bot' AND b.is_deleted=0 \
+                   AND p.name='{POLICY_NAME}' AND p.is_default=0 AND p.status='active' \
+                   AND CAST(b.env AS BINARY)=CAST(? AS BINARY) \
+                   AND CAST(b.bot_uuid AS BINARY) IN ({binary_placeholders}) \
+                   AND CAST(b.actor_kind AS BINARY)=CAST('bot' AS BINARY) \
+                   AND CAST(p.name AS BINARY)=CAST('{POLICY_NAME}' AS BINARY) \
+                   AND CAST(p.status AS BINARY)=CAST('active' AS BINARY) \
+                 ORDER BY b.bot_uuid",
+                binary_placeholders = binary_in_placeholders(ids.len()),
+            )
+        }
+    };
+    DbStatement::with_params(sql, params)
+}
+
+fn invalid_result() -> bcs_service_api::ServiceError {
+    bcs_service_api::ServiceError::InternalError("invalid bot_policy result set".into())
+}
+
+/// Decodes `(bot_uuid, rules_template)` rows through the T1 policy parser.
+///
+/// A duplicate ID, a missing column or corrupt policy text fails the whole
+/// batch; it never selects the first/last value.
+pub fn decode_facts(rows: &[DbRow]) -> ServiceResult<Vec<BotPolicyFact>> {
+    let mut seen = HashSet::with_capacity(rows.len());
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id = row
+            .get_string("bot_uuid")
+            .map_err(|_| invalid_result())?
+            .ok_or_else(invalid_result)?;
+        let raw = row
+            .get_string("rules_template")
+            .map_err(|_| invalid_result())?
+            .ok_or_else(invalid_result)?;
+        let granted = policy_value(Some(&raw))?.ok_or_else(invalid_result)?;
+        if !seen.insert(id.clone()) {
+            return Err(invalid_result());
+        }
+        out.push(BotPolicyFact { id, granted });
+    }
+    Ok(out)
+}
+
+/// Conditional initialization-only seed for the requested live entity Bots.
+///
+/// The two canonical texts (and their digests) come from [`merge_policy`] with
+/// no previous text, so they are deterministic byte-for-byte. The
+/// `LEFT JOIN ... p.id IS NULL` predicate makes the insert a no-op when a
+/// policy already exists: there is no `REPLACE`, no overwrite upsert and no
+/// visibility read for an existing record beyond the join predicate.
+pub fn seed_statement(flavor: DbSqlFlavor, env: &str, ids: &[String]) -> DbStatement {
+    let yes = merge_policy(None, true)
+        .expect("valid deterministic bot_policy seed")
+        .expect("a missing text always produces a seed");
+    let no = merge_policy(None, false)
+        .expect("valid deterministic bot_policy seed")
+        .expect("a missing text always produces a seed");
+    let yes_digest = sha256_hex(&yes);
+    let no_digest = sha256_hex(&no);
+    let placeholders = in_placeholders(ids.len());
+
+    let mut params = Vec::with_capacity(6 + ids.len() * 2);
+    params.push(DbValue::from(yes));
+    params.push(DbValue::from(no));
+    params.push(DbValue::from(yes_digest));
+    params.push(DbValue::from(no_digest));
+    params.push(DbValue::from(env));
+    params.extend(ids.iter().cloned().map(DbValue::from));
+
+    let sql = match flavor {
+        DbSqlFlavor::Sqlite => format!(
+            "INSERT INTO permission_profiles \
+               (bot_id,env,name,is_default,status,rules_template,revision,digest,\
+                created_by,updated_by) \
+             SELECT b.bot_uuid,b.env,'{POLICY_NAME}',0,'active',\
+                    CASE WHEN b.visibility='public' THEN ? ELSE ? END,1,\
+                    CASE WHEN b.visibility='public' THEN ? ELSE ? END,\
+                    'system','system' \
+             FROM bcs_bots b LEFT JOIN permission_profiles p \
+               ON p.env=b.env AND p.bot_id=b.bot_uuid \
+              AND p.name='{POLICY_NAME}' AND p.is_default=0 \
+             WHERE b.env=? AND b.bot_uuid IN ({placeholders}) \
+               AND b.actor_kind='bot' AND b.is_deleted=0 AND p.id IS NULL"
+        ),
+        DbSqlFlavor::Mysql => {
+            params.push(DbValue::from(env));
+            params.extend(ids.iter().cloned().map(DbValue::from));
+            format!(
+                "INSERT INTO permission_profiles \
+                   (bot_id,env,name,is_default,status,rules_template,revision,digest,\
+                    created_by,updated_by) \
+                 SELECT b.bot_uuid,b.env,'{POLICY_NAME}',0,'active',\
+                        CASE WHEN CAST(b.visibility AS BINARY)=CAST('public' AS BINARY) \
+                             THEN ? ELSE ? END,1,\
+                        CASE WHEN CAST(b.visibility AS BINARY)=CAST('public' AS BINARY) \
+                             THEN ? ELSE ? END,\
+                        'system','system' \
+                 FROM bcs_bots b LEFT JOIN permission_profiles p \
+                   ON p.env=b.env AND p.bot_id=b.bot_uuid \
+                  AND p.name='{POLICY_NAME}' AND p.is_default=0 \
+                 WHERE b.env=? AND b.bot_uuid IN ({placeholders}) \
+                   AND b.actor_kind='bot' AND b.is_deleted=0 AND p.id IS NULL \
+                   AND CAST(b.env AS BINARY)=CAST(? AS BINARY) \
+                   AND CAST(b.bot_uuid AS BINARY) IN ({binary_placeholders}) \
+                   AND CAST(b.actor_kind AS BINARY)=CAST('bot' AS BINARY) \
+                   AND CAST(p.name AS BINARY)=CAST('{POLICY_NAME}' AS BINARY)",
+                binary_placeholders = binary_in_placeholders(ids.len()),
+            )
+        }
+    };
+    DbStatement::with_params(sql, params)
+}

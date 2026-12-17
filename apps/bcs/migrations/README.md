@@ -390,8 +390,9 @@ non-default profile. The published index name `uk_profile_bot_env_default` is
 kept. MySQL adds the virtual generated column `bot_policy_slot` and makes it
 the fifth unique-key column; the column is computed by the database and is
 never supplied by business INSERTs or serialized into JSON. SQLite expresses
-the same slot with a `CASE` expression inside a partial unique index. No
-backfill is required.
+the same slot with a `CASE` expression inside a partial unique index. The DDL
+swap itself needs no data backfill; the separate initialization of missing
+`bot_policy` rows is described below.
 
 **The MySQL ALTER must run in a write-stop window.** It swaps the unique key
 in one atomic `ALTER TABLE`; do not run it while older writers still insert
@@ -433,6 +434,34 @@ Verification: the ordinary `bcs-db-migrations` suite covers the fresh, upgrade,
 reserved-name-conflict and idempotent-replay paths on SQLite. The
 `BCS_TEST_MYSQL_URL`-gated chain test covers MySQL in the full-chain CI job.
 Real MySQL/OceanBase evidence is required before claiming the chain applies.
+
+### Initializing missing `bot_policy` rows
+
+Migration 050/053 only makes room for the dedicated profile; it does not create
+policy rows. Existing Bots get their missing row from the maintenance backfill
+(MySQL write-stop window) or the SQLite startup helper, both of which use the
+same store implementation:
+
+- `bcs-admin bot-policy backfill --sqlite-path <db>` is a dry-run that writes
+  nothing and prints the environment, cursor and `scanned/missing/inserted/
+  invalid` counts.
+- Adding `--apply --maintenance` inserts only missing rows. The window must be a
+  write-stop window: a page containing an invalid record (corrupt JSON,
+  duplicate/escape-aliased keys, a tombstone, a duplicate profile or
+  `is_default=1`) performs no writes and stops the command. Each apply page
+  inserts in one Bot-locked transaction and verifies every inserted boolean in
+  the same transaction; any anomaly rolls the page back and stops.
+- The initial value is the CURRENT stored `visibility`: exactly `public` seeds
+  `true`, everything else seeds `false`. Existing rows (including explicit
+  `false`) are never overwritten, so a restart after an interrupted run is
+  idempotent.
+- Before switching traffic, rerun the dry-run from cursor 0 and require
+  `missing=0` and `invalid=0`. A fresh database reports zero on both.
+
+`DbBotPolicyStore::initialize_missing` is the SQLite-startup helper for that
+flow (wired by the rollout task): it applies every page and then performs a
+full dry-run verification, so a restart covers an earlier interrupted run and
+an invalid row stops startup.
 
 ## Bot authority generated columns (MySQL/OceanBase 036)
 

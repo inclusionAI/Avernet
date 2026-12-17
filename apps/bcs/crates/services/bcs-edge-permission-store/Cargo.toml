@@ -23,6 +23,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 bcs-bot         = { workspace = true }
 bcs-config-api  = { workspace = true }
+bcs-db-migrations = { workspace = true }
 bcs-db-mysql    = { workspace = true }
 mysql_async     = { workspace = true }
 bcs-db-local = { workspace = true }

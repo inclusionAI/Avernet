@@ -10,6 +10,16 @@ The Core command contains endpoint IDs and the verified Provider ID; it has no
 request/trace IDs or dependency on the log-only context. GET effectiveness is not
 an admission decision or a friendship assertion.
 
+## Bot public-group policy
+
+`BotPolicyCore` implements the T1 `BotPolicyCoreService` over an injected
+`BotPolicyRepoPort`; it never touches a DB. `facts` sorts/deduplicates complete
+Bot IDs, reads in `POLICY_BATCH` (100) chunks and rejects an out-of-batch or
+duplicate row for the whole call. `blocking` derives only from `facts`. Neither
+read path calls `ensure`, so an uninitialized Bot stays uninitialized until an
+authenticated GET, PATCH or the maintenance backfill. `ensure` and `save` are
+delegated unchanged; Owner authority is decided above this layer.
+
 ## Existing capabilities
 
 The crate also implements Connect, admission, the edge-owned legacy Friend facade

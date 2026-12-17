@@ -30,6 +30,42 @@
   injected fresh `BCS_TEST_MYSQL_URL`); SQLite runs the same harnesses
   by default.
 
+## Bot policy profile
+
+`DbBotPolicyStore` (`bot_policy.rs`) implements the dedicated `bot_policy`
+profile port for one constructor-bound environment. `facts` is one
+parameterized batch read over live entity Bots (`actor_kind='bot'`,
+`is_deleted=0`) joined to an active, non-default profile named exactly
+`bot_policy`; it never initializes and never falls back to visibility. MySQL
+keeps indexable equality predicates and adds binary residuals for env, complete
+ID, name, status and actor kind. A corrupt/duplicate row fails the whole batch.
+
+`ensure` takes one narrow pre-read (live Bot LEFT JOIN its policy rows). An
+existing valid row is re-checked under the Bot row lock (MySQL `FOR UPDATE`;
+SQLite write transaction) and returned without touching revision, digest or
+updater. A missing row is seeded from the CURRENT stored `visibility` with a
+conditional `INSERT ... SELECT ... LEFT JOIN ... p.id IS NULL` — no `REPLACE`
+and no overwrite upsert. `save` never calls `ensure`: it re-verifies the
+original id/revision/raw bytes under the same lock, inserts an explicit
+Owner-requested value (even `false`) when no row exists, otherwise applies a
+revision CAS (`ExecuteChecked(1)`); a same-value write skips the UPDATE. Both
+paths read the true value back inside the transaction and record the
+authenticated actor as `updated_by` without truncation. One known-rollback
+retry re-merges after a concurrent profile update; a second conflict returns
+`PolicyWrite::Conflict`. A live Bot with a tombstoned or duplicate policy row is
+an integrity error, never a resurrection.
+
+`bot_policy_sql` owns the pure statement builders (`facts_statement`,
+`decode_facts`, `seed_statement`) shared with later admission composition.
+`bot_policy_backfill` pages live entity Bots by `bcs_bots.id` in batches of 100
+on the fixed environment, classifies the page with one policy read, and in
+`--apply` performs one lock, one conditional seed write and one in-transaction
+batch verification. A page with an invalid record makes no writes; only missing
+rows are inserted, so a restart is idempotent. `initialize_missing` is the
+SQLite-startup helper that applies every page and then re-scans with a dry-run,
+requiring `missing=0` and `invalid=0`; `bcs-admin bot-policy backfill` exposes
+the same paging with dry-run by default and `--apply --maintenance` for writes.
+
 ## Consumes
 
 - `bcs-service-api` port/repository contracts (`port::repo`) and domain
