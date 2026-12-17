@@ -1,0 +1,174 @@
+"""Generic Bot goal-driven RSI strategy for ``mount_v1``.
+
+Consumes standard platform inputs without any business-specific coupling:
+- ``ctx.params["goal"]``: user's evolution objective text
+- ``ctx.experience.sessions(...)``: Bot conversation history & traces
+- ``ctx.experience.feedback(...)``: user thumbs-up/down & correction feedback
+- ``ctx.parent``: active Bot Genome files (e.g., ``persona/soul``, ``skills/*``)
+
+Produces ``artifacts/report.md`` unconditionally and submits a validated
+``GenomePatch`` candidate when an evidence-backed improvement is warranted.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from avernet_evolution.strategy_sdk import (
+    Candidate,
+    RunSummary,
+    StrategyContext,
+)
+
+_EVIDENCE_RE = re.compile(r"^(episode|feedback|eval):[A-Za-z0-9_-]+$")
+_SAFE_TOKEN_RE = re.compile(r"[^A-Za-z0-9_-]+")
+
+
+def _normalize_evidence(raw_items: list[Any], *, run_id: str) -> tuple[str, ...]:
+    out: list[str] = []
+    for item in raw_items:
+        text = str(item or "").strip()
+        if not text:
+            continue
+        if _EVIDENCE_RE.fullmatch(text):
+            out.append(text)
+            continue
+        prefix, _, rest = text.partition(":")
+        kind = prefix if prefix in ("episode", "feedback", "eval") else "episode"
+        token = _SAFE_TOKEN_RE.sub("_", (rest or text)).strip("_")
+        if token:
+            out.append(f"{kind}:{token[:64]}")
+    if out:
+        return tuple(dict.fromkeys(out))
+    fallback = _SAFE_TOKEN_RE.sub("_", run_id).strip("_") or "run"
+    return (f"episode:{fallback[:64]}",)
+
+
+REQUIRED_CAPABILITIES = (
+    "candidates@1",
+    "models@1",
+    "experience.sessions@1",
+    "experience.feedback@1",
+)
+
+
+def _extract_json(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    if "```" in cleaned:
+        blocks = cleaned.split("```")
+        for idx in range(1, len(blocks), 2):
+            block = blocks[idx].strip()
+            if block.startswith(("json\n", "JSON\n")):
+                block = block.split("\n", 1)[1].strip()
+            try:
+                parsed = json.loads(block)
+                if isinstance(parsed, dict):
+                    return parsed
+            except json.JSONDecodeError:
+                continue
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end > start:
+        parsed = json.loads(cleaned[start : end + 1])
+        if isinstance(parsed, dict):
+            return parsed
+    raise ValueError("expected JSON object from model")
+
+
+class Strategy:
+    async def run(self, ctx: StrategyContext) -> RunSummary:
+        for cap in REQUIRED_CAPABILITIES:
+            if cap not in ctx.granted:
+                raise ValueError(f"missing required capability: {cap}")
+
+        goal = str(ctx.params.get("goal") or "").strip()
+        if not goal:
+            raise ValueError("params.goal is required")
+        days = int(ctx.params.get("days", 14))
+        limit = int(ctx.params.get("limit", 50))
+        target_path = str(ctx.params.get("target_path") or "persona/soul").strip()
+        analysis_only = bool(ctx.params.get("analysis_only", False))
+
+        sessions = await ctx.experience.sessions(days=days, limit=limit)
+        feedback = await ctx.experience.feedback(days=days, limit=limit)
+        try:
+            current_content = (await ctx.parent.read(target_path)).decode("utf-8")
+        except KeyError:
+            current_content = ""
+
+        reply = await ctx.models.complete(
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a Bot Evolution Optimizer. Given the user's evolution goal, "
+                        "recent Bot conversation sessions, user feedback, and the current Bot "
+                        "prompt/skill file, decide whether a minimal, evidence-backed edit is "
+                        "warranted. Return JSON: "
+                        '{"should_change": bool, "rationale": str, "evidence": [str], '
+                        '"updated_content": str, "findings": [str]}'
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {
+                            "goal": goal,
+                            "target_path": target_path,
+                            "current_content": current_content,
+                            "sessions": sessions[:20],
+                            "feedback": feedback[:20],
+                        },
+                        ensure_ascii=False,
+                    ),
+                },
+            ],
+            max_tokens=2048,
+        )
+        decision = _extract_json(reply.text)
+        should_change = bool(decision.get("should_change"))
+        rationale = str(decision.get("rationale") or "No rationale provided.").strip()
+        findings = [str(f) for f in (decision.get("findings") or []) if str(f).strip()]
+        evidence = _normalize_evidence(list(decision.get("evidence") or ()), run_id=ctx.run_id)
+        updated_content = str(decision.get("updated_content") or "")
+
+        metrics: dict[str, float] = {
+            "sessions_analyzed": float(len(sessions)),
+            "feedback_analyzed": float(len(feedback)),
+            "candidates_submitted": 0.0,
+        }
+
+        report_lines = [
+            f"# Bot Evolution Report (`{ctx.run_id}`)",
+            "",
+            f"- **Goal**: {goal}",
+            f"- **Target asset**: `{target_path}` (parent `{ctx.parent.id}`)",
+            f"- **Evidence window**: last {days} day(s) — {len(sessions)} session(s), {len(feedback)} feedback item(s)",
+            f"- **Decision**: {'propose_change' if should_change and not analysis_only else 'no_change'}",
+            f"- **Rationale**: {rationale}",
+        ]
+        if findings:
+            report_lines.extend(["", "## Key Findings", *[f"- {item}" for item in findings]])
+
+        if analysis_only or not should_change or not updated_content or updated_content == current_content:
+            await ctx.artifacts.put("report.md", ("\n".join(report_lines) + "\n").encode("utf-8"))
+            return RunSummary(
+                summary=f"Analyzed {len(sessions)} session(s) and {len(feedback)} feedback item(s); no candidate.",
+                metrics=metrics,
+            )
+
+        ws = await ctx.workspace.materialise(ctx.parent.id, key=f"bot_goal_{ctx.run_id}")
+        await ws.write(target_path, updated_content.encode("utf-8"))
+        patch = await ws.to_patch(rationale=rationale, evidence=evidence)
+        candidate_id = await ctx.candidates.submit(
+            Candidate(patch=patch, rationale=rationale, evidence=evidence)
+        )
+        metrics["candidates_submitted"] = 1.0
+        report_lines.append(f"- **Candidate ID**: `{candidate_id}`")
+        await ctx.artifacts.put("report.md", ("\n".join(report_lines) + "\n").encode("utf-8"))
+        return RunSummary(
+            summary=f"Submitted Bot Genome candidate {candidate_id} targeting {target_path}.",
+            metrics=metrics,
+        )

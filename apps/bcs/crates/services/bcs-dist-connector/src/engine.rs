@@ -283,8 +283,8 @@ impl ConnectorEngine {
         result
     }
 
-    /// The main loop. Start: register membership, open the command feed,
-    /// mark ready. Then each pass:
+    /// The main loop. Start: register membership, start the heartbeat, open
+    /// the command feed, mark ready. Then each pass:
     /// 1. stop if draining; end with `membership_lost` if the heartbeat
     ///    found the registration lost (it renews on its own task, so slow
     ///    store or peer I/O here never lets the registration expire);
@@ -306,6 +306,15 @@ impl ConnectorEngine {
         // Returns `Ok` without a lease when a drain started meanwhile (the
         // draining check below then stops).
         self.register().await?;
+        // Renew from here on, before the feed opens: opening it may take
+        // longer than `membership_ttl` (one consumer group per command
+        // partition over a slow store), and an unrenewed registration would
+        // expire before the first pass. Every way out of `run` from here
+        // still stops the heartbeat: `Exit` silences it on an error (a
+        // failed open included) or a dropped future, `stop_local` on a halt,
+        // and a drain keeps it renewing until `retire` silences it. Without
+        // a lease (a drain came first) nothing starts.
+        self.start_heartbeat();
         let mut feed = inner
             .ports
             .queue
@@ -315,10 +324,18 @@ impl ConnectorEngine {
                 tracing::error!(?error, "command feed unavailable");
                 failed("command_feed_unavailable")
             })?;
+        // A drain or a lost registration may have come while the feed
+        // opened: report ready for neither. A drain wins, as in the loop
+        // below (`run` is `Ok` after a drain, even if a renewal then failed).
+        if inner.draining.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        if inner.lost.load(Ordering::SeqCst) {
+            return Err(failed("membership_lost"));
+        }
         inner.ready.store(true, Ordering::SeqCst);
         tracing::info!(node = %config.me.node, incarnation = %config.me.incarnation, pool = %config.pool.0,
             control_address = %config.control_address, "Connector ready");
-        self.start_heartbeat();
         let mut owned_at: Option<Instant> = None;
         let mut assigned: Option<u64> = None;
         let mut backoff = Backoff::new(&config);

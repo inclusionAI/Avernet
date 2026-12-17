@@ -14,6 +14,42 @@ provides:
   - EvolutionRunServiceProtocol
   - EvolutionRunModel
   - RunJournal
+  - EvolutionTaskIndexModel
+  - EvolutionTaskIndexRepositoryProtocol
+  - TaskIndexRecord
+  - EvolutionBaselineModel
+  - EvolutionBaselineRepositoryProtocol
+  - BaselineRecord
+  - RepoPRDeliveryProtocol
+  - PRDeliveryRequest
+  - PRDeliveryReceipt
+  - verify_and_apply_repo_patch
+  - MountRunCoordinator
+  - MountRunDriver
+  - MountRunSpec
+  - MountRunState
+  - MountRunSubmission
+  - MountRunLoopService
+  - BotExperienceSnapshotSpec
+  - ExperienceExporterProtocol
+  - DefaultBotExperienceExporter
+  - ObjectStoreBridgeProtocol
+  - AsyncSandboxRunnerProtocol
+  - EvalTargetRuntimeProtocol
+  - EvalTargetRequest
+  - EvalCase
+  - CaseRolloutOutcome
+  - UnsupportedEvalTargetError
+  - BaasEvalEnvRuntime
+  - EvalEnvProvisionerProtocol
+  - BotSessionApiClientProtocol
+  - RolloutScorerProtocol
+  - RevisionSpecLoaderProtocol
+  - assert_bot_eval_env_supported
+  - StrategySettlement
+  - EvaluationSettlement
+  - merge_and_validate_params
+  - verify_mounted_strategy_output
 consumes:
   - "GenomeRegistryProtocol — frozen inputs and candidate-only commits"
   - "GenomePromotionServiceProtocol — explicit human delivery only"
@@ -21,11 +57,13 @@ consumes:
 consumed_by:
   - "Bot-facing RSI handler and Backend lifecycle dispatcher"
 internal_dependencies:
+  - agentclaw.community.core.apply_engine
   - agentclaw.community.core.base
   - agentclaw.community.core.content_store
   - agentclaw.community.core.bot_genome
   - agentclaw.community.core.evolution_bindings
   - agentclaw.community.core.repository
+  - agentclaw.community.utils.avernet_tenant
 ```
 
 ### Change impact
@@ -34,16 +72,27 @@ A state transition consumes the current random fence. Hard expiry, cancellation 
 
 ### Optional simulator delegation
 
-When the deployment explicitly enables ClawEvolve on its admitted test Bot, the
-owner can start a manual `clawevolve/bot-evolution@2.1.1` run. Only the fixed
-`clawevolve/native-bench@1.0.0` and `clawevolve-delegate@1` pair is accepted.
-The service pins the native executor and a single goal. No plugin image runs in
+The deployment can admit a manual delegation for one Bot and its owner.
+The registered release supplies the image digest. Submit freezes the Bot's
+business space and dispatch checks it again together with the owner and digest.
+A missing business space prevents delegation. Ordinary profiles retain their
+existing image admission checks.
+Backend checks the configured pair, profile, engine, image and registered
+parameter schema before freezing the assignment. A deployment can change the
+permitted strategy without editing the run service. No plugin image runs in
 Backend. The target Bot can change immediately, without a Genome candidate or
 promotion. Check for drift before using image strategies on the same Bot.
 
 The simulator launches a disposable strategy container to submit a task with
-a deterministic ID. After the container exits, the Run remains running.
+a deterministic ID. The trusted dispatcher derives that ID from the frozen
+assignment before launch. The service checks the receipt against that ID and
+persists the association once. Early callbacks must wait and cannot bind a task.
+After the container exits, the Run remains running.
 ClawWeb waits for Backend to confirm the task ID before starting the Bot.
+ClawWeb signs the Run ID, newline and exact JSON bytes with HMAC-SHA256
+using a callback key derived from the service grant key (HMAC-SHA256 with
+the UTF-8 label `rsi-callback-v1`). Only the hex signature is sent in
+`X-RSI-Callback`. Both peers must use the same protocol.
 ClawWeb posts versioned snapshots to the internal external-events route and
 retries transient errors. Backend never polls ClawWeb. Only the final snapshot
 with Bench evidence can complete a Run. Cancellation fences the Run. ClawWeb

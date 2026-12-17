@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
 import { migrations } from '@avernet/clawweb-shared/server/schema';
 import { approvalInputSnapshotDdl } from '@avernet/clawweb-shared/server/schema-approval-input-snapshot';
-import { approvalConsumptionColumnDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption';
+import { approvalConsumptionColumnDdl, sqliteApprovalReadyDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption';
 import { ApprovalCardRepository } from '../../repositories/approval-card-repository.js';
 import { createApprovalRouter } from '../approval.js';
 import { createApprovalWorkbenchRouter } from '../approval-workbench.js';
@@ -23,9 +23,10 @@ async function fixture(guardedWorkbench = false) {
   const raw = new Database(':memory:'), db = new SqliteDatabase(raw); connections.push(db);
   for (const ddl of migrations.find(m => m.version === 15)!.sql) raw.exec(db.dialect.renderDdl(ddl));
   raw.exec(db.dialect.renderDdl(approvalConsumptionColumnDdl));
+  raw.exec(sqliteApprovalReadyDdl);
   for (const ddl of approvalInputSnapshotDdl) raw.exec(db.dialect.renderDdl(ddl));
-  raw.exec(`CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, params_json TEXT, input_json TEXT, status TEXT);
-    INSERT INTO flow_runs VALUES ('f',NULL,NULL,'running')`);
+  raw.exec(`CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, params_json TEXT, input_json TEXT, status TEXT, origin_bot_id TEXT, completed_at INTEGER);
+    INSERT INTO flow_runs VALUES ('f',NULL,NULL,'running',NULL,NULL)`);
   const repo = new ApprovalCardRepository(db);
   const id = await repo.create({ flowId: 'f', nodeId: 'n', workflowId: 'wf',
     approverIds: ['reviewer', 'second'], approvalPolicy: 'all' });
@@ -48,12 +49,19 @@ async function fixture(guardedWorkbench = false) {
   const origin = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
   const read = () => raw.prepare('SELECT * FROM approval_cards WHERE id=?').get(id);
   const write = vi.spyOn(SqliteDatabase.prototype, 'exec'), transaction = vi.spyOn(db, 'transaction');
-  const submit = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(`${origin}/api/approval/${id}/${path}`, {
+  const submit = (path: string, body: unknown, headers: Record<string, string> = {}, cardId = String(id)) => fetch(`${origin}/api/approval/${cardId}/${path}`, {
     method: 'POST', headers: { 'content-type': 'application/json', cookie: 'session=reviewer', ...headers },
     body: JSON.stringify(body),
   });
   return { origin, read, write, transaction, identity, exchange, submit, legacyReached, guardedPrincipal, raw, repo, trustProxy: app.get('trust proxy') };
 }
+
+it.each(['1000000000000000128', '1x', '0'])('rejects invalid decision key %s before writing either table', async id => {
+  const { origin, submit, write } = await fixture();
+  const response = await submit('resolve/session', { action: 'reject' }, { origin }, id);
+  expect(response.status).toBe(400);
+  expect(write).not.toHaveBeenCalled();
+});
 
 it.each(['approve', 'reject'])('rejects same-site cross-Origin %s at the actual UI session endpoint without any DB write', async action => {
   const { origin, read, write, identity, submit } = await fixture(); const before = read();
@@ -70,7 +78,8 @@ it.each(['approve', 'reject'])('rejects same-site cross-Origin %s at the actual 
   expect(allowed.status).toBe(200);
   expect(read()).toMatchObject({ approved_by: action === 'approve' ? 'reviewer' : '',
     rejected_by: action === 'reject' ? 'reviewer' : '', status: action === 'approve' ? 'pending' : 'rejected', comment: 'intentional-vote' });
-  expect(write).toHaveBeenCalledTimes(1);
+  expect(write).toHaveBeenCalledTimes(action === 'reject' ? 2 : 1);
+  if (action === 'reject') expect(write.mock.calls[1][0]).toContain('INSERT INTO approval_ready_index');
 });
 
 it('fails closed on missing/null, different scheme/port/host Origin and non-same-origin Fetch-Site', async () => {

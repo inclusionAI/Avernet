@@ -81,8 +81,9 @@ export function createApprovalRouter(db: IDatabase, options: ApprovalRouterOptio
   };
 
   function parseResolveRequest(req: Request, res: Response): { id: number; body: ResolveBody } | null {
-    const id = parseInt(String(req.params.id), 10);
-    if (Number.isNaN(id)) {
+    const rawId = String(req.params.id);
+    const id = Number(rawId);
+    if (!/^\d+$/.test(rawId) || !Number.isSafeInteger(id) || id <= 0) {
       res.status(400).json({ error: "Bad Request", message: "无效的审批 ID" });
       return null;
     }

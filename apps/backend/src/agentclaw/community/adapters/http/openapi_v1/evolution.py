@@ -15,7 +15,6 @@ from agentclaw.community.api.evolution_catalog_service import (
 )
 from agentclaw.community.api.evolution_run_service import RunConflict, RunReviewBody
 from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
-from agentclaw.community.core.evolution_bindings import clawevolve
 from agentclaw.community.di import Injected
 from agentclaw.community.di.evolution_control_config import (
     EvolutionControlConfig,
@@ -170,12 +169,11 @@ async def put_bindings(
             audit_actor(caller, user_id),
             tags[0][1:-1],
             payload.bindings,
-            native_image=config.clawevolve_image
-            if not caller.is_application
+            delegation=config.delegation,
+            can_delegate=not caller.is_application
             and config.native_allowed(
                 get_current_env(), get_current_avernet_tenant(), bot, user_id
-            )
-            else "",
+            ),
         )
     except BindingPreconditionFailed:
         raise HTTPException(412, "Binding revision has changed") from None
@@ -296,11 +294,11 @@ async def strategies(
     data = await run_in_threadpool(
         catalog.get().list_strategy_releases, get_current_avernet_tenant()
     )
-    if config.native_allowed(
+    if config.delegation and config.native_allowed(
         get_current_env(), get_current_avernet_tenant(), bot, user_id
     ):
         for i, item in enumerate(data.strategies):
-            if f"{item.id}@{item.version}" == clawevolve.STRATEGY:
+            if f"{item.id}@{item.version}" == config.delegation.strategy:
                 data.strategies[i] = item.model_copy(
                     update={"enabled": True, "conformance": "native"}
                 )

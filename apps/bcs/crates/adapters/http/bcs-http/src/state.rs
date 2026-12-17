@@ -3,7 +3,6 @@ use bcs_auth_api::{AuthError, UserIdentityInfo};
 use bcs_channel_api::ChannelHttpIngressRegistry;
 use bcs_config_api::ManifestConfig;
 use bcs_domain::BotCapabilities;
-use bcs_route_security::OutboundUrlGuard;
 use axum::http::{HeaderMap, HeaderName};
 pub use bcs_service_api::{ChatRunCleanupPort, ChatRunEventPort};
 use bcs_service_api::application::v1::{
@@ -12,10 +11,6 @@ use bcs_service_api::application::v1::{
 use bcs_service_api::{ProviderCredentialRepoPort, ProviderStreamGrayList};
 use bcs_services_container::Services;
 use std::sync::Arc;
-use std::{
-    collections::HashMap,
-    time::{SystemTime, UNIX_EPOCH},
-};
 
 #[async_trait::async_trait]
 pub trait HealthPort: Send + Sync {
@@ -349,143 +344,6 @@ impl VisibilitySyncPort for NoopVisibilitySyncPort {
     async fn sync_visibility(&self, _request: VisibilitySyncRequest) {}
 }
 
-/// Process-local best-effort association for organization-admin invocations.
-/// It intentionally has no persistence or retry semantics; a process restart
-/// makes old runs unavailable to this management surface.
-#[derive(Debug, Clone)]
-pub struct AdminInvocationRun {
-    pub provider_id: String,
-    pub organization_code: String,
-    pub target_bot_uuid: String,
-    pub session_id: String,
-    pub detach: bool,
-    pub expires_at_ms: u64,
-    pub delivery_error: Option<String>,
-    pub terminal: Option<AdminInvocationTerminal>,
-    pub callback: Option<AdminInvocationCallback>,
-    pub callback_claimed: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AdminInvocationTerminalStatus {
-    Completed,
-    Failed,
-    TimedOut,
-}
-
-#[derive(Debug, Clone)]
-pub struct AdminInvocationTerminal {
-    pub status: AdminInvocationTerminalStatus,
-    pub text: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct AdminInvocationCallback {
-    pub url: String,
-    pub bearer_token: String,
-}
-
-#[derive(Debug, Default)]
-pub struct AdminInvocationStore {
-    runs: std::sync::Mutex<HashMap<String, AdminInvocationRun>>,
-}
-
-impl AdminInvocationStore {
-    pub fn insert(&self, run_id: String, run: AdminInvocationRun) {
-        let mut runs = self
-            .runs
-            .lock()
-            .expect("admin invocation store lock poisoned");
-        purge_expired(&mut runs);
-        runs.insert(run_id, run);
-    }
-
-    pub fn get_for_provider(&self, run_id: &str, provider_id: &str) -> Option<AdminInvocationRun> {
-        let mut runs = self
-            .runs
-            .lock()
-            .expect("admin invocation store lock poisoned");
-        purge_expired(&mut runs);
-        runs.get(run_id)
-            .filter(|run| run.provider_id == provider_id)
-            .cloned()
-    }
-
-    pub fn get(&self, run_id: &str) -> Option<AdminInvocationRun> {
-        let mut runs = self
-            .runs
-            .lock()
-            .expect("admin invocation store lock poisoned");
-        purge_expired(&mut runs);
-        runs.get(run_id).cloned()
-    }
-
-    pub fn record_terminal(
-        &self,
-        run_id: &str,
-        terminal: AdminInvocationTerminal,
-    ) -> Option<AdminInvocationRun> {
-        let mut runs = self
-            .runs
-            .lock()
-            .expect("admin invocation store lock poisoned");
-        purge_expired(&mut runs);
-        let run = runs.get_mut(run_id)?;
-        record_terminal_and_claim_callback(run, terminal)
-    }
-
-    pub fn record_terminal_for_bot(
-        &self,
-        run_id: &str,
-        target_bot_uuid: &str,
-        terminal: AdminInvocationTerminal,
-    ) -> Option<AdminInvocationRun> {
-        let mut runs = self
-            .runs
-            .lock()
-            .expect("admin invocation store lock poisoned");
-        purge_expired(&mut runs);
-        let run = runs.get_mut(run_id)?;
-        if run.target_bot_uuid != target_bot_uuid {
-            return None;
-        }
-        record_terminal_and_claim_callback(run, terminal)
-    }
-
-    pub fn set_delivery_error(&self, run_id: &str, error: String) {
-        let mut runs = self
-            .runs
-            .lock()
-            .expect("admin invocation store lock poisoned");
-        if let Some(run) = runs.get_mut(run_id) {
-            run.delivery_error = Some(error);
-        }
-    }
-}
-
-fn record_terminal_and_claim_callback(
-    run: &mut AdminInvocationRun,
-    terminal: AdminInvocationTerminal,
-) -> Option<AdminInvocationRun> {
-    if run.terminal.is_some() {
-        return None;
-    }
-    run.terminal = Some(terminal);
-    if run.callback.is_none() || run.callback_claimed {
-        return None;
-    }
-    run.callback_claimed = true;
-    Some(run.clone())
-}
-
-fn purge_expired(runs: &mut HashMap<String, AdminInvocationRun>) {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis() as u64;
-    runs.retain(|_, run| run.expires_at_ms > now);
-}
-
 #[derive(Clone)]
 pub struct HttpAppState {
     pub services: Services,
@@ -535,8 +393,6 @@ pub struct HttpAppState {
     pub channel_http_ingress: Option<Arc<ChannelHttpIngressRegistry>>,
     pub auth_chain: Option<Arc<bcs_auth_api::AuthPluginChain>>,
     pub auth_config: bcs_auth_api::AuthConfig,
-    pub outbound_url_guard: OutboundUrlGuard,
-    pub admin_invocation_runs: Arc<AdminInvocationStore>,
     /// Edge-permission admission use case (`GET /bots/{id}/admission`).
     /// Transitional: Noop until Installment 3 wires the real service.
     pub admission: Arc<dyn bcs_service_api::application::AdmissionService>,
@@ -588,8 +444,6 @@ impl HttpAppState {
             channel_http_ingress: None,
             auth_chain: None,
             auth_config: bcs_auth_api::AuthConfig::default(),
-            outbound_url_guard: OutboundUrlGuard::strict(),
-            admin_invocation_runs: Arc::new(AdminInvocationStore::default()),
             admission: Arc::new(bcs_test_support::NoopAdmissionService),
         }
     }
@@ -808,16 +662,6 @@ impl HttpAppState {
         self
     }
 
-    pub fn with_outbound_url_guard(mut self, outbound_url_guard: OutboundUrlGuard) -> Self {
-        self.outbound_url_guard = outbound_url_guard;
-        self
-    }
-
-    pub fn with_admin_invocation_runs(mut self, runs: Arc<AdminInvocationStore>) -> Self {
-        self.admin_invocation_runs = runs;
-        self
-    }
-
     /// Inject the edge-permission `AdmissionService` (`GET /bots/{id}/admission`).
     /// Transitional: defaults to Noop; real impl wired in Installment 3.
     pub fn with_admission(
@@ -932,7 +776,6 @@ impl std::fmt::Debug for HttpAppState {
                 &self.auth_chain.as_ref().map(|_| "<AuthPluginChain>"),
             )
             .field("auth_config", &self.auth_config)
-            .field("outbound_url_guard", &self.outbound_url_guard)
             .finish()
     }
 }

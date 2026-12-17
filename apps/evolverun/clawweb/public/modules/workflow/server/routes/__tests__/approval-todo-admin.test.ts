@@ -13,6 +13,7 @@ afterEach(async () => {
 })
 async function setup(options: Parameters<typeof createApprovalTodoAdminRouter>[2] = {}) {
   const store = {
+    readPollEnabled: vi.fn<TodoStore['readPollEnabled']>(async () => true),
     search: vi.fn<TodoStore['search']>(async () => ({ items: [], nextBeforeId: 88 })),
     preview: vi.fn<TodoStore['preview']>(async () => []),
     apply: vi.fn<TodoStore['apply']>(async () => [
@@ -34,13 +35,31 @@ async function setup(options: Parameters<typeof createApprovalTodoAdminRouter>[2
 }
 const batch = { mode: 'orphan', cardIds: [2, 1], confirmation: '删除' }
 describe('browser session admin API', () => {
-  it.each(['search', 'preview', 'apply'])('%s rejects anonymous and non-admin users even with spoofed identity', async path => {
+  it.each(['search', 'preview', 'apply', 'poll-policy'])('%s rejects anonymous and non-admin users even with spoofed identity', async path => {
     const { post, store } = await setup()
     for (const [cookie, status] of [['', 401], ['session=user', 403]] as const) {
       const res = await post(path, batch, { cookie, 'x-user-id': 'verified-admin', 'x-is-admin': 'true' })
       expect(res.status).toBe(status); expect(res.headers.get('cache-control')).toContain('no-store')
     }
     Object.values(store).forEach(mock => expect(mock).not.toHaveBeenCalled())
+  })
+  it('reads only the persisted switch, without exposing YAML or providing a second write action', async () => {
+    const { post, store, audit } = await setup()
+    expect((await post('poll-policy', { enabled: false })).status).toBe(400)
+    expect(store.readPollEnabled).not.toHaveBeenCalled()
+    const current = await post('poll-policy', {})
+    expect(current.headers.get('cache-control')).toContain('no-store')
+    expect(await current.json()).toEqual({ enabled: true, configUrl: null })
+    store.readPollEnabled.mockRejectedValueOnce(new Error('private DB diagnostics'))
+    const failed = await post('poll-policy', {})
+    expect(failed.status).toBe(503)
+    expect(await failed.json()).toMatchObject({ code: 'UNAVAILABLE' })
+    expect(store.apply).not.toHaveBeenCalled(); expect(audit).not.toHaveBeenCalled()
+  })
+  it('advertises the host-configured editor, not the origin of an embedded request', async () => {
+    const { post, store } = await setup({ hasAppConfigPage: true, publicBaseUrl: 'https://clawweb.example/workflows' })
+    store.readPollEnabled.mockResolvedValueOnce(false)
+    expect(await (await post('poll-policy', {})).json()).toEqual({ enabled: false, configUrl: 'https://clawweb.example/app-config' })
   })
   it('rejects disallowed origins, missing origin, wrong fetch metadata and non-browser transport', async () => {
     const { post, identity, base } = await setup()

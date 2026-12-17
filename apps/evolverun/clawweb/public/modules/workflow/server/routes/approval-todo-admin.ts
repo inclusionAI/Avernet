@@ -1,11 +1,13 @@
 import { Router, type Request } from 'express'
-import { TODO_BATCH_LIMIT, TodoIndexUnavailable, normalizeTodoId, type TodoId, type TodoMode, type TodoSearch, type TodoStore } from '../../shared/approval-todo-admin.js'
+import { TODO_BATCH_LIMIT, TodoIndexUnavailable, normalizeTodoId, type TodoId, type TodoMode, type TodoPollPolicy, type TodoSearch, type TodoStore } from '../../shared/approval-todo-admin.js'
 import type { ApprovalPrincipal } from '../services/approval-workbench.js'
 import { approvalOrigins, type ApprovalOriginOptions } from './approval-read-origin.js'
 import { invalidateResolvedCache } from './internal/approval-cards.js'
 
 type Audit = { actorId: string; mode: TodoMode; applied: TodoId[]; skipped: TodoId[] }
 type Options = ApprovalOriginOptions & {
+  /** Only a host that mounts the app-config editor can advertise it. */
+  hasAppConfigPage?: boolean
   allowTrustedCrossOrigin?: (request: Request) => boolean
   audit?: (event: Audit) => void
 }
@@ -61,6 +63,9 @@ function idsOf(body: Body): TodoId[] {
 /** Only mounted on the browser session surface, never on the engine/signed API. */
 export function createApprovalTodoAdminRouter(store: TodoStore, resolvePrincipal: (req: Request) => Promise<ApprovalPrincipal | null>, options: Options = {}): Router {
   const origins = approvalOrigins(options, 'approval todo admin')
+  // An embedded request's Origin can belong to a different application.
+  const [editorOrigin] = options.hasAppConfigPage ? approvalOrigins({ publicBaseUrl: options.publicBaseUrl }) : []
+  const configUrl = editorOrigin ? new URL('/app-config', editorOrigin).href : null
   const router = Router()
   function trusted(req: Request) {
     const origin = req.get('origin'), site = req.get('sec-fetch-site')
@@ -74,7 +79,7 @@ export function createApprovalTodoAdminRouter(store: TodoStore, resolvePrincipal
     } catch { /* a host verification failure is never authorization */ }
     return false
   }
-  for (const action of ['search', 'preview', 'apply'] as const) {
+  for (const action of ['search', 'preview', 'apply', 'poll-policy'] as const) {
     router.post(`/${action}`, async (req, res) => {
       res.set('Cache-Control', 'private, no-store')
       if (!trusted(req)) { res.status(403).json({ code: 'FORBIDDEN', message: '请求来源不可信' }); return }
@@ -83,6 +88,11 @@ export function createApprovalTodoAdminRouter(store: TodoStore, resolvePrincipal
         if (!principal?.userId.trim()) { res.status(401).json({ code: 'UNAUTHENTICATED', message: '请先登录' }); return }
         if (principal.isAdmin !== true) { res.status(403).json({ code: 'FORBIDDEN', message: '只有管理员可以管理待办' }); return }
         if (!req.is('application/json')) { res.status(415).json({ code: 'INVALID_CONTENT_TYPE', message: '请使用 JSON 提交' }); return }
+        if (action === 'poll-policy') {
+          fields(req.body, [])
+          res.json({ enabled: await store.readPollEnabled(), configUrl } satisfies TodoPollPolicy)
+          return
+        }
         if (action === 'search') { res.json(await store.search(searchOf(req.body))); return }
         const body = fields(req.body, action === 'apply' ? ['mode', 'cardIds', 'confirmation'] : ['mode', 'cardIds'])
         const mode = modeOf(body), ids = idsOf(body)

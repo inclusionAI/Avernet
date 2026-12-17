@@ -1,4 +1,4 @@
-"""Local BCS direct-chat experiment. Each submission is owned by the entry bot."""
+"""Local BCS direct-chat experiment. Each sender owns its outgoing consultations."""
 import hashlib
 import json
 import subprocess
@@ -36,11 +36,14 @@ class DirectRuntime(LocalRuntime):
     def submit(self, prompt, entry_member):
         members = self.metadata['members']
         entry = members[entry_member]
-        peers = {alias: bot for alias, bot in members.items() if alias != entry_member}
         direct_chat.save(self.directory / 'settings', {
-            'entry': entry, 'peers': peers, 'binary': self.client.binary, 'url': self.client.url,
+            'members': members, 'binary': self.client.binary, 'url': self.client.url,
             'deadline': time.time() + self.config['execution_timeout_seconds'],
         })
+        self.senders = {
+            bot: BcnAdapter(self.client.binary, self.client.url, self.team.bcn_env(alias), self.output.directory)
+            for alias, bot in members.items()
+        }
         self.metadata.update(entry_member=entry_member, submission_status='uncertain')
         self.root_call = direct_chat.submit(self.directory, self.runner_client, self.metadata['runner_bot'], entry, prompt)
         self.sid = self.root_call['session_id']
@@ -73,8 +76,8 @@ class DirectRuntime(LocalRuntime):
         for path in sorted(self.directory.glob('*.json')):
             call = json.loads(path.read_text())
             self.calls.append(call)
-            client = self.client if call.get('call_id') else self.runner_client
             try:
+                client = self.senders[call['sender']] if call.get('call_id') else self.runner_client
                 state = direct_chat.status(self.directory, client, call)
                 if not state.get('is_terminal'):
                     client.call('chat-run', 'cancel', '--run-id', call['run_id'], timeout=5)
@@ -143,18 +146,18 @@ class DirectRuntime(LocalRuntime):
             values = [m[key] for m in members.values()]
             return sum(values) if all(v is not None for v in values) else None
         transcript = build_transcript(events, self.sid)
-        received = {}
+        received = set()
         for event in transcript:
             message = event['message']
-            if (event.get('sender') == self.root_call['target'] and event.get('direct_session_id') == self.sid
-                    and message['role'] == 'toolResult' and message.get('toolName') == 'bench_consult'
+            if (message['role'] == 'toolResult' and message.get('toolName') == 'bench_consult'
                     and not message.get('isError') and isinstance(message.get('details'), dict)):
-                received[message.get('toolCallId')] = message['details']
+                details = message['details']
+                if isinstance(details.get('answer'), str) and isinstance(details.get('run_id'), str):
+                    received.add((event['sender'], message.get('toolCallId'), details['run_id'], details['answer']))
         for call in consultations:
             result = direct_chat.answer(call.get('status', {}))
-            receipt = received.get(call['call_id'], {})
-            call['reply_received'] = bool(result and receipt.get('answer') == result
-                                          and receipt.get('run_id') == call.get('run_id'))
+            key = (call['sender'], call['call_id'], call.get('run_id'), result)
+            call['reply_received'] = bool(result and key in received)
         self.metadata['consultation_replies_received'] = sum(c['reply_received'] for c in consultations)
         return {'messages': [], 'session': self.session, 'transcript': transcript,
                 'summary': {'evidence_complete': all(m['evidence_complete'] for m in members.values()),

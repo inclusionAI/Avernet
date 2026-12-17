@@ -29,6 +29,7 @@ function fixture(dbType: 'mysql' | 'zdas') {
 it.each(['mysql', 'zdas'] as const)('%s locks parent and sorted exact siblings, then CASes both and the parent on one connection', async dialect => {
   const { db, pool, connection } = fixture(dialect);
   for (let i = 0; i < 3; i++) connection.query.mockResolvedValueOnce([{ affectedRows: 1 }, []]);
+  connection.query.mockResolvedValueOnce([[], []]);
   expect(await failNodeResultSave(db, input)).toBe('applied');
   expect(pool.getConnection).toHaveBeenCalledOnce();
   expect(pool.query).not.toHaveBeenCalled();
@@ -52,9 +53,10 @@ it.each(['mysql', 'zdas'] as const)('%s locks parent and sorted exact siblings, 
     [expect.stringMatching(/UPDATE flow_runs SET status = 'failed'[\s\S]*COALESCE\(retry_epoch, 0\) = \? AND completed_at IS NULL$/),
       [JSON.stringify({ reason: 'result_save_failed', resultSaveUnconfirmed: true, error: RESULT_SAVE_FAILURE_REASON, retryEpoch: 8,
         failureId: resultSaveFailureId('flow', 8, [a,b]), attempts: [a,b] }), completedAt, 2, modifiedAt, 'flow', 'flow', 'wf', 'running', 8]],
+    [expect.stringMatching(/FROM approval_cards c\s+WHERE c\.flow_id = \?[\s\S]*FOR UPDATE$/), ['flow']],
   ]);
   expect(connection.beginTransaction.mock.invocationCallOrder[0]).toBeLessThan(connection.query.mock.invocationCallOrder[0]);
-  expect(connection.commit.mock.invocationCallOrder[0]).toBeGreaterThan(connection.query.mock.invocationCallOrder[8]);
+  expect(connection.commit.mock.invocationCallOrder[0]).toBeGreaterThan(connection.query.mock.invocationCallOrder[9]);
   expect(connection.rollback).not.toHaveBeenCalled();
   expect(connection.release).toHaveBeenCalledOnce();
 });
@@ -72,6 +74,7 @@ it.each([1, 2])('rolls back prior writes when mutation %s has zero CAS matches',
 it('never reports applied if the atomic commit fails', async () => {
   const { db, connection } = fixture('mysql');
   for (let i = 0; i < 3; i++) connection.query.mockResolvedValueOnce([{ affectedRows: 1 }, []]);
+  connection.query.mockResolvedValueOnce([[], []]);
   const error = new Error('commit failed');
   connection.commit.mockRejectedValueOnce(error);
   await expect(failNodeResultSave(db, input)).rejects.toBe(error);

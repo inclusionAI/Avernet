@@ -697,11 +697,11 @@ export type WorkflowNodeStats = {
 }
 
 export type WorkflowHealth = {
-  overallScore: number
-  successRate: number
-  nodeFailureRate: number
-  p95DurationMs: number
-  retryRate: number
+  overallScore: number | null
+  successRate: number | null
+  nodeFailureRate: number | null
+  p95DurationMs: number | null
+  retryRate: number | null
   totalTokens: number | null
   bottleneckNode: string | null
   fragileNode: string | null

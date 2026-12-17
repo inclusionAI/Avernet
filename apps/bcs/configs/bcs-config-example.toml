@@ -618,9 +618,9 @@ name = "bcsPanel"
 type = "url"
 url = "https://cdn.jsdelivr.net/npm/@avernet-assets/bcs-panel@1.3.0/dist/index.umd.js"
 
-# Optional opt-in profile AgentCard generation and Provider-scoped backfill.
-# Keep absent when this deployment does not expose a business A2A endpoint.
-# Only PRE selects pre_rpc_url; all other environments select production_rpc_url.
-# [agent_card_template]
-# pre_rpc_url = "https://pre.example.com/a2a/rpc"
-# production_rpc_url = "https://example.com/a2a/rpc"
+# Optional profile AgentCard generation and Provider-scoped backfill.
+# In a separate agent-card-template-<env>.toml beside this config, supply:
+#   bcn_url = "https://runtime.example.com/a2a/agents/{bot_id}"
+#   baas_url = "https://business.example.com/a2a/rpc"
+# Omit the file or leave both strings empty to disable generation.
+# There is no fallback to another environment or to the main config.

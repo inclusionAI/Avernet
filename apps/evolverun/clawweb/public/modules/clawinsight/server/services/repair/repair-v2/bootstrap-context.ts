@@ -70,11 +70,14 @@ export function repairBootstrap(
     ownerHandoffProtocol: "runtime-repair-handoff/v1",
     ownerHandoffReasons: ["owner_material_needed"],
     planProtocol,
-    tools: bootstrapTools(task, deps, {
-      hasSession: !!session_key,
-      readOnly: false,
-      canWrite: true,
-      canReadTrajectory: !!deps.trajectory,
-    }),
+    tools: {
+      mcp_list_tools: target.engine !== "TE" && task.runtimeTarget?.target.activeEngine !== "teclaw",
+      ...bootstrapTools(task, deps, {
+        hasSession: !!session_key,
+        readOnly: false,
+        canWrite: true,
+        canReadTrajectory: !!deps.trajectory,
+      }),
+    },
   };
 }

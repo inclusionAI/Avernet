@@ -122,7 +122,6 @@
     "wait_timeout_ms": 600000,
     "total_timeout_ms": 1800000
   },
-  "agent_card_template": null,
   "a2a_card_bcs_interfaces": {
     "active": [],
     "previous": []

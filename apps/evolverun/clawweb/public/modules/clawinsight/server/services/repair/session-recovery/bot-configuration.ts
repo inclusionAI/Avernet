@@ -3,7 +3,7 @@ import { logRepairEvent } from '../common/logging.js';
 import { parseRecoveryHandbookRoutes, recoveryHandbookForTeam, type RecoveryHandbookConfigStore, SESSION_RECOVERY_HANDBOOKS_KEY } from "./handbook.js";
 import type { RecoveryStoredTask } from "./task-contracts.js";
 import type { BotDiagnosisRecoveryConfig, BotDiagnosisRecoveryConfigStore } from '../../monitoring/bot-config-contracts.js';
-import { parseBotNotifications, validBotConfiguration } from '../../monitoring/bot-config-contracts.js';
+import { isRecoveryRelease, parseBotNotifications, validBotConfiguration } from '../../monitoring/bot-config-contracts.js';
 import type { MonitoringTarget } from '../../monitoring/contracts.js';
 import { targetKey } from '../../monitoring/target.js';
 import type { RecoveryRequest } from './contracts.js';
@@ -198,11 +198,16 @@ export async function recoveryExecutionConfiguration(request: RecoveryRequest, a
     source = resolved?.config ? 'new' : 'legacy';
     const policy = await teamExecutionPolicy(request.target, resolved?.config ?? null, app);
     source = policy.source;
+    // Only the exact directory target owns the release. Never inherit it from a team or legacy roster.
+    const release: unknown = resolved?.config ? JSON.parse(resolved.config.configJson).recovery_release : undefined;
+    if (release !== undefined && !isRecoveryRelease(release)) {
+      throw new SessionRecoveryError(503, 'recovery_configuration_invalid', 'Bot 自愈灰度包配置无效');
+    }
     const { teamKey, team, routes } = policy;
     const handbookTeam = teamKey && Object.hasOwn(routes, teamKey) ? teamKey : null;
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, teamKey,
       status: 'resolved', reason: team?.llm?.api_key_mist_key ? 'team_model_credentials' : 'default_model_credentials' });
-    return { handbook: recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes),
+    return { recoveryRelease: release, handbook: recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes),
       modelApiKeyRef: team?.llm?.api_key_mist_key ?? null, teamKey: teamKey ?? 'default', quotaPool: policy.quotaPool };
   } catch (error) {
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, status: 'unavailable', reason: 'read_or_parse_failed' });

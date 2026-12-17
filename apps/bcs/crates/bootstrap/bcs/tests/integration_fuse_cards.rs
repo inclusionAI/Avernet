@@ -312,16 +312,22 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
     let mock_router = Router::new().fallback(catalog).with_state(catalog_state.clone());
     let mock_task = tokio::spawn(async move { axum::serve(listener,mock_router).await.unwrap() });
     let directory = tempfile::tempdir().unwrap();
-    let mut config = BcsConfig::default();
+    // Exercise the real config-loading -> bootstrap -> generation -> Fuse path.
+    let config_path = directory.path().join("bcs-config.json");
+    std::fs::write(&config_path, serde_json::to_vec(&json!({
+        "bots_base_dir": directory.path()
+    })).unwrap()).unwrap();
+    std::fs::write(directory.path().join("catalog-labels.toml"), "[labels]\n").unwrap();
+    for environment in ["local", "dev", "pre", "prod", "gray"] {
+        std::fs::write(directory.path().join(format!("agent-card-template-{environment}.toml")),
+            "bcn_url='https://runtime.example.org/custom/dispatch/{bot_id}'\nbaas_url='https://selected.example.org/a2a/rpc'\n").unwrap();
+    }
+    let mut config = BcsConfig::from_file(&config_path).unwrap();
     config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
-    config.bots_base_dir = directory.path().into();
     config.bcsfuse.enabled = true;
     config.bcsfuse.api_version = BcsFuseApiVersion::V2;
     config.bcsfuse.url = mock_url;
     config.bcsfuse.sync_timeout_ms = 500;
-    config.agent_card_template = Some(toml::from_str(
-        "pre_rpc_url='https://example.org/pre/a2a/rpc'\nproduction_rpc_url='https://example.org/prod/a2a/rpc'"
-    ).unwrap());
     let (_,server_task,state) = BcsServer::new_allowing_private_outbound_for_tests(config)
         .run_on_random_port_with_state().await.unwrap();
     let provider = state.services.provider_management.register_provider(bcs_service_api::RegisterProviderCommand {
@@ -347,8 +353,13 @@ async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot
         assert_eq!(published["card"]["description"],format!("Summary {reference}"));
         assert_eq!(published["labels"]["visibility"],json!(["protected"]));
         if supports_a2a {
-            assert_eq!(published["card"]["supportedInterfaces"][0]["tenant"],bot.bot_uuid);
-            assert_eq!(published["card"]["supportedInterfaces"][0]["protocolBinding"],"JSONRPC");
+            assert_eq!(published["card"]["supportedInterfaces"], json!([{
+                "url":format!("https://runtime.example.org/custom/dispatch/{}",bot.bot_uuid.replace(':', "%3A")),
+                "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
+            }, {
+                "url":"https://selected.example.org/a2a/rpc", "tenant":bot.bot_uuid,
+                "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
+            }]));
             assert_eq!(published["card"]["version"],"1.0.0");
             assert_eq!(published["card"]["capabilities"]["streaming"],true);
         } else {

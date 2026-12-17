@@ -54,6 +54,33 @@ Only workflow creation writes the initial permission grant. Editing through an
 inherited grant does not create a permanent user grant. Removing a collaborator
 therefore removes inherited access while preserving separately assigned grants.
 
+## Run overview statistics
+
+For a live run overview, `forRunScope` binds the exact workflow ID and the
+host-verified grant. A workflow-wide `"all"` grant omits only the Bot/Owner
+filter. After authorization, `forAuthorizedOverview` preserves a bound reader;
+use an unscoped repository there only for a verified workflow-wide grant.
+With either grant, health, daily trends, node statistics and error samples
+select visible production runs by
+`flow_runs.started_at` (at or after the rolling window cutoff, in Unix seconds).
+All four live HTTP endpoints default to the last seven days if `days` is omitted;
+pass one positive whole number to select another window (invalid values return
+400). Nodes count only if they match one of those runs, regardless of their own
+start time. Scoped statistics and error samples distinguish case-sensitive node
+IDs. Error timestamps still reflect node completion. Unscoped analytics and
+snapshot jobs retain their existing windows.
+
+If the scoped reader can see runs but no node measurements, `health` reports
+the success percentage among terminal runs (`null` if there are none). The overall score,
+node failure rate, P95 and retry rate are `null` rather than a measured zero.
+No new client parameters are required.
+
+Both trend tabs consume `success-trend`: one charts `successRate`, the other
+`totalRuns` (terminal runs only). Running, waiting, blocked and queued counts
+come from the scoped run list's `statusCounts`, not that trend or a page of
+run samples. Historical health snapshots and version comparisons remain
+workflow-wide reads; a Bot-scoped repository cannot make them scoped.
+
 ## Facade write throttling
 
 `POST /api/facades`, `PUT /api/facades/:command`, and
@@ -195,6 +222,11 @@ A legacy save in another environment can create a second grant for the same
 Bot and owner. Both rows remain visible and editable by ID; neither is an
 implicit override of the other.
 
+**Default rule:** An executable workflow without a version policy follows the
+latest effective workflow YAML, exactly like `follow`. Read the active release
+on each new launch; do not backfill an old ACL or rebind an existing Run.
+A missing permission or failed lookup is not proof of an unconfigured policy.
+
 `follow` uses the current default, not the highest version, and requires
 `primaryReleaseId: null`. `lock` takes the immutable release ID of a published
 deployment of this workflow, not an edit or rollback history row. A legacy ID
@@ -219,3 +251,65 @@ outside the latest page is not a broken lock.
   keep the nullable columns and return to the legacy UI/API; do not roll back or
   republish running workflows. No traffic splitting or runtime dispatch changes
   are part of this phase.
+
+## Instance-linked fixed-version rollout (foundation)
+
+This is separate from phase 1. The same Bot may serve requests through two Bot
+publication versions during a BaaS online rollout. The release selected for a
+**new** workflow run depends on the process that actually serves it, not on when
+the request arrived. Existing runs keep their admitted release and snapshot.
+
+- SQLite migration v173 adds nullable `bot_workflow_permissions.previous_release_id`.
+  For MySQL/ZDAS, [v173](../../../../scripts/sql/workflow-bindings-v173.mysql.sql)
+  is operator-managed after v171. Session maintenance owns v172. There is no
+  backfill or change to view/execute/edit permissions or to the `follow` and
+  `lock` requests or responses. The rollout-only
+  reader requires v173, reads the exact physical grant and scope, and preserves
+  permission IDs, release IDs and revisions as decimal strings. Keep the column
+  on binary rollback; the current runtime does not require it on MySQL/ZDAS.
+- SQLite migration v174 creates `workflow_launch_admissions` without backfilling
+  existing runs. On MySQL/ZDAS, operators apply [v174](../../../../scripts/sql/workflow-bindings-v174.mysql.sql)
+  after v173 and verify the column definitions, binary collations, checks and
+  full unique keys. Startup neither applies nor records these managed migrations.
+  Retain the table and its rows on binary rollback.
+- `launch_hash` is the primary key for a scoped launch. `request_hash` is the
+  request fingerprint, and `admission_id` is unique. All three are required
+  64-character lowercase hex strings. `descriptor_json` contains only frozen
+  permission, revision, release, commit and evidence references, never raw
+  business input or secrets. A null `flow_id` means the admission awaits engine
+  binding; a bound flow ID is unique and case-sensitive (up to 128 ASCII
+  characters). `gmt_create` and `gmt_modified` use the normal database timestamps.
+- `selectWorkflowInstanceRelease` is an internal, transport-independent candidate
+  selector, **not** a Service API or process authenticator. It is not wired to any
+  startup route, UI, or launch entry point in this change. No process is admitted
+  and no run is created by this function.
+- A future coordinator supplies the exact physical ACL row, binding revision,
+  and a frozen mapping from the previous and target Bot publications and their
+  BaaS online attempts to the two immutable workflow release IDs. The mapping
+  must be looked up uniquely from the binding, including Bot, Owner, workflow,
+  and environment; it must not be reconstructed from “latest publication”.
+- The future process-eligibility authority must verify the current serving
+  generation for the exact scope, online attempt, and binding revision. A
+  deployment status (including `success` or `upgraded`), device UUID, startup
+  version, historical success, or verification instance alone is not proof.
+  Do not bind client request fields directly to the selector input.
+
+| Coordinator phase | Actual eligible serving process | Candidate for a new run |
+| --- | --- | --- |
+| `rolling` | Frozen previous online attempt | `previous_release_id`, even for a brand-new request |
+| `rolling` | Frozen target online attempt | `primary_release_id` |
+| `draining` | Frozen target online attempt | `primary_release_id` |
+| `draining` | Previous attempt still reached by stale routing | Reject and re-route or retry; do not start the old or new release on it |
+| Closed, rolling back, linkage missing, or evidence mismatched | Any | No candidate from this selector |
+
+`draining` means the linked target online attempt is successful and the old
+new-run gate has been closed; cleanup can still be outstanding. It is not an
+alias for an OCB screen status. Candidate selection does not commit a run. The [stable lock API](internal-version-contract.md#fixed-bot-workflow-launch-v1-opt-in-stable-locks-only) rejects dual-version bindings. Before
+exposing a rolling launch API, the authoritative writer must revalidate the ACL, revision,
+association and process admission in the durable admission boundary. Confirm the
+selected release is still a published deployment of that exact workflow (e.g., a
+legacy rename can invalidate a binding). Deduplicate by a scoped launch key and
+persist the immutable workflow release before dispatch; no fall back to the active
+default if a configured release fails validation.
+Keep activation unavailable until that path covers every new-run entry point in
+the opted-in scope and old-run recovery is validated.

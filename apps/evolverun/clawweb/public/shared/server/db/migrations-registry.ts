@@ -50,6 +50,11 @@ export function collectMigrations() {
       throw new Error(`Conflicting retry audit migration version ${version}`);
     }
   }
+  for (const { version } of workflowBindingMigrations) {
+    if (registry.filter(migration => migration.version === version).length !== 1) {
+      throw new Error(`Conflicting workflow binding migration version ${version}`);
+    }
+  }
   return registry;
 }
 export const allMigrations = collectMigrations();

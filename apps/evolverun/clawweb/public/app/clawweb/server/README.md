@@ -53,6 +53,22 @@ behind a proxy share the socket peer's quota and still need ingress protection.
 See [Task Guard API logging](../../../modules/workflow/server/routes/README.md)
 for workflow API severity, exception stacks, and the non-Task-Guard boundary.
 
+## Workflow overview reads
+
+A host embedding `createClawWebBootstrap` can supply
+`resolveVerifiedWorkflowOverviewPrincipal(request)`. Verify the browser session
+server-side and return `{ actorId, isAdmin }`, or `null` for an unauthenticated
+request. Do not derive either field from client-supplied identity headers or a
+display cookie. Without a verifier these reads return 401, including on loopback.
+
+This option applies only to `GET /api/workflows/:workflowId/` followed by
+`health`, `success-trend`, `node-stats`, or `node-stats/error-breakdown`.
+Each non-admin request resolves its current run-view grant before querying
+production runs. An absent grant returns 403. It does not grant snapshot,
+version-comparison, run-detail, or write access. See the
+[run overview statistics contract](../../../modules/workflow/docs/workflow-access.md#run-overview-statistics)
+for the time window and the source of the in-flight counts.
+
 ## Shared background coordination
 
 The [Shared database lease service](../../../shared/README.md) owns reusable

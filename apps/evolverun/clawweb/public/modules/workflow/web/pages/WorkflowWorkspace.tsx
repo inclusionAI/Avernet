@@ -296,7 +296,11 @@ function WorkspaceForUser({ user }: { user: ClientUser | null }) {
 
   const changeView = useCallback((view: WorkspaceView) => {
     const next = new URLSearchParams(searchParams)
-    if (selectedWorkflow) next.set('workflowId', selectedWorkflow.workflow_id)
+    if (view === 'todo-admin') {
+      next.delete('workflowId')
+    } else if (selectedWorkflow) {
+      next.set('workflowId', selectedWorkflow.workflow_id)
+    }
     if (view === 'diagnosis' || view === 'remedies') {
       next.set('tab', 'evolution')
       next.set('evoTab', view)

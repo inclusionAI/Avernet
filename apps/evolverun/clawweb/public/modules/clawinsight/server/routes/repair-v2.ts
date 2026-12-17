@@ -58,9 +58,15 @@ export function createRepairRouter(
       const task = await tasks.detail(String(req.params.taskId), principal);
       const { taskId, request, status, phase, final_summary, plan, judgment, ownerRequest, evidence, timeline } = task;
       const { inputDigest, ...assignment } = request;
+      const { bot_id: botId, entity_id: ownerId, env } = request.target;
+      const sessionKey = request.session_key;
+      const sessionUrl = sessionKey?.trim() && botId.trim() && ownerId.trim()
+        ? runtime.resolveSessionUrl?.({ botId, ownerId, sessionKey, env })
+        : undefined;
       res.json({
         taskId,
         request: assignment,
+        sessionUrl,
         status,
         phase,
         final_summary,

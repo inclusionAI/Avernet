@@ -231,6 +231,24 @@ fn placeholders_ok(value: &str, field: &str, allow: bool) -> Result<(), String> 
     Ok(())
 }
 
+/// Generated Cards require exactly one Bot ID occupying a complete path segment.
+/// Reject templates whose URL parsing could discard the ID (e.g. `/../`).
+pub fn valid_agent_runtime_template(raw: &str) -> bool {
+    if raw.len() > MAX_URL_BYTES || placeholders_ok(raw, "bcn_url", true).is_err() {
+        return false;
+    }
+    let sample = expand_url(raw, SAMPLE_BOT_ID);
+    let Ok(url) = url::Url::parse(&sample) else { return false };
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return false;
+    }
+    let origin = url.origin().ascii_serialization();
+    let Some(path) = raw.strip_prefix(&origin) else { return false };
+    path.starts_with('/') && path.split('/').any(|part| part == BOT_ID_PLACEHOLDER)
+        && url.query().is_none() && url.fragment().is_none()
+        && url.path() == expand_url(path, SAMPLE_BOT_ID)
+}
+
 /// Validate one entry; returns its canonical URL expanded for a sample Bot.
 fn validate_entry(entry: &BcsInterface, field: &str) -> Result<String, String> {
     let url_field = format!("{field}.url");

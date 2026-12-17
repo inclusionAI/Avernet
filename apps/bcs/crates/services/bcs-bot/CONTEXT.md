@@ -4,8 +4,10 @@
 
 - [Chat target resolution](src/core/bot_delivery.rs) checks the current Bot,
   Provider affiliation and downlink. `Legacy` skips Card reads and chooses
-  WebSocket or Provider webhook. `Gateway` searches all interfaces for the
-  exact configured JSONRPC 1.0 HTTPS destination. A missing Card or interface
+  WebSocket or Provider webhook. `Gateway` selects the first JSONRPC 1.0
+  interface matching the configured HTTPS origin and the target Bot by
+  [agent path or RPC tenant](../bcs-message-flow/CONTEXT.md#chat-gateway-routing).
+  A missing Card or interface
   logs `agent_card_missing` or `bcn_http_interface_missing` with the Run, Bot,
   scene and fallback transport. Store, affiliation and security errors propagate.
   Frozen gateway requests retain the selected interface across Card changes.
@@ -302,3 +304,23 @@ and capability/profile updates. These writes preserve the stored Card/revision
 and nullable affiliation. Card-name and Provider-parent identity protections
 remain enforced; malformed Cards and database failures still propagate. Native
 Provider Card management admission is unchanged.
+
+## Generated Card registration replays
+
+W-before-P registration distinguishes an existing Bot from an already affiliated
+replay: a first attachment uses `attach_provider_bot` before publishing its
+replacement profile/Card, retaining its credential and initialized authority.
+That port rechecks affiliation policy and membership under its existing
+persistence boundary. Attachment errors propagate before Card writes; if the
+later profile write fails, affiliation remains committed and the error is
+returned. Retrying completes the Card update without reattaching or resetting
+authority. Affiliated replays do not rewrite Provider metadata or bindings.
+
+Generated Card replacement adds no display-name uniqueness check. It updates the
+requested Bot identity even when another registered Bot has the same display
+name; existing name checks in ordinary registration and restoration are unchanged.
+
+First attachment reuses the existing membership read and cached binding lookup
+plus the short affiliation transaction (three guard queries and one Bot update;
+Plugin mode adds no binding). Affiliated Card replacement adds no name query.
+No loop, new cache, retry, or network call is introduced inside that transaction.

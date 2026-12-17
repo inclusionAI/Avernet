@@ -139,11 +139,8 @@ def exercise_routes(story, peer, origin, database):
     allow()
     completed(submit(chat, "excluded"), "webhook")
 
-    # The same eligible Bot uses its business interface for named chat.
-    allow(target)
-    completed(submit(prefix + "/target/chat-async", "named"), "agent")
-
     # Wait for the remote task to be bound before removing the Bot and cancelling.
+    allow(target)
     active = submit(chat, "cancel me")
     assert peer.polled.wait(15), "Gateway task was never polled"
     allow()
@@ -161,7 +158,7 @@ def exercise_routes(story, peer, origin, database):
     set_queue_paused(False)
     completed(pending, "gateway")
     assert [(route, message["parts"][0]["text"]) for route, message in peer.messages] == [
-        ("agent", "named"), ("gateway", "cancel me"), ("gateway", "queued"),
+        ("gateway", "cancel me"), ("gateway", "queued"),
     ]
     assert peer.messages[-1][1]["metadata"]["tags"] == ["first", "second"]
     assert len(peer.webhooks) == 3

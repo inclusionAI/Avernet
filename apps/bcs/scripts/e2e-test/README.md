@@ -76,7 +76,7 @@ The caller companion runs the same A2A user story over the production gRPC mesh
 binding, with a loopback-only external peer. Its fixture and invocation are
 documented in the [caller companion guide](../../crates/bootstrap/bcs/tests/caller_channel/README.md).
 It cancels active tasks through public `chat.abort` before proceeding to polling
-and named runs. HTTP journeys also retain the invalid-replacement automatic
+and direct Bot-ID runs. HTTP journeys also retain the invalid-replacement automatic
 cleanup regression; gRPC coverage does not depend on that separate behavior.
 Its last step stops the mesh peer and sends once more: the refused connection
 must reach no agent and be reported as an unknown delivery outcome.

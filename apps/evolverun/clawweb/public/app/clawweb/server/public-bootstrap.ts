@@ -16,7 +16,10 @@ import { createApprovalTodoAdminStore } from "@avernet/workflow/server/repositor
 import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositories/approval-workbench-store";
 import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
+import { createInternalWorkflowLaunchRouter, type ResolveWorkflowLaunchHost } from "@avernet/workflow/server/routes/internal/workflow-launch";
+import { WorkflowLaunchService } from "@avernet/workflow/server/services/workflow-launch";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
+import { createReadyPollPolicyProvider } from "@avernet/workflow/server/config/approval-ready-poll-provider";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
 import { ApprovalCardRepository } from "@avernet/workflow/server/repositories/approval-card-repository";
 import {
@@ -40,7 +43,8 @@ import { readActivePackVersionFromRemote, readPackOperationFromRemote, reconcile
 import { createPackScriptsRouter } from "@avernet/workflow/server/routes/pack-scripts";
 import { createExecutableWorkflowsRouter } from "@avernet/workflow/server/routes/workflows-executable";
 import { readPackScriptsFromRemote } from "@avernet/workflow/server/services/pack-script-read-service";
-import { createWorkflowNodeStatsRouter } from "@avernet/workflow/server/routes/workflow-node-stats";
+import { NodeStatsRepository } from "@avernet/workflow/server/repositories/node-stats-repository";
+import { createWorkflowNodeStatsRouter, type WorkflowOverviewPrincipalResolver } from "@avernet/workflow/server/routes/workflow-node-stats";
 import { createWorkflowVersionComparisonService } from "@avernet/workflow/server/services/workflow-version-comparison-service";
 import { createWorkflowVersionSourceService } from "@avernet/workflow/server/services/workflow-version-source-service";
 import { WorkflowSpecRepository } from "@avernet/workflow/server/repositories/workflow-spec-repository";
@@ -118,6 +122,8 @@ export type UnifiedSaveHost = Readonly<{
 }>;
 
 export function createClawWebBootstrap(options: {
+  /** No enrollment or identity inference from the browser, dev defaults or unsigned request metadata. */
+  resolveWorkflowLaunchHost?: ResolveWorkflowLaunchHost;
   sessionRecovery?: SessionRecoveryRuntime;
   unifiedSave?: UnifiedSaveHost;
   /** Server-only ACL for Editor deployment; it does not supply identity or grant Pack writes. */
@@ -125,6 +131,8 @@ export function createClawWebBootstrap(options: {
   aistudioTrain?: AIStudioTrainPublicAuth;
   callbackCompensation?: CallbackCompensationHost;
   runRecovery?: RunRecoveryHost;
+  /** Server-verified browser identity for live overview statistics; never a display cookie. */
+  resolveVerifiedWorkflowOverviewPrincipal?: WorkflowOverviewPrincipalResolver;
   auditedRetryCanary?: AuditedRetryCanary;
   /** Verify the session and admin role server-side. Without a verifier, todo administration is denied even in dev. */
   resolveVerifiedTodoAdminPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
@@ -339,7 +347,8 @@ export function createClawWebBootstrap(options: {
             : { ok: false, error: "未登录或登录状态已失效" };
         },
       }));
-      app.use("/api/approval-cards", internalEngineRateLimit, engineAuth, createInternalApprovalCardsRouter(approvalCardRepo));
+      const readyPollPolicy = createReadyPollPolicyProvider(new AppConfigRepository(db));
+      app.use("/api/approval-cards", internalEngineRateLimit, engineAuth, createInternalApprovalCardsRouter(approvalCardRepo, readyPollPolicy.current));
 
       // AutoHeal fallbacks only; the router resolves DB overrides on each save/deploy.
       const autoHealConfig = resolveAutoHealConfig();
@@ -369,6 +378,8 @@ export function createClawWebBootstrap(options: {
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
       app.use('/api/internal/runs', internalEngineRateLimit, engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
+      app.use("/api/internal/workflow-launch", internalEngineRateLimit, requireSignature,
+        createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), options.resolveWorkflowLaunchHost));
       app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
       const facadeRepo = new FacadeBindingRepository(db);
       // Public Host has no trusted user/directory adapter for this discovery service.
@@ -436,7 +447,12 @@ export function createClawWebBootstrap(options: {
         createWorkflowVersionSourceService(db),
       ));
       app.use("/api/workflows", createWorkflowNodeStatsRouter(
-        null, null, createWorkflowVersionComparisonService(db), botPermRepo,
+        {
+          repository: new NodeStatsRepository(db),
+          permissions: botPermRepo,
+          resolveVerifiedPrincipal: options.resolveVerifiedWorkflowOverviewPrincipal ?? (async () => null),
+        },
+        null, createWorkflowVersionComparisonService(db), botPermRepo,
       ));
       // The public host only has a verified local-development identity. Production
       // hosts must inject their own verified principal instead of trusting headers.
@@ -483,9 +499,11 @@ export function createClawWebBootstrap(options: {
       const server = app.listen(port, "127.0.0.1", () => {
         console.info(`[clawweb] Public runner listening on http://127.0.0.1:${port}`);
       });
+      readyPollPolicy.start();
       return {
         stop: async () => {
           if (repairPoll) clearInterval(repairPoll);
+          readyPollPolicy.stop();
           await closeHttpServer(server);
           await callbackCompensation.stop();
           await runRecovery.stop();

@@ -150,9 +150,9 @@ pub struct BcsConfig {
     #[serde(default)]
     pub a2a_input:super::a2a_input::A2aInputConfig,
 
-    /// Optional profile Card generation; endpoints are supplied by the deployment.
-    #[serde(default)]
-    pub agent_card_template: Option<super::AgentCardTemplateConfig>,
+    /// Validated once from the selected environment's standalone template file.
+    #[serde(skip)]
+    pub agent_card_template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>,
 
     /// BCS's own A2A interfaces added to business AgentCards; environment files only.
     #[serde(default)]

@@ -1,4 +1,4 @@
-import { watchDelegation, type Delegation } from "../services/evolve/rsi-sync.js";
+import { callbackConfigured, watchDelegation, type Delegation } from "../services/evolve/rsi-sync.js";
 import { withStepReportDelivery } from "./step-report-delivery.js";
 import { createReferenceMaterialsRouter } from "./reference-materials.js";
 import { ReferenceMaterials, signedMaterials, referenceMaterialsCommand } from "../services/evolve/reference-materials.js";
@@ -2235,7 +2235,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     watchDelegation(store, task.task_id, d, async step => {
       await stopCurrent(store,task,step,"RSI Run ended",task.created_by);
     },launch);
-  if (repo && process.env.CLAWWEB_RSI_CALLBACK_BASE && process.env.CLAWWEB_RSI_CALLBACK_KEY) {
+  if (repo && callbackConfigured()) {
     void repo.listTasks(200).then(async tasks => {
       for (const task of tasks) {
         if (!task.task_id.startsWith("EV-RSI-")) continue;

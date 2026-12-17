@@ -28,7 +28,6 @@ impl BcsServer {
             invite_token_secret,
         } = super::auth_resources::build_gateway_principal_auth_resources(&config).await?;
         let outbound_url_guard = outbound_url_guard_from_config(&config);
-        let admin_invocation_runs = Arc::new(AdminInvocationStore::default());
         let user_directory = match extensions.user_directory_plugin.clone() {
             Some(plugin) => Some(plugin),
             None => create_user_directory_plugin(&config)?,
@@ -174,7 +173,7 @@ impl BcsServer {
             provider_core.clone(), bot_registry.clone(), bot_repo.clone(), config.catalog_label_policy.clone(), outbound_url_guard.clone(),
             card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
             &config.a2a_card_bcs_interfaces,
-            config.agent_card_template_for(crate::config_loader::Environment::resolve()).map_err(crate::BcsError::InvalidConfig)?,
+            config.agent_card_template.clone(),
         )?;
         // Catalog delivery reads only committed Card/labels, not management APIs.
         let catalog_cards: Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort> =
@@ -436,16 +435,9 @@ impl BcsServer {
         )
         .await;
         let interaction_terminal_observer = Arc::new(InteractionTerminalObserver::default());
-        let terminal_observer: Arc<dyn BotTerminalObserverPort> =
-            Arc::new(CompositeBotTerminalObserver::new(vec![
-                interaction_terminal_observer.clone(),
-                Arc::new(AdminInvocationTerminalObserver::new(
-                    admin_invocation_runs.clone(),
-                    outbound_url_guard.clone(),
-                )),
-            ]));
-        let state_machine_terminal_observer =
-            Arc::new(DeferredStateMachineTerminalObserver::new(terminal_observer));
+        let state_machine_terminal_observer = Arc::new(DeferredStateMachineTerminalObserver::new(
+            interaction_terminal_observer.clone(),
+        ));
         let invite_code_service = build_invite_code_service(
             &config,
             Some(db_plugin.clone()),
@@ -948,8 +940,6 @@ impl BcsServer {
             group_session_secret_access,
             user_identity_port: authentication.user_identity_port.clone(),
             auth_session_identity: authentication.auth_session_identity.clone(),
-            outbound_url_guard,
-            admin_invocation_runs,
             connect_service,
             permission_profiles: profile_store,
             edge_grants: edge_grant_store,

@@ -43,7 +43,7 @@ export interface RuntimeAgentDeps<T extends ExecutionTask, Check, Policy> {
 export interface RuntimeProtocol<T, Policy> {
   scope: "session-recovery" | "runtime-repair";
   type: "session_recovery" | "runtime_repair";
-  path: string; packageId: string; label: string; marker: string;
+  path: string; packageId: string | ((task: T) => string); label: string; marker: string;
   hasCustomKey?(task:T):boolean;
   credentials?(task:T): Promise<unknown>;
   logIssue(task:T, endMs:number): AgentToolContext["issue"];
@@ -89,6 +89,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
     if ((recheck ? task.version !== input.version : task.status !== "running") || resolveTaskControlPlaneEnvironment(task) !== this.deps.controlPlaneEnvironment) return;
     // Only the lifecycle monitor may retire an expired execution; never overlap live jobs.
     if (task.execution && task.execution.state !== "ended") return;
+    const packageId = typeof this.protocol.packageId === "string" ? this.protocol.packageId : this.protocol.packageId(task);
     if ((task.executionRetry?.retryAt ?? 0) > this.now()) return;
     if (this.deps.tasks.reconcileExecution && !await this.deps.tasks.reconcileExecution(task.taskId, job => this.effectResumeJobEnded(job))) return;
     // Exit reconciliation may refresh scheduling facts, but never replaces the current business snapshot.
@@ -156,13 +157,13 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
         toolsBaseUrl: `${this.deps.publicBaseUrl}/api/insight/v1/internal/monitoring/${this.protocol.path}/${encodeURIComponent(task.taskId)}/executions/${issued.execution.executionId}`,
         credentials: { executionTicket: issued.ticket } },
       runtime: { clawwebUrl: this.deps.publicBaseUrl, llm: { max_tokens: 16384 },
-        package: { packageId: this.protocol.packageId } } };
+        package: { packageId } } };
     let jobId: string;
     let attempted = false;
     const dispatchStartedAt = this.now();
     logRepairEvent(this.protocol.scope, this.protocol.type + "_execution", "dispatching", { environment: this.deps.controlPlaneEnvironment,
       taskId: task.taskId, eventId: task.request.event_id, executionId: issued.execution.executionId,
-      stepId: contract.stepId, attempt: executionNo, phase: task.phase });
+      stepId: contract.stepId, attempt: executionNo, phase: task.phase, packageId });
     try {
       Object.assign(envelope.input.credentials, await this.protocol.credentials?.(task));
       assertHeld?.();
@@ -456,6 +457,9 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
       return this.trajectoryRead(task, { clientRequestId: body.clientRequestId, purpose: body.purpose,
         offset: body.offset, limit: body.limit, trace_id: body.traceId });
     }
+    if (body.operation === "mcp_list_tools" && (this.protocol.type !== "runtime_repair" || task.request.target.engine === "TE")) {
+      fail(403, "当前任务不支持读取 MCP 工具目录");
+    }
     if (body.operation === "shell_exec") fail(403, "调查阶段只开放结构化读取；环境命令经方案操作入口执行");
     if (task.execution?.effectRecheck && body.operation === "http_get") fail(403, "离线补验仅允许声明的受控读取");
     if (task.simulation || !task.request.session_key) {
@@ -481,6 +485,11 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
       const context = this.context(task, task.simulation ? await this.currentTarget(task) : task.runtimeTarget!.target);
       let mcpOrigin;
       let request = body as AgentRuntimeInspectInput;
+      if (request.operation === "mcp_list_tools" && task.request.session_key) {
+        mcpOrigin = originalMcpOrigin(sessionReads, request.serverName);
+        if (!mcpOrigin) return { status: "failed", error: "mcp_original_config_unresolved", readCoverage: { complete: false },
+          message: "请用 session_read(from_line=1) 读取原会话首行及 mcporter 命令和配对回执，换新 clientRequestId 重试。无法确定原配置时保留未知。" };
+      }
       if (request.operation === "mcp_schema" && task.request.target.engine !== "TE") {
         if (typeof request.path === "string" && /^\/api\/mcp(?:\/|$)/u.test(request.path)) {
           fail(422, "这是接口地址，请省略 path 并引用原调用的配置上下文");
@@ -716,7 +725,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
       executionId: execution.executionId, authorizationScopeDigest: scope, clientRequestId,
       toolName: name, operation: String(body.operation ?? name), actionId: typeof body.actionId === "string" ? body.actionId : null,
       request: recoveryToolRequest(body, name, apply?.approvedScope), isWrite: write, toolCallLedgerGuard: (calls, locked) => {
-        if (name === "runtime_inspect" && (body.operation === "mcp_schema" || body.operation === "bcs_session")) {
+        if (name === "runtime_inspect" && (body.operation === "mcp_schema" || body.operation === "mcp_list_tools" || body.operation === "bcs_session")) {
           const sessionId = this.originalSessionId(task);
           sessionReads = calls.filter(prior => prior.toolName === "session_read" && prior.status === "succeeded"
             && prior.executionId === execution.executionId && sessionId

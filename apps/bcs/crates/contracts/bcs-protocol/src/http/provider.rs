@@ -92,9 +92,8 @@ pub struct RegisterProviderRequest {
     /// Default downlink URL; absent when every Gateway Bot supplies its own.
     #[serde(default)]
     pub webhook_url: Option<String>,
-    /// Optional provider-level endpoint for terminal organization-admin run
-    /// notifications. This is intentionally separate from the bot downlink
-    /// webhook URL.
+    /// Retained for Provider configuration compatibility. BCS no longer emits
+    /// organization-admin run callbacks. Bot downlink webhooks are separate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub admin_callback_url: Option<String>,
     pub auth: ProviderAuthDto,

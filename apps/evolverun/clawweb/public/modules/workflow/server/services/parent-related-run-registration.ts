@@ -4,6 +4,7 @@ import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { FlowRunLinkRepository, type FlowRunLink } from '@avernet/clawweb-shared/server/repositories/flow-run-link-repository';
 import { parseWorkflowSnapshotBinding, WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
 import type { FlowRunInsert } from '../repositories/flow-run-repository.js';
+import { syncReadyForFlow } from '../repositories/approval-ready-write.js';
 import { hasAuditedRetryOwner } from '../repositories/legacy-retry-write-fence.js';
 import { hasTrialFields } from './ordinary-run-request.js';
 
@@ -23,7 +24,7 @@ export type ParentRelation = Readonly<{
 export type ValidatedParentRelation = ParentRelation;
 
 export class ParentRelationError extends Error {
-  constructor(readonly status: 400 | 409 | 503, message: string) { super(message); }
+  constructor(readonly status: 400 | 409 | 503, message: string, options?: ErrorOptions) { super(message, options); }
 }
 const invalid = (message = 'Invalid parent relation') => new ParentRelationError(400, message);
 const conflict = (message = 'Parent relation is not authorized') => new ParentRelationError(409, message);
@@ -107,6 +108,9 @@ async function insertRun(tx: IDatabase, run: FlowRunInsert): Promise<void> {
   const result = await tx.exec(statement.sql, statement.params);
   if (result.affectedRows !== 1) throw unavailable('Flow run persistence failed');
   await new WorkflowSnapshotRepository(tx).associateRun(run.flowId);
+  // A unique violation in the index is not a duplicate child registration.
+  try { await syncReadyForFlow(tx, run.flowId); }
+  catch (cause) { throw new ParentRelationError(503, 'Parent-related run registration failed', { cause }); }
 }
 
 function immutableRegistrationMatches(row: ChildRun, run: FlowRunInsert): boolean {

@@ -25,6 +25,7 @@ export type RepairPlan = {
 export type RuntimeRepairTask = {
   taskId: string
   canOperate: boolean
+  sessionUrl?: string
   status: 'running' | 'waiting_owner' | 'waiting_effect' | 'completed' | 'failed' | 'canceled'
   phase: 'assess' | 'observe' | 'plan' | 'apply' | 'verify'
   request: {
@@ -38,7 +39,19 @@ export type RuntimeRepairTask = {
   final_summary?: string
   judgment: { summary: string; goals?: Partial<Record<'session' | 'runtime', Goal>> } | null
   evidence: Array<{ evidence_id: string; source: string; location: string; excerpt: string; tool_call_id: string }>
-  timeline: Array<{ event_id: string; at_ms: number; summary: string; payload: { feedback?: string; handoff?: { instructions: string } } }>
+  timeline: Array<{
+    event_id: string
+    at_ms: number
+    kind: string
+    summary: string
+    payload: {
+      feedback?: string
+      handoff?: { reason?: string; instructions: string }
+      evidence_id?: string
+      tool_name?: string
+      status?: string
+    }
+  }>
 }
 
 const taskPath = (id: string) => `/api/insight/v1/repairs/${encodeURIComponent(id)}`

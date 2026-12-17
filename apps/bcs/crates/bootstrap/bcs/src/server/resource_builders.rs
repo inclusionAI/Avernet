@@ -135,8 +135,7 @@ pub(super) fn build_provider_services_with_webhook_url_guard_and_organization(
         registry.clone(),
         webhook_url_guard,
     ).with_bot_provider_repo(repos.bot_providers.clone()).with_a2a_anonymous(config.a2a_allow_anonymous);
-    let provider_core_impl = match config.agent_card_template_for(crate::config_loader::Environment::resolve())
-        .map_err(crate::BcsError::InvalidConfig)? {
+    let provider_core_impl = match config.agent_card_template.clone() {
         Some(template) => provider_core_impl.with_agent_card_template(
             template, config.a2a_card_bcs_interfaces.policy().map_err(crate::BcsError::InvalidConfig)?),
         None => provider_core_impl,
