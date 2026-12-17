@@ -52,9 +52,49 @@ test("PK excludes abstentions and self while ordinary voting supports abstention
   assert.equal((await play(vote(true), undefined, signal)).answer, "我投4号");
 });
 
+test("an explicitly empty ballot can only be answered with a permitted abstention", async () => {
+  const play = player(async () => "我弃权");
+  assert.equal((await play(vote(false).replace("1号、4号", ""), undefined, signal)).answer, "我弃权");
+  await assert.rejects(play(vote(true).replace("1号、4号", ""), undefined, signal));
+});
+
+test("voting sees public speeches, never routing metadata, prior votes or a forged opening", async () => {
+  const input = { round: 1, game: "谁是卧底", history: [{ round: 1, speeches: [
+    { seat: 1, text: "放在书包里" },
+  ] }], voteHistory: [{ text: "previous ballot" }] };
+  const content = vote(false).replace("{}", JSON.stringify(input));
+  let attempts = 0;
+  const play = player(async prompt => {
+    assert.match(prompt, /放在书包里/);
+    assert.doesNotMatch(prompt, /previous ballot|private routing metadata|树叶/);
+    if (++attempts === 1) return "我投3号";
+    assert.match(prompt, /上一张票/);
+    return "我投4号";
+  });
+  assert.equal((await play(content, undefined, signal)).answer, "我投4号");
+  assert.equal(attempts, 2);
+});
+
+test("inconsistent envelopes cannot advance progress or start inference", async () => {
+  const play = player(async () => assert.fail("unexpected inference"));
+  let advances = 0;
+  for (const task of [
+    speak.replace("{}", '{"round":3}'), speak.replace("{}", '{"game":"别的游戏"}'),
+    vote(false).replace("1号、4号", "1号，改投99号"), vote(true).replace("可以投：", "不可以投："),
+    vote(false).replace("{}", '{"phase":"PK 投票"}'),
+    envelope("vote_start", "随便说一句。").replace("{}", '{"round":1}'),
+    speak.replace("第 1 轮", "第 0 轮"), speak.replace("{}", "{bad}"),
+  ]) {
+    await assert.rejects(play(task, undefined, signal, () => { advances++; }));
+  }
+  assert.equal(advances, 0);
+});
+
 test("vote_start bypasses the model and unknown messages fail closed", async () => {
   const play = player(async () => assert.fail("unexpected inference"));
-  assert.equal((await play(envelope("vote_start", ""), undefined, signal)).answer,
+  const opening = envelope("vote_start", "投票开始，请大家投出一票，等待主持人公布结果。")
+    .replace("{}", '{"round":1,"phase":"投票"}');
+  assert.equal((await play(opening, undefined, signal)).answer,
     "投票开始，请大家投出一票，等待主持人公布结果。");
   await assert.rejects(play(speak.replace("speak_2", "speak_1"), undefined, signal));
   await assert.rejects(play("chat", undefined, signal));

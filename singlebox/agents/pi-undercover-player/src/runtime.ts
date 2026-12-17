@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { Play, Seat } from "./player.ts";
 
 type Frame = Record<string, unknown>;
-type Active = { session: string; digest: string; cancel: AbortController; timer?: NodeJS.Timeout };
+type Active = { session: string; digest: string; cancel: AbortController; timer?: NodeJS.Timeout; step?: number };
+export type Table = { step: number; seat?: Seat };
+class StaleTask extends Error {}
 type Receipt = Pick<Active, "session" | "digest">;
 function object(value: unknown): value is Frame {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -22,12 +24,12 @@ export class Runtime {
   private readonly send: (frame: Frame) => void;
   private readonly active = new Map<string, Active>();
   private readonly done = new Map<string, Receipt>();
-  private readonly seats: Map<string, Seat>;
+  private readonly tables: Map<string, Table>;
 
-  constructor(play: Play, send: (frame: Frame) => void, seats = new Map<string, Seat>()) {
+  constructor(play: Play, send: (frame: Frame) => void, tables = new Map<string, Table>()) {
     this.play = play;
     this.send = send;
-    this.seats = seats;
+    this.tables = tables;
   }
 
   receive(frame: unknown) {
@@ -38,6 +40,17 @@ export class Runtime {
       type: "res", id, ok: false, error: { code, message: "Invalid player request", retryable: false },
     });
     if (!object(p) || !id) return fail();
+    if (method === "session.delete") {
+      const key = p.bcs_session_id;
+      if (typeof key !== "string" || !/^\S+:[^:\s]+$/.test(key) ||
+          (p.bcs_group_id !== undefined && p.bcs_group_id !== key.slice(0, key.lastIndexOf(":")))) return fail();
+      for (const [runId, run] of this.active) {
+        if (run.session === key) this.finish(runId, run, "aborted", { stopReason: "aborted" });
+      }
+      for (const [runId, receipt] of this.done) if (receipt.session === key) this.done.delete(runId);
+      this.tables.delete(key);
+      return ok({});
+    }
     const session = p.session_key;
     if (typeof session !== "string" || !session.trim()) return fail();
     if (method === "chat.history") return ok({ session_key: session, messages: [] });
@@ -70,18 +83,37 @@ export class Runtime {
     run.timer = setTimeout(() => this.finish(runId, run, "error", {
       errorCode: "TIMEOUT", errorMessage: "Player timed out",
     }), Math.min(timeout, 90000));
-    void this.play(text, this.seats.get(session), run.cancel.signal).then(({ answer, seat }) => {
+    const table = this.tables.get(session) ?? { step: -1 };
+    const enter = (step: number) => {
+      if (step < table.step) throw new StaleTask();
+      run.step = step;
+      table.step = step;
+      this.remember(session, table);
+      // A new stage can arrive before abort for the previous one. Fence both outcomes.
+      for (const [key, other] of this.active) {
+        if (other.session === session && other.step !== undefined && other.step < step) {
+          this.finish(key, other, "aborted", { stopReason: "aborted" });
+        }
+      }
+    };
+    void this.play(text, table.seat, run.cancel.signal, enter).then(({ answer, seat }) => {
       if (this.active.get(runId) !== run) return;
       if (seat) {
-        if (this.seats.size >= 128 && !this.seats.has(session)) {
-          this.seats.delete(this.seats.keys().next().value!);
-        }
-        this.seats.set(session, seat);
+        table.seat = seat;
+        this.remember(session, table);
       }
       this.finish(runId, run, "final", { content: answer, stopReason: "complete" });
-    }, () => this.finish(runId, run, "error", {
+    }, error => this.finish(runId, run, "error", error instanceof StaleTask ? {
+      errorCode: "STALE_TASK", errorMessage: "Stage already passed",
+    } : {
       errorCode: "PLAYER_ERROR", errorMessage: "Invalid task, model error or invalid answer",
     }));
+  }
+
+  private remember(session: string, table: Table) {
+    this.tables.delete(session);
+    this.tables.set(session, table);
+    if (this.tables.size > 128) this.tables.delete(this.tables.keys().next().value!);
   }
 
   // Claim the only terminal transition before invoking any cancellation callbacks.

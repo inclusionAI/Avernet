@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Play, Seat } from "./player.ts";
-import { Runtime } from "./runtime.ts";
+import type { Play } from "./player.ts";
+import { Runtime, type Table } from "./runtime.ts";
 
 type Options = { origin: string; state: string; name: string; onReady?: () => void };
 type Identity = { origin: string; token: string; uuid: string };
@@ -22,7 +22,7 @@ async function load({ state, origin }: Options): Promise<Identity | undefined> {
 
 export async function connect(options: Options, play: Play, stop: AbortSignal) {
   const { name, origin, state } = options;
-  const seats = new Map<string, Seat>();
+  const tables = new Map<string, Table>();
   let delay = 1000;
   while (!stop.aborted) {
     const saved = await load(options);
@@ -32,7 +32,7 @@ export async function connect(options: Options, play: Play, stop: AbortSignal) {
     const send = (frame: object) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(frame));
     };
-    const runtime = new Runtime(play, send, seats);
+    const runtime = new Runtime(play, send, tables);
     const close = () => socket.close();
     stop.addEventListener("abort", close, { once: true });
     let phase: "handshake" | "onboarding" | "ready" = "handshake";
