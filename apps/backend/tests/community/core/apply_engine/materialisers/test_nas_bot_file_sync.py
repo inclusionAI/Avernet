@@ -144,11 +144,13 @@ def _port(nas_root, run_command, *, source=_MISSING, plan=None):
 
 
 def _recording_runner(argv_seen=None, *, raises=None, returncode=0):
-    def runner(*, cmd, command_name, error_message, timeout_seconds=None):
+    def runner(*, cmd, command_name, error_message, timeout_seconds=None, allowed_returncodes=(0,)):
         if argv_seen is not None:
             argv_seen.append(cmd)
         if raises is not None:
             raise raises
+        if returncode not in allowed_returncodes:
+            raise RuntimeError(error_message)
         return subprocess.CompletedProcess(cmd, returncode, "", "")
 
     return runner
@@ -563,6 +565,41 @@ def test_layout_read_failure_does_not_default_to_legacy(tmp_path):
     assert not seen
 
 
+def test_local_store_filters_rebase_only_applicable_engine_rules(tmp_path):
+    plan = _build_plan()
+    plan.rsync_excludes.extend([
+        "/workspace/skills/skills-local/example/src",
+        "workspace/skills-pool/skills-local/example/dst",
+        "skills/*/.git/", "identity/device.json", "workspace/*/.git/",
+        "/skills-local/example/keep", "/cron/", "skills-local/",
+        "workspace/skills-pool/.pool-ready",
+    ])
+    seen = []
+    port = _port(tmp_path, _recording_runner(seen), plan=plan)
+    port._layouts.get = lambda scope: _layout(
+        scope, Phase.LEGACY_ACTIVE if scope.bot_id == "src_1" else Phase.POOL_ACTIVE
+    )
+    assert _ok(port).ok
+    argv = seen[-1]
+    expected = {
+        "/skills-local/example/src", "/skills-local/example/dst", "/*/.git/",
+        "identity/device.json", ".git/", ".bcs/",
+    }
+    start = argv.index("--exclude=/*") + 1
+    end = argv.index("--include=/skills-local/***")
+    assert set(argv[start:end]) == {
+        f"--filter={side} {rule}" for rule in expected for side in ("H", "R")
+    }
+
+
+def _local_runner(*, cmd, **kwargs):
+    from agentclaw.community.di.modules.apply_engine_module import ApplyEngineModule
+
+    assert cmd[0] == "sudo"
+    argv = [arg for arg in cmd[1:] if not arg.startswith("--chown=")]
+    return ApplyEngineModule().bot_file_sync_runner()(cmd=argv, **kwargs)
+
+
 @pytest.mark.parametrize("source", [Phase.LEGACY_ACTIVE, Phase.POOL_ACTIVE])
 @pytest.mark.parametrize("target", [Phase.LEGACY_ACTIVE, Phase.POOL_ACTIVE, Phase.POOL_INITIALIZING])
 def test_real_workspace_and_local_store_convergence(tmp_path, source, target):
@@ -603,20 +640,23 @@ def test_real_workspace_and_local_store_convergence(tmp_path, source, target):
             (dst / name).parent.mkdir(parents=True, exist_ok=True)
             (dst / name).write_text("owned")
 
-    def run(*, cmd, **_):
-        if cmd[:2] == ["sudo", "test"]:
-            return subprocess.run(cmd[1:], check=True)
-        assert cmd[:2] == ["sudo", "rsync"]
-        argv = [arg for arg in cmd[1:] if not arg.startswith("--chown=")]
-        return subprocess.run(argv, check=True, capture_output=True, text=True)
+    received = dst / dst_root / "skills-local" / "example"
+    for directory in (package, received):
+        (directory / ".bcs").mkdir(parents=True)
+        (directory / ".bcs/session.json").write_text("instance")
+        (directory / "enterprise_device_key.pem").write_text("private")
+    marker = dst / "skills-pool/.pool-ready"
+    marker.write_text("owned")
 
-    port = _port(tmp_path, run, plan=plan)
+    port = _port(tmp_path, _local_runner, plan=plan)
     port._path_factory.get_bot_nas_dir = lambda entity, bot, *_: tmp_path / bot
     port._layouts.get = lambda scope: _layout(scope, source if scope.bot_id == "src_1" else target)
     result = _ok(port, excludes=(f"{src_root}/skills-local/example/secret",))
     assert result.ok, result.reason
     assert (dst / "ordinary").exists() and not (dst / "obsolete").exists()
-    received = dst / dst_root / "skills-local" / "example"
+    assert not (received / "enterprise_device_key.pem").exists()
+    assert not (received / ".bcs").exists()
+    assert marker.read_text() == "owned"
     assert (received / "SKILL.md").read_text() == "canonical"
     assert not stale.exists() and not (received / "secret").exists()
     if src_root != dst_root:
@@ -628,31 +668,32 @@ def test_real_workspace_and_local_store_convergence(tmp_path, source, target):
         assert not (dst / name / "foreign").exists()
     assert (dst / mounts[2] / "owned").exists()
     for name in runtime:
-        if target == Phase.LEGACY_ACTIVE:
+        if target == Phase.LEGACY_ACTIVE and dst / name != marker:
             assert not (dst / name).exists()
         else:
             assert (dst / name).read_text() == "owned"
 
 
-@pytest.mark.parametrize("redirect", [True, False])
-def test_legacy_without_local_store_preserves_empty_pool_store(tmp_path, redirect):
+@pytest.mark.parametrize("kind", ["redirect", "file", "empty", "absent", "probe_error"])
+def test_legacy_without_local_store_preserves_empty_pool_store(tmp_path, kind):
     src = tmp_path / "src_1/.openclaw/workspace/skills"
     dst = tmp_path / "b_dst/.openclaw/workspace/skills-pool"
     (dst / "skills-local" / "stale").mkdir(parents=True)
     (dst / "skills-local" / "stale" / "SKILL.md").write_text("stale")
     inode = (dst / "skills-local").stat().st_ino
     src.parent.mkdir(parents=True)
-    if redirect:
+    if kind == "redirect":
         src.symlink_to(dst, target_is_directory=True)
-    else:
+    elif kind == "file":
+        src.touch()
+    elif kind == "empty":
         src.mkdir()
     (src.parent / "ordinary").touch()
 
-    def run(*, cmd, **_):
-        return subprocess.run(
-            [arg for arg in cmd[1:] if not arg.startswith("--chown=")],
-            check=True, capture_output=True,
-        )
+    def run(*, cmd, **kwargs):
+        if kind == "probe_error" and cmd[:3] == ["sudo", "test", "-d"]:
+            cmd = ["sudo", "sh", "-c", "exit 2"]
+        return _local_runner(cmd=cmd, **kwargs)
 
     port = _port(tmp_path, run, plan=OpenClawSandboxProvider(workspace=MagicMock()).get_build_plan())
     port._path_factory.get_bot_nas_dir = lambda entity, bot, *_: tmp_path / bot
@@ -660,7 +701,8 @@ def test_legacy_without_local_store_preserves_empty_pool_store(tmp_path, redirec
         scope, Phase.LEGACY_ACTIVE if scope.bot_id == "src_1" else Phase.POOL_INITIALIZING
     )
     result = _ok(port)
-    assert result.ok is not redirect
-    assert (dst.parent / "ordinary").exists() is not redirect
+    failed = kind in ("redirect", "file", "probe_error")
+    assert result.ok is not failed
+    assert (dst.parent / "ordinary").exists() is not failed
     assert (dst / "skills-local").stat().st_ino == inode
-    assert (dst / "skills-local" / "stale").exists() is redirect
+    assert (dst / "skills-local" / "stale").exists() is failed

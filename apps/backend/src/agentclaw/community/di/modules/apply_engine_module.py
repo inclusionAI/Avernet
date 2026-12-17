@@ -487,6 +487,7 @@ class ApplyEngineModule(Module):
             command_name: str,
             error_message: str,
             timeout_seconds: float | None = None,
+            allowed_returncodes: tuple[int, ...] = (0,),
         ) -> "subprocess.CompletedProcess":
             logger.info("bot_file_sync.run command=%s argv=%s", command_name, " ".join(cmd))
             run_kwargs: dict = {
@@ -507,7 +508,7 @@ class ApplyEngineModule(Module):
                 raise RuntimeError(
                     f"{error_message}: command timed out"
                 ) from exc
-            if result.returncode != 0:
+            if result.returncode not in allowed_returncodes:
                 logger.error(
                     "bot_file_sync.run %s failed returncode=%s stderr=%s",
                     command_name, result.returncode, result.stderr,

@@ -146,6 +146,38 @@ def _local_store_excludes(
     return False, filters
 
 
+def _store_baseline(plan: EngineBuildPlan, source_root: str, dest_root: str) -> tuple[str, ...]:
+    """Rebase engine rules without turning engine-root exclusions into store exclusions."""
+    local = plan.skill_sync.local_name
+    prefixes = tuple(f"{root}/{local}/" for root in (source_root, dest_root))
+    names = {PurePosixPath(root).name for root in (source_root, dest_root)}
+    rules = []
+    for rule in (*plan.rsync_excludes, *_COPY_ONLY_RSYNC_EXCLUDES):
+        path = rule.removeprefix("/")
+        if path.rstrip("/") == local:
+            continue
+        head, _, relative = path.partition("/")
+        if path.startswith(prefixes):
+            rules.append(f"/{local}/" + path.split(f"/{local}/", 1)[1])
+        elif rule.startswith("/"):
+            continue
+        elif "/" not in rule.rstrip("/"):
+            rules.append(rule)
+        elif head in names:
+            if relative.startswith((f"{local}/", "*/")):
+                rules.append(f"/{relative}")
+        elif not path.startswith(f"{plan.workspace_subdir}/"):
+            rules.append(rule)
+    return tuple(rules)
+
+
+def _validate_store_args(store: Path, local: str) -> list[str]:
+    args = ["!", "-L", str(store.parent)]
+    for path in (str(store), str(store / local)):
+        args.extend(("-a", "!", "-L", path, "-a", "(", "!", "-e", path, "-o", "-d", path, ")"))
+    return args
+
+
 def _local_store_command(
     plan: EngineBuildPlan, sources: list[str], target: Path, filters: list[str],
 ) -> list[str]:
@@ -157,9 +189,10 @@ def _local_store_command(
     local = plan.skill_sync.local_name
     return [
         "sudo", "rsync", "-av", "--no-devices", "--no-specials",
-        "--delete", f"--chown={_CHOWN}", *filters,
-        f"--include=/{local}/", f"--include=/{local}/***", "--exclude=/*",
-        *(f"--filter=H {rule}" for rule in (*plan.rsync_excludes, *_COPY_ONLY_RSYNC_EXCLUDES)),
+        "--delete", f"--chown={_CHOWN}",
+        f"--include=/{local}/", "--exclude=/*",
+        *filters,
+        f"--include=/{local}/***",
         *sources, f"{target}/",
     ]
 
@@ -324,34 +357,29 @@ class NasBotFileSyncPort(BotFileSyncPort):
             self._run_command(
                 cmd=[
                     "sudo", "test",
-                    "!", "-L", str(source_store.parent),
-                    "-a", "!", "-L", str(source_store),
-                    "-a", "!", "-L", str(source_store / local),
-                    "-a", "!", "-L", str(target_store.parent),
-                    "-a", "!", "-L", str(target_store),
-                    "-a", "!", "-L", str(target_store / local),
+                    *_validate_store_args(source_store, local),
+                    "-a", *_validate_store_args(target_store, local),
                 ],
                 command_name="validate local skill roots",
                 error_message=_SYNC_FAILED_REASON,
-            )
-            self._run_command(
-                cmd=argv, command_name="rsync bot file sync", error_message=_SYNC_FAILED_REASON,
             )
             whole_excluded, local_filters = _local_store_excludes(
                 build_plan, source_root, excludes,
             )
             has_source_store = False
             if not whole_excluded:
-                try:
-                    self._run_command(
-                        cmd=["sudo", "test", "-d", str(source_store)],
-                        command_name="probe local skill root",
-                        error_message=_SYNC_FAILED_REASON,
-                    )
-                    has_source_store = True
-                except subprocess.CalledProcessError as exc:
-                    if exc.returncode != 1:
-                        raise
+                probe = self._run_command(
+                    cmd=["sudo", "test", "-d", str(source_store)],
+                    command_name="probe local skill root",
+                    error_message=_SYNC_FAILED_REASON,
+                    allowed_returncodes=(0, 1),
+                )
+                has_source_store = probe.returncode == 0
+            baseline = _store_baseline(build_plan, source_root, dest_root)
+            local_filters.extend(_deleted_exclude_filters(baseline))
+            self._run_command(
+                cmd=argv, command_name="rsync bot file sync", error_message=_SYNC_FAILED_REASON,
+            )
             with TemporaryDirectory(prefix="agentclaw-empty-local-") as fallback:
                 fallback_root = Path(fallback)
                 (fallback_root / local).mkdir(mode=0o755)
