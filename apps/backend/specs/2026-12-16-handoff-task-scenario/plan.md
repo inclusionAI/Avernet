@@ -8,13 +8,12 @@
 
 U02 主文和详细说明统一：原话与全部目标在上层保留，已完成结果随 background/resources 交接；deliverables 是剩余工作有序数组。U04 保留 --remaining，支持逐项传入，推荐指纹使用紧凑 JSON 的结构化数组而非换行拼接。显式缺口优先于自有分类；仅 supported 时不宣称 full。外域证据不足不能猜人。
 
-U05 在召回和校验时从同一份委托规格独立计算范围摘要（目标、补充、交付数组、原始验收、背景、资源、限制、已知影响、选择来源、明确目标及推荐依据）；排除后生成的 final_criteria。U06 必验该摘要，旧回执不能用于新建。独立 U05 仍可无委托进行经验评估，但不能代替正式创建凭证。保持原禁止扩展条件；上层做内容一致性检查而非持有服务端授权。
+选择可选的 U05 时，在召回和校验时从同一份委托规格独立计算范围摘要（目标、补充、交付数组、原始验收、背景、资源、限制、已知影响、选择来源、明确目标及推荐依据）；排除后生成的 final_criteria。U06 必验该摘要，旧回执不能用于新建。独立 U05 仍可无委托进行经验评估，但不能代替正式创建凭证。保持原禁止扩展条件；上层做内容一致性检查而非持有服务端授权。
 
 两个 `skills-repo` 都是全量代码仓库。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。Entry 的 `scripts/skill_loader.py` 是五个上层工具的唯一加载实现；它不查安装接口或激活清单，按固定顺序精确读取并一次返回命中目录与完整指令；仅文件不存在才尝试下一处，受限、包名不符、校验脚本缺失时停止。U06 校验仍由其本地确定性校验器按同一顺序定位 U05，不依赖模型 Loader。Worker 保留原激活检查和双路径；脚本及引用相对命中的实际包目录解析。Worker 仅使用当前冻结操作与预定义名字映射，限定受信 task，不开放任意名称、历史固定版本或显式拒绝；普通协作不变。必需协议不可用则停止并报告阻塞。对照基线保留在版本控制，不修改旧执行器。
 
 | 用途 | 上层本地优先 | 技能池 | 仓库 |
 |---|---|---|---|
-| task-entry | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-entry/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-entry/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-entry/SKILL.md` |
 | task-intent-classify | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md` |
 | task-clarify | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md` |
 | task-route | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md` |
@@ -26,7 +25,7 @@ U05 在召回和校验时从同一份委托规格独立计算范围摘要（目�
 
 ## Approach｜方案 A
 
-业务 Agent 自主处理原始问题。确认他域分派、显式转 Bot、能力溢出，或跟进已有任务时，在原线程加载 `context-collab-task-entry`（Entry）。值班侧只引用 Entry；保留业务分类、通讯录、人工升级和普通通信，不以 BCS 直接建群替代正式委托。Entry 管理协作目标、执行跟踪和证据验收，原 Bot 综合交付。U06 负责将 task 契约送入原 Product 入口；范围 Hook、首棒指定、后续 `single/open` 及普通协作行为不变。
+业务 Agent 自主处理原始问题。确认他域分派、显式转 Bot、能力溢出，或跟进已有任务时，在原线程加载 `context-collab-task-entry`（Entry）。值班侧正常加载已安装的 Entry；明确转人工或拒绝 Bot 走原人工流程。通讯录仅供联系，不用于任务选人。不得换环境、手工 POST、退回普通创建或由 BCS 私聊、建群、邀请代办。Entry 管理协作目标、执行跟踪和证据验收，原 Bot 综合交付。U06 负责将 task 契约送入原 Product 入口；范围 Hook、首棒指定、后续 `single/open` 及普通协作行为不变。
 
 ## Affected Components｜复核基线及路径简称
 
@@ -61,9 +60,9 @@ U05 在召回和校验时从同一份委托规格独立计算范围摘要（目�
 ## API / Interface Changes｜创建协议
 
 ```bash
-# H/scripts/task_create.py；task-spec 区分用户点名、业务侧已选、可靠推荐及未指定
+# H/scripts/task_create.py；task-spec 区分用户点名、可靠推荐及未指定
 python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
-  --request-id "$CREATE_ID" --task-spec-file "$SPEC" --policy-result-file "$RUN/final.json" --dry-run
+  --request-id "$CREATE_ID" --task-spec-file "$SPEC" --dry-run
 # 等价：用 --target-bot-id 'botB:entity1' 替换名称参数；两者互斥
 # 无点名且未采纳推荐时省略目标选择器。普通调用继续使用 relay.py create --content-file。
 ```
@@ -124,7 +123,7 @@ python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
  context-collab-task-experience-enhance/{SKILL.md,scripts/experience.py}  U05 经验核验
 ```
 
-**1 份 Entry 指令 + 5 个上层工具 + 3 个 Worker 协议 Skill。** 保留原图编号：U01 意图、U02 澄清、U04 推荐按需调用；U05 为正式创建提供本轮核验回执，U06 `context-collab-mode-handsoff` 是本期唯一执行模式，提供创建、查询、产物和干预，不引入模式预测或 React。U03 是原会话能力，不新增检索包。Worker 按派发使用任务上下文、接力和上报，不因工具可见就拥有执行身份。
+**1 份 Entry 指令 + 5 个上层工具 + 3 个 Worker 协议 Skill。** 保留原图编号：U01 意图、U02 澄清、U04 推荐按需调用；U05 按需增强验收，使用时提供本轮回执，U06 `context-collab-mode-handsoff` 是本期唯一执行模式，提供创建、查询、产物和干预，不引入模式预测或 React。U03 是原会话能力，不新增检索包。Worker 按派发使用任务上下文、接力和上报，不因工具可见就拥有执行身份。
 
 | 协议 | 调用条件和输入 | 结果与下一步 |
 | --- | --- | --- |
@@ -134,20 +133,20 @@ python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
 ```diff
 # H/SKILL.md:17–67、H/references/product-api.md:90–118，拟增任务专属说明
 + task：正文逐项保留原话、交付、背景与资源、正式验收、禁止项、已知影响。
-+ 正式创建校验本轮 Policy 回执与原题一致，不用历史候选代替当次证据。
++ 采用增强时校验本轮 Policy 回执与原题一致，不用历史候选代替当次证据。
 + 用户点名优先于已采纳的可靠推荐；无可靠目标省略选择器，不得漏传场景降级。
 + status 查各根当前 Stage 与正式产物；messages 不作证据。缺口按授权干预。
 ```
 
-U06 保留原 TaskSpec：`goal`/`supplement` 原样保留，`background`/`resources` 记录已有工作、证据及来源，`deliverables` 表达剩余协作目标，基础与正式验收核对增量证据和总体交付。`--remaining` 不进入后端，不新增 REST 或快照字段。U05 回执缺失或不匹配时停止，不以普通模式或直接建群替代。值班 Agent 保留原有业务能力；Worker 按受信派发读取上下文、执行、提案与上报。没有自动恢复能力时明确说明。
+U06 保留原 TaskSpec：`goal`/`supplement` 原样保留，`background`/`resources` 记录已有工作、证据及来源，`deliverables` 表达剩余协作目标，基础与正式验收核对增量证据和总体交付。`--remaining` 不进入后端，不新增 REST 或快照字段。未选 U05 时省略 `final_criteria` 或传与基础验收逐项同序相同的值。选择 U05 时须提供 `--policy-result-file` 和最终验收；回执无效时停止，不以普通模式或直接建群替代。值班 Agent 保留原有业务能力；Worker 按受信派发读取上下文、执行、提案与上报。没有自动恢复能力时明确说明。
 
 ### 决策 D04｜U04 任务路由推荐，U06 传递，Host 校验并招募（AC05）
 
 `context-collab-task-route` 由入口模型按需调用。职责与能力判断是内部依据，`recommended_bot` 是主要输出。Route 不建单、不派发、不控制工作流；Scope Hook 限定合法范围，Host 在范围内落实已采纳目标。
 
-`--message` 与 `--supplement` 保留原话与补充，`--remaining` 描述待协作目标；`--supported` / `--missing` 仍可表达能力覆盖与缺口，不将已完成工作当作待办。用户已点名或已有可靠目标时可跳过 U04，不伪造用户点名或推荐回执。目标来源与 U06 校验不符时先澄清，不能篡改输入。
+`--message` 与 `--supplement` 保留原话与补充，`--remaining` 描述待协作目标；`--supported` / `--missing` 仍可表达能力覆盖与缺口，不将已完成工作当作待办。用户明确点名时无需 U04，未点名时 U04 仍可选，不伪造用户点名或推荐回执。目标来源与 U06 校验不符时先澄清，不能篡改输入。
 
-本地规格用 `target_source=user_explicit` 配 `user_target`，或 `business_selected` 配 `business_target`，二者互斥且须和 CLI 选择器一致。无固定目标时可用 `external_domain` 或 `none`。缺口模式下 U04 对 `[goal, supplement或空串, deliverables数组]` 的紧凑 UTF-8 JSON 求 SHA-256；U06 重算，不采纳过期推荐。U05 不以缺口分值推断原题资格。U05 以 `task_spec` 接收不含 `final_criteria` 的完整规格，U06 从独立的创建输入重算验证。这些来源与摘要均不进入 REST。
+本地规格用 `target_source=user_explicit` 配 `user_target`，与 CLI 选择器一致。其余仅支持 `external_domain`（采纳本轮 U04 推荐）或 `none`（省略选择器）。缺口模式下 U04 对 `[goal, supplement或空串, deliverables数组]` 的紧凑 UTF-8 JSON 求 SHA-256；U06 重算，不采纳过期推荐。U05 不以缺口分值推断原题资格。U05 以 `task_spec` 接收不含 `final_criteria` 的完整规格，U06 从独立的创建输入重算验证。这些来源与摘要均不进入 REST。
 
 ```bash
 # 示例：仅下游证据待协作；已完成的定位记录随 U06 资源交接。
@@ -200,17 +199,16 @@ def resolve_unique_target(selector, authorized_directory) -> str: ...
 
 ### 决策 D05｜任务专属 Hook，旧名单作为单一数据源（AC06）
 
-`B/core/task/task_center/task_service_relay.py:35–93,230–259` 已有分环境候选表及旧搜索后过滤。首期将名单数据与旧搜索行为分开，复用同一目录，保留 A 组名称、顺序和返回语义。下列为目录映射断言，不在 Skill 硬编码生产 ID。预发原名只作内部映射，生产名称是推荐、展示、评测的唯一标准。
+`core/task/task_center/duty_candidate_catalog.py` 是身份权威源。`task_duty_names` 的名称和 ID 来自同一环境。U04 仅按运行环境推荐精确名称，不保存 ID；预发缺项不推荐，不能借生产目录。用户明确指定的身份不可跨环境替换。名称逐字符匹配；历史回执先按原输入重放，不重解析冻结目标。因准确率考虑，保留 Hook 和资格过滤后的轮转，不引入语义搜推。
 
-```python
-# B/core/task/task_center/duty_candidate_catalog.py（环境身份以当前目录实现为准）
-# key → 规范名；prod 六项，pre 只含前四项，按逻辑键关联而非数组位置
-canonical_names = {'rp_plus':'RiskProfilePlus BOT','uct2':'UCT2.0 值班助手',
-                   'aliuct':'aliuct 值班助手','featurepro':'FeaturePro',
-                   'penalty':'处罚中心官方答疑助手','yofa':'yofa-agent'}
-def resolve_local(env, key_or_canonical_name): ...  # 本环境唯一身份，缺项不跨环境
-def duty_candidates(env): ...  # 旧查询所需本地显示名、ID、描述和顺序
-```
+| 业务 | 预发 `_PRE` | 生产 `_PROD` |
+|---|---|---|
+| RP+ | RiskProfilePlus-任务分身 | RIskProfilePlus BOT |
+| UCT2 | UCT20值班助手 | UCT2.0值班助手 |
+| UCT1 | aliuct值班助手 | aliuct值班助手 |
+| FeaturePro | FeaturePro | FeaturePro |
+| 处罚中心 | 无 | 处罚中心官方答疑助手 |
+| yofa | 无 | yofa-agent |
 
 ```python
 # L/product_profile_service/candidate_scope.py（任务专属 Hook 草图）
@@ -254,7 +252,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 
 ### 4. 已确认的试点边界
 
-首期仅灰度 Alisd。Policy 能力按需加载；未确认旧回执不是治理要求前保留 AC02。长任务自动交付须验证原线程恢复与去重，只有有界查询时不得宣称完整通过。每个任务最多一次已授权、无重复副作用的自动局部修订；重启后复用原干预标识并核验回执，不自动整轮重做或新建。
+首期仅灰度 Alisd。Policy 能力按需加载。客户端只报告已知缺项、额外字段数、冲突或通用校验失败；422 不推断原因或受理结果。长任务自动交付须验证原线程恢复与去重，只有有界查询时不得宣称完整通过。每个任务最多一次已授权、无重复副作用的自动局部修订；重启后复用原干预标识并核验回执，不自动整轮重做或新建。
 
 ## Dependencies｜依赖
 

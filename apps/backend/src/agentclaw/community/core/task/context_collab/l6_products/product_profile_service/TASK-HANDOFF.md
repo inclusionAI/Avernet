@@ -4,7 +4,8 @@ Only the original Product Collet create route admits `collaboration.scenario: ta
 Use an explicit `CollabModeHandOff`, a single rollout, stable request ID, no Profile,
 no custom bindings or caller-supplied scope, and the trusted initiator UUID.
 `parameters.target_bot` is optional. Supply exactly one complete `bot_id` or
-canonical `bot_name`.
+exact `bot_name` from the same deployment directory. Both ID and name come
+from `_PRE` in pre and `_PROD` in prod. No cross-environment name fallback.
 
 Task and ordinary HandOff share the same deployment-restricted Product creation
 ingress, tenant/environment resolution and G1 checks. There is no additional

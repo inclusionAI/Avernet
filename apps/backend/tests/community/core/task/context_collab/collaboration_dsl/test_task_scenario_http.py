@@ -103,7 +103,7 @@ def uct_body():
         "UCT 事件 E1，补充 validation，核实最终响应和未拉起核身的原因。只读，禁止重放。"
     )
     obj["collaboration"].update(bindings={}, product_key="agent_collaboration")
-    obj["collaboration"]["parameters"]["target_bot"] = {"bot_name": "UCT2.0 值班助手"}
+    obj["collaboration"]["parameters"]["target_bot"] = {"bot_name": "UCT20值班助手"}
     return obj
 
 
@@ -116,7 +116,7 @@ async def test_handoff_request_through_real_facade_storage_and_worker(runtime):
     attach_injector(app, injector)
     obj = uct_body()
     target = next(
-        uid for uid, name in task_duty_names("pre").items() if name == "UCT2.0 值班助手"
+        uid for uid, name in task_duty_names("pre").items() if name == "UCT20值班助手"
     )
     bot, entity = target.split(":")
     bots = Mock()

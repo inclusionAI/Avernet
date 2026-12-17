@@ -11,17 +11,17 @@ _PROD = MappingProxyType(
     {
         "rp_plus": BotCandidate(
             bot_id="20260407_025zmn4f:378611",
-            name="RiskProfilePlus BOT",
+            name="RIskProfilePlus BOT",
             description="RP+ platform diagnostics",
         ),
         "uct2": BotCandidate(
             bot_id="20260403_wb2jcaof:328947",
-            name="UCT2.0 值班助手",
+            name="UCT2.0值班助手",
             description="Strategy and dispatch diagnostics",
         ),
         "aliuct": BotCandidate(
             bot_id="20260525_civbnttp:453718",
-            name="aliuct 值班助手",
+            name="aliuct值班助手",
             description="UCT/aliuct strategy diagnostics",
         ),
         "featurepro": BotCandidate(
@@ -76,11 +76,12 @@ def duty_candidates(environment: str) -> tuple[BotCandidate, ...]:
 def task_duty_names(environment: str) -> dict[str, str]:
     """Index by full local UUID, not by (potentially ambiguous) display name."""
     return {
-        candidate.bot_id: _PROD[key].name
-        for key, candidate in _BY_ENV.get(environment, {}).items()
+        candidate.bot_id: candidate.name for candidate in duty_candidates(environment)
     }
 
 
 def is_duty_name(name: str) -> bool:
     """An entrant's local alias must not shadow even an unavailable duty Bot."""
-    return any(candidate.name == name for candidate in _PROD.values())
+    return any(
+        bot.name == name for catalog in _BY_ENV.values() for bot in catalog.values()
+    )
