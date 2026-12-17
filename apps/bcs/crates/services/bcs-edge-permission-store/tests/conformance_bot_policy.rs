@@ -10,7 +10,7 @@
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -344,6 +344,70 @@ async fn tombstone_policy_with_a_live_bot_is_an_integrity_error() {
 }
 
 #[tokio::test]
+async fn active_and_deleted_policy_siblings_fail_every_read_and_write() {
+    let fixture = fixture().await;
+    fixture.seed_bot("sibling", "public").await;
+    fixture
+        .insert_raw_policy("sibling", "{\"allow_public_workflow_usage\":true}")
+        .await;
+    fixture
+        .db
+        .execute(DbStatement::with_params(
+            "INSERT INTO permission_profiles \
+             (bot_id,env,name,is_default,status,rules_template,revision,digest,\
+              created_by,updated_by) \
+             VALUES(?,'policy-env','bot_policy',0,'deleted','{}',9,'d','system','system')",
+            vec![DbValue::from("sibling")],
+        ))
+        .await
+        .unwrap();
+    // Facts and the Owner reads/writes never pick the active row silently.
+    assert!(fixture.store.facts(&["sibling".into()]).await.is_err());
+    assert!(fixture.store.ensure("sibling").await.is_err());
+    assert!(
+        fixture
+            .store
+            .save(&PolicyChange {
+                id: "sibling".into(),
+                actor: "alice".into(),
+                value: false,
+            })
+            .await
+            .is_err()
+    );
+    // Nothing was rewritten or duplicated.
+    assert_eq!(fixture.policy_rows("sibling").await.len(), 2);
+}
+
+#[tokio::test]
+async fn tombstone_only_policy_fails_facts_not_as_a_denial() {
+    let fixture = fixture().await;
+    fixture.seed_bot("tomb-only", "public").await;
+    fixture
+        .db
+        .execute(DbStatement::with_params(
+            "INSERT INTO permission_profiles \
+             (bot_id,env,name,is_default,status,rules_template,revision,digest,\
+              created_by,updated_by) \
+             VALUES(?,'policy-env','bot_policy',0,'deleted','{}',3,'d','system','system')",
+            vec![DbValue::from("tomb-only")],
+        ))
+        .await
+        .unwrap();
+    // A blocking list is a denial; this is corrupt history and must be a
+    // service error, matching ensure/save.
+    let error = fixture
+        .store
+        .facts(&["tomb-only".into()])
+        .await
+        .expect_err("a tombstone behind a live Bot is an integrity error");
+    assert!(
+        matches!(error, bcs_service_api::ServiceError::InternalError(_)),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
 async fn duplicate_policy_rows_are_rejected() {
     let fixture = fixture().await;
     fixture.seed_bot("two", "public").await;
@@ -437,6 +501,78 @@ async fn first_get_and_patch_converge_on_one_row() {
         rows[0].get_string("rules_template").unwrap().as_deref(),
         Some("{\"allow_public_workflow_usage\":false}")
     );
+}
+
+/// Delegating plugin that rewrites the policy row once, right after the
+/// store's narrow pre-read but before its guard transaction starts.
+struct RacingDb {
+    inner: Arc<LocalSqliteDbPlugin>,
+    mutation: DbStatement,
+    fired: AtomicBool,
+}
+
+#[async_trait]
+impl DbPlugin for RacingDb {
+    async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
+        self.inner.query(statement).await
+    }
+
+    async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
+        self.inner.execute(statement).await
+    }
+
+    async fn execute_batch(
+        &self,
+        statements: Vec<DbStatement>,
+    ) -> DbResult<Vec<DbExecuteResult>> {
+        self.inner.execute_batch(statements).await
+    }
+
+    async fn transaction(
+        &self,
+        steps: Vec<DbTransactionStep>,
+    ) -> DbResult<Vec<DbTransactionStepResult>> {
+        if !self.fired.swap(true, Ordering::SeqCst) {
+            self.inner.execute(self.mutation.clone()).await?;
+        }
+        self.inner.transaction(steps).await
+    }
+
+    async fn transaction_with_options(
+        &self,
+        steps: Vec<DbTransactionStep>,
+        options: DbTransactionOptions,
+    ) -> DbResult<Vec<DbTransactionStepResult>> {
+        self.inner.transaction_with_options(steps, options).await
+    }
+
+    async fn health_check(&self) -> DbResult<DbHealth> {
+        self.inner.health_check().await
+    }
+}
+
+#[tokio::test]
+async fn ensure_reports_a_concurrent_policy_change_as_conflict() {
+    let fixture = fixture().await;
+    fixture.seed_bot("raced", "public").await;
+    assert_eq!(fixture.store.ensure("raced").await.unwrap(), PolicyWrite::Saved(true));
+    let racing = Arc::new(RacingDb {
+        inner: fixture.db.clone(),
+        mutation: DbStatement::new(
+            "UPDATE permission_profiles \
+             SET rules_template='{\"allow_public_workflow_usage\":false}', revision=revision+1 \
+             WHERE env='policy-env' AND bot_id='raced' AND name='bot_policy'",
+        ),
+        fired: AtomicBool::new(false),
+    });
+    let store = DbBotPolicyStore::new(racing, DbSqlFlavor::Sqlite, ENV.into());
+    assert_eq!(
+        store.ensure("raced").await.unwrap(),
+        PolicyWrite::Conflict,
+        "a pre-read that the in-lock guard can no longer confirm is a conflict, not a 500"
+    );
+    // The failing ensure never touched the concurrent value.
+    assert_eq!(fixture.store.ensure("raced").await.unwrap(), PolicyWrite::Saved(false));
 }
 
 /// Delegating plugin counting statement boundaries for one backfill page.

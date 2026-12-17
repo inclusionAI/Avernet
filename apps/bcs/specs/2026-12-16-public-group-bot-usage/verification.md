@@ -15,8 +15,8 @@ owner: BCS bot collaboration and edge permission
 | 项目 | 值 |
 | --- | --- |
 | 设计/计划基线 | `origin/dev` @ `4d102ca01e` |
-| 当前 `origin/dev` | `1748484ec5`（不是本分支祖先；脚本门禁使用 merge-base） |
-| shell 门禁比较基线 | `git merge-base origin/dev HEAD` = `4d102ca01e` |
+| 当前 `origin/dev` | `1748484ec5`（不是本分支祖先） |
+| shell 门禁比较基线 | `BCS_BASE_REF=origin/dev` 由 `scripts/ci/ci-env.sh::resolve_bcs_base_ref` **按字面值原样使用**（解析器不做 merge-base）；与 merge-base `4d102ca01e` 的比较另以 `git diff --check origin/dev` 等命令记录 |
 | T1–T14 候选代码 | `9ff1d66f44` |
 | T15 测试提交 | `cd915d46a4` |
 | T15 文档提交 | 本文件所在提交 |
@@ -83,7 +83,7 @@ T1/T7/T10/T11 的契约与测试覆盖，逐项见 §3。API-1 公开 API 差异
 | --- | --- | --- | --- |
 | 1 | `cargo check --workspace --all-targets --locked` | 0 | 通过 |
 | 2 | `cargo test --locked --no-fail-fast -p …`（15 个包，见 brief） | 0（修复后重跑） | 首轮 101；修复后全矩阵与 doc-tests 通过；`authority_cutover` 5 passed |
-| 3 | `cargo test -p bcs --test integration_friend_cutover --test directed_friend_interop --test integration_group_visibility -- --test-threads=1` | 见 §4.1 | 见下方 |
+| 3 | `cargo test -p bcs --test integration_friend_cutover --test directed_friend_interop --test integration_group_visibility -- --test-threads=1` | 0 | 10 + 6 + 30 passed，0 failed（名细见 §4.1） |
 | 4 | `python3 -m pytest -q tests/openapi` | 1 | 4 failed / 195 passed；仅下列 4 个既有失败 |
 | 5 | `BCS_BASE_REF=origin/dev bash scripts/ci/check-public-api.sh` | 77 | 跳过：`cargo-public-api` 未安装；**未验证** |
 | 6 | `bash scripts/ci/check-store-boundaries.sh` | 0 | `PASS [R10]` |
@@ -146,7 +146,7 @@ Jest（1103 suites / 11042 passed）和 build 均通过。首轮在同机 cargo 
 | `python3 scripts/e2e-test/session_management_edges_story.py --base-url http://127.0.0.1:21000` | 0 | 129 HTTP checks passed |
 | `python3 scripts/e2e-test/provider_scope_story.py --base-url … --owner 001` | 0 | 52 live API assertions passed |
 | `python3 scripts/e2e-test/fuse_cards_story.py --binary ./target/debug/bcs` | 0 | 67 HTTP/publication checks passed；持久重启无启动回填 |
-| `test_update_group_visibility`（`group.sh`，独立 BCS） | 0 | 8 个断言通过，含失败清理 |
+| `test_update_group_visibility`（`group.sh` 注册、`e2e.sh` stories 套件经 `story_user_operates_group_workspace` 内联调用；本次为在已启动独立 BCS 上以 harness 环境单独调用该用例） | 0 | 8 个断言通过，含失败清理 |
 
 `e2e.sh --test stories` 作为整套命令**未通过**（预置依赖缺失），但四个被修改的用例在真实
 隔离 BCS 进程上单独执行并通过；没有把单独执行说成整套通过。
@@ -202,7 +202,30 @@ GET 补齐、普通发布不重算均有 SQLite/BCS HTTP 证据。
 本功能的实际验证使用上面的 BCS/Gateway/Frontend 门禁和隔离故事，不把未运行的
 Simulator 场景计为通过。
 
-## 9. 交付状态
+## 9. 终审发现与修复（final fix wave）
+
+本分支整体终审提出的问题在本节核销。红绿证据：红灯为修复前的失败转录（`assert
+left == right`、`expect_err` 或语句形状断言），绿灯为同命令复跑通过。
+
+| 终审发现 | 判定与修复 | 红 → 绿证据 |
+| --- | --- | --- |
+| C1：SQL 群准入/事实读取只认 `status='active'`，存活 Bot 的活性行 + 墓碑兄弟可静默准入，与 GET/PATCH 及 Memory 不一致 | 已修复：`facts_statement` 让任意状态的保留名行参与 JOIN 并多选一列 `p.status`，`decode_facts` 拒绝非 active 行、重复 ID 与损坏文本；MySQL 事件/复核语句补 `p.env`/`p.bot_id` 二进制残余 | `invalid_policy_history_is_an_integrity_error_not_an_admission` 红（曾 `Ok(())` 落地群）→ 绿；`active_and_deleted_policy_siblings_fail_every_read_and_write`、`tombstone_only_policy_fails_facts_not_as_a_denial` 红（曾静默返回事实/空）→ 绿 |
+| C2：`save_token` 对损坏 `bot.json` 用默认记录覆盖，抹掉名称/可见性/归属/能力/AgentCard/策略 | 已修复：读改经 `read_stored_profile`，已存在文件解析失败即报错，只有缺文件走默认记录；`update_visibility`/`save_created_by` 复核为失败跳过、不写降级文件，无需改动 | `save_token_refuses_to_overwrite_a_corrupt_policy_record` 红（曾 `Ok(())` 并改写文件）→ 绿 |
+| C3：普通同 ID 重注册在墓碑旁分配第二条策略行 | 已修复：普通重注册改走与 Provider 恢复相同的 `stage_policy_reactivate`（同 ID 复用、revision +1、按新注册可见性重建 JSON/摘要）；`stage_policy_seed` 增加保留历史守护，GET/PATCH 不再静默复活墓碑 | `ordinary_reregistration_reuses_the_retained_policy_tombstone` 红（`records_for_bot` 曾 2，`next_id` 曾前进）→ 绿 |
+| I1a：`needs_ddl` 先查保留名再查形态，已完成 053 体但缺版本记录的库在存在策略行后无法收敛 | 已修复：先核对完整目标形态（只写历史），仅旧形态/走 DDL 路径时执行保留名守护；半成品形态仍拒绝 | `complete_target_shape_records_the_missing_version_even_with_policy_rows` 红（曾 `bail`）→ 绿 |
+| I1b：MySQL 策略读中的 `p.env`/`p.bot_id` 无二进制残余 | 已修复（随 C1 实现） | `mysql_facts_statement_adds_binary_residuals`、`mysql_recheck_statement_adds_profile_binary_residuals` 红 → 绿 |
+| M1：`ensure` 在锁内守卫失效时返回 5xx 而非 `PolicyWrite::Conflict` | 已修复：可重试回滚（条件失败/绑定缺行/转换/重复键）映射为 `Conflict`，由应用层返回 409；Bot 锁缺失仍是 `Missing` | `ensure_reports_a_concurrent_policy_change_as_conflict` 红（曾 `InternalError(... column 'ok' is missing or NULL)`）→ 绿 |
+| M2（本验收文档）：门禁基线词不准、部分条目缺内联退出码/忽略计数、群用例缺调用形式、AC-08/12 与报告措辞不一致 | 已修复：§1 记明 `resolve_bcs_base_ref` 按字面值使用 `$BCS_BASE_REF`；§4 行 3 内联退出码；§5.1 补群用例注册与调用形式；task-15-report AC-08/12 判词对齐 §3 | 文档变更，随本提交交付 |
+
+终审修复回归（`apps/bcs`，`PATH="$HOME/.cargo/bin:$PATH"`）：
+
+| 命令 | 退出码 | 结果 |
+| --- | --- | --- |
+| `cargo test -p bcs-edge-permission-store -p bcs-group-store -p bcs-bot-store --no-fail-fast` | 0 | 83 个测试目标全绿：751 passed / 0 failed / 12 ignored（均为 MySQL 门禁用例） |
+| `cargo test -p bcs-admin migrate` | 0 | 40 passed / 0 failed / 5 ignored（4 个新增 `needs_ddl` 形态用例通过） |
+| `cargo test -p bcs --test integration_friend_cutover --test directed_friend_interop --test integration_group_visibility -- --test-threads=1` | 0 | 10 + 6 + 30 passed / 0 failed / 0 ignored |
+
+## 10. 交付状态
 
 | 状态 | 值 |
 | --- | --- |
@@ -213,7 +236,7 @@ Simulator 场景计为通过。
 | 部署/发布 | 否 |
 | 推送 | 未授权，未执行 |
 
-## 10. 运行版本与测试后端
+## 11. 运行版本与测试后端
 
 | 项目 | 值 |
 | --- | --- |

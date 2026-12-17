@@ -446,6 +446,50 @@ async fn duplicate_and_escape_aliased_policy_keys_never_commit() {
     }
 }
 
+// --- Reserved-name history integrity ---------------------------------------
+
+#[tokio::test]
+async fn invalid_policy_history_is_an_integrity_error_not_an_admission() {
+    // One active grant plus one tombstoned sibling for the same Bot: SQL
+    // admission must refuse the corrupt history exactly like GET/PATCH/facts,
+    // never silently admit by picking the active row.
+    let db = migrated().await;
+    seed_granted(&db, &["a"]).await;
+    db.execute(DbStatement::with_params(
+        "INSERT INTO permission_profiles \
+         (bot_id, env, name, is_default, status, rules_template, revision, digest, created_by) \
+         VALUES ('a', ?, 'bot_policy', 0, 'deleted', '{}', 9, 'tomb', 'system')",
+        vec![DbValue::from(ENV)],
+    ))
+    .await
+    .expect("seed tombstone sibling");
+    let error = admission_store(&db)
+        .upsert(group("g-history", "public", &["a"]))
+        .await
+        .expect_err("active plus tombstoned history must fail, never admit");
+    assert!(matches!(error, ServiceError::InternalError(_)), "{error}");
+    assert!(cold_group(&db, "g-history").await.is_none());
+
+    // A tombstone-only policy behind a live Bot is corrupt, not an ordinary
+    // blocking denial.
+    let db = migrated().await;
+    seed_bot(&db, "a").await;
+    db.execute(DbStatement::with_params(
+        "INSERT INTO permission_profiles \
+         (bot_id, env, name, is_default, status, rules_template, revision, digest, created_by) \
+         VALUES ('a', ?, 'bot_policy', 0, 'deleted', '{}', 3, 'tomb', 'system')",
+        vec![DbValue::from(ENV)],
+    ))
+    .await
+    .expect("seed tombstone-only policy");
+    let error = admission_store(&db)
+        .upsert(group("g-tomb", "public", &["a"]))
+        .await
+        .expect_err("tombstone-only history must fail as an integrity error");
+    assert!(matches!(error, ServiceError::InternalError(_)), "{error}");
+    assert!(cold_group(&db, "g-tomb").await.is_none());
+}
+
 #[tokio::test]
 async fn admission_denial_matches_the_full_row_and_step_suffix_only() {
     let message = "transaction parameter 0 references missing row 1 from step 10";

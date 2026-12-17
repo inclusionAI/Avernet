@@ -219,6 +219,11 @@ impl MemoryProfileState {
     }
 
     /// Seed a missing policy once; an existing record is returned untouched.
+    ///
+    /// A non-indexed retained row (a tombstone, or a duplicate history) is
+    /// corrupt state: GET/backfill/PATCH never resurrect it by seeding a
+    /// sibling row. Same-ID re-registration uses
+    /// [`Self::stage_policy_reactivate`] instead.
     pub(super) fn stage_policy_seed(
         &mut self,
         env: &str,
@@ -231,6 +236,9 @@ impl MemoryProfileState {
             let record = self.records.get(id).ok_or_else(policy_corrupt)?;
             validate_policy_identity(record, env, bot_id)?;
             return Ok(*id);
+        }
+        if !policy_rows(&self.records, env, bot_id).is_empty() {
+            return Err(policy_corrupt());
         }
         let id = self.next_id;
         self.next_id = id

@@ -387,6 +387,10 @@ impl DbBotPolicyStore {
                 match self.db.transaction(steps).await {
                     Ok(_) => Ok(PolicyWrite::Saved(policy.granted)),
                     Err(err) if bot_guard_missing(&err) => Ok(PolicyWrite::Missing),
+                    // A pre-read the in-lock guard can no longer confirm
+                    // (concurrent write, deleted row, NULL `ok`) is a known
+                    // rollback: the old value is never reused.
+                    Err(err) if is_retryable(&err) => Ok(PolicyWrite::Conflict),
                     Err(err) => {
                         warn!(operation = "ensure", error = %err, "db_bot_policy: transaction failed");
                         Err(service_db_error("ensure", err))

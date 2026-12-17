@@ -33,10 +33,14 @@ fn binary_in_placeholders(count: usize) -> String {
     }
 }
 
-/// `(bot_uuid, rules_template)` read for the requested live entity Bots.
+/// `(bot_uuid, rules_template, status)` read for the requested live entity
+/// Bots.
 ///
-/// Only an active non-default profile named exactly `bot_policy` joins. The
-/// caller deduplicates/sorts complete IDs and passes at most
+/// EVERY non-default profile named exactly `bot_policy` joins in any status:
+/// a live Bot coexisting with a tombstoned or duplicate reserved-name row is
+/// an integrity error, and filtering to `status='active'` would silently
+/// admit it. [`decode_facts`] refuses those rows instead. The caller
+/// deduplicates/sorts complete IDs and passes at most
 /// [`POLICY_BATCH`](bcs_service_api::types::bot_policy::POLICY_BATCH) per
 /// statement.
 pub fn facts_statement(flavor: DbSqlFlavor, env: &str, ids: &[String]) -> DbStatement {
@@ -47,29 +51,30 @@ pub fn facts_statement(flavor: DbSqlFlavor, env: &str, ids: &[String]) -> DbStat
 
     let sql = match flavor {
         DbSqlFlavor::Sqlite => format!(
-            "SELECT b.bot_uuid,p.rules_template \
+            "SELECT b.bot_uuid,p.rules_template,p.status \
              FROM bcs_bots b JOIN permission_profiles p \
                ON p.env=b.env AND p.bot_id=b.bot_uuid \
              WHERE b.env=? AND b.bot_uuid IN ({placeholders}) \
                AND b.actor_kind='bot' AND b.is_deleted=0 \
-               AND p.name='{POLICY_NAME}' AND p.is_default=0 AND p.status='active' \
+               AND p.name='{POLICY_NAME}' AND p.is_default=0 \
              ORDER BY b.bot_uuid"
         ),
         DbSqlFlavor::Mysql => {
             params.push(DbValue::from(env));
             params.extend(ids.iter().cloned().map(DbValue::from));
             format!(
-                "SELECT b.bot_uuid,p.rules_template \
+                "SELECT b.bot_uuid,p.rules_template,p.status \
                  FROM bcs_bots b JOIN permission_profiles p \
                    ON p.env=b.env AND p.bot_id=b.bot_uuid \
+                  AND CAST(p.env AS BINARY)=CAST(b.env AS BINARY) \
+                  AND CAST(p.bot_id AS BINARY)=CAST(b.bot_uuid AS BINARY) \
                  WHERE b.env=? AND b.bot_uuid IN ({placeholders}) \
                    AND b.actor_kind='bot' AND b.is_deleted=0 \
-                   AND p.name='{POLICY_NAME}' AND p.is_default=0 AND p.status='active' \
+                   AND p.name='{POLICY_NAME}' AND p.is_default=0 \
                    AND CAST(b.env AS BINARY)=CAST(? AS BINARY) \
                    AND CAST(b.bot_uuid AS BINARY) IN ({binary_placeholders}) \
                    AND CAST(b.actor_kind AS BINARY)=CAST('bot' AS BINARY) \
                    AND CAST(p.name AS BINARY)=CAST('{POLICY_NAME}' AS BINARY) \
-                   AND CAST(p.status AS BINARY)=CAST('active' AS BINARY) \
                  ORDER BY b.bot_uuid",
                 binary_placeholders = binary_in_placeholders(ids.len()),
             )
@@ -128,6 +133,8 @@ pub fn recheck_statement(
                 "AND CAST(b.env AS BINARY)=CAST(? AS BINARY) \
                  AND CAST(b.bot_uuid AS BINARY) IN ({binary_placeholders}) \
                  AND CAST(b.actor_kind AS BINARY)=CAST('bot' AS BINARY) \
+                 AND CAST(p.env AS BINARY)=CAST(b.env AS BINARY) \
+                 AND CAST(p.bot_id AS BINARY)=CAST(b.bot_uuid AS BINARY) \
                  AND CAST(p.name AS BINARY)=CAST('{POLICY_NAME}' AS BINARY) \
                  AND CAST(p.status AS BINARY)=CAST('active' AS BINARY)",
                 binary_placeholders = binary_in_placeholders(ids.len()),
@@ -163,10 +170,13 @@ fn invalid_result() -> bcs_service_api::ServiceError {
     bcs_service_api::ServiceError::InternalError("invalid bot_policy result set".into())
 }
 
-/// Decodes `(bot_uuid, rules_template)` rows through the T1 policy parser.
+/// Decodes `(bot_uuid, rules_template, status)` rows through the T1 policy
+/// parser.
 ///
-/// A duplicate ID, a missing column or corrupt policy text fails the whole
-/// batch; it never selects the first/last value.
+/// A duplicate ID, a missing column, corrupt policy text or a row that is
+/// not exactly `active` (a retained tombstone or duplicate reserved-name
+/// history) fails the whole batch; it never selects the first/last value
+/// and never admits by picking the active sibling.
 pub fn decode_facts(rows: &[DbRow]) -> ServiceResult<Vec<BotPolicyFact>> {
     let mut seen = HashSet::with_capacity(rows.len());
     let mut out = Vec::with_capacity(rows.len());
@@ -179,6 +189,13 @@ pub fn decode_facts(rows: &[DbRow]) -> ServiceResult<Vec<BotPolicyFact>> {
             .get_string("rules_template")
             .map_err(|_| invalid_result())?
             .ok_or_else(invalid_result)?;
+        let status = row
+            .get_string("status")
+            .map_err(|_| invalid_result())?
+            .ok_or_else(invalid_result)?;
+        if status != "active" {
+            return Err(invalid_result());
+        }
         let granted = policy_value(Some(&raw))?.ok_or_else(invalid_result)?;
         if !seen.insert(id.clone()) {
             return Err(invalid_result());

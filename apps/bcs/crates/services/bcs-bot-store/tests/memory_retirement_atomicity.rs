@@ -430,3 +430,74 @@ async fn only_authorized_retirement_revokes_the_offline_registration() {
     assert!(repo.retire_with_authority(id, mutation("retire", human_operator("owner"))).await.unwrap());
     assert!(cold.try_get_for_delivery(id).await.unwrap().is_none());
 }
+
+/// Bot-policy lifecycle (public-group plan AC-17): an ordinary retirement
+/// leaves exactly one retained policy tombstone, and an ordinary same-ID
+/// re-registration reactivates THAT row from the new registration's
+/// visibility — never a second policy record, never the old value.
+#[tokio::test]
+async fn ordinary_reregistration_reuses_the_retained_policy_tombstone() {
+    use bcs_service_api::port::repo::bot_policy::BotPolicyRepoPort;
+    use bcs_service_api::types::bot_policy::{BotPolicyFact, PolicyWrite};
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    let env = bcs_config::resolve_env_str();
+    repo.register_with_owner_and_token(
+        "bot-x".into(),
+        BotCapabilities {
+            visibility: "public".into(),
+            ..Default::default()
+        },
+        "owner",
+        "tok",
+    )
+    .await
+    .expect("first registration");
+    assert_eq!(repo.ensure("bot-x").await.unwrap(), PolicyWrite::Saved(true));
+    let allocated = repo.profile_state().read().await.next_id_for_check();
+
+    assert!(repo.unregister("bot-x").await, "ordinary retirement");
+    repo.register_with_owner_and_token(
+        "bot-x".into(),
+        BotCapabilities {
+            visibility: "protected".into(),
+            ..Default::default()
+        },
+        "owner",
+        "tok2",
+    )
+    .await
+    .expect("ordinary same-ID re-registration");
+
+    {
+        let profiles = repo.profile_state().read().await;
+        assert_eq!(
+            profiles.records_for_bot(&env, "bot-x"),
+            1,
+            "the retained tombstone is reactivated, never duplicated"
+        );
+        assert_eq!(
+            profiles.next_id_for_check(),
+            allocated,
+            "reactivation reuses the tombstone's row id"
+        );
+    }
+    // The value comes from the NEW registration's visibility; the old grant
+    // and the old keys never return.
+    assert_eq!(repo.ensure("bot-x").await.unwrap(), PolicyWrite::Saved(false));
+    assert_eq!(
+        repo.facts(&["bot-x".into()]).await.unwrap(),
+        vec![BotPolicyFact {
+            id: "bot-x".into(),
+            granted: false,
+        }]
+    );
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("bot-x/bot.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        record["bot_policy"]["rules_template"]["allow_public_workflow_usage"],
+        serde_json::json!(false)
+    );
+}
