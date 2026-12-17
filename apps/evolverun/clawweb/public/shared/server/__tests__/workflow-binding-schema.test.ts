@@ -21,9 +21,9 @@ async function migrateThrough(db: SqliteDatabase, version: number) {
 it('registers each binding migration exactly once alongside session maintenance v172', () => {
   const collected = registry.collectMigrations();
   const bindings = bindingSchema.workflowBindingMigrations;
-  expect(bindings.map(m => m.version)).toEqual([171, 173, 174]);
-  expect(collected.filter(m => m.version >= 171 && m.version <= 174)).toEqual([
-    bindings[0], recoveryScheduleMigrations.find(m => m.version === 172), bindings[1], bindings[2],
+  expect(bindings.map(m => m.version)).toEqual([171, 173, 174, 175]);
+  expect(collected.filter(m => m.version >= 171 && m.version <= 175)).toEqual([
+    bindings[0], recoveryScheduleMigrations.find(m => m.version === 172), bindings[1], bindings[2], bindings[3],
   ]);
 });
 

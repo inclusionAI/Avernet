@@ -7,9 +7,11 @@ import Database from 'better-sqlite3';
 import { stringify } from 'yaml';
 import * as gitExecution from '@avernet/clawweb-shared/server/services/git-execution';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
+import { repairReleaseMigrations } from '@avernet/clawweb-shared/server/schema-repair-release';
 import { WorkflowSpecRepository } from '../../repositories/workflow-spec-repository.js';
 import { WorkflowDeployHistoryRepository } from '../../repositories/workflow-deploy-history-repository.js';
 import { AutoHealDeployService } from '../auto-heal-deploy-service.js';
+import { resolveWorkflowLaunchCommit } from '../workflow-launch-commit.js';
 import { editorDraftToken } from '../editor-draft-token.js';
 import * as deployment from '../auto-heal-deploy-git.js';
 import { runGit } from './clawflows-git-client-fixture.js';
@@ -102,12 +104,32 @@ describe('saved wf candidates publish only immutable tags and active history', (
   });
 
   it.each(['editor', 'v2', 'autoheal'])('publishes exact saved wf for %s first deploy, without requiring legacy saved ref', async route => {
+    for (const migration of repairReleaseMigrations) for (const sql of migration.sql) raw.exec(db.dialect.renderDdl(sql));
     const before = remoteGit('show-ref', '--heads'); const result = await deploy(route);
     expect(result.commit).toBe(candidate); expect(result.candidateCommit).toBe(candidate);
     expect(remoteGit('show-ref', '--heads')).toBe(before);
     expect(remoteGit('rev-parse', `refs/tags/${result.tagName}^{commit}`)).toBe(candidate);
     const row = raw.prepare('SELECT * FROM workflow_deploy_history WHERE is_active = 1').get() as { spec_json: string; tag_name: string };
     expect(JSON.parse(row.spec_json).content).toBe('# exact saved bytes\n' + stringify(spec)); expect(row.tag_name).toBe(result.tagName);
+    expect(raw.prepare('SELECT note FROM workflow_deploy_history').get()).toEqual({ note: 'auto-heal deploy' });
+    expect(raw.prepare("SELECT name FROM sqlite_master WHERE name = 'clawweb_pack_operations'").get()).toBeUndefined();
+    // No publication response, remote tag, current branch or active pointer is needed by the reader.
+    rmSync(remote, { recursive: true, force: true });
+    raw.exec('UPDATE workflow_deploy_history SET is_active = 0');
+    await expect(resolveWorkflowLaunchCommit(db, { releaseId: '1', workflowId: 'flow', packId: 'pack', deployNumber: 1,
+      version: 1, tagName: 'deploy/flow/#1', specJson: row.spec_json })).resolves.toBe(candidate);
+  });
+
+  it('rolls back history and activation if the publication receipt is not persisted after a successful push', async () => {
+    for (const migration of repairReleaseMigrations) for (const sql of migration.sql) raw.exec(db.dialect.renderDdl(sql));
+    raw.exec(`CREATE TRIGGER drop_receipt BEFORE INSERT ON workflow_repair_release_records
+      BEGIN SELECT RAISE(IGNORE); END`);
+    activate(candidate);
+    await expect(deploy('autoheal')).rejects.toMatchObject({ code: 'DEPLOY_GIT_SUCCEEDED_DB_OUTCOME_UNKNOWN' });
+    expect(remoteGit('rev-parse', 'refs/tags/deploy/flow/#2^{commit}')).toBe(candidate);
+    expect(raw.prepare('SELECT deploy_number, is_active FROM workflow_deploy_history').all()).toEqual([{ deploy_number: 1, is_active: 1 }]);
+    expect(raw.prepare('SELECT version FROM workflow_specs').get()).toEqual({ version: null });
+    expect(raw.prepare('SELECT * FROM workflow_repair_release_records').all()).toEqual([]);
   });
 
   it.each(['editor', 'v2', 'autoheal'])('rejects unsaved DB-only YAML for %s rather than overlaying during deploy', async route => {

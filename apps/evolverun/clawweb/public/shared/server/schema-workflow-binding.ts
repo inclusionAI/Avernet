@@ -62,4 +62,18 @@ export const workflowBindingMigrations: typeof migrations = [{
         UPDATE workflow_launch_admissions SET gmt_modified = (unixepoch()) WHERE launch_hash = NEW.launch_hash;
       END`,
   ],
+}, {
+  version: 175,
+  sqliteOnly: true,
+  description: 'Fence workflow launches to an exact pair of online publications',
+  sql: [
+    `CREATE TABLE IF NOT EXISTS workflow_instance_rollouts (
+      permission_id INTEGER NOT NULL PRIMARY KEY,
+      binding_revision INTEGER NOT NULL,
+      phase VARCHAR(16) NOT NULL,
+      restored_online_id VARCHAR(128) DEFAULT NULL,
+      plan_json TEXT NOT NULL,
+      gmt_modified INTEGER NOT NULL DEFAULT (unixepoch())
+    )`,
+  ],
 }];

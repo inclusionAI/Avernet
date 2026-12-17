@@ -6,14 +6,17 @@ import type { WorkflowDeployHistoryRow } from './workflow-deploy-history-reposit
 const lock = (tx: IDatabase, write: boolean) => write && tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : '';
 const idType = (tx: IDatabase) => tx.dialect.driver === 'mysql2' ? 'SIGNED' : 'INTEGER';
 
-type Grant = {
+export type Grant = {
   permission_id: string; bot_id: string | null; bot_owner_id: string; workflow_id: string; env: string;
   can_execute: number; binding_enabled: number | null; version_mode: string | null;
   binding_revision: string | null; previous_release_id: string | null; primary_release_id: string | null;
 };
 
-type Deployment = Pick<WorkflowDeployHistoryRow,
+export type Deployment = Pick<WorkflowDeployHistoryRow,
   'workflow_id' | 'action' | 'pack_id' | 'deploy_number' | 'version' | 'tag_name' | 'spec_json'> & { release_id: string };
+type FollowDeployment = Deployment & Pick<WorkflowDeployHistoryRow, 'from_deploy_number'>;
+const deploymentFields = `CAST(id AS CHAR) AS release_id, workflow_id, action,
+    pack_id, deploy_number, version, tag_name, spec_json`;
 
 // Cast IDs in both directions: no driver BIGINT rounding and no approximate
 // MySQL comparison of a decimal string to an indexed integer primary key.
@@ -26,10 +29,23 @@ export async function readLaunchGrant(tx: IDatabase, permissionId: string, write
 }
 
 export async function readLaunchDeployment(tx: IDatabase, releaseId: string, write: boolean) {
-  const [row] = await tx.query<Deployment>(`SELECT CAST(id AS CHAR) AS release_id, workflow_id, action,
-    pack_id, deploy_number, version, tag_name, spec_json FROM workflow_deploy_history
+  const [row] = await tx.query<Deployment>(`SELECT ${deploymentFields} FROM workflow_deploy_history
     WHERE id = CAST(? AS ${idType(tx)})${lock(tx, write)}`, [releaseId]);
   return row;
+}
+
+// Don't filter out a competing activation, even if it is not launchable. The
+// admission transaction must hold the activation and original publication locks.
+export async function readActiveLaunchDeployment(tx: IDatabase, workflowId: string, write: boolean) {
+  const rows = await tx.query<FollowDeployment>(`SELECT ${deploymentFields}, from_deploy_number FROM workflow_deploy_history
+    WHERE workflow_id = ? AND is_active = 1 LIMIT 2${lock(tx, write)}`, [workflowId]);
+  return rows.length === 1 ? rows[0] : null;
+}
+
+export async function readLaunchDeploymentByTag(tx: IDatabase, workflowId: string, tagName: string, write: boolean) {
+  const rows = await tx.query<FollowDeployment>(`SELECT ${deploymentFields}, from_deploy_number FROM workflow_deploy_history
+    WHERE workflow_id = ? AND action = 'deploy' AND tag_name = ? LIMIT 2${lock(tx, write)}`, [workflowId, tagName]);
+  return rows.length === 1 ? rows[0] : null;
 }
 
 export type AdmissionRow = {
