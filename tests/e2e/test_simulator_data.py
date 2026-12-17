@@ -93,3 +93,50 @@ def test_disabled_rule_uses_protected_baseline(data, resource_registry):
         Mock(return_value={"space_id": 17}),
     )
     request.getfixturevalue.assert_called_once_with("golden_bot_path")
+
+
+@pytest.mark.parametrize(
+    ("snapshot", "runtime"),
+    [
+        (
+            {"status": "ACTIVE", "is_ready": False, "device_id": "private"},
+            "ACTIVE, is_ready=False",
+        ),
+        (TimeoutError("private"), "unavailable"),
+    ],
+)
+def test_data_init_timeout_receipt(monkeypatch, snapshot, runtime):
+    from avernet_e2e.recorder import E2ERecorder
+
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.syspath_prepend(str(root / "apps/backend/tests/e2e"))
+    case = importlib.import_module("test_bot_metadata").test_bot_initialization
+    recorder = E2ERecorder(case_id="BACKEND-INIT-001", layer="simulator")
+    path = "/openapi/v1/bots/owned"
+    api = Mock(
+        side_effect=[
+            {"status": "in_progress"},
+            {"status": "pending_init"},
+            {"status": "in_progress", "detail": "private"},
+            snapshot,
+        ]
+    )
+
+    def wait(probe, *, timeout, interval, desc):
+        assert 450 < timeout <= 600
+        assert interval == 3
+        assert probe() == (False, "pending_init")
+        assert probe() == (False, "in_progress")
+        raise TimeoutError("private")
+
+    with pytest.raises(TimeoutError) as exc:
+        case(None, path, api, Mock(wait_until=wait), recorder)
+    api.assert_called_with("GET", path + "/status")
+    failure = recorder.assertions[-1]
+    assert not failure.passed
+    assert (
+        f"in_progress -> pending_init -> in_progress, runtime={runtime}"
+        in failure.actual
+    )
+    assert failure.actual in str(exc.value)
+    assert "private" not in str(exc.value)
