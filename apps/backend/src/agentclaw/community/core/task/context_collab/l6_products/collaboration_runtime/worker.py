@@ -16,6 +16,7 @@ from ...errors import (
 from .interpreter import tick, _roster, append_plan, FINAL
 from ...runtime_logging import runtime_logged, runtime_span, runtime_event
 from .runtime_context import new_runtime_logging_for_snapshot
+from .worker_skills import worker_skill_scope
 
 from ...g1_secure_govern.actor_context import ActorContext
 from ...g1_secure_govern.candidate_scope import CandidateScopePolicy, snapshot_binding
@@ -58,13 +59,16 @@ class CollaborationWorker:
             )
             if work is None:
                 break
-            with runtime_span(
-                "dsl.worker.operation",
-                kind=work["kind"],
-                operation_id=work["operation_id"],
-                attempt_id=work.get("attempt_id"),
-                bot_id=work.get("bot"),
-                task_id=work["payload"].get("handoff", {}).get("task_id"),
+            with (
+                worker_skill_scope(work["scope_snapshot"].get("task_recruitment")),
+                runtime_span(
+                    "dsl.worker.operation",
+                    kind=work["kind"],
+                    operation_id=work["operation_id"],
+                    attempt_id=work.get("attempt_id"),
+                    bot_id=work.get("bot"),
+                    task_id=work["payload"].get("handoff", {}).get("task_id"),
+                ),
             ):
                 host = self.candidate_scopes.host(
                     self.host, work["scope_snapshot"], work["scope_owner"]
@@ -424,9 +428,7 @@ class CollaborationWorker:
             if group is not None and route["session_id"] != group["session_id"]:
                 raise Invalid("group delivery must use the actual shared session")
             member["route"], member["status"] = route, "RUNNING"
-            stage = next(
-                s for s in state.stages if s["id"] == dispatch["stage_id"]
-            )
+            stage = next(s for s in state.stages if s["id"] == dispatch["stage_id"])
             stage["session_id"] = route["session_id"]
             if all(m["status"] == "RUNNING" for m in dispatch["members"].values()):
                 dispatch["status"] = "RUNNING"

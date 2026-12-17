@@ -3,6 +3,7 @@
 from ...errors import ContextCollabValidationError as Invalid
 from ..product_profile_service.candidate_scope import TASK_BUSINESS_CANDIDATE_HOOK
 from ..product_profile_service.task_recruitment import active_task_admission
+from .worker_skills import standard_operations
 
 
 def task_creation(binding, options, profile_id, pending):
@@ -29,12 +30,14 @@ def task_creation(binding, options, profile_id, pending):
     return admission
 
 
-def freeze_task(admission, scoped_host):
+def freeze_task(admission, scoped_host, skills):
     # This runs only for new requests, never to reinterpret a committed receipt.
     scope = scoped_host.refresh()
     if scope.kind != "allowlist":
         raise Invalid("task requires a restricted candidate scope")
     result = {"scenario": "task", "version": 1, "policy_version": "v1"}
+    if standard_operations(skills):
+        result["worker_skills"] = "openclaw-repo@1"
     if admission.selector is not None:
         resolver = scoped_host.policy.hooks[scoped_host.binding.hook]
         target = resolver.resolve_target(admission.initiator, admission.selector, scope)

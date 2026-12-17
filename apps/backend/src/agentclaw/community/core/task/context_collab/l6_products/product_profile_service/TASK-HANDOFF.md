@@ -24,5 +24,10 @@ Task instances reject whole-rollout replacements. Since the trusted interactive
 ingress does not distinguish automation from manual intervention, both consume
 the same one-stage revision budget. Identical command replays use the receipt.
 
+For standard name-only Worker operations, new task admissions freeze the
+[restricted repository lookup policy](../collaboration_host/README.md#execution-and-authority).
+The first and later Workers follow their assigned operations, never a path from
+the request. Neither repository presence nor successful delivery grants access.
+
 See [admission](task_recruitment.py), [scope resolution](candidate_scope.py) and
 [snapshot preflight](../collaboration_runtime/task_admission.py).

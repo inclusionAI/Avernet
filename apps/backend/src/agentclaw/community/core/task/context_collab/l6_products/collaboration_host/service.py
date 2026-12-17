@@ -6,6 +6,14 @@ from ...collaboration import CandidateScope, CollaborationHostNotReady
 from ...l4_context_primitives.product_values import positive_id
 from ...errors import ContextCollabValidationError as Invalid
 from ...l6_products.collaboration_runtime.program import digest, canonical
+from ..collaboration_runtime.worker_skills import (
+    repository_allowed,
+    repository_instruction,
+)
+from agentclaw.community.core.workspace.skill_layout import (
+    OpenClawPoolPaths,
+    runtime_layout_engine_for_bot,
+)
 from .decisions import BotDecisions
 from .evidence import HostEvidence
 from .configuration import HostSettings
@@ -307,14 +315,20 @@ class ProductionCollaborationHost:
                             handoff["operations"],
                         )
                 address = ""
+                repository = False
                 if not payload.get("group"):
                     identity = await asyncio.to_thread(
                         self.candidates.resolve, payload["bot"]
                     )
                     address = f"{identity.bot_id}:{identity.entity_id}"
+                    repository = (
+                        repository_allowed(handoff["operations"])
+                        and runtime_layout_engine_for_bot(identity.bot) == "openclaw"
+                    )
                 instruction = payload["instruction"] + self.bridge_instruction(
                     handoff,
                     payload.get("overall_objective", handoff["task"]["objective"]),
+                    repository=repository,
                 )
         except Exception as error:
             raise CollaborationHostNotReady(
@@ -509,7 +523,7 @@ class ProductionCollaborationHost:
         return {"resolved": True, "result": result, **result}
 
     @staticmethod
-    def bridge_instruction(handoff, overall_objective=""):
+    def bridge_instruction(handoff, overall_objective="", *, repository=False):
         grant = handoff.get("relay_grant")
         if (
             type(grant) is dict
@@ -528,9 +542,12 @@ class ProductionCollaborationHost:
             relay_instruction += "\n"
         else:
             relay_instruction = ""
+        skill_rule = "只按宿主激活的 operation/skill_name 调用技能。"
+        if repository and grant and repository_allowed(handoff["operations"]):
+            skill_rule = repository_instruction(OpenClawPoolPaths()) + "\n"
         return (
             f"\n任务总体背景信息：{canonical(overall_objective)}\n"
-            "只按宿主激活的 operation/skill_name 调用技能。任务命令和产物登记由技能协议"
+            f"{skill_rule}任务命令和产物登记由技能协议"
             "使用宿主受信能力完成；没有宿主能力回执时不得声称上报成功。\n"
             f"{relay_instruction}"
         )

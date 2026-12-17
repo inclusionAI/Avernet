@@ -77,6 +77,7 @@ from ..persistence.product_relational_models import (
 from ..persistence.runtime_relational_codec import audit_identity
 from ..product_profile_service.profile_config_yaml import decode_config
 from .task_admission import freeze_task, task_creation
+from .worker_skills import worker_skill_scope
 from ..product_profile_service.stages_yaml import compile_stages
 from .settings import CollaborationSettings
 from .templates import TemplateRepository
@@ -592,18 +593,19 @@ class DslProductRuntime:
             "dsl.collet.preflight", collet_id=_pending[0] if _pending else None
         ):
             recruitment = (
-                await asyncio.to_thread(freeze_task, admission, scoped_host)
+                await asyncio.to_thread(freeze_task, admission, scoped_host, skills)
                 if admission
                 else None
             )
             target = recruitment.get("initial_target_uuid") if recruitment else None
-            await asyncio.to_thread(
-                scoped_host.require,
-                program.capabilities,
-                skills,
-                [target] if target else [],
-                actor,
-            )
+            with worker_skill_scope(recruitment):
+                await asyncio.to_thread(
+                    scoped_host.require,
+                    program.capabilities,
+                    skills,
+                    [target] if target else [],
+                    actor,
+                )
         body = program.node()
         width = rollout_width(body) if body["method"] == "multi_rollout" else 1
         if (

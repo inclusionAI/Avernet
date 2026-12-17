@@ -22,6 +22,19 @@ skills, seed templates, grant Bot access or convert legacy executions.
   Todo platform_auto does not use this Host skill/runtime admission check;
   proxy-mode candidates still require unique address resolution, real candidate
   scope membership and sender/worker separation.
+- Only a newly admitted restricted task with the frozen `openclaw-repo@1`
+  lookup policy and the complete standard name-only operation map can defer a
+  missing OpenClaw worker package to dispatch. The active reader and runtime
+  mapping checks still run. Reader denials, duplicate active names, unverified
+  mappings, non-OpenClaw missing packages, custom or historical bindings never
+  qualify. The Host cannot infer filesystem access or distinguish an unlisted
+  exclusion from absence using the active snapshot; the trusted worker runtime
+  must enforce its own denials before repository access.
+  [Worker lookup](../collaboration_runtime/worker_skills.py) gives each granted
+  operation ordered pool/legacy paths; the deployed Worker uses a valid active
+  binding first, otherwise reads only an allowed same-name repository package.
+  Missing/unreadable files are not receipts. Report a block when permitted;
+  without a reporting capability, surface the failure rather than claim success.
 - Central relay planning calls the configured planning Bot via the existing L1
   OpenAPI delivery. Replies must conform to the bounded stage/finish contract;
   participants must belong to the admitted pool, finish must reference accepted

@@ -17,8 +17,8 @@ this collaboration-owned contract, and DI binds those same Protocol identities.
 No compatibility re-export remains in `plugin_api`.
 The [production Host](../collaboration_host/README.md) now bridges real L1/BCS
 execution, independent planning/review and trusted-network task commands. DI installs it
-only with actual required ports; missing configuration, schema, active runtime
-skills, reachable bridge or running scheduler still denies new work. It never
+only with actual required ports; missing configuration, schema, reachable bridge
+or running scheduler still denies new work. It never
 pretends to activate skills or grant provider access.
 
 ## Persistence and rollout reads
@@ -148,7 +148,9 @@ operations are mandatory; relay additionally needs `plan_next`. The configured
 `report_error` operation also carries the additive `report_blocked` command used to
 report `RUN_BLOCKED` with a bounded reason. Each config slot
 accepts exactly `skill_name`: versions and sources are not platform configuration.
-Names and the fixed operation protocol are frozen at admission. The Host requires
+Names and the fixed operation protocol are frozen at admission. Except for the
+[restricted task worker lookup](../collaboration_host/README.md#execution-and-authority)
+frozen by new task admissions for standard name-only bindings, the Host requires
 one unambiguous active installation with that name and verifies the Bot's runtime
 mappings again for dynamic recipients. New handoffs omit source/version fields;
 historical exact bindings remain readable and enforced without rewriting snapshots.
