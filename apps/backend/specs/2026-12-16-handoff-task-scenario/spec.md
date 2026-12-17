@@ -12,7 +12,7 @@
 
 - AC10：整体目标保留原话。部分已交付时保留其证据与来源，只将剩余结果列为交付项。只有完成项而没有明确缺口时不推断全部完成；能力不足不重复自荐。
 - AC11：正式验收回执绑定当前协作交接。更换剩余目标、证据、限制或目标 Bot 后，连同重算推荐也不能复用旧回执；无推荐路径同样验证。沿用既有增量治理，召回失败与未命中分别记录。
-- AC12：不要求所有 Bot 预装全部任务包。上层入口、五个工具及每棒获准操作分别携带有序绝对路径。两个 `skills-repo` 均为全量代码仓库，只允许精确读取 `infra/task-context-collab/<skill-name>/SKILL.md`，禁止扫描发现。上层不查安装接口或可见清单，按 skills/skills-local → skills-pool/skills-repo → skills/skills-repo 查找。下层保留激活绑定校验与双路径。目录不代表授权，受限或缺失不能假装完成，不退回普通协作。
+- AC12：不要求所有 Bot 预装全部任务包。上层入口保留唯一引导路径；Entry 内置 Loader 为五个工具按需返回命中的目录和完整指令。两个 `skills-repo` 均为全量代码仓库，只允许精确读取 `infra/task-context-collab/<skill-name>/SKILL.md`，禁止扫描发现。上层不查安装接口或可见清单，由 Loader 按 skills/skills-local → skills-pool/skills-repo → skills/skills-repo 精确查找。下层保留激活绑定校验与双路径。目录不代表授权，受限或缺失不能假装完成，不退回普通协作。
 
 ## Summary｜用户价值
 
