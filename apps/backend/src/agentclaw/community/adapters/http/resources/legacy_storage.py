@@ -2,13 +2,18 @@
 
 import asyncio
 
+import httpx
 from fastapi import HTTPException
 
 from agentclaw.community.core.devices.services import (
     device_filesystem,
     device_info as device_info_lookup,
 )
-from agentclaw.community.core.devices.services.device_context import DeviceNotBoundError
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceNotBoundError,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
@@ -55,9 +60,41 @@ async def resolve_legacy_storage(
 
 
 async def read_device_file(
-    device_fs: device_filesystem.DeviceFileSystem, path: str, provider: str | None
+    device_fs: device_filesystem.DeviceFileSystem,
+    path: str,
+    provider: str | None,
+    *,
+    max_size: int | None = None,
 ) -> bytes:
-    content = await device_fs.read_file(path)
+    try:
+        if max_size is not None:
+            parent, _, name = path.rpartition("/")
+            try:
+                entries = await device_fs.list_dir(parent)
+            except httpx.HTTPError:
+                # Metadata is advisory. The checked download still enforces the
+                # device cap and distinguishes transport failure from absence.
+                entries = None
+            for entry in entries or ():
+                size = entry.get("size")
+                if (
+                    entry.get("name") == name
+                    and isinstance(size, int)
+                    and size > max_size
+                ):
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"File too large for preview (max {max_size} bytes)",
+                    )
+        content = await device_filesystem.checked_read_file(
+            device_fs, path, enforce_download_limit=True
+        )
+    except device_filesystem.FileTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except (DeviceConnectionUnavailableError, DeviceOfflineError) as exc:
+        raise HTTPException(
+            status_code=503, detail="Device temporarily unavailable"
+        ) from exc
     if content is None:
         location = "Arca" if provider == "arca" else "BaaS"
         raise HTTPException(status_code=404, detail=f"File not found on {location}")

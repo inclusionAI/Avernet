@@ -959,6 +959,7 @@ async def preview_content(
             device_fs,
             f"{data_dir}/{(file_path_str or '').lstrip('/')}",
             device_provider,
+            max_size=max_size,
         )
         if len(content_bytes) > max_size:
             raise HTTPException(status_code=413, detail=f"File too large for preview (max {max_size} bytes)")

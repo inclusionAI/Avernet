@@ -276,7 +276,14 @@ class _RemoteFiles:
     async def write_file(self, path, data):
         self.files[path] = data
 
-    async def read_file(self, path):
+    async def list_dir(self, path):
+        return [
+            {"name": key.rsplit("/", 1)[1], "size": len(value)}
+            for key, value in self.files.items()
+        ]
+
+    async def read_file_checked(self, path, *, enforce_download_limit):
+        assert enforce_download_limit is True
         return self.files.get(path)
 
     async def delete_file(self, path):
@@ -423,3 +430,52 @@ async def test_default_bot_delete_requires_binding(world, async_client):
             params={"engine_type": "openclaw"},
         )
     assert repo.get_by_id(str(row["id"]))["status"] == "active"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("advertised", [True, False])
+async def test_remote_preview_and_download_limits(advertised):
+    from fastapi import HTTPException
+
+    from agentclaw.community.adapters.http.resources.legacy_storage import (
+        read_device_file,
+    )
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        FileTooLargeError,
+    )
+
+    class LargeFile:
+        async def list_dir(self, parent):
+            assert parent == "data"
+            return [{"name": "large", "size": 100}]
+
+        async def read_file_checked(self, path, *, enforce_download_limit):
+            assert not advertised and enforce_download_limit
+            raise FileTooLargeError("device refused download")
+
+    with pytest.raises(HTTPException) as caught:
+        await read_device_file(
+            LargeFile(), "data/large", "baas", max_size=10 if advertised else None
+        )
+    assert caught.value.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_preview_unavailable_listing_still_uses_checked_download():
+    import httpx
+    from fastapi import HTTPException
+
+    from agentclaw.community.adapters.http.resources.legacy_storage import read_device_file
+    from agentclaw.community.core.devices.services.device_context import DeviceOfflineError
+
+    class Offline:
+        async def list_dir(self, parent):
+            raise httpx.ReadTimeout("listing failed")
+
+        async def read_file_checked(self, path, *, enforce_download_limit):
+            assert enforce_download_limit is True
+            raise DeviceOfflineError("offline")
+
+    with pytest.raises(HTTPException) as caught:
+        await read_device_file(Offline(), "data/marker", "baas", max_size=1)
+    assert caught.value.status_code == 503

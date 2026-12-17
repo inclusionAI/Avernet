@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 def simulator_data(pytestconfig):
     """Standalone installations can still supply their own read-only baseline."""
     return pytestconfig.pluginmanager.get_plugin("avernet_simulator_fixtures")
@@ -22,7 +22,7 @@ def gateway_app_key(simulator_data, baseline, resource_registry, sim_api):
 def trace_id(simulator_data, baseline, request, resource_registry, sim_api):
     if simulator_data is None:
         return baseline("SIM_TEST_TRACE_ID")
-    bot = request.getfixturevalue("bot_path").rsplit("/", 1)[1]
+    bot = request.getfixturevalue("golden_bot_path").rsplit("/", 1)[1]
     return simulator_data.trace(resource_registry, sim_api.staff_id, bot)
 
 
@@ -39,7 +39,7 @@ def disabled_import_rule(
 ):
     if simulator_data is None:
         return baseline("SIM_DISABLED_IMPORT_RULE_ID")
-    bot = request.getfixturevalue("bot_path").rsplit("/", 1)[1]
+    bot = request.getfixturevalue("golden_bot_path").rsplit("/", 1)[1]
     space = api(
         "POST", "/openapi/v1/bots/spaces/personal/initialize", body={"skipSC": True}
     )
@@ -54,11 +54,12 @@ def collaboration_context(
 ):
     if simulator_data is None:
         return baseline("SIM_COLLAB_CONTEXT_ID")
-    bot = request.getfixturevalue("bot_path").rsplit("/", 1)[1]
+    bot = request.getfixturevalue("golden_bot_path").rsplit("/", 1)[1]
     space = api(
         "POST", "/openapi/v1/bots/spaces/personal/initialize", body={"skipSC": True}
     )
     objective = "Review fixture " + uuid.uuid4().hex
+    verify_context = simulator_data.reserve_context(resource_registry, objective)
     data = api(
         "POST",
         "/openapi/v1/collaboration/task/context_collab",
@@ -74,17 +75,17 @@ def collaboration_context(
         },
     )
     cid = data["collab_context_id"]
-    simulator_data.track_context(resource_registry, cid, objective)
+    verify_context(cid)
     return cid
 
 
-@pytest.fixture
-def governed_catalog(simulator_data, api):
+@pytest.fixture(scope="session")
+def governed_catalog(simulator_data, request):
     if simulator_data is not None:
-        simulator_data.ensure_catalog(api)
+        request.getfixturevalue("simulator_catalog")
 
 
-@pytest.fixture
-def initialization_skill(simulator_data):
+@pytest.fixture(scope="session")
+def initialization_skill(simulator_data, request):
     if simulator_data is not None:
-        simulator_data.ensure_initialization_skill()
+        request.getfixturevalue("simulator_initialization")

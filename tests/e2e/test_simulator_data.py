@@ -37,6 +37,7 @@ def test_trace_tracks_disposable_bot_before_cleanup(data, resource_registry):
         data.trace_id.__wrapped__(provider, None, request, resource_registry, owner)
         == "trace"
     )
+    request.getfixturevalue.assert_called_once_with("golden_bot_path")
     provider.trace.assert_called_once_with(resource_registry, "owner", "new-bot")
 
 
@@ -54,6 +55,41 @@ def test_context_is_created_for_the_current_actor_and_tracked(data, resource_reg
     assert body["space"]["space_id"] == "17"
     assert body["principal_ref"]["principal_id"] == "actor"
     assert body["executor_ref"]["agent_id"] == "owned"
-    provider.track_context.assert_called_once_with(
-        resource_registry, result, body["objective"]
+    request.getfixturevalue.assert_called_once_with("golden_bot_path")
+    provider.reserve_context.assert_called_once_with(
+        resource_registry, body["objective"]
     )
+    provider.reserve_context.return_value.assert_called_once_with(result)
+
+
+def test_context_reserved_before_lost_response(data, resource_registry):
+    provider = Mock()
+    request = Mock()
+    request.getfixturevalue.return_value = "/openapi/v1/bots/owned"
+
+    def post(method, route, *, body):
+        if route.endswith("/initialize"):
+            return {"space_id": 17}
+        provider.reserve_context.assert_called_once_with(
+            resource_registry, body["objective"]
+        )
+        raise TimeoutError
+
+    with pytest.raises(TimeoutError):
+        data.collaboration_context.__wrapped__(
+            provider, None, request, resource_registry, Mock(staff_id="actor"), post
+        )
+
+
+def test_disabled_rule_uses_protected_baseline(data, resource_registry):
+    request = Mock()
+    request.getfixturevalue.return_value = "/openapi/v1/bots/owned"
+    data.disabled_import_rule.__wrapped__(
+        Mock(),
+        None,
+        request,
+        resource_registry,
+        Mock(staff_id="actor"),
+        Mock(return_value={"space_id": 17}),
+    )
+    request.getfixturevalue.assert_called_once_with("golden_bot_path")

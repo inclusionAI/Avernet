@@ -417,7 +417,8 @@ async def run_single_auto_initiate(request: RunSingleAutoInitiateRequest):
 @router.get("/{task_id}/runs")
 async def get_task_runs(task_id: str, limit: int = 20):
     """
-    获取任务的执行历史（缓存未命中时输入命令为 null）
+    获取任务的执行历史。runs 是执行记录，input 仅供展示上次读取的任务配置。
+    缓存未命中时 input 为 null，其他客户端修改后可能过期，不能作为历史执行输入。
     GET /api/cron/{task_id}/runs?limit=20
     """
     log.info(f"[get_task_runs] GET /api/cron/{task_id}/runs limit={limit}")

@@ -453,6 +453,12 @@ class TestGetTaskRuns:
         assert resp.status_code == 200
         mock_cron_api.get_runs.assert_called_once_with("job-1", 5)
 
+    def test_timeout_preserves_history_error(self, client, mock_cron_api):
+        mock_cron_api.get_runs.side_effect = TimeoutError
+        response = client.get("/api/cron/job-1/runs")
+        assert response.status_code == 504
+        mock_cron_api.list_jobs.assert_not_awaited()
+
     def test_cold_cache_returns_null(self, client, mock_cron_api):
         resp = client.get("/api/cron/job-1/runs")
         assert resp.status_code == 200
