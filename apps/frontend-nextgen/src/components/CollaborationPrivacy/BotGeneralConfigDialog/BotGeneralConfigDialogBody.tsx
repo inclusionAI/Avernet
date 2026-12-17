@@ -20,6 +20,7 @@ import {
   FriendApprovalSettings,
   PublishApprovalSettings,
 } from '@/components/CollaborationPrivacy/settingsSections';
+import { compositeBotId } from '@/components/Common/CopyableBotId';
 import { Avatar } from '@/components/ui/Avatar';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -67,8 +68,11 @@ function DialogLoadingState() {
 
 export function BotGeneralConfigDialogBody(props: BotGeneralConfigDialogBodyProps) {
   const { bot, isExternalBot = false, externalBotAccessRelation, onClose, human } = props;
+  // 完整 BCS Bot ID：平台 = `{bot_id}:{entity_id}`（创建锚点，非 Owner），外部 = 原始 bot_ 前缀 ID。
+  // 协作读取与 Policy 资源都以该完整目标寻址；不以当前 Owner 拼接，也不在外部按短 ID 猜测。
+  const targetId = isExternalBot ? bot.id : compositeBotId(bot.id, bot.entityId);
   // 外部 Bot 由入口显式声明（绝不按 ID 猜测）：加载与可见性提交都走外部 PATCH 直改合同，无审批链路。
-  const privacy = useCollaborationPrivacy({ fixedBotId: bot.id, isExternalBot });
+  const privacy = useCollaborationPrivacy({ fixedBotId: targetId, isExternalBot });
   const targetBot = privacy.visibleBots[0];
   // 桌面 Bot 不支持好友关系与好友会话：保留 Bot→Bot 协作配置，隐藏所有面向用户好友关系的入口。
   const isDesktopBot = bot.deployment === 'local';
@@ -84,7 +88,13 @@ export function BotGeneralConfigDialogBody(props: BotGeneralConfigDialogBodyProp
   const repairVisible = !isExternalBot && showCollaborationAbilitySettings;
   const availability = getGeneralConfigAvailability(bot, isOwner, bot.lock?.status === 'other');
   const repairEnabled = repairVisible && human.status === 'ready' && availability.enabled;
-  // 请求寻址使用 Backend 列表行 bot.id 与当前认证 Human，不使用 BCS targetBot.id。
+  // Owner 单开关只给「已解析唯一目标 + 当前 Owner + joinedBcn」的弹窗挂载；仍受 availability
+  // （含生命周期）和编辑锁约束。其他复用 BotVisibilitySettings 的列表不传该行。
+  const publicGroupUsage =
+    isOwner && targetBot?.joinedBcn
+      ? { botId: targetId, disabled: !availability.enabled || bot.lock?.status === 'other' }
+      : undefined;
+  // 修复请求寻址使用 Backend 列表行 bot.id 与当前认证 Human，不使用 BCS targetBot.id。
   // 修复后的配置刷新走静默读取：只更新数据，不把整个「公开设置」切回加载骨架（刷新范围收敛到修复行自身的状态反馈）。
   const repair = useBotCollaborationRepair(bot.id, userId, repairEnabled, () =>
     privacy.load(undefined, { silent: true }),
@@ -200,6 +210,7 @@ export function BotGeneralConfigDialogBody(props: BotGeneralConfigDialogBodyProp
                 showUserVisibility={!isExternalBot && !isDesktopBot}
                 isExternalBot={isExternalBot}
                 userRiskStatus={isExternalBot ? undefined : userRiskStatus}
+                publicGroupUsage={publicGroupUsage}
                 onEditPublication={privacy.openPublicationEditor}
                 onViewScope={privacy.openScopeViewer}
               />

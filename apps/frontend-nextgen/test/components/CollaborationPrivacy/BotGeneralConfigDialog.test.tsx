@@ -13,6 +13,7 @@ import {
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import { collaborationPrivacyService } from '@/services/collaborationPrivacy';
+import * as botPolicy from '@/services/collaborationPrivacy/botPolicy';
 import { useCollaborationPrivacyStore } from '@/stores/collaborationPrivacyStore';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -109,6 +110,8 @@ const rowBot = (spaceKind: 'personal' | 'team' = 'personal', overrides: Record<s
     engine: 'openclaw',
     status: 'ACTIVE',
     owner_id: '900004',
+    // 完整 BCS Bot ID 的创建锚点（与协作域 `bot-1:900004` 对齐）。
+    entity_id: '900004',
     ...overrides,
     ...(spaceKind === 'team' ? { space: { space_id: '12', kind: 'team' } } : {}),
   }).item;
@@ -134,6 +137,7 @@ beforeEach(() => {
   mockCapabilities.mockReturnValue({
     getGeneralConfigPublishApprovalEnabled: () => ({ status: 'available', value: false }),
     getPublicBotBackendEnabled: () => true,
+    getRestrictedPublicationScopeEnabled: () => ({ value: false }),
   });
   mockedUseHumanIdentity.mockReturnValue({
     status: 'ready',
@@ -141,6 +145,9 @@ beforeEach(() => {
   });
   jest.spyOn(botEditorService, 'loadApproval').mockResolvedValue(false);
   jest.spyOn(botEditorService, 'saveApproval').mockResolvedValue({ data: { should_approval: false } } as never);
+  // 独立 Policy 资源走网络边界默认成功（false），各用例可再覆盖。
+  jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+  jest.spyOn(botPolicy, 'patchBotPolicy').mockResolvedValue(false);
   mockPending.mockReturnValue(undefined);
   mockRepair.mockResolvedValue(successReport);
 });
@@ -715,6 +722,17 @@ describe('内部 Bot 协作能力修复行（AC-23/24/27/28/34）', () => {
     expect(within(editor).queryByRole('button', { name: '刷新状态' })).not.toBeInTheDocument();
   });
 
+  it('开关只展示独立 GET 值，false 可编辑', async () => {
+    const bot = makeBot('bot-1:900004');
+    jest.spyOn(collaborationPrivacyService,'loadOverview').mockResolvedValue(overviewWithBot(bot));
+    const get = jest.spyOn(botPolicy,'getBotPolicy').mockResolvedValue(false);
+    render(<BotGeneralConfigDialog bot={rowBot('personal',{entity_id:'900004'})} onClose={jest.fn()} />);
+    const control = await screen.findByRole('switch',{name:'允许在公开群中使用'});
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).not.toBeChecked();
+    expect(get).toHaveBeenCalledWith('bot-1:900004',expect.anything());
+  });
+
   it('审批期行带 pending 投影时「刷新状态」仍可见，双刷后行回正常态（bot-public-risk-check）', async () => {
     // 复刻线上场景：APPROVING 时后端把同一申请写进 BCS friend_ext（status=PROCESSING），
     // 前端即出现 pendingPublications 投影；行级刷新入口不得因此隐藏。
@@ -772,5 +790,230 @@ describe('内部 Bot 协作能力修复行（AC-23/24/27/28/34）', () => {
     });
     expect(screen.queryByText('待审批')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '刷新状态' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Owner 公开群使用授权开关（spec §3）', () => {
+  const enableNotice =
+    '开启后，包含该 Bot 的群可以设为公开，其他人也可能通过公开群使用它。即使 Bot 仅部分可见或不可见，这项授权仍然有效。好友审批和私聊权限不变。';
+  const disableNotice =
+    '关闭后，即使 Bot 已公开，也不能再凭公开身份加入新的公开群。已加入的公开群仍可使用它，包括创建新会话。';
+
+  const renderWith = (bot: CollaborationBot, row = rowBot()) => {
+    jest.spyOn(collaborationPrivacyService, 'loadOverview').mockResolvedValue(overviewWithBot(bot));
+    return render(<BotGeneralConfigDialog bot={row} onClose={jest.fn()} />);
+  };
+
+  it('public 可见性 + 独立值为 false：开关不勾选且可编辑', async () => {
+    const get = jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+    renderWith(makeBot('bot-1:900004'));
+
+    const control = await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).not.toBeChecked();
+    expect(get).toHaveBeenCalledWith('bot-1:900004', expect.anything());
+  });
+
+  it('private 可见性 + 独立值为 true：开关勾选，不从可见性推断', async () => {
+    const bot = makeBot('bot-1:900004');
+    bot.publication = {
+      user: { scope: 'none', organizationPaths: [] },
+      bot: { scope: 'none', organizationPaths: [] },
+    };
+    jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(true);
+    renderWith(bot);
+
+    const control = await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).toBeChecked();
+  });
+
+  it('非 Owner（Owner 转交 Manager）不挂载专属行，也不请求 Policy', async () => {
+    const get = jest.spyOn(botPolicy, 'getBotPolicy');
+    renderWith(makeBot('bot-1:900004'), rowBot('personal', { owner_id: 'someone-else' }));
+
+    await screen.findByText('参与协作群聊');
+    expect(screen.queryByRole('switch', { name: '允许在公开群中使用' })).not.toBeInTheDocument();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('读取 403：只禁用入口并提供仅 GET 的重试', async () => {
+    const get = jest.spyOn(botPolicy, 'getBotPolicy').mockRejectedValue({ status: 403 });
+    const patch = jest.spyOn(botPolicy, 'patchBotPolicy');
+    renderWith(makeBot('bot-1:900004'));
+
+    const retry = await screen.findByRole('button', { name: '重新加载授权' });
+    expect(screen.queryByRole('switch', { name: '允许在公开群中使用' })).not.toBeInTheDocument();
+
+    fireEvent.click(retry);
+    await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('配置缺失（未解析到唯一目标）时不挂载开关，也不请求 Policy', async () => {
+    const get = jest.spyOn(botPolicy, 'getBotPolicy');
+    renderWith(makeBot('another-bot'));
+
+    await screen.findByText('未获取到该 Bot 的协作配置');
+    expect(screen.queryByRole('switch', { name: '允许在公开群中使用' })).not.toBeInTheDocument();
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('开启方向展示 spec §3 确认文案，确认后按 PATCH 返回更新', async () => {
+    jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+    const patch = jest.spyOn(botPolicy, 'patchBotPolicy').mockResolvedValue(true);
+    renderWith(makeBot('bot-1:900004'));
+
+    const control = await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() => expect(control).toBeEnabled());
+    fireEvent.click(control);
+
+    expect(await screen.findByText('确认开启？')).toBeInTheDocument();
+    expect(screen.getByText(enableNotice)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('bot-1:900004', true));
+    await waitFor(() => expect(control).toBeChecked());
+    expect(patch).toHaveBeenCalledTimes(1);
+  });
+
+  it('关闭方向展示 spec §3 确认文案，确认后按 PATCH 返回更新', async () => {
+    jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(true);
+    const patch = jest.spyOn(botPolicy, 'patchBotPolicy').mockResolvedValue(false);
+    renderWith(makeBot('bot-1:900004'));
+
+    const control = await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() => expect(control).toBeEnabled());
+    expect(control).toBeChecked();
+    fireEvent.click(control);
+
+    expect(await screen.findByText('确认关闭？')).toBeInTheDocument();
+    expect(screen.getByText(disableNotice)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '确定' }));
+
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('bot-1:900004', false));
+    await waitFor(() => expect(control).not.toBeChecked());
+  });
+
+  it('取消确认不触发 PATCH，保留原值', async () => {
+    jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+    const patch = jest.spyOn(botPolicy, 'patchBotPolicy');
+    renderWith(makeBot('bot-1:900004'));
+
+    const control = await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() => expect(control).toBeEnabled());
+    fireEvent.click(control);
+    expect(await screen.findByText('确认开启？')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+
+    await waitFor(() => expect(screen.queryByText('确认开启？')).not.toBeInTheDocument());
+    expect(patch).not.toHaveBeenCalled();
+    expect(control).not.toBeChecked();
+  });
+
+  it('重复点击确认只发一次 PATCH', async () => {
+    jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+    let finish!: (value: boolean) => void;
+    const patch = jest
+      .spyOn(botPolicy, 'patchBotPolicy')
+      .mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    renderWith(makeBot('bot-1:900004'));
+
+    const control = await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() => expect(control).toBeEnabled());
+    fireEvent.click(control);
+    const confirm = await screen.findByRole('button', { name: '确定' });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+
+    expect(patch).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish(true);
+      await Promise.resolve();
+    });
+  });
+
+  it('修改可见性不会触发 Policy PATCH', async () => {
+    jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+    const patch = jest.spyOn(botPolicy, 'patchBotPolicy');
+    renderWith(makeBot('bot-1:900004'));
+
+    await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    fireEvent.click(screen.getAllByRole('button', { name: '修改可见性' })[0]);
+
+    expect(await screen.findByRole('dialog', { name: /Bot 可见性/ })).toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('PATCH 403 使旧值失效并禁用入口', async () => {
+    jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+    const patch = jest.spyOn(botPolicy, 'patchBotPolicy').mockRejectedValue({ status: 403 });
+    renderWith(makeBot('bot-1:900004'));
+
+    const control = await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() => expect(control).toBeEnabled());
+    fireEvent.click(control);
+    fireEvent.click(await screen.findByRole('button', { name: '确定' }));
+
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('button', { name: '重新加载授权' })).toBeInTheDocument());
+    expect(screen.queryByRole('switch', { name: '允许在公开群中使用' })).not.toBeInTheDocument();
+  });
+
+  it('首次 GET 完成前不渲染开关（不显示假值）', async () => {
+    let finish!: (value: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => {
+      finish = resolve;
+    });
+    jest.spyOn(botPolicy, 'getBotPolicy').mockReturnValue(pending);
+    renderWith(makeBot('bot-1:900004'));
+
+    await screen.findByText('参与协作群聊');
+    expect(screen.queryByRole('switch', { name: '允许在公开群中使用' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      finish(false);
+      await pending;
+    });
+    expect(await screen.findByRole('switch', { name: '允许在公开群中使用' })).not.toBeChecked();
+  });
+
+  it('切换身份卸载待确认态，不触发额外 PATCH', async () => {
+    jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+    const patch = jest.spyOn(botPolicy, 'patchBotPolicy');
+    const { rerender } = renderWith(makeBot('bot-1:900004'));
+
+    const control = await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() => expect(control).toBeEnabled());
+    fireEvent.click(control);
+    expect(await screen.findByText('确认开启？')).toBeInTheDocument();
+
+    // 认证 Human 变化会通过弹窗 key 整体重挂载，旧确认态与在途读取一并丢弃。
+    mockedUseHumanIdentity.mockReturnValue({
+      status: 'ready',
+      identity: { userId: '900005', displayName: '另一位用户', online: true },
+    });
+    rerender(<BotGeneralConfigDialog bot={rowBot()} onClose={jest.fn()} />);
+
+    await waitFor(() => expect(screen.queryByText('确认开启？')).not.toBeInTheDocument());
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('mine 列表中的其他 Bot 不会各自触发 Policy GET', async () => {
+    const target = makeBot('bot-1:900004');
+    const get = jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+    jest.spyOn(collaborationPrivacyService, 'loadOverview').mockResolvedValue({
+      currentUser: { displayName: '真实用户', employeeNumber: '900004', departmentPath: [] },
+      organizationOptions: [],
+      bots: [makeBot('bot-2:900004'), makeBot('bot-3:900004'), target, makeBot('bot-4:900004')],
+    });
+
+    render(<BotGeneralConfigDialog bot={rowBot()} onClose={jest.fn()} />);
+
+    await screen.findByRole('switch', { name: '允许在公开群中使用' });
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith('bot-1:900004', expect.anything()),
+    );
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });

@@ -824,6 +824,63 @@ describe('createGroup', () => {
   });
 });
 
+describe('public group admission failure', () => {
+  const admission = (blocking: unknown, status = 409) => ({
+    status,
+    data: { data: { error_code: 'non_public_participant', details: { blocking_bot_ids: blocking } } },
+  });
+
+  it('distinguishes a public admission failure from a stale group version', async () => {
+    gc.updateGroup.mockRejectedValue({status:409,data:{data:{error_code:'non_public_participant',
+      details:{blocking_bot_ids:['b:1']}}}});
+    const result = await groupService.updateGroup('g',{visibility:'public'});
+    expect(result).toMatchObject({ok:false,error:{code:'NON_PUBLIC_PARTICIPANT',blockingBotIds:['b:1']}});
+  });
+
+  it('其他 409 仍按普通群版本冲突处理', async () => {
+    gc.updateGroup.mockRejectedValue({ status: 409, data: { data: { error_code: 'group_version_conflict' } } });
+    const result = await groupService.updateGroup('g', { visibility: 'public' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'GROUP_CONFLICT' } });
+  });
+
+  it('非 409 的同名错误码不从准入路径透出', async () => {
+    gc.updateGroup.mockRejectedValue(admission(['b:1'], 400));
+    const result = await groupService.updateGroup('g', { visibility: 'public' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'GROUP_UPDATE_FAILED' } });
+  });
+
+  it('过滤空串、重复值与非字符串，缺失详情时返回空数组', async () => {
+    gc.updateGroup.mockRejectedValue(admission(['b:1', 'b:1', '', '  ', 42, null, 'b:2']));
+    const result = await groupService.updateGroup('g', { visibility: 'public' });
+    expect(!result.ok && result.error).toMatchObject({
+      code: 'NON_PUBLIC_PARTICIPANT',
+      blockingBotIds: ['b:1', 'b:2'],
+    });
+
+    gc.updateGroup.mockRejectedValueOnce({ status: 409, data: { data: { error_code: 'non_public_participant' } } });
+    const noDetails = await groupService.updateGroup('g', { visibility: 'public' });
+    expect(noDetails).toMatchObject({
+      ok: false,
+      error: { code: 'NON_PUBLIC_PARTICIPANT', blockingBotIds: [] },
+    });
+  });
+
+  it('新建公开群同样识别准入失败，先于通用 409', async () => {
+    gc.createGroup.mockRejectedValue(admission(['b:1']));
+    const result = await groupService.createGroup({
+      name: '公开群',
+      strategy: 'chat',
+      originator: 'actor-bot',
+      driverBotUuid: 'b:1',
+      participants: [{ actor_id: 'b:1' }],
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'NON_PUBLIC_PARTICIPANT', blockingBotIds: ['b:1'] },
+    });
+  });
+});
+
 describe('human_mention_notify_mode（@Human 通知来源）', () => {
   const sessionsPage = { code: 20000, message: '', request_id: 'r', data: { items: [], total: 0, offset: 0, limit: 50 } };
   const detailWith = (mode: unknown, omit = false) => ({
