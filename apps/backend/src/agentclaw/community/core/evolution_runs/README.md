@@ -86,3 +86,26 @@ retries transient errors. Backend never polls ClawWeb. Only the final snapshot
 with Bench evidence can complete a Run. Cancellation fences the Run. ClawWeb
 requests a stop on the next synchronization or deadline. This does not prove
 that the Bot has stopped or rolled back its files.
+
+### mount_v1 runs
+
+`mount_v1` is the host-driven RSI path. `MountRunLoopService` advances an
+`ac_evolution_run` row through `pending` -> `strategy_running` -> `eval_queued`
+-> `await_human_pr_approval` / `completed` / `failed` using `RunJournal`;
+neither secrets nor outbound credential rules are stored in the row.
+`MountRunDriver` stages OSS inputs, starts, polls and destroys the ARCA sandbox
+and queues Poolab evaluation, while `MountRunCoordinator` maintains the
+incremental task index, applies the three-mode Benchmark gate and rolling
+baselines, and settles strategy and evaluation output. Credentials and
+repository delivery stay on the host; the sandbox never holds provider keys.
+
+Outputs are fail-closed: every referenced file must match its recorded SHA-256
+inside the attempt prefix, and each `RepoPatch` must match the frozen base SHAs
+and `RepoMutationScope` (`mount_outputs`). `DefaultBotExperienceExporter` writes
+bounded read-only experience and Genome snapshots into the run input directory
+before OSS upload, so a sandbox never queries production stores. Repository
+delivery implements `RepoPRDeliveryProtocol` on the host; the delivery adapter,
+not the sandbox, holds push and pull-request credentials. Covered by
+`tests/community/contracts/test_mount_v1_e2e_driver.py`,
+`test_evolution_baseline_and_coordinator.py` and
+`test_evolution_task_index_and_mount_outputs.py`.
