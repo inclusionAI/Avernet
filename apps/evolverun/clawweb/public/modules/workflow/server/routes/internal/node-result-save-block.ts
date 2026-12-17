@@ -91,10 +91,13 @@ function createResultSaveHandler<T>(operation: 'block' | 'dispatch' | 'failed', 
       const outcome = await write(input);
       apiLog('PUT', logPath, { status: 200, outcome });
       res.status(200).json(operation === 'dispatch' ? { success: true, data: { outcome } } : { outcome });
-    } catch {
+    } catch (error) {
       // Do not expose driver errors: they can contain SQL or context bytes.
       const message = `Result-save ${operation} persistence failed`;
-      apiLog('PUT', logPath, { status: 500, error: message });
+      // The response stays sanitized, but the log keeps the original exception:
+      // apiErrorDiagnostic preserves a real Error's stack (redacted by apiLog),
+      // so a 500 is attributable instead of a generic observation replay.
+      apiLog('PUT', logPath, { status: 500, error: message }, error);
       res.status(500).json({ success: false, error: 'Internal Server Error', message });
     }
   };
