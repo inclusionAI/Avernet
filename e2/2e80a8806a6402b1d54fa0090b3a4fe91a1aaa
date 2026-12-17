@@ -1,17 +1,17 @@
 offline/teamclaw-support-eval/references/batch-audit.md
-  s_31439a3c596ed1::t_0095634b479167 18
+  s_31439a3c596ed1::t_1f3012b4b74a60 18
 offline/teamclaw-support-eval/references/batch-report.md
-  s_31439a3c596ed1::t_b187a7b75c1de1 1-14
+  s_31439a3c596ed1::t_925b95e162cfa6 1-14
 offline/teamclaw-support-eval/references/difficulty.md
-  s_31439a3c596ed1::t_78c60a895f6447 1-12
+  s_31439a3c596ed1::t_7ed5e38de0edaf 1-12
 offline/teamclaw-support-eval/references/examples.jsonl
-  s_31439a3c596ed1::t_1d1758d6705e6d 1-3
+  s_31439a3c596ed1::t_ca10c3e98d6794 1-3
 offline/teamclaw-support-eval/references/mock-preparation.md
-  s_31439a3c596ed1::t_66aaa4e2b9935e 5,7
+  s_31439a3c596ed1::t_9ae790bc3ba122 5,7
 offline/teamclaw-support-eval/scripts/build_batch_report.py
-  s_31439a3c596ed1::t_bc86ce3b29153e 1-160
+  s_31439a3c596ed1::t_666de093ca51a4 1-160
 offline/teamclaw-support-eval/tests/test_batch_report.py
-  s_31439a3c596ed1::t_7405ae2f05db73 1-85
+  s_31439a3c596ed1::t_f52f503a263577 1-85
 ---
 {
   "schema_version": "authorship/3.0.0",
