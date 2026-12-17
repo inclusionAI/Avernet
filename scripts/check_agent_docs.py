@@ -42,6 +42,13 @@ ADR_REF = re.compile(r"ADR-(\d{4})")
 ADR_RANGE = re.compile(r"ADR-(\d{4})\s*(?:…|\.\.\.)\s*ADR-(\d{4})")
 ADR_NEXT = re.compile(r"next number is\s+(\d{4})")
 ADR_APPS = ("backend", "baas")
+# Unresolved merge markers are syntax, not prose: git writes a label after the
+# seven-character marker, while a bare "=======" can be a legitimate Setext
+# underline and is only a marker between an opening and closing marker.
+CONFLICT_START = re.compile(r"^<<<<<<< \S")
+CONFLICT_BASE = re.compile(r"^\|\|\|\|\|\|\|(?: \S|$)")
+CONFLICT_MIDDLE = re.compile(r"^=======$")
+CONFLICT_END = re.compile(r"^>>>>>>> \S")
 # Exact counts and percentages in prose are stale as soon as the suite changes.
 # Thresholds ("requires 87.5% coverage", "gate >= 90%") state a rule, not a
 # snapshot, and stay allowed. Suite-scale counts (3+ digits) and qualified
@@ -124,6 +131,46 @@ def boundary_docs():
                 continue
             if declares_boundary(text):
                 yield doc
+
+
+def scope_markdown():
+    """Yield every Backend/BaaS Markdown file, including app-local docs."""
+    for app in ("backend", "baas"):
+        root = ROOT / "apps" / app
+        if not root.is_dir():
+            continue
+        for doc in sorted(root.rglob("*.md")):
+            if ".venv" in doc.parts or "node_modules" in doc.parts:
+                continue
+            yield doc
+
+
+def conflict_markers(doc):
+    """Yield unresolved merge-conflict markers outside fenced examples."""
+    fence = ""
+    opened = False
+    for number, line in enumerate(
+        doc.read_text(encoding="utf-8").splitlines(), 1
+    ):
+        marker = FENCE.match(line)
+        if marker:
+            if not fence:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2].strip():
+                fence = ""
+            continue
+        if fence:
+            continue
+        if CONFLICT_START.match(line):
+            opened = True
+            yield number, "unresolved merge-conflict marker"
+        elif CONFLICT_BASE.match(line):
+            yield number, "unresolved merge-conflict marker"
+        elif CONFLICT_MIDDLE.match(line) and opened:
+            yield number, "unresolved merge-conflict marker"
+        elif CONFLICT_END.match(line):
+            opened = False
+            yield number, "unresolved merge-conflict marker"
 
 
 def threshold_states_rule(line, match):
@@ -381,6 +428,14 @@ def main():
         errors.extend(
             f"{name}:{line}: {message}" for line, message in snapshot_metrics(doc)
         )
+    marked = set(docs) | set(boundary) | set(scope_markdown())
+    for doc in sorted(marked):
+        if not doc.is_file():
+            continue
+        name = doc.relative_to(ROOT).as_posix()
+        errors.extend(
+            f"{name}:{line}: {message}" for line, message in conflict_markers(doc)
+        )
     for app in ADR_APPS:
         errors.extend(check_adr_index(ROOT / "apps" / app))
     if errors:
@@ -388,8 +443,9 @@ def main():
         return 1
     print(
         f"Checked {len(docs)} active agent docs (links and anchors, script paths, "
-        f"ADR numbering, root byte budgets) and {len(boundary)} context-boundary module docs "
-        "(snapshot metrics)."
+        f"ADR numbering, root byte budgets), {len(boundary)} context-boundary module docs "
+        f"(snapshot metrics), and {len(marked)} Backend/BaaS Markdown files "
+        "(merge-conflict markers)."
     )
     return 0
 

@@ -318,6 +318,54 @@ class CheckAgentDocsTest(unittest.TestCase):
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_conflict_marker_in_app_doc_fails(self):
+        self.write(
+            "apps/baas/docs/adr/README.md",
+            "## Writing the next ADR\n\n"
+            "3. Status vocabulary:\n"
+            "<<<<<<< 837ae345b1 (feat(baas): add plugin)\n"
+            ">>>>>>> 837ae345b1 (feat(baas): add plugin)\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/baas/docs/adr/README.md:4: unresolved merge-conflict marker",
+            result.stderr,
+        )
+        self.assertIn(
+            "apps/baas/docs/adr/README.md:5: unresolved merge-conflict marker",
+            result.stderr,
+        )
+
+    def test_conflict_marker_inside_fence_is_allowed(self):
+        self.write(
+            "apps/backend/skill_center/docs/merge.md",
+            "```text\n<<<<<<< HEAD\n=======\n>>>>>>> branch\n```\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_diff3_base_marker_fails(self):
+        self.write(
+            "apps/baas/docs/adr/README.md",
+            "<<<<<<< HEAD\nours\n||||||| merged common ancestors\n"
+            "base\n=======\ntheirs\n>>>>>>> branch\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "apps/baas/docs/adr/README.md:3: unresolved merge-conflict marker",
+            result.stderr,
+        )
+
+    def test_bare_setext_underline_is_not_a_conflict_marker(self):
+        self.write(
+            "apps/backend/skill_center/docs/setext.md",
+            "Optional Heading\n=======\n",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
