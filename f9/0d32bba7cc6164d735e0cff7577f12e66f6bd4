@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/task_handoff.py
+  h_059e888e5e4e82 238
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_named_configuration.py
+  h_059e888e5e4e82 115-119
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_production_host.py
+  h_059e888e5e4e82 605,608-609
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f90d32bba7cc6164d735e0cff7577f12e66f6bd4",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

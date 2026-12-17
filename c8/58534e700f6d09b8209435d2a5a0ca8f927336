@@ -1,0 +1,16 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_059e888e5e4e82 87
+apps/backend/tests/e2e/legacy/test_collaboration_tasks.py
+  h_059e888e5e4e82 541-612
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c858534e700f6d09b8209435d2a5a0ca8f927336",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

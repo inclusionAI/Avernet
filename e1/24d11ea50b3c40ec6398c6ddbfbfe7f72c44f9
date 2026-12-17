@@ -1,0 +1,54 @@
+apps/baas/docs/adr/0020-a2a-gateway-http-server.md
+  h_a129abc57ede46 52-58
+apps/baas/docs/flows/a2a-gateway.md
+  h_a129abc57ede46 27-30,50-54
+apps/baas/sqls/baas_schema.sql
+  h_a129abc57ede46 98,100-101
+apps/baas/sqls/migrate_baas_bot_run_external_task_id.sql
+  h_a129abc57ede46 1-6
+apps/baas/src/secbaas/community/api/a2a/_models.py
+  h_a129abc57ede46 9-14,42-46,50,64-67
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_model.py
+  h_a129abc57ede46 43,45-48,68
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  h_a129abc57ede46 42,58,65-81
+apps/baas/src/secbaas/community/core/repository/bot_run/_protocol.py
+  h_a129abc57ede46 26,42-45
+apps/baas/src/secbaas/community/core/repository/bot_run/_record.py
+  h_a129abc57ede46 58
+apps/baas/src/secbaas/community/core/repository/bot_run_queue_chunk/_orm_repository.py
+  h_a129abc57ede46 2,28,37-51
+apps/baas/src/secbaas/community/core/repository/bot_run_queue_chunk/_protocol.py
+  h_a129abc57ede46 24-30
+apps/baas/src/secbaas/community/core/service/a2a/_dispatch.py
+  h_a129abc57ede46 31-34,36-38,47-48,56,76
+apps/baas/src/secbaas/community/core/service/a2a/_event_store.py
+  h_a129abc57ede46 7-8,36-65
+apps/baas/src/secbaas/community/core/service/a2a/_run_executor.py
+  h_a129abc57ede46 31
+apps/baas/src/secbaas/community/core/service/a2a/_task_engine.py
+  h_a129abc57ede46 4,8,18-20,35-36,39,41-42,65,68-73,75-77,81,83-92,95-144,159-160,166-185
+apps/baas/src/secbaas/community/spi/a2a/_protocols.py
+  h_a129abc57ede46 42-53
+apps/baas/tests/unit/core/repository/bot_run/test_orm_bot_run_repository.py
+  h_a129abc57ede46 78-91,139-154
+apps/baas/tests/unit/core/repository/bot_run/test_record.py
+  h_a129abc57ede46 91,111,129
+apps/baas/tests/unit/core/repository/bot_run_queue_chunk/test_orm_repository.py
+  h_a129abc57ede46 1-41
+apps/baas/tests/unit/core/service/a2a/test_a2a_domain.py
+  h_a129abc57ede46 39,41,65,73,78-87,135,142-151,153,157-226,289-291,323,331-386,399-401,421-423,442-444,484-486
+apps/baas/tests/unit/core/service/a2a/test_a2a_run_executor.py
+  h_a129abc57ede46 15-17,19,53,63,66,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e124d11ea50b3c40ec6398c6ddbfbfe7f72c44f9",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

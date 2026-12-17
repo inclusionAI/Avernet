@@ -1,0 +1,22 @@
+apps/bcs/crates/adapters/http/bcs-http/src/routes/bot_chat.rs
+  s_999dd3a35fa2ea::t_ec1c579c4b6d40 122,133,143,245-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "72cabac1dafaf0044169bbcba418c34f5ba4c9b4",
+  "prompts": {},
+  "sessions": {
+    "s_999dd3a35fa2ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26d27-6e79-7781-a79f-3dc02411f439",
+        "model": "lingyuan/gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_ec1c579c4b6d40": 6
+  }
+}

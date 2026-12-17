@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  h_d4c664c87f7cc5 31-33
+apps/backend/src/agentclaw/community/core/evolution_runs/experience_exporter.py
+  h_d4c664c87f7cc5 1-222
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_driver.py
+  h_d4c664c87f7cc5 22-25,95,174,179,214-221
+apps/backend/tests/community/contracts/test_mount_v1_e2e_driver.py
+  h_d4c664c87f7cc5 495-583
+apps/evolution/src/avernet_evolution/core/evolution_strategy/__init__.py
+  h_d4c664c87f7cc5 50,174
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local_v2.py
+  h_d4c664c87f7cc5 17,199-278,280,282-288,292,295-308,311-327
+apps/evolution/src/avernet_evolution/plugins/mount_step.py
+  h_d4c664c87f7cc5 30,198-205,211-214,217
+apps/evolution/tests/contracts/test_plugin_bundle_and_mount_llm.py
+  h_d4c664c87f7cc5 417-519
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2810c872c13e9b799e4b55aa4182051dd8047494",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
