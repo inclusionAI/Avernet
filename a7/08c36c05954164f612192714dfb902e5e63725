@@ -1,0 +1,50 @@
+apps/backend/src/agentclaw/community/adapters/http/context_collab_status.py
+  h_059e888e5e4e82 10,17-18,28-29
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/errors_payloads.py
+  h_059e888e5e4e82 30-33,41-42
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 805-834
+apps/backend/src/agentclaw/community/core/task/context_collab/errors.py
+  h_059e888e5e4e82 9-10,50-75
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md
+  h_059e888e5e4e82 46-48,72-76
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/artifacts.py
+  h_059e888e5e4e82 21-25,96-98,166,223
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/evidence.py
+  h_059e888e5e4e82 5-10,42-43,85-88
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/service.py
+  h_059e888e5e4e82 519-526
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  h_059e888e5e4e82 53-57,76-100
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/commands.py
+  h_059e888e5e4e82 10,122-125,204-206,211-213
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/interpreter.py
+  h_059e888e5e4e82 56-59,69-80,127-135,137,162,193,324,486,516,530,552,588,593
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_059e888e5e4e82 55,930,937-940
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/storage.py
+  h_059e888e5e4e82 447-450
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/task_validation.py
+  h_059e888e5e4e82 1-53
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker.py
+  h_059e888e5e4e82 16,427,465
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py
+  h_059e888e5e4e82 341-432
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_relay_finish_contract.py
+  h_059e888e5e4e82 1-267
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_runtime.py
+  h_059e888e5e4e82 318,378,389,400-401,403-405
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_shared_host_storage.py
+  h_059e888e5e4e82 126,225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a708c36c05954164f612192714dfb902e5e63725",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}
