@@ -207,3 +207,22 @@ def test_python_call_can_end_in_unchanged_diff_context() -> None:
     assert _findings(diff.replace("connection_type=connection_type", 'connection_type="' + secret + '"'))
     # Context never becomes a new finding by itself.
     assert _findings(_diff('result = runtime_value') + '\n password="' + secret + '"') == []
+
+
+def test_secbaas_secret_store_key_is_a_reference_not_a_credential() -> None:
+    name = "other_manual_secbaas_bcn_to_provider_token"
+    assert _findings(_diff('_TOKEN_SECRET = "' + name + '"')) == []
+    assert _findings(_diff('_TOKEN_SECRET = "' + name + '_unexpected"'))
+    provider_token = 'ghp_' + 'a' * 30
+    assert _findings(_diff('_TOKEN_SECRET = "' + name + '"; token = "' + provider_token + '"'))
+
+
+def test_conditional_secret_mapping_checks_values_and_condition() -> None:
+    assert _findings(_diff('secrets = {_TOKEN_SECRET: expected_token} if expected_token is not None else {}')) == []
+    secret = 'a-real-looking-' + 'secret-value-12345'
+    for expression in [
+        '{_TOKEN_SECRET: "VALUE"} if expected_token is not None else {}',
+        '{_TOKEN_SECRET: expected_token} if expected_token == "VALUE" else {}',
+        '{_TOKEN_SECRET: expected_token} if expected_token is not None else {"key": "VALUE"}',
+    ]:
+        assert _findings(_diff('secrets = ' + expression.replace('VALUE', secret)))
