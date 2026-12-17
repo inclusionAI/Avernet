@@ -200,6 +200,10 @@ class BotEditLockError(Exception):
 class BotEditLockRequiredError(BotEditLockError):
     """The Bot has collaborators and the caller does not hold its edit lock."""
 
+    def __init__(self, message: str = "", *, holder_name: str | None = None) -> None:
+        super().__init__(message)
+        self.holder_name = holder_name
+
 
 class BotEditLockCheckError(BotEditLockError):
     """The edit-lock state could not be resolved, so the mutation is refused."""

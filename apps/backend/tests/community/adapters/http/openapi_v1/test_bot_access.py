@@ -150,10 +150,12 @@ class _Locks:
         *,
         has_collaborators: bool = False,
         holder: str | None = None,
+        holder_name: str | None = None,
         raises: bool = False,
     ) -> None:
         self.has_collaborators = has_collaborators
         self.holder = holder
+        self.holder_name = holder_name
         self.raises = raises
         self.calls: list[dict] = []
         self.threads: list[int] = []
@@ -171,7 +173,7 @@ class _Locks:
         return type(
             "LockInfo",
             (),
-            {"has_collaborators": self.has_collaborators, "lock": lock},
+            {"has_collaborators": self.has_collaborators, "lock": lock, "holder_name": self.holder_name},
         )()
 
 
@@ -794,8 +796,9 @@ def test_edit_lock_is_not_required_without_collaborators():
     assert locks.calls == [{"bot_id": BOT, "owner_id": OWNER, "user_id": CALLER}]
 
 
-def test_edit_lock_refuses_when_another_user_holds_it():
-    locks = _Locks(has_collaborators=True, holder="someone-else")
+@pytest.mark.parametrize("holder_name", ["测试花名", None])
+def test_edit_lock_refuses_when_another_user_holds_it(holder_name):
+    locks = _Locks(has_collaborators=True, holder="someone-else", holder_name=holder_name)
     client, _ = _surface(
         level=PermissionLevel.OWNER,
         locks=locks,
@@ -806,6 +809,8 @@ def test_edit_lock_refuses_when_another_user_holds_it():
 
     assert response.status_code == 423
     assert response.json()["message"] == "Edit lock required"
+    assert response.json()["data"] == ({"holder_name": holder_name} if holder_name else None)
+    assert len(locks.calls) == 1
 
 
 def test_edit_lock_passes_when_the_caller_holds_it():
