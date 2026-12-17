@@ -94,33 +94,28 @@ TOML
     log_info "Generated E2E caller identity JWT keypair and injected [caller_identity]"
 }
 
-# The Backend sends a2a_supported=true for openclaw Bots on Provider
-# registration and admin onboarding. BCS then generates the Bot's AgentCard
-# from [agent_card_template] and rejects the write when that section is
-# absent, which the public BCS config templates leave unconfigured on
-# purpose. Singlebox stands in for a deployment that configures it, so inject
-# loopback endpoints. The URL is only Card metadata here (no singlebox flow
-# dispatches to it); SINGLEBOX_AGENT_CARD_RPC_URL overrides it.
-append_bcs_agent_card_template_config() {
-    local config_dir="$1"
-    local bcs_url="$2"
+# AgentCard metadata is loaded separately from the strict BCS main config.
+# Local registrations need both a per-Bot runtime path and a shared RPC URL.
+prepare_bcs_agent_card_template() {
+    local config_dir="$1" bcs_url="$2" environment="${BCS_SERVER_ENV:-local}"
+    case "$environment" in
+        local|dev) ;;
+        *) log_error "Unsupported Singlebox BCS environment"; return 1 ;;
+    esac
+    local filename="agent-card-template-${environment}.toml"
+    local source="${BCS_DIR}/configs/${filename}" target="${config_dir}/${filename}"
+    if [ -f "$source" ]; then
+        cp "$source" "$target" || return 1
+        return 0
+    fi
     local rpc_url="${SINGLEBOX_AGENT_CARD_RPC_URL:-${bcs_url}/a2a/rpc}"
-    local escaped_rpc_url config_file
-    # Written with printf, not sed: escape only TOML basic-string metacharacters.
-    escaped_rpc_url="${rpc_url//\\/\\\\}"
-    escaped_rpc_url="${escaped_rpc_url//\"/\\\"}"
-    for config_file in \
-        "${config_dir}/bcs-config.toml" \
-        "${config_dir}/bcs-config-local.toml"; do
-        # Idempotent: keep a developer-edited template's own section and
-        # never add a duplicate table (TOML would reject the whole file).
-        if grep -q '^\[agent_card_template\]' "$config_file" 2>/dev/null; then
-            continue
-        fi
-        printf '\n[agent_card_template]\npre_rpc_url = "%s"\nproduction_rpc_url = "%s"\n' \
-            "$escaped_rpc_url" "$escaped_rpc_url" >> "$config_file" || return 1
-    done
-    log_info "Configured BCS [agent_card_template] for opt-in AgentCard generation (${rpc_url})"
+    case "$rpc_url" in
+        *$'\n'*|*$'\r'*) log_error "Invalid AgentCard RPC URL"; return 1 ;;
+    esac
+    rpc_url="${rpc_url//\\/\\\\}"
+    rpc_url="${rpc_url//\"/\\\"}"
+    printf 'bcn_url = "%s/a2a/agents/{bot_id}"\nbaas_url = "%s"\n' \
+        "$bcs_url" "$rpc_url" > "$target"
 }
 
 resolve_bcs_local_llm_api_key_reference() {
@@ -412,7 +407,7 @@ TOML
             done
         fi
     fi
-    append_bcs_agent_card_template_config "$config_dir" "$bcs_url" || return 1
+    prepare_bcs_agent_card_template "$config_dir" "$bcs_url" || return 1
     prepare_bcs_runtime_config_resources "$config_dir" || return 1
 
     BCS_CONFIG_DIR="$config_dir"
