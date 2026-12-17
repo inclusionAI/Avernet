@@ -52,6 +52,7 @@ simulator/modules/mock-services/mock_services/main.py
   s_9aad05a643c954::t_4b2d0e425cf46e 72-75,77,86
 simulator/build-inputs.json
   s_9aad05a643c954::t_29716a60e9f341 57,103,107,252,263-265,294,301-302
+  s_90791d2bbd1a1f::t_9a592f6c595f89 46,56,92,106
 simulator/modules/dev-auth/tests/sdk-probe/.gitignore
   s_9aad05a643c954::t_b8255bb9e752b5 1-2
 simulator/modules/dev-auth/tests/sdk-probe/Cargo.toml
@@ -67,6 +68,14 @@ simulator/modules/mock-services/simulator_dev_auth_guard.py
   "base_commit_sha": "be9f098abc5344f5e69272923f758c831c422486",
   "prompts": {},
   "sessions": {
+    "s_90791d2bbd1a1f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a284b7-22fd-7dd2-a494-eb076b1be70a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
     "s_9aad05a643c954": {
       "agent_id": {
         "tool": "codex",
@@ -83,6 +92,7 @@ simulator/modules/mock-services/simulator_dev_auth_guard.py
     "t_4b2d0e425cf46e": 1,
     "t_5624580fbbb771": 1,
     "t_8bde2aa9fdb77f": 1,
+    "t_9a592f6c595f89": 1,
     "t_dbb389d0b79632": 1
   }
 }
