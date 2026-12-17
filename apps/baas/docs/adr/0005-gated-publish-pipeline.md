@@ -51,6 +51,12 @@ stage-gate approvals:
     unique key. A recovered publish reclaims it (`reclaim_pending_clone`)
     before advancing; when a competing generation owns the slot, recovery
     stops instead of transferring relationships onto a tombstone.
+  - *Reopen before retry*: a manual retry of a `FAILED` `UPDATE` reopens the
+    publish to `ACTIVE`, reclaims its clone, and requeues never-run cleanup
+    records and their all-cleanup batches before dispatching, so a retried
+    device cannot report success on a publish that stays `FAILED`. A
+    competing generation holding the clone slot refuses the retry
+    (`UPDATE_RETRY_BLOCKED`).
   - *Success ordering*: an `UPDATE` with a clone writes `SUCCESS` only after
     `complete_update_transfer` returns, so a failed transfer cannot leave a
     `SUCCESS` publish whose source is still the live generation.

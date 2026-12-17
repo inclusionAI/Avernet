@@ -6,6 +6,7 @@ Start with [Publish Lifecycle](publish-lifecycle.md). Use these existing contrac
 - [Bot run completion and timeout callbacks](bot-run-callback.md)
 - [Caller run binding and instance-status gate](caller-run-binding.md)
 - [Open API message result polling](message-result-polling.md)
+- [Run rate-limit boundary](rate-limit.md)
 - [Session reads and eval-environment selection](session-reads.md)
 - [Bot, device and publish states](../adr/0004-lifecycle-state-machines.md)
 - [Gated publish pipeline](../adr/0005-gated-publish-pipeline.md)
