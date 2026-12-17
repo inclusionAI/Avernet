@@ -42,10 +42,8 @@ repository lookup freezes the
 The first and later Workers follow their assigned operations, never a path from
 the request. Neither repository presence nor successful delivery grants access.
 
-New recruitment snapshots use version 2 without scenario. Version 1 is read
-only for existing snapshots and requires its original explicit repository grant.
-Binding, selector and caller stay in the original idempotency fingerprint.
-Deploy consumers and servers in coordination: there is no dual-write fallback.
+Only version 2 recruitment snapshots with an explicit repository grant enable
+repository lookup. The creation fingerprint binds caller, selector and scope.
 
 See [admission](task_recruitment.py), [scope resolution](candidate_scope.py) and
 [snapshot preflight](../collaboration_runtime/task_admission.py).

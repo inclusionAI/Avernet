@@ -36,13 +36,13 @@ U02 主文和详细说明统一：原话与全部目标在上层保留，已完�
 | H | C 下 `context-collab-mode-handsoff/` | U06 复用模式 Skill，保留原名及命令 |
 | B | Avernet `REL20261029_task_3` @ `19800e7177`，`apps/backend/src/agentclaw/community/` | 可信创建、授权、实例策略 |
 | L | B 下 `core/task/context_collab/l6_products/` | DSL 创建与恢复、招募、派发 |
-| T | Avernet `apps/backend/tests/community/core/task/context_collab/collaboration_dsl/` | 范围、招募、重放、兼容回归 |
+| T | Avernet `apps/backend/tests/community/core/task/context_collab/collaboration_dsl/` | 范围、招募、重放、授权回归 |
 
 行号为静态复核定位，开发前需在约定分支重验。当前部署中可靠的调用方证明、Bot 目录名称检索、Alisd 按需加载和自动恢复能力尚未确认。先查证再启用，不能把请求正文、固定 actor、环境声明或产品名当授权。
 
 ## Data Model Changes｜请求与实例状态分离
 
-不预设新表。复用现有创建回执、操作日志和执行快照。只给任务实例增加可选的版本化数据；若快照读取拒绝未知字段，先调整读写兼容并补旧样本测试。未指定 Hook 和首棒时不序列化新键，不改变普通实例摘要。
+不预设新表。复用现有创建回执、操作日志和执行快照。受限招募仅写入版本 2 的招募快照。未指定 Hook 和首棒时不序列化新键，不改变普通实例摘要。
 
 ```jsonc
 // L/collaboration_runtime/service.py:601–625，任务快照草图，引用值为示意
@@ -55,7 +55,7 @@ U02 主文和详细说明统一：原话与全部目标在上层保留，已完�
 }
 ```
 
-范围绑定固定，成员动态复核；原始选择器参与创建指纹，目录解析后的身份才进入初始招募。无目标时省略 `initial_target_uuid`。不要从最新配置反算在途绑定；保留旧 Hook 实现直到排空。原线程保留授权主体、原话、正式验收、请求 ID 和 Collet ID 对应关系，不复制底层执行状态。
+范围绑定固定，成员动态复核；原始选择器参与创建指纹，目录解析后的身份才进入初始招募。无目标时省略 `initial_target_uuid`。不要从最新配置反算在途绑定；原线程保留授权主体、原话、正式验收、请求 ID 和 Collet ID 对应关系，不复制底层执行状态。
 
 ## API / Interface Changes｜创建协议
 
@@ -173,7 +173,7 @@ python3 scripts/route.py --message "$GOAL" --supplement "$SUPPLEMENT" \
 
 Entry 固定传业务 Hook，用户、提示文本和推荐结果不得覆盖。模式仅传通用 `--candidate-scope-hook` 与可选首棒。服务端从受信创建入口检查授权表，动态候选范围继续由已注册的 Hook 解析。未指定 Hook 但点名时，在受限的发起者 Space 内唯一匹配，否则拒绝。未指定两者保持原默认行为。
 
-部署中间件可将已认证范围绑定到 `request.state.required_candidate_scope`，省略或替换时拒绝。共享 ingress actor 本身不是 Bot 身份证明，不能用用户参数补足授权。旧请求字段不再接受，既有版本 1 快照按原冻结授权读取。新快照仅由服务端独立授予标准 Worker 仓库加载能力，默认 Space 点名不授予该能力。
+部署中间件可将已认证范围绑定到 `request.state.required_candidate_scope`，省略或替换时拒绝。共享 ingress actor 本身不是 Bot 身份证明，不能用用户参数补足授权。只接受当前创建契约，只有版本 2 的招募快照可携带服务端授予的标准 Worker 仓库加载权限，默认 Space 点名不授予该能力。
 
 ### 决策 D05｜任务专属 Hook，旧名单作为单一数据源（AC06）
 
@@ -204,7 +204,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 
 ```diff
 # L/collaboration_runtime/service.py:386–444,552–625,653–709
-+ # 保留旧 request_key 和原请求指纹分支；任务请求加入已验证主体、Hook 绑定及原始选择器。
++ # 创建指纹绑定调用主体、Hook 和原始选择器。
 + # 在动态映射、名称解析前核对原回执；认证和原回执归属校验仍必需。
 + if existing: return replay_or_conflict(existing, original_request_fingerprint)
 + binding = bind_scope(task_intent, policy_version)
@@ -239,7 +239,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 ## Risks & Mitigations｜主要风险
 
 - 已有固定入口身份不能区别场景：未确认部署侧信任边界前，不在消费侧启用任务请求；普通流量保持原逻辑。
-- 值班入口漏传 Hook：Entry 必须传 `--candidate-scope-hook task_business_candidates`。受信绑定缺失时，新发起的无 Hook 请求与普通创建不可区分，不按正文推断，不允许失败后删 Hook重建。新旧调用方分别测线上的版本兼容前提。
+- 值班入口漏传 Hook：Entry 必须传 `--candidate-scope-hook task_business_candidates`。受信绑定缺失时，新发起的无 Hook 请求与普通创建不可区分，不按正文推断，不允许失败后删 Hook 重建。
 - 任务资格变化：绑定不随默认映射漂移，但实时成员收缩生效。若既有派发恢复路径存在缺口，先补齐范围回归再放量。
 - 执行能力差异：旧群组、公开承接、文件、导航、补参恢复与旁路分项评估，未达标不当作已等价；F4 等扩展不自动进入本期。
 
@@ -253,7 +253,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 
 任务模式直接复用原 HandOff 的 `trusted_collet_creator` 和 `_trusted_initiator_binding`。不新增开关、五元组或签名请求头。原入口由部署侧限制访问并保证发起身份可信，固定 actor 不证明单个 Bot 身份。所有能使用该受信入口的调用方都可以显式选择 task；Alisd 试点由消费侧装配与既有访问控制实施，不是服务端独立白名单。任务仍需有效 Space、环境候选和实时执行资格。现有干预入口不能区分人工与自动，两者共用一次局部修订上限，整根替换拒绝。详见[实施报告](evaluation.md)。
 
-兼容读取、Hook 注册与拒绝分支先行；确认所有服务实例支持后，灰度可信调用方，再启用 Skill。回退先停新任务创建，保留在途 Hook、快照读取和查询能力；禁止降级重发。跨版本不支持点名时明确告知用户。
+Hook 注册与拒绝分支先行；确认所有服务实例支持后，灰度可信调用方，再启用 Skill。回退先停新任务创建，保留在途 Hook、快照读取和查询能力；禁止降级重发。跨版本不支持点名时明确告知用户。
 
 ## Test Strategy｜测试与验收
 
