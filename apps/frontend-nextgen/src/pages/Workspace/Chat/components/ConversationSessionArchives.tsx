@@ -9,13 +9,14 @@ import type {
   ConversationOrigin,
   ConversationSessionArchiveListState,
 } from '@/domain/conversation/types';
+import { restoredDetail } from '@/domain/conversation/sessionArchiveVisibility';
 import { ListChecks, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ListErrorState } from '../../components/ListErrorState';
 import { ConversationLoadMore } from './ConversationLoadMore';
 import { ConversationSessionArchivePreviewDialog } from './ConversationSessionArchivePreviewDialog';
 import { ConversationSessionArchiveRow } from './ConversationSessionArchiveRow';
-import { ARCHIVE_RESTORE_LIMIT } from './ConversationSessionArchivePresentation';
+import { ARCHIVE_RESTORE_LIMIT, visibleArchives } from './ConversationSessionArchivePresentation';
 import { ConversationSessionRowsSkeleton } from './ConversationSkeletons';
 
 export interface ConversationSessionArchivesProps {
@@ -27,6 +28,7 @@ export interface ConversationSessionArchivesProps {
   onLoadMore(): void;
   onRetry(): void;
   onRestore(input: { sessionKeys: string[]; focusRestored: boolean }): Promise<boolean>;
+  onOpenRestored(sessionId: string): void;
   onPreview(item: CodingBotSessionArchiveItem): Promise<CodingBotSessionArchivePreviewResult>;
 }
 
@@ -38,6 +40,7 @@ export function ConversationSessionArchives({
   onLoadMore,
   onRetry,
   onRestore,
+  onOpenRestored,
   onPreview,
 }: ConversationSessionArchivesProps) {
   const [selectionMode, setSelectionMode] = useState(false);
@@ -56,17 +59,7 @@ export function ConversationSessionArchives({
   }, [origin, state.availability, state.restoreAvailability, readOnly]);
 
   const scopedItems = useMemo(
-    () =>
-      state.items.filter((item) => {
-        if (item.sessionSource !== origin) return false;
-        if (
-          item.restoreStatus === 'succeeded' &&
-          !state.restoredItems.some((entry) => entry.archiveId === item.archiveId)
-        ) {
-          return false;
-        }
-        return true;
-      }),
+    () => visibleArchives(state.items, state.restoredItems, origin),
     [origin, state.items, state.restoredItems],
   );
   const items = useMemo(() => {
@@ -110,7 +103,7 @@ export function ConversationSessionArchives({
   return (
     <section aria-label={`已归档会话：${origin}`} className="conversation-area-in">
       {scopedItems.length > 0 && batchAvailable && (
-        <div className="sticky top-0 z-10 flex h-8 items-center justify-end gap-1.5 bg-background/95 px-3 backdrop-blur-sm">
+        <div className="sticky top-0 z-10 flex h-8 items-center justify-end gap-1.5 bg-[var(--conversation-list-bg)] px-3">
           {selectionMode ? (
             <>
               <span className="truncate pr-1 text-[11px] text-content-soft">
@@ -197,6 +190,10 @@ export function ConversationSessionArchives({
                     : current.filter((key) => key !== item.sessionKey);
                 })
               }
+              onOpenRestored={() => {
+                const detail = restoredDetail(item, state.restoredItems);
+                onOpenRestored(detail?.conversation?.sessionId || item.sessionKey);
+              }}
               onPreview={(target) => void openPreview(target)}
               onRestore={(target) => void submitRestore([target.sessionKey], true)}
             />

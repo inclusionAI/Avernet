@@ -34,6 +34,8 @@ export interface ConversationBotItemProps {
   others?: ConversationBotItemOthers;
   /** Coding Bot scope=archived 时的列表态；普通 Bot 不传。 */
   sessionArchives?: ConversationSessionArchiveListState;
+  /** Undefined until the expanded target is confirmed; an empty string means no reliable count yet. */
+  archiveCount?: string;
   sessionArchiveActions?: {
     onLoadMore(): void;
     onRetry(): void;
