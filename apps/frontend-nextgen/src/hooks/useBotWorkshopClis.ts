@@ -93,6 +93,8 @@ export function useBotWorkshopClis(
     setMembership: (setId: string, code: string, present: boolean) =>
       write(async (id) => {
         await service.setMembership(id, setId, code, present, ownerId);
+        // 成员列表可能先于交付状态返回，避免把旧的安装记录显示成未分组 CLI。
+        if (!present) setStates((current) => current.filter((item) => item.code !== code));
         refreshMembers();
       }),
     retry: (code: string) => write((id) => service.retry(id, code, serviceBot, ownerId)),
