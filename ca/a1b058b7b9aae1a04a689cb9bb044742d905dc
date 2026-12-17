@@ -1,0 +1,33 @@
+apps/backend/src/agentclaw/community/core/service_bot/services/service_publication_facade.py
+  s_02a98430dea261::t_b7dcfec159cd22 917-918
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "caa1b058b7b9aae1a04a689cb9bb044742d905dc",
+  "prompts": {},
+  "sessions": {
+    "s_02a98430dea261": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5c9be7b-862b-41b4-b8c3-07b379fe6513",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "rudyLi <fengdian.lf@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d7d4db8ae58a6": 10,
+    "t_313903420e01cf": 12,
+    "t_474f3e22ee08ab": 10,
+    "t_62d7cc6a5b0bd7": 12,
+    "t_682c6239cee672": 12,
+    "t_6c9e85b70b9f4a": 10,
+    "t_7eb695003c1f0a": 10,
+    "t_948cd08df3661a": 10,
+    "t_b7dcfec159cd22": 12,
+    "t_c3c5a50657c2e0": 12,
+    "t_c5460029d3945b": 10,
+    "t_f9fa1bd7cb5361": 12
+  }
+}

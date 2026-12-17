@@ -1,0 +1,27 @@
+apps/gateway/tests/unit/adapters/web/test_dev_login.py
+  s_291277ed4c8696::t_b3bf7950591be2 88-98
+apps/gateway/src/gateway/community/adapters/web/dev_login.py
+  s_291277ed4c8696::t_5cc408f6b4a12e 118-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b2e2cc334c138c7fd183565661a741bb8bd4626",
+  "prompts": {},
+  "sessions": {
+    "s_291277ed4c8696": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "55bdf961-d3b2-45cd-9eb9-e266fa07ec0b",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5cc408f6b4a12e": 70,
+    "t_b3bf7950591be2": 70,
+    "t_c83984ee149394": 22,
+    "t_cde35feff6a010": 22
+  }
+}

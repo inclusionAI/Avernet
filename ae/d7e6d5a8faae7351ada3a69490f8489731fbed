@@ -1,0 +1,32 @@
+apps/backend/tests/community/endpoints/test_bots_by_ids_router.py
+  s_e23b1aff6b7ee5::t_207b440788b59a 5-6
+  s_e23b1aff6b7ee5::t_5ab331486b2f6f 48
+  s_e23b1aff6b7ee5::t_c34f3412193e17 81-84,90
+apps/backend/src/agentclaw/community/core/bot_management/services/bot_service.py
+  s_e23b1aff6b7ee5::t_7d69ef08b0f13b 3019-3021,3054
+apps/backend/src/agentclaw/community/adapters/http/bot_management/router.py
+  s_e23b1aff6b7ee5::t_76f2f75c9f3b3a 1843-1846,1856-1858
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "aed7e6d5a8faae7351ada3a69490f8489731fbed",
+  "prompts": {},
+  "sessions": {
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_207b440788b59a": 332,
+    "t_5ab331486b2f6f": 332,
+    "t_76f2f75c9f3b3a": 332,
+    "t_7d69ef08b0f13b": 332,
+    "t_c34f3412193e17": 332
+  }
+}

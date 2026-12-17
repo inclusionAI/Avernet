@@ -1,0 +1,34 @@
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  h_5b2ec9c12c4d18 134,163
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_delivery.py
+  h_5b2ec9c12c4d18 18-20,42-120,398
+apps/backend/src/agentclaw/community/core/task/task_context/task_graph_service.py
+  h_5b2ec9c12c4d18 892-1016
+apps/backend/src/agentclaw/community/core/task/task_dispatch/dispatcher.py
+  h_5b2ec9c12c4d18 191-193
+apps/backend/src/agentclaw/community/core/task/task_harness/relay_runtime_monitor.py
+  h_5b2ec9c12c4d18 22-123,212-220,257-333
+apps/backend/src/agentclaw/community/core/task/task_runner/client/ports.py
+  h_5b2ec9c12c4d18 28-53
+apps/backend/src/agentclaw/community/core/task/task_runner/client/prompt_formatter.py
+  h_5b2ec9c12c4d18 8,50,78,227-229
+apps/backend/src/agentclaw/community/core/task/task_runner/client/relay_prompt.py
+  h_5b2ec9c12c4d18 5,18,37-53,62
+apps/backend/src/agentclaw/community/core/task/task_runner/modal_executor/task_executor.py
+  h_5b2ec9c12c4d18 392-394,840-842
+apps/backend/src/agentclaw/community/di/modules/task_module.py
+  h_5b2ec9c12c4d18 776-844,868
+apps/backend/tests/community/core/task/task_harness/test_relay_uninstalled_task_loop_fallback.py
+  h_5b2ec9c12c4d18 1-358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d2aaec09dd0cad4dab0ee28e5226375b42b4686e",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

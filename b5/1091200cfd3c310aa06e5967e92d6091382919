@@ -1,0 +1,112 @@
+apps/backend/docs/bot-config-manifest/user-manual.zh-CN.md
+  s_52eec171f45103::t_31d743a97f92fd 1910
+apps/baas/docs/flows/message-result-polling.md
+  s_52eec171f45103::t_31d743a97f92fd 12-15
+apps/backend/src/agentclaw/community/core/work_orders/README.md
+  s_52eec171f45103::t_31d743a97f92fd 208-214,218-219
+  s_52eec171f45103::t_e90c7590ada1e2 215-217
+apps/backend/src/agentclaw/community/core/bot_public/README.md
+  s_52eec171f45103::t_e90c7590ada1e2 76-83
+apps/backend/AGENTS.md
+  s_52eec171f45103::t_31d743a97f92fd 8-9
+apps/baas/AGENTS.md
+  s_52eec171f45103::t_31d743a97f92fd 37-42
+scripts/test_check_doc_references.py
+  s_52eec171f45103::t_31d743a97f92fd 1-183
+docs/agents/knowledge-standard.md
+  s_52eec171f45103::t_31d743a97f92fd 19,25
+scripts/test_check_openapi_docs.py
+  s_52eec171f45103::t_31d743a97f92fd 1-172
+docs/arch/context-boundary-format.md
+  s_52eec171f45103::t_31d743a97f92fd 48,62-73,90-92,102,111
+apps/backend/docs/agents/existing-knowledge.md
+  s_52eec171f45103::t_31d743a97f92fd 9-10,23,28,87-89,112-113,116,119-120,139,141
+apps/backend/src/agentclaw/community/core/bot_management/README.md
+  s_52eec171f45103::t_e90c7590ada1e2 218-232
+apps/baas/docs/flows/caller-run-binding.md
+  s_52eec171f45103::t_31d743a97f92fd 43-47
+apps/baas/docs/flows/publish-lifecycle.md
+  s_52eec171f45103::t_31d743a97f92fd 31,33-37,50
+apps/baas/tests/README.md
+  s_52eec171f45103::t_31d743a97f92fd 68-69,73,318,321,354
+apps/backend/tests/community/architecture/test_module_boundaries.py
+  s_52eec171f45103::t_edb625d00a29ec 487-488
+  s_52eec171f45103::t_31d743a97f92fd 12-17,263-264,266-286,293-322,324-376,422-463,470-476,478
+  s_52eec171f45103::t_da6a966dd8fba0 265,287-292,323,464-469,477,479-486
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  s_52eec171f45103::t_31d743a97f92fd 38,527
+scripts/check_doc_references.py
+  s_52eec171f45103::t_31d743a97f92fd 1-147
+apps/backend/src/agentclaw/community/core/aicoding/README.md
+  s_52eec171f45103::t_31d743a97f92fd 15
+apps/backend/src/agentclaw/community/core/harness/README.md
+  s_52eec171f45103::t_31d743a97f92fd 10
+scripts/check_agent_docs.py
+  s_52eec171f45103::t_e90c7590ada1e2 130-133,135,384-385,391
+  s_52eec171f45103::t_31d743a97f92fd 2,40-71,87-129,134,136-176,311-359,363-364,376-383,390,392
+apps/baas/docs/flows/README.md
+  s_52eec171f45103::t_31d743a97f92fd 8
+apps/baas/docs/diagnostics/README.md
+  s_52eec171f45103::t_31d743a97f92fd 9-10
+scripts/test_check_agent_docs.py
+  s_52eec171f45103::t_da6a966dd8fba0 189
+  s_52eec171f45103::t_a0e36a9e1631d5 320
+  s_52eec171f45103::t_31d743a97f92fd 31,59-71,142-179,195-319
+  s_52eec171f45103::t_e90c7590ada1e2 180-188,190-194
+scripts/check_openapi_docs.py
+  s_52eec171f45103::t_31d743a97f92fd 1-168
+apps/baas/docs/diagnostics/publish-failures.md
+  s_52eec171f45103::t_e90c7590ada1e2 18
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_52eec171f45103::t_31d743a97f92fd 118
+scripts/check_adr_docs.py
+  s_52eec171f45103::t_31d743a97f92fd 1-163
+apps/backend/README.md
+  s_52eec171f45103::t_da6a966dd8fba0 14
+  s_52eec171f45103::t_31d743a97f92fd 131
+.github/workflows/e2e-gates.yml
+  s_52eec171f45103::t_31d743a97f92fd 40,44-45,75-79,137-141
+apps/backend/src/agentclaw/community/core/README.md
+  s_52eec171f45103::t_e90c7590ada1e2 34
+apps/backend/docs/openapi-v1/service-bot-openapi-contract.zh-CN.md
+  s_52eec171f45103::t_31d743a97f92fd 14,33-36,218-219
+apps/baas/docs/flows/session-reads.md
+  s_52eec171f45103::t_31d743a97f92fd 1-63
+scripts/test_check_adr_docs.py
+  s_52eec171f45103::t_31d743a97f92fd 1-236
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_52eec171f45103::t_31d743a97f92fd 55-60
+docs/adr/README.md
+  s_52eec171f45103::t_31d743a97f92fd 17-20
+docs/agents/validation.md
+  s_52eec171f45103::t_31d743a97f92fd 9-11,123-130
+  s_52eec171f45103::t_da6a966dd8fba0 12-29
+  s_52eec171f45103::t_dfd21a06b9c9a6 131
+apps/baas/docs/adr/README.md
+  s_52eec171f45103::t_31d743a97f92fd 52-56,61,69
+CONTEXT-MAP.md
+  s_52eec171f45103::t_31d743a97f92fd 14-16,33
+apps/backend/src/agentclaw/community/core/auth/README.md
+  s_52eec171f45103::t_31d743a97f92fd 3,8,10,19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b51091200cfd3c310aa06e5967e92d6091382919",
+  "prompts": {},
+  "sessions": {
+    "s_52eec171f45103": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cfa-efe7-7f83-ac1f-093dd08db939",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_31d743a97f92fd": 1,
+    "t_da6a966dd8fba0": 1,
+    "t_e90c7590ada1e2": 1
+  }
+}

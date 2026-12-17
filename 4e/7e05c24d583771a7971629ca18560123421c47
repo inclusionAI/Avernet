@@ -1,0 +1,30 @@
+simulator/profiles/README.md
+  h_45bbed694cc8b0 10-15
+simulator/scripts/tests/test_storage_startup.py
+  h_45bbed694cc8b0 87-177
+simulator/scripts/up.sh
+  h_45bbed694cc8b0 120-122,124-141,144-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4e7e05c24d583771a7971629ca18560123421c47",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    },
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    },
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    },
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
