@@ -5,6 +5,7 @@ import os
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
 from secbaas.community.api.a2a import A2aGatewayConfig
+from secbaas.community.logger import get_logger
 from secbaas.community.spi.a2a import (
     A2aGatewayPlugin,
     A2aRunDispatcher,
@@ -18,6 +19,8 @@ from ._router import build_a2a_router
 # upstream with the same static token.
 _TOKEN_ENV = "BCS_BAAS_DOWNLINK_TOKEN"
 _TOKEN_SECRET = "other_manual_secbaas_bcn_to_provider_token"
+
+logger = get_logger("core-a2a")
 
 
 class A2aGatewayRouteRegistrar:
@@ -56,6 +59,7 @@ class A2aGatewayRouteRegistrar:
     ) -> None:
         """Trust the upstream caller after validating its Bearer token."""
         if not authorization:
+            logger.warning("a2a gateway auth rejected reason=token_missing")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={"code": 40101, "message": "Token missing"},
@@ -63,6 +67,10 @@ class A2aGatewayRouteRegistrar:
 
         parts = authorization.split()
         if len(parts) != 2 or parts[0].lower() != "bearer":
+            logger.warning(
+                "a2a gateway auth rejected reason=malformed_header scheme=%s",
+                parts[0] if parts else "",
+            )
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={
@@ -73,9 +81,11 @@ class A2aGatewayRouteRegistrar:
 
         expected_token = self._expected_token()
         if not expected_token:
+            logger.debug("a2a gateway auth skipped reason=no_expected_token")
             return
 
         if parts[1] != expected_token:
+            logger.warning("a2a gateway auth rejected reason=token_mismatch")
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={"code": 40103, "message": "Token invalid"},
@@ -90,4 +100,7 @@ class A2aGatewayRouteRegistrar:
         except RuntimeError:
             # The default local stub has no secret; the opt-in bridge supplies
             # a process-local token, matching the downlink guard.
+            logger.debug(
+                "a2a gateway token secret unavailable secret=%s", _TOKEN_SECRET
+            )
             return ""

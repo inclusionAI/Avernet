@@ -86,6 +86,8 @@ ALLOWED_LOGGER_NAMES = frozenset(
         "router-gateway",
         "router-admin",
         "core-bot-run",
+        # core/service/a2a/** and adapters/web/routers/a2a/**
+        "core-a2a",
         "core-scheduler",
         "database",
         "plugin-sandbox",
