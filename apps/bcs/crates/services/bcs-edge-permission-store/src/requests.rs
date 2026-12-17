@@ -165,10 +165,35 @@ impl PermissionRequestRepoPort for DbPermissionRequestStore {
             Some(id) => DbValue::from(id),
             None => DbValue::Null,
         };
-        self.execute_result(
-            "insert_request",
-            self.insert_request_statement(&request, bcs_db_api::DbTransactionParam::from(edge_id), None),
-        ).await?;
+        let insert = self.insert_request_statement(
+            &request,
+            bcs_db_api::DbTransactionParam::from(edge_id),
+            None,
+        );
+        // A Profile application may not target the reserved `bot_policy`
+        // profile. The guard shares the insert's transaction, so a concurrent
+        // policy row cannot appear between classification and write and a
+        // rejected application leaves no request row. Pure Connect / Rules
+        // applications keep the direct insert path.
+        let requested_ref_id = match request.request_kind {
+            RequestKind::PermissionProfile => request.requested_ref_id,
+            _ => None,
+        };
+        if let Some(ref_id) = requested_ref_id {
+            let steps = vec![
+                bcs_db_api::DbTransactionStep::Query(profiles::policy_target_guard(
+                    self.flavor,
+                    ref_id,
+                )),
+                bcs_db_api::DbTransactionStep::Execute(insert),
+            ];
+            self.db.transaction(steps).await.map(|_| ()).map_err(|err| {
+                warn!(operation = "insert_request", error = %err, "db_permission_request: execute failed");
+                service_db_error("insert_request", err)
+            })?;
+        } else {
+            self.execute_result("insert_request", insert).await?;
+        }
         Ok(())
     }
 

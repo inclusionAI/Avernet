@@ -48,4 +48,13 @@ impl PermissionProfileRepoPort for WeakMemoryPermissionProfileRepo {
     ) -> ServiceResult<()> {
         self.upgrade()?.upsert_revision(profile).await
     }
+
+    /// A dropped owner must surface as an error, never as "no policy
+    /// profiles" — callers fail closed.
+    async fn policy_profile_ids(
+        &self,
+        ids: &[u64],
+    ) -> ServiceResult<HashSet<u64>> {
+        self.upgrade()?.policy_profile_ids(ids).await
+    }
 }

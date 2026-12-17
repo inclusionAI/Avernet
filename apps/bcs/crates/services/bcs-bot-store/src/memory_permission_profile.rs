@@ -15,7 +15,7 @@
 //! neither a profile nor an allocator update, and the
 //! profile port is never called under a state lock.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use async_trait::async_trait;
 use bcs_domain::edge_permission::{PermissionProfile, ProfileStatus};
@@ -231,11 +231,34 @@ impl PermissionProfileRepoPort for MemoryBotRepo {
                 request_id: None,
             });
         };
+        // Guard by the STORED row's name, never the caller-supplied one: the
+        // reserved policy is frozen against ordinary template edits.
+        if existing.name == bcs_service_api::types::bot_policy::POLICY_NAME {
+            return Err(bcs_service_api::ServiceError::InternalError(
+                "the reserved bot_policy profile is not a runtime template".into(),
+            ));
+        }
         existing.rules_template = profile.rules_template;
         existing.revision = profile.revision;
         existing.digest = profile.digest;
         existing.updated_by = profile.updated_by;
         Ok(())
+    }
+
+    async fn policy_profile_ids(
+        &self,
+        ids: &[u64],
+    ) -> ServiceResult<HashSet<u64>> {
+        let state = self.profiles.read().await;
+        Ok(state
+            .records
+            .iter()
+            .filter(|(id, record)| {
+                ids.contains(*id)
+                    && record.name == bcs_service_api::types::bot_policy::POLICY_NAME
+            })
+            .map(|(id, _)| *id)
+            .collect())
     }
 }
 

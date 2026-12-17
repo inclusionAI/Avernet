@@ -115,6 +115,19 @@ impl MemoryPermissionProfileStore {
             profile.status = status;
         }
     }
+
+    /// FIXTURE surface: store an already-shaped profile (for example the
+    /// reserved `bot_policy` row) through the same allocator production uses.
+    #[cfg(test)]
+    pub(crate) async fn insert_profile_for_test(&self, profile: PermissionProfile) -> u64 {
+        let mut profiles = self.profiles.write().await;
+        let id = next_id(&self.next_profile_id);
+        profiles.push(PermissionProfile {
+            permission_profile_id: id,
+            ..profile
+        });
+        id
+    }
 }
 
 #[async_trait]
@@ -164,12 +177,31 @@ impl PermissionProfileRepoPort for MemoryPermissionProfileStore {
         else {
             return Ok(());
         };
+        // Guard by the STORED row's name: a forged payload cannot relabel the
+        // reserved policy as an ordinary template.
+        if existing.name == bcs_service_api::types::bot_policy::POLICY_NAME {
+            return Err(ServiceError::InternalError(
+                "the reserved bot_policy profile is not a runtime template".into(),
+            ));
+        }
         // Only rules_template / revision / digest / updated_by move (D12 rule 2).
         existing.rules_template = profile.rules_template;
         existing.revision = profile.revision;
         existing.digest = profile.digest;
         existing.updated_by = profile.updated_by;
         Ok(())
+    }
+
+    async fn policy_profile_ids(&self, ids: &[u64]) -> ServiceResult<HashSet<u64>> {
+        let profiles = self.profiles.read().await;
+        Ok(profiles
+            .iter()
+            .filter(|profile| {
+                profile.name == bcs_service_api::types::bot_policy::POLICY_NAME
+                    && ids.contains(&profile.permission_profile_id)
+            })
+            .map(|profile| profile.permission_profile_id)
+            .collect())
     }
 }
 
@@ -281,6 +313,28 @@ impl MemoryEdgeGrantStore {
         out
     }
 
+    /// Fail closed before any write: every `PermissionProfile` reference in
+    /// `grants` must have been classified as an ordinary template. A
+    /// classification error propagates; a reserved id rejects the whole batch
+    /// so an atomic Connect path can never write only its first edge.
+    async fn reject_policy_profile_refs(&self, grants: &[EdgeGrant]) -> ServiceResult<()> {
+        let ids: Vec<u64> = grants
+            .iter()
+            .filter(|grant| grant.grant_kind == GrantKind::PermissionProfile)
+            .map(|grant| grant.grant_ref_id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let policy = self.profiles.policy_profile_ids(&ids).await?;
+        if ids.iter().any(|id| policy.contains(id)) {
+            return Err(ServiceError::InternalError(
+                "the reserved bot_policy profile is not a runtime template".into(),
+            ));
+        }
+        Ok(())
+    }
+
     fn upsert_grant_locked(&self, grants: &mut Vec<EdgeGrant>, grant: EdgeGrant, operation: &'static str) -> u64 {
         if let Some(existing) = grants.iter_mut().find(|existing| {
             existing.from_id == grant.from_id
@@ -309,24 +363,48 @@ impl MemoryEdgeGrantStore {
 #[async_trait]
 impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
     async fn list_active_grants(&self, from: &str, to: &str, env: &str) -> Vec<EdgeGrant> {
-        self.grants
-            .read()
-            .await
+        // Copy the candidates first and drop the `grants` read lock before the
+        // profile classification await: the classifier may itself take profile
+        // locks and must never run under the grant lock.
+        let mut candidates: Vec<EdgeGrant> = {
+            let grants = self.grants.read().await;
+            grants
+                .iter()
+                .filter(|grant| {
+                    grant.from_id == from
+                        && grant.to_id == to
+                        && grant.env == env
+                        && grant.status == EdgeStatus::Approved
+                        // Runtime grants only: owner/manager metadata edges never
+                        // surface as runtime authorization (spec §3.2.5 / A16).
+                        && matches!(
+                            grant.grant_kind,
+                            GrantKind::PermissionProfile | GrantKind::Rules
+                        )
+                })
+                .cloned()
+                .collect()
+        };
+        let ids: Vec<u64> = candidates
             .iter()
-            .filter(|grant| {
-                grant.from_id == from
-                    && grant.to_id == to
-                    && grant.env == env
-                    && grant.status == EdgeStatus::Approved
-                    // Runtime grants only: owner/manager metadata edges never
-                    // surface as runtime authorization (spec §3.2.5 / A16).
-                    && matches!(
-                        grant.grant_kind,
-                        GrantKind::PermissionProfile | GrantKind::Rules
-                    )
-            })
-            .cloned()
-            .collect()
+            .filter(|grant| grant.grant_kind == GrantKind::PermissionProfile)
+            .map(|grant| grant.grant_ref_id)
+            .collect();
+        if !ids.is_empty() {
+            match self.profiles.policy_profile_ids(&ids).await {
+                Ok(policy) => candidates.retain(|grant| {
+                    grant.grant_kind != GrantKind::PermissionProfile
+                        || !policy.contains(&grant.grant_ref_id)
+                }),
+                Err(error) => {
+                    // Without classification we must not surface a reference
+                    // that might be the reserved policy; Rules edges are safe.
+                    tracing::warn!(error = %error, "profile classification failed");
+                    candidates.retain(|grant| grant.grant_kind == GrantKind::Rules);
+                }
+            }
+        }
+        candidates
     }
 
     async fn is_authorized(&self, from: &str, to: &str, env: &str) -> bool {
@@ -385,6 +463,12 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
     }
 
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
+        // Classify before taking the write lock; a reserved policy reference
+        // (or an unclassifiable one) never becomes a runtime grant.
+        if grant.grant_kind == GrantKind::PermissionProfile {
+            self.reject_policy_profile_refs(std::slice::from_ref(&grant))
+                .await?;
+        }
         let mut grants = self.grants.write().await;
         Ok(self.upsert_grant_locked(&mut grants, grant, "insert_grant"))
     }
@@ -467,6 +551,54 @@ impl MemoryPermissionRequestStore {
         }
     }
 
+    /// A Profile application needs the shared classifier. A store that was
+    /// not bound to an edge/profile owner cannot discriminate the reserved
+    /// policy, so it refuses instead of guessing. Pure Connect requests never
+    /// reach this lookup.
+    async fn reject_policy_profile_request(&self, request: &PermissionRequest) -> ServiceResult<()> {
+        if request.request_kind != RequestKind::PermissionProfile {
+            return Ok(());
+        }
+        let Some(ref_id) = request.requested_ref_id else {
+            return Ok(());
+        };
+        let edge_grants = self.edge_grants.as_ref().ok_or_else(|| {
+            ServiceError::InternalError(
+                "permission profile request isolation is unavailable".into(),
+            )
+        })?;
+        let policy = edge_grants.profiles.policy_profile_ids(&[ref_id]).await?;
+        if policy.contains(&ref_id) {
+            return Err(ServiceError::InternalError(
+                "the reserved bot_policy profile is not requestable".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Validate the whole approval-edge batch before the first write. Atomic
+    /// Connect paths must not leave a prefix of the edges committed.
+    async fn reject_policy_approval_edges(&self, edges: &[EdgeGrant]) -> ServiceResult<()> {
+        let ids: Vec<u64> = edges
+            .iter()
+            .filter(|edge| edge.grant_kind == GrantKind::PermissionProfile)
+            .map(|edge| edge.grant_ref_id)
+            .collect();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let edge_grants = self.edge_grants.as_ref().ok_or_else(|| {
+            ServiceError::InternalError("memory Connect creation is not bound to edge grants".into())
+        })?;
+        let policy = edge_grants.profiles.policy_profile_ids(&ids).await?;
+        if ids.iter().any(|id| policy.contains(id)) {
+            return Err(ServiceError::InternalError(
+                "the reserved bot_policy profile is not a runtime template".into(),
+            ));
+        }
+        Ok(())
+    }
+
     async fn list(
         &self,
         actor_matches: impl Fn(&PermissionRequest) -> bool,
@@ -498,6 +630,7 @@ impl MemoryPermissionRequestStore {
 #[async_trait]
 impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
     async fn insert(&self, request: PermissionRequest) -> ServiceResult<()> {
+        self.reject_policy_profile_request(&request).await?;
         let mut requests = self.requests.write().await;
         // Idempotent on the request id, matching the store's insert contract.
         if requests
@@ -534,6 +667,9 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
         {
             return Err(ServiceError::InternalError("atomic Connect creation needs pending rows without edges or approved rows with matching edges".into()));
         }
+        // The whole batch is classified once, before the first write and
+        // before any store lock is taken.
+        self.reject_policy_approval_edges(&approval_edges).await?;
         let _lifecycle = self.lifecycle.write().await;
         let mut stored = self.requests.write().await;
         let first = &requests[0];
@@ -593,6 +729,9 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
 
     async fn decide_connect(&self, command: ConnectDecisionCommand) -> ServiceResult<ConnectDecisionOutcome> {
         super::connect_write::validate_decision(&command)?;
+        // Classify the full edge batch before claiming the request, so a
+        // rejected approval leaves the request pending and writes no edge.
+        self.reject_policy_approval_edges(&command.approval_edges).await?;
         let approving = command.status == RequestStatus::Approved;
         let _lifecycle = self.lifecycle.write().await;
         let mut requests = self.requests.write().await;
