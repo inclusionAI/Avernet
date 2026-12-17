@@ -5948,6 +5948,39 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         except Exception as exc:
             logger.exception(f"[reconcile] failed for publish_id={publish_id}: {exc}")
 
+    def _transfer_and_complete(
+        self,
+        *,
+        publish_id: int,
+        tenant: str,
+        env: str,
+        operator: str,
+        old_bot_id: int,
+        new_bot_id: int,
+        device_uuids: list[str],
+        domain: str,
+    ) -> None:
+        """Switch generations and record SUCCESS in one transaction.
+
+        The switch is the point of no return: once relationships have moved to
+        the new generation, recording SUCCESS in a separate commit leaves a
+        window where a crash produces a fully switched bot whose publish still
+        reads ACTIVE. Both writes therefore happen inside the transfer's own
+        repository transaction, which needs no cross-repository session
+        plumbing: the bot repository owns the session and writes the publish
+        row on the same one.
+        """
+        self._bot_repo.complete_update_transfer(
+            old_bot_id=old_bot_id,
+            new_bot_id=new_bot_id,
+            device_uuids=device_uuids,
+            domain=domain,
+            tenant=tenant,
+            env=env,
+            modifier=operator,
+            publish_id=publish_id,
+        )
+
     def _reclaim_pending_clone(
         self, *, tenant: str, publish_id: int, operator: str
     ) -> bool:
@@ -6153,45 +6186,41 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         domain = old_rels[0].domain if old_rels else bot_record.domain
 
                         if not device_uuids:
+                            # An UPDATE whose source lost every relationship
+                            # still has to finish: the new generation owns the
+                            # devices the publish rebuilt, and the source has
+                            # nothing left to hand over. Destroying the source
+                            # and marking the target FAILED used to leave the
+                            # publish stuck on ACTIVE with a live target nobody
+                            # could reach.
                             logger.warning(
                                 f"UPDATE publish {publish_id}: source bot "
-                                f"{publish_record.bot_id} has no device relationships. "
-                                f"Marking target bot {target_bot_id} as FAILED."
+                                f"{publish_record.bot_id} has no device "
+                                f"relationships; retiring it without a transfer"
                             )
-                            bot_repo.update_status(
-                                bot_id=target_bot_id,
+                            self._transfer_and_complete(
+                                publish_id=publish_id,
                                 tenant=tenant,
                                 env=env,
-                                status=BotStatus.FAILED,
-                                modifier=operator,
-                            )
-                            bot_repo.complete_destroy(
-                                bot_id=publish_record.bot_id,
-                                tenant=tenant,
-                                env=env,
-                                modifier=operator,
+                                operator=operator,
+                                old_bot_id=publish_record.bot_id,
+                                new_bot_id=target_bot_id,
+                                device_uuids=[],
+                                domain=bot_record.domain,
                             )
                             return await self._refresh_publish_response(
                                 tenant, publish_id
                             )
 
-                        bot_repo.complete_update_transfer(
+                        self._transfer_and_complete(
+                            publish_id=publish_id,
+                            tenant=tenant,
+                            env=env,
+                            operator=operator,
                             old_bot_id=publish_record.bot_id,
                             new_bot_id=target_bot_id,
                             device_uuids=device_uuids,
                             domain=domain,
-                            tenant=tenant,
-                            env=env,
-                            modifier=operator,
-                        )
-                        # The transfer is the point of no return for an UPDATE:
-                        # only now may the publish be recorded as SUCCESS.
-                        publish_repo.update_status(
-                            publish_id=publish_id,
-                            tenant=tenant,
-                            env=env,
-                            status=PublishStatus.SUCCESS.value,
-                            modifier=operator,
                         )
                         logger.info(
                             f"UPDATE publish {publish_id}: transferred "

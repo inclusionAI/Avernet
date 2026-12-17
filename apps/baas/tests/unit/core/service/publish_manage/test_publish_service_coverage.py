@@ -4563,9 +4563,15 @@ class TestCompletePublish:
             return_value="test",
         ):
             result = await svc.complete_publish("t", 1, "op")
-            # Should mark target bot as FAILED and destroy old bot
-            svc._bot_repo.update_status.assert_called()
-            svc._bot_repo.complete_destroy.assert_called_once()
+            # An empty source still completes: the target is promoted and the
+            # source retired, instead of being destroyed with the publish left
+            # on ACTIVE.
+            svc._bot_repo.complete_update_transfer.assert_called_once()
+            assert (
+                svc._bot_repo.complete_update_transfer.call_args.kwargs["device_uuids"]
+                == []
+            )
+            svc._bot_repo.complete_destroy.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_complete_update_transfer_exception(self):

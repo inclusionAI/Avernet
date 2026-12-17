@@ -21,8 +21,7 @@ export type { CapabilitySetManagerProps } from './capabilitySetManagerTypes';
 
 export function CapabilitySetManager(props: CapabilitySetManagerProps) {
   const { sets, editable, compact, onCreate, onDelete, onActive, onSkill, onMcp, onLoadCandidates } = props;
-  const cliVisible = props.cliVisible !== false;
-  const cliOptions = cliVisible ? props.cliOptions : undefined;
+  const { cliOptions } = props;
   const expansion = useCapabilitySetExpansion(sets, props.botId, props.authenticatedUserId, props.ownerId);
   const cli = useBotWorkshopClis(
     cliOptions ? props.botId : undefined,
@@ -75,7 +74,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         <div className="min-w-0">
           <h2 className="m-0 truncate text-sm font-semibold">能力集管理</h2>
           <p className="m-0 mt-0.5 truncate text-xs text-muted-foreground">
-            按能力集组织 Bot 引用的 Skill、MCP{cliVisible ? ' 与 CLI' : ''}。
+            按能力集组织 Bot 引用的 Skill、MCP 与 CLI。
           </p>
         </div>
         <Button
@@ -89,7 +88,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         </Button>
       </div>
       <div className="app-scrollbar flex-1 overflow-y-auto">
-        {cliVisible && (cli.memberError || cli.stateError) && (
+        {(cli.memberError || cli.stateError) && (
           <div className="flex items-center gap-2 px-8 pt-4 lg:px-10">
             <p role="alert" className="text-sm text-destructive">
               {cli.memberError && '部分能力集 CLI 加载失败。'}
@@ -131,7 +130,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                         </span>
                         <span className="mt-1 block text-xs font-normal text-muted-foreground">
                           {set.skills.length} Skill · {set.mcps.length} MCP
-                          {cliVisible ? ` · ${members.length} CLI` : ''}
+                          {` · ${members.length} CLI`}
                         </span>
                       </span>
                     </Button>
@@ -207,7 +206,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                         onAdd={set.isDefault || !canAddMcp ? undefined : () => openPicker(set, 'mcp')}
                         onRemove={(id) => onMcp(set.id, id, false)}
                       />
-                      {cliVisible && (cliOptions || members.length > 0) ? (
+                      {(cliOptions || members.length > 0) ? (
                         <CapabilityMembers
                           kind="cli"
                           items={members}
@@ -242,7 +241,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         ) : (
           <Empty title="暂无能力集" description="新建能力集后，可从市场或能力工坊引用能力。" />
         )}
-        {cliVisible && ungroupedDeliveries.length > 0 && (
+        {ungroupedDeliveries.length > 0 && (
           <section aria-label="其他 CLI 交付" className="px-8 py-4 lg:px-10">
             <CapabilityMembers
               kind="cli"
@@ -267,9 +266,9 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         }}
       />
       <CreateCapabilitySetModal open={createOpen} onOpenChange={setCreateOpen} onCreate={onCreate} />
-      {picker && (cliVisible || picker.kind !== 'cli') && (
+      {picker && (
         <CapabilitySetPicker
-          manager={{ ...props, cliOptions }}
+          manager={props}
           picker={picker}
           cli={cli}
           cliEditable={cliEditable}

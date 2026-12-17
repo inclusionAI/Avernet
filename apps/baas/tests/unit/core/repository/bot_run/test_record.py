@@ -88,7 +88,6 @@ class TestBotRunRecord:
         assert record.run_id == "run-001"
         assert record.bot_id == "bot-001"
         assert record.status == "PENDING"
-        assert record.external_task_id is None
 
     def test_all_fields_assigned(self):
         now = datetime(2026, 6, 1, 12, 0, 0)
@@ -108,7 +107,6 @@ class TestBotRunRecord:
             result_extra={"tokens": 100},
             error=None,
             completed_at=now,
-            external_task_id="external-task-full",
         )
 
         assert record.id == 99
@@ -126,7 +124,6 @@ class TestBotRunRecord:
         assert record.result_extra == {"tokens": 100}
         assert record.error is None
         assert record.completed_at == now
-        assert record.external_task_id == "external-task-full"
 
     def test_slots(self):
         """BotRunRecord uses slots=True, so dynamic attribute assignment should fail."""

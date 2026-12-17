@@ -95,10 +95,8 @@ CREATE TABLE IF NOT EXISTS `baas_bot_run` (
   `completed_at` timestamp NULL DEFAULT NULL COMMENT '完成时间',
   `message_long` mediumtext DEFAULT NULL COMMENT '用户消息(长文本)',
   `result_content_long` mediumtext DEFAULT NULL COMMENT 'Bot回复内容(长文本)',
-  `external_task_id` varchar(128) DEFAULT NULL COMMENT '外部协议任务ID(如A2A taskId)',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_run_id` (`run_id`),
-  UNIQUE KEY `uk_baas_bot_run_external_task_id` (`external_task_id`)
+  UNIQUE KEY `uk_run_id` (`run_id`)
 ) COMMENT = 'Bot Run 执行记录';
 
 CREATE TABLE IF NOT EXISTS `baas_bot_run_queue` (

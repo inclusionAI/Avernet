@@ -29,7 +29,7 @@ class A2aRunDispatcher(Protocol):
     """BaaS callback that accepts a decoded A2A task into the run queue."""
 
     async def dispatch(self, request: A2aGatewayRequest) -> A2aRunReceipt:
-        """Persist the task, enqueue it, and return its BaaS run receipt."""
+        """Enqueue a new task, not a continuation, with one task/run ID."""
 
 
 @runtime_checkable

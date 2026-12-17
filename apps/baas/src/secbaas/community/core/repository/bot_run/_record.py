@@ -55,4 +55,3 @@ class BotRunRecord:
     error: str | None
     completed_at: datetime | None
     error_code: str | None = field(default=None, repr=False)
-    external_task_id: str | None = None

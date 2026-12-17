@@ -285,6 +285,7 @@ class BotRepository(Protocol):
         tenant: str,
         env: str,
         modifier: str,
+        publish_id: int | None = None,
     ) -> None:
         """Atomically transfer device relationships and bot statuses for UPDATE publish.
 
@@ -293,6 +294,12 @@ class BotRepository(Protocol):
         2. Create new relationships linking devices to new bot
         3. Set new bot to ACTIVE
         4. Set old bot to RELEASED and soft-delete
+        5. When ``publish_id`` is given, mark that UPDATE publish ``SUCCESS``
+
+        Step 5 belongs in the same transaction rather than a follow-up write:
+        once the relationships have moved the switch is done, and a crash
+        between the two would leave a fully switched bot whose publish still
+        reads ACTIVE.
         """
         ...
 

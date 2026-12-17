@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from tests.community.adapters.http.openapi_v1.conftest import public_document, public_router
 
 from .conftest import mount_public_error_handlers
-from agentclaw.community.adapters.http.openapi_v1.deprecated import LEGACY_ROUTES
+from agentclaw.community.adapters.http.openapi_v1.deprecated import RETIRING_ROUTES
 from agentclaw.community.adapters.http.openapi_v1.middleware import (
     DEPRECATION,
     SUNSET,
@@ -35,11 +35,11 @@ def _document() -> dict:
     return public_document()
 
 
-#: ``LEGACY_ROUTES`` holds route paths, which keep Starlette's ``:path``
+#: ``RETIRING_ROUTES`` holds route paths, which keep Starlette's ``:path``
 #: converter; the published document strips it. Compared without it, so
 #: ``/models/{bot_id}/{model_id:path}`` and ``/models/{bot_id}/{model_id}`` are
 #: recognised as the one address they are.
-_LEGACY = {(method, path.replace(":path", "")) for method, path in LEGACY_ROUTES}
+_RETIRING = {(method, path.replace(":path", "")) for method, path in RETIRING_ROUTES}
 
 
 def _published_operations(document: dict):
@@ -54,7 +54,7 @@ def test_every_legacy_operation_is_marked_deprecated_in_the_document() -> None:
     undeclared = [
         f"{method} {path}"
         for method, path, operation in _published_operations(document)
-        if (method, path) in _LEGACY and not operation.get("deprecated", False)
+        if (method, path) in _RETIRING and not operation.get("deprecated", False)
     ]
     assert not undeclared, (
         "these retiring addresses do not publish deprecated: true, so a client "
@@ -68,7 +68,7 @@ def test_no_current_operation_is_marked_deprecated() -> None:
     wrongly_marked = [
         f"{method} {path}"
         for method, path, operation in _published_operations(document)
-        if (method, path) not in _LEGACY and operation.get("deprecated", False)
+        if (method, path) not in _RETIRING and operation.get("deprecated", False)
     ]
     assert not wrongly_marked, wrongly_marked
 
@@ -87,7 +87,7 @@ def test_every_legacy_address_answers_with_both_headers() -> None:
     client = TestClient(app)
 
     missing: list[str] = []
-    for method, path in sorted(LEGACY_ROUTES):
+    for method, path in sorted(RETIRING_ROUTES):
         # Every request here is unauthenticated and answers 401. That is the
         # point: the headers must ride on whatever the address returns, not
         # only on a success, or a client that is failing for another reason
@@ -96,6 +96,23 @@ def test_every_legacy_address_answers_with_both_headers() -> None:
         if "deprecation" not in response.headers or "sunset" not in response.headers:
             missing.append(f"{method} {path} -> {response.status_code}")
     assert not missing, f"legacy addresses answering without the headers: {missing}"
+
+
+def test_cli_retirement_does_not_mark_the_catalog_or_package_details() -> None:
+    app = FastAPI()
+    app.include_router(public_router())
+    app.add_middleware(DeprecationHeaderMiddleware)
+    mount_public_error_handlers(app)
+    client = TestClient(app)
+    catalog = "/openapi/v1/bots/market/clis"
+    probe = client.get(f"{catalog}/availability")
+    assert probe.status_code == 401
+    assert "deprecation" in probe.headers and "sunset" in probe.headers
+    for path in (catalog, f"{catalog}/example-cli"):
+        response = client.get(path)
+        assert response.status_code == 401
+        assert "deprecation" not in response.headers
+        assert "sunset" not in response.headers
 
 
 def test_the_two_headers_use_their_own_spellings() -> None:
@@ -112,7 +129,7 @@ def test_the_two_headers_use_their_own_spellings() -> None:
     app.include_router(public_router())
     app.add_middleware(DeprecationHeaderMiddleware)
     mount_public_error_handlers(app)
-    method, path = sorted(LEGACY_ROUTES)[0]
+    method, path = sorted(RETIRING_ROUTES)[0]
     response = TestClient(app).request(method, _concrete(path))
 
     deprecation = response.headers["deprecation"]
@@ -171,7 +188,7 @@ def test_a_retiring_address_keeps_its_own_operation_id() -> None:
     document = _document()
     wrong = []
     for method, path, operation in _published_operations(document):
-        if (method, path) not in _LEGACY:
+        if (method, path) not in _RETIRING:
             continue
         # What FastAPI's rule contributes for *this* address. The endpoint name
         # is the prefix and varies, so the suffix is what identifies which path
@@ -226,7 +243,7 @@ def test_a_browser_can_actually_read_the_headers_cross_origin() -> None:
     # copy this test exists to avoid trusting.
     install_middleware(app, auth_plugin=_NoAuth(), tracer=_NoTracer())
 
-    method, path = sorted(LEGACY_ROUTES)[0]
+    method, path = sorted(RETIRING_ROUTES)[0]
     response = TestClient(app).request(
         method, _concrete(path), headers={"Origin": "http://localhost:3000"}
     )
