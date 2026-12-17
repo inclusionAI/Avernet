@@ -13,20 +13,24 @@ function invalid(): never { throw new MonitoringError('INVALID_EVENT', 'Invalid 
 function unavailable(): never { throw new MonitoringError('NOT_READY', 'Incomplete diagnosis scope'); }
 type Candidate = { id: string; bot_id: string; entity_id: string };
 type Detail = Candidate & { env: string; version: number; diagnosis_enabled: number; config_json: string };
-function project(row: Detail) {
+function project(row: Detail, onInvalid: () => void) {
   const { id, bot_id, entity_id, env, version, diagnosis_enabled } = row;
   if (!/^[1-9]\d*$/.test(id) || env !== 'prod' || !Number.isSafeInteger(version) || version < 1) unavailable();
   const result = { id, bot_id, entity_id, env, version, diagnosis_enabled };
   if (diagnosis_enabled === 0) return result;
-  const { active_engine, bot_type, high_protection, team_key } = JSON.parse(row.config_json);
-  if (diagnosis_enabled !== 1 || typeof active_engine !== 'string' || !active_engine
-      || typeof bot_type !== 'string' || !bot_type) unavailable();
-  // A write outside the hourly job can temporarily leave an excluded Bot enabled.
-  // An explicit off row in delta removes a previously eligible identity on the AIS.
-  if (!supportsDiagnosis(active_engine, bot_type)) return { ...result, diagnosis_enabled: 0 };
+  if (diagnosis_enabled !== 1) unavailable();
+  const disabled = { ...result, diagnosis_enabled: 0 };
+  const malformed = () => { onInvalid(); return disabled; };
+  let config;
+  try { config = JSON.parse(row.config_json); } catch { return malformed(); }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return malformed();
+  const { active_engine, bot_type, high_protection } = config;
+  const team_key = config.team_key === undefined ? config.diagnosis_team_key : config.team_key;
+  if (typeof active_engine !== 'string' || !active_engine || typeof bot_type !== 'string' || !bot_type) return malformed();
+  if (!supportsDiagnosis(active_engine, bot_type)) return disabled;
   const engine = active_engine === 'openclaw' ? 'OC' : 'TE';
   if (typeof team_key !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(team_key)
-    || typeof high_protection !== 'boolean') unavailable();
+    || typeof high_protection !== 'boolean') return malformed();
   return { ...result, engine, bot_type, high_protection, team_key };
 }
 
@@ -54,6 +58,7 @@ export async function readDiagnosisScope(db: IDatabase, query: Record<string, un
     const selected = candidates.filter(r => diagnosisShard(r.bot_id, r.entity_id) === shardId);
     const seen = new Set<string>();
     const items = [];
+    let malformed = 0;
     for (let offset = 0; offset < selected.length; offset += 100) {
       const batch = selected.slice(offset, offset + 100);
       const rows = await tx.query<Detail>(`SELECT ${fields}, env, version, diagnosis_enabled, config_json
@@ -67,11 +72,12 @@ export async function readDiagnosisScope(db: IDatabase, query: Record<string, un
         const key = targetKey(target({ botId: row.bot_id, entityId: row.entity_id, env }));
         if (seen.has(key)) unavailable();
         seen.add(key);
-        const item = project(row);
+        const item = project(row, () => { malformed++; });
         if (mode === 'delta' || item.diagnosis_enabled === 1) items.push(item);
       }
       if (expected.size) unavailable();
     }
+    if (malformed) console.warn('[diagnosis-scope] invalid metadata', { shardId, mode, count: malformed });
     return { shardId, env, mode, nextSince: new Date(upper * 1000).toISOString().replace('.000Z','Z'), count: items.length, items };
   }, { isolation: 'repeatable-read' });
 }

@@ -1,3 +1,4 @@
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { distributedLockMigrations } from '@avernet/clawweb-shared/server/schema-distributed-lock';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
@@ -26,7 +27,7 @@ beforeEach(async () => {
     for (const sql of m.sql) await db.exec(db.dialect.renderDdl(sql));
   }
   await db.exec(`CREATE TABLE ac_bots (id INTEGER PRIMARY KEY,bot_id TEXT, entity_id TEXT, env TEXT, status TEXT,
-    active_engine TEXT DEFAULT 'openclaw', bot_type TEXT DEFAULT 'personal', is_delete INTEGER DEFAULT 0,
+    owner_id TEXT DEFAULT '001', active_engine TEXT DEFAULT 'openclaw', bot_type TEXT DEFAULT 'personal', is_delete INTEGER DEFAULT 0,
     avernet_tenant TEXT DEFAULT 'teamclaw')`);
   await db.exec("INSERT INTO ac_bots(id,bot_id,entity_id,env,status) VALUES (1,'demo_04','00123','prod','ACTIVE')");
   await new AppConfigRepository(db).create({ config_key: 'session_recovery_teams', updated_by: 'test',
@@ -101,8 +102,9 @@ it('rolls back the batch and keeps the one-hour cooldown even on failure', async
   await tick(); expect((await current())?.version).toBe(1);
 });
 
-it('serves internal GETs without a token through the production router and does not cache results', async () => {
-  const { createMonitoringRouter } = await import('../../../routes/monitoring.js');
+it('requires signed shard grants even with hourly writes disabled and local development enabled', async () => {
+  const { createInsightRouter } = await import('../../../routes/insight.js');
+  const { InsightAgentAuthorizer } = await import('../../insight/agent-auth.js');
   const { createMonitoringRuntime } = await import('../monitoring-runtime.js');
   const { fixtureIntegration } = await import('./identity-fixtures.js');
   const { default: express } = await import('express');
@@ -110,17 +112,44 @@ it('serves internal GETs without a token through the production router and does 
   vi.stubEnv('DIAGNOSIS_SCOPE_HOURLY', '0');
   const runtime = createMonitoringRuntime(() => db, Date.now, { ...fixtureIntegration,
     scope: { tenant: 'teamclaw', allowedTargetEnvs: ['prod'] }, isolatedStorageTenant: 'teamclaw' });
-  const server = express().use('/api/insight/v1', createMonitoringRouter(runtime)).listen(0, '127.0.0.1');
+  const collectorKey = randomUUID();
+  const otherKey = randomUUID();
+  const agentAuthorizer = new InsightAgentAuthorizer({ clients: {
+    collector: { secret: collectorKey, scopes: ['diagnosis.scope.read.03'] },
+    other: { secret: otherKey, scopes: ['*'] },
+  } });
+  const unsigned = new InsightAgentAuthorizer({ clients: {}, allowLocalUnsigned: true });
+  const read = vi.spyOn(runtime, 'diagnosisScope');
+  const server = express()
+    .use('/missing', createInsightRouter(null, { monitoring: runtime }))
+    .use('/local', createInsightRouter(null, { monitoring: runtime, agentAuthorizer: unsigned }))
+    .use('/api/insight/v1', createInsightRouter(null, { monitoring: runtime, agentAuthorizer })).listen(0, '127.0.0.1');
   try {
     await new Promise<void>(resolve => server.once('listening', resolve));
     await tick();
-    const url = `http://127.0.0.1:${(server.address() as {port: number}).port}/api/insight/v1/internal/monitoring/diagnosis-scope`;
-    const path = url + '?mode=full&env=prod&shardId=03';
-    expect((await fetch(path.replace('03','07'))).status).toBe(200);
-    expect((await fetch(path.replace('03','11'))).status).toBe(400);
-    expect((await fetch(path.replace('prod','pre'))).status).toBe(400);
-    expect((await fetch(path + '&since=bad')).status).toBe(400);
-    const response = await fetch(path);
+    const url = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
+    const path = '/internal/monitoring/diagnosis-scope?mode=full&env=prod&shardId=03';
+    const sign = (target: string, id = 'collector', key = collectorKey, stamp = String(Date.now())) => {
+      const nonce = randomUUID();
+      const digest = createHash('sha256').update('').digest('hex');
+      const message = ['GET', target, stamp, nonce, digest].join('\n');
+      return { 'X-Agent-Id': id, 'X-Agent-Timestamp': stamp, 'X-Agent-Nonce': nonce,
+        'X-Agent-Body-SHA256': digest, 'X-Agent-Signature': createHmac('sha256', key).update(message).digest('hex') };
+    };
+    const get = (target: string, headers = sign(target)) => fetch(url + '/api/insight/v1' + target, { headers });
+    for (const prefix of ['/missing', '/local', '/api/insight/v1']) expect((await fetch(url + prefix + path)).status).toBe(401);
+    expect((await get(path, sign(path, 'collector', randomUUID()))).status).toBe(401);
+    expect((await get(path, sign(path, 'collector', collectorKey, '1'))).status).toBe(401);
+    expect((await get(path, sign(path, 'other', otherKey))).status).toBe(403);
+    expect((await get(path.replace('03','07'))).status).toBe(403);
+    expect((await get(path.replace('03','07'), sign(path))).status).toBe(401);
+    expect((await get(path.replace('03','11'))).status).toBe(400);
+    expect(read).not.toHaveBeenCalled();
+    expect((await get(path.replace('prod','pre'))).status).toBe(400);
+    expect((await get(path + '&since=bad')).status).toBe(400);
+    const signed = sign(path);
+    const response = await get(path, signed);
+    expect((await get(path, signed)).status).toBe(401);
     expect(response.status).toBe(200); expect(response.headers.get('Cache-Control')).toBe('no-store');
     expect(await response.json()).toMatchObject({ count: 1, env: 'prod', shardId: '03' });
   } finally { server.close(); vi.unstubAllEnvs(); }
@@ -232,3 +261,48 @@ it.each([['teclaw','service','ACTIVE'], ['hermes','desktop','FAILED'], ['opencla
     await db.exec("UPDATE ac_bots SET status='RELEASED'"); await tick();
     expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: false });
   });
+
+
+it('isolates broken metadata, withdraws it on delta and publishes repairs without affecting its neighbor', async () => {
+  await db.exec("INSERT INTO ac_bots(id,bot_id,entity_id,env,status) VALUES (2,'demo_14','00123','prod','ACTIVE')");
+  await tick();
+  const full = await fetchScope();
+  expect(full.count).toBe(2);
+  const since = full.nextSince;
+  const delta = { ...query, mode: 'delta', since };
+  for (const value of ['bad', 'null', '[]', '{"notifications":{}}', '{"active_engine":"openclaw","bot_type":"personal","team_key":null,"high_protection":true}', '{}']) {
+    await db.exec('UPDATE ce_bot_diagnosis_recovery_config SET config_json=?,version=version+1 WHERE bot_id=?', [value, bot.botId]);
+    await db.exec('UPDATE ce_bot_diagnosis_recovery_config SET gmt_modified=?', [Date.parse(since)/1000 - 1]);
+    expect((await fetchScope()).items).toEqual([expect.objectContaining({ bot_id: 'demo_14' })]);
+    expect((await fetchScope(delta)).items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ bot_id: 'demo_14', diagnosis_enabled: 1 }),
+      expect.objectContaining({ bot_id: bot.botId, diagnosis_enabled: 0 }),
+    ]));
+    expect(await current()).toMatchObject({ diagnosisEnabled: true, configJson: value });
+  }
+  await tick();
+  expect((await fetchScope()).count).toBe(2);
+  await db.exec('UPDATE ce_bot_diagnosis_recovery_config SET gmt_modified=?', [Date.parse(since)/1000 - 1]);
+  expect((await fetchScope(delta)).items).toContainEqual(expect.objectContaining({ bot_id: bot.botId, diagnosis_enabled: 1, team_key: 'default' }));
+});
+
+it('repairs inherited team metadata by owner while preserving the directory entity and recovery configuration', async () => {
+  const app = new AppConfigRepository(db);
+  await app.create({ config_key: 'session_recovery_handbooks', config_json: JSON.stringify({
+    bot_teams: { extra: ['prod|demo_04|001'] }, team_routes: { extra: { 'TC.MCP': ['old/handbook.md'] } },
+  }) });
+  await tick(); expect(await current()).toBeNull();
+  const old = { future: 42, notifications: { owner: { enabled: true } } };
+  await new BotDiagnosisRecoveryConfigRepository(db).replaceConfiguration(bot, { expectedVersion: 0,
+    diagnosisEnabled: true, recoveryEnabled: true, updatedBy: 'test', configJson: JSON.stringify(old) });
+  await tick(); await tick();
+  expect(await current()).toMatchObject({ version: 2, recoveryEnabled: true });
+  expect(JSON.parse((await current())!.configJson)).toEqual({ ...old, diagnosis_team_key: 'extra',
+    active_engine: 'openclaw', bot_type: 'personal', high_protection: true });
+  expect((await fetchScope()).items[0]).toMatchObject({ team_key: 'extra', high_protection: true, entity_id: bot.entityId });
+  await db.exec("UPDATE ac_bots SET owner_id='002'"); await tick();
+  expect((await fetchScope()).items[0]).toMatchObject({ team_key: 'default', high_protection: false });
+  await app.update('session_recovery_handbooks', { config_json: '{}' });
+  await db.exec("UPDATE ac_bots SET status='RELEASED'"); await tick();
+  expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: false });
+});

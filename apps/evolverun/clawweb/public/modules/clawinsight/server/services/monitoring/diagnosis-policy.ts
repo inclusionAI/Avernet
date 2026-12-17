@@ -10,3 +10,13 @@ export function initialDiagnosisConfig(engine: string, kind: string) {
     notifications: { owner: { enabled: true }, group: { enabled: true } },
   };
 }
+
+/** Caller validates the business configuration. Only derived fields belong to diagnosis. */
+export function withDiagnosisMetadata(raw: string, engine: string, kind: string, team: { key: string; high: boolean }) {
+  const obj = JSON.parse(raw);
+  const inherited = obj.team_key === undefined ? team.key : undefined;
+  if (obj.active_engine === engine && obj.bot_type === kind && obj.high_protection === team.high
+    && obj.diagnosis_team_key === inherited) return raw;
+  return JSON.stringify({ ...obj, active_engine: engine, bot_type: kind, high_protection: team.high,
+    diagnosis_team_key: inherited });
+}

@@ -10,7 +10,7 @@ import type { RecoveryRequest } from './contracts.js';
 import { SessionRecoveryError } from './errors.js';
 import { cardConfiguration, type RecoveryAppConfigStore, type RecoveryNotifications, type RecoveryCardConfiguration } from './configuration-contracts.js';
 import type { AgentControlPlaneEnvironment } from '../common/task-control-plane.js';
-import { legacyAllowedTargets, legacyRecoveryNotifications, legacyRecoveryCardConfiguration, legacyRecoveryHandbookConfiguration } from './legacy-configuration.js';
+import { legacyHandbookIndex, legacyAllowedTargets, legacyRecoveryNotifications, legacyRecoveryCardConfiguration, legacyRecoveryHandbookConfiguration } from './legacy-configuration.js';
 
 /** Recovery entity_id is the Owner, while configuration uses the directory entity. */
 export function recoveryConfigOwner(target: RecoveryRequest['target']) {
@@ -150,9 +150,40 @@ async function recoveryTeam(key: string, app?: RecoveryAppConfigStore, allowUnco
   return team as RecoveryTeam;
 }
 
-export async function validateRecoveryTeamConfiguration(raw: string, app?: RecoveryAppConfigStore): Promise<boolean> {
-  const key = botTeamKey(raw);
-  return key ? (await recoveryTeam(key, app)).high_protection === true : false;
+/** Reuse recovery ownership and quota rules without assigning a recovery team on a roster write. */
+export async function diagnosisTeams(app?: RecoveryAppConfigStore, includeLegacy = true) {
+  const teams = await app?.findByKey(SESSION_RECOVERY_TEAMS_KEY).catch(() => undefined);
+  const cache = new Map<string, Promise<boolean>>();
+  let legacy: ReturnType<typeof legacyHandbookIndex> | undefined;
+  let legacyAvailable = includeLegacy;
+  if (includeLegacy) {
+    try {
+      const row = await app?.findByKey(SESSION_RECOVERY_HANDBOOKS_KEY);
+      if (row && row.enabled !== 0) {
+        if (row.enabled !== 1) configurationInvalid();
+        legacy = legacyHandbookIndex(row.config_json);
+      }
+    } catch { legacyAvailable = false; }
+  }
+  const inherited = (bot: MonitoringTarget & { ownerId: string }) => {
+    if (!legacyAvailable || (legacy && !bot.ownerId)) return configurationInvalid();
+    return legacy?.teamFor(bot.env, bot.botId, bot.ownerId);
+  };
+  return {
+    inherited,
+    async resolve(bot: MonitoringTarget & { ownerId: string }, explicit?: string) {
+      if (app && teams === undefined) return configurationInvalid();
+      const key = explicit ?? inherited(bot) ?? 'default';
+      const cacheKey = `${explicit === undefined ? 'legacy' : 'explicit'}:${key}`;
+      let high = cache.get(cacheKey);
+      if (!high) {
+        high = recoveryTeam(key, { findByKey: async () => teams ?? null }, explicit === undefined)
+          .then(team => team.high_protection === true);
+        cache.set(cacheKey, high);
+      }
+      return { key, high: await high };
+    },
+  };
 }
 
 type RecoveryTeamTarget = Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>;

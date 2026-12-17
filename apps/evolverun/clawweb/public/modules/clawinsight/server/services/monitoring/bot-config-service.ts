@@ -1,5 +1,5 @@
-import { initialDiagnosisConfig } from './diagnosis-policy.js';
-import { validateRecoveryTeamConfiguration } from "../repair/session-recovery/bot-configuration.js";
+import { initialDiagnosisConfig, withDiagnosisMetadata } from './diagnosis-policy.js';
+import { diagnosisTeams } from "../repair/session-recovery/bot-configuration.js";
 import type { RecoveryAppConfigStore } from "../repair/session-recovery/configuration-contracts.js";
 import { MonitoringError } from './contracts.js';
 import { parseSpaceId } from './browser-validation.js';
@@ -44,22 +44,20 @@ export async function replaceBotConfiguration(store: BotDiagnosisRecoveryConfigS
     || typeof configJson !== 'string' || Buffer.byteLength(configJson) > 8192 || !validBotConfiguration(configJson)) {
     throw new MonitoringError('INVALID_EVENT', '配置参数或通知配置无效。');
   }
-  const release: unknown = JSON.parse(configJson).recovery_release;
+  const { recovery_release: release, team_key } = JSON.parse(configJson);
   if (release !== undefined && !isRecoveryRelease(release)) {
     throw new MonitoringError('INVALID_EVENT', 'recovery_release 必须为 clawevolve-session-recovery-gray- 加 14 位时间戳。');
   }
-  let high: boolean;
-  try { high = await validateRecoveryTeamConfiguration(configJson, app); }
+  const engine = bot.activeEngine.trim().toLowerCase();
+  const kind = bot.botType?.trim().toLowerCase();
+  if (!engine || !kind) throw new MonitoringError('NOT_READY', 'Bot 目录缺少引擎或类型。');
+  let team;
+  try { team = await (await diagnosisTeams(app, team_key === undefined)).resolve(bot, team_key); }
   catch { throw new MonitoringError('NOT_READY', '诊断自愈团队配置暂不可用，请检查团队配置。'); }
+  const raw = withDiagnosisMetadata(configJson, engine, kind, team);
+  if (Buffer.byteLength(raw) > 8192) throw new MonitoringError('INVALID_EVENT', '配置超过 8192 字节。');
   const enabling = onBotEnabled && diagnosisEnabled && recoveryEnabled;
   const previous = enabling && version > 0 ? await store.find(bot) : null;
-  let raw = configJson;
-  if (version === 0 && bot.botType && bot.activeEngine) {
-    const supplied = JSON.parse(configJson);
-    raw = JSON.stringify({ ...supplied, team_key: supplied.team_key ?? 'default',
-      active_engine: bot.activeEngine, bot_type: bot.botType, high_protection: high });
-    if (Buffer.byteLength(raw) > 8192) throw new MonitoringError('INVALID_EVENT', '配置超过 8192 字节。');
-  }
   const saved = await store.replaceConfiguration(bot, { diagnosisEnabled, recoveryEnabled, configJson: raw, expectedVersion: version, updatedBy });
   if (enabling && newlyEnabled(version, previous)) notifyEnabled(onBotEnabled, [bot]);
   return saved;

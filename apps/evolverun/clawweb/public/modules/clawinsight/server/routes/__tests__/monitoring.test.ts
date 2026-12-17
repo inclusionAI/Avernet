@@ -422,7 +422,9 @@ describe('monitoring browser HTTP identity and enrollment boundary', () => {
     expect(await call(path)).toMatchObject({ status: 200,
       body: { configuration: { diagnosisEnabled: false, recoveryEnabled: false, version: 2, configJson: expectedJson } } });
     expect(await put({ ...input, version: 2, configJson: '{}' })).toMatchObject({ status: 200,
-      body: { configuration: { diagnosisEnabled: false, recoveryEnabled: true, version: 3, configJson: '{}' } } });
+      body: { configuration: { diagnosisEnabled: false, recoveryEnabled: true, version: 3, configJson: JSON.stringify({
+        active_engine: 'openclaw', bot_type: 'personal', high_protection: false, diagnosis_team_key: 'default',
+      }) } } });
     expect(await call(configPath('mock-bot-te'), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input) })).toMatchObject({ status: 200 });
     principal.tenant = 'another-tenant';
