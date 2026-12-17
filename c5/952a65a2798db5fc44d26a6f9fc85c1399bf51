@@ -1,0 +1,62 @@
+apps/backend/src/agentclaw/community/adapters/evolution/README.md
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 1-2,6-127
+  s_7aff2db6fe4e83::t_701f7fe17e58d9 3-5
+apps/backend/scripts/evolution_smoke.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 102,137
+apps/backend/src/agentclaw/community/di/evolution_acceptance/runtime_module.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 260
+apps/backend/tests/community/contracts/test_genome_content_wire.py
+  s_7aff2db6fe4e83::t_701f7fe17e58d9 43
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 1-42
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 11
+apps/evolution/README.md
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 440-441
+packages/genome-contracts/src/avernet_genome/limits.py
+  s_7aff2db6fe4e83::t_701f7fe17e58d9 7,10
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 1
+apps/backend/src/agentclaw/community/adapters/evolution/session_experience.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 1-221
+apps/backend/src/agentclaw/community/di/evolution_acceptance/README.md
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 143,164
+apps/backend/docs/bot-evolution/evolution-run-integration.zh-CN.md
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 385
+docs/specs/2026-11-17-evolution-service-migration/report.md
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 121,628
+apps/backend/tests/community/adapters/evolution/test_worker_sandboxes.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 1-33
+apps/backend/src/agentclaw/community/core/content_store/tree.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 1,3-129
+apps/backend/tests/community/adapters/evolution/test_session_experience.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 1-295
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 22
+apps/backend/tests/community/core/bot_genome/test_evolution_run_integration.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 394
+packages/genome-contracts/README.md
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 5,30-35
+apps/backend/src/agentclaw/community/core/content_store/limits.py
+  s_7aff2db6fe4e83::t_c0abebd1c1646b 1,3-37
+apps/backend/docs/arch/generated/dependents.md
+  s_7aff2db6fe4e83::t_61eb24cd671d74 177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c5952a65a2798db5fc44d26a6f9fc85c1399bf51",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_701f7fe17e58d9": 85,
+    "t_c0abebd1c1646b": 85
+  }
+}

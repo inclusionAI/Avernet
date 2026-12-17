@@ -1,0 +1,48 @@
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_stage_fields.py
+  s_e7e574027234a7::t_911f032017325f 1-16
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md
+  s_e7e574027234a7::t_c28b6e70447209 41,44,48,51
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md
+  s_e7e574027234a7::t_16cb516cef7056 63-67,99,124,154,181
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/configuration.py
+  s_e7e574027234a7::t_a2cb9a4344dcbe 22,42
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/decisions.py
+  s_e7e574027234a7::t_63a4e7d2ee9f5d 1,18,34,38,41,132-133,135-144,158-162,164-168,170-177
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/evidence.py
+  s_e7e574027234a7::t_5a023d060a838d 1,9-10,26,107
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/service.py
+  s_e7e574027234a7::t_f391b222948e8f 56,144
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  s_e7e574027234a7::t_e53828556d235d 38,43
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/commands.py
+  s_e7e574027234a7::t_1e8097ccd3842c 34,66,68,77,80
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  s_e7e574027234a7::t_d1beca30b3cdb2 747,761,775
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/host_fixtures.py
+  s_e7e574027234a7::t_076e9a90284777 46,124
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_compiler.py
+  s_e7e574027234a7::t_a6642e3d27d70a 76
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_production_host.py
+  s_e7e574027234a7::t_c6810f8446cb89 14-16,78,134,153-157,179-186,563-565,575-576,578-579
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_runtime_diagnostics.py
+  s_e7e574027234a7::t_c93f37a0330a50 324,378,388-396,408,415-423,427-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "107e2cf960bb614b45f8349f97405480b88971fa",
+  "prompts": {},
+  "sessions": {
+    "s_e7e574027234a7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8a79fe6a-d2f8-46f2-94e2-a487db7ba6b6",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_911f032017325f": 3
+  }
+}

@@ -1,0 +1,79 @@
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs
+  s_447b7b53283788::t_1d4fc20616b4e8 94
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_logging.rs
+  s_447b7b53283788::t_085293f6666db6 1-24
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friendship.rs
+  s_447b7b53283788::t_5e4a812af28032 46
+apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/mod.rs
+  s_447b7b53283788::t_93d1aea5f2acd9 15-16
+apps/bcs/crates/adapters/http/bcs-api-http/tests/friendship_routes.rs
+  s_447b7b53283788::t_728fea20745cdd 12-14
+apps/bcs/crates/adapters/http/bcs-api-http/tests/friendship_routes/fixtures.rs
+  s_447b7b53283788::t_6987fdf1307fd5 33,293,323,332,370,383,398,417,441,458,467,476,493
+apps/bcs/crates/adapters/http/bcs-api-http/tests/friendship_routes/logging.rs
+  s_ca22ab261e9b0a::t_cf5fc8ebb0789b 1-80
+apps/bcs/crates/adapters/http/bcs-http/src/routes/friends.rs
+  s_447b7b53283788::t_ba246d45c46ade 2,14-16,53,89-90,94,97,178,205,220-221,229,242,257-258,266,343-353,361,363,368-370,397,414-415,451,475-477,501,520
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/friends_actor_auth_contract.rs
+  s_ca22ab261e9b0a::t_48e40dae926e93 30,40,51-53,97-101,114-118,181,549-598
+apps/bcs/crates/bootstrap/bcs/tests/friend_edge_trace.rs
+  s_ca22ab261e9b0a::t_ff37f50af83136 1-164
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_447b7b53283788::t_43a141a0d09201 3-13
+apps/bcs/crates/service-api/bcs-service-api/src/types/edge_log.rs
+  s_447b7b53283788::t_dc14bc1d7e15ae 1-58
+apps/bcs/crates/service-api/bcs-service-api/src/types/mod.rs
+  s_447b7b53283788::t_f092833dcc1166 91-92
+apps/bcs/crates/service-api/bcs-service-api/tests/edge_log_context.rs
+  s_447b7b53283788::t_2f0ea320eeb20b 1-56
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_447b7b53283788::t_326982bd7f0c4a 190-198
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_447b7b53283788::t_7c4d468ffa3289 41,136
+apps/bcs/crates/services/bcs-edge-permission-store/src/edge_grants.rs
+  s_447b7b53283788::t_d4a05f42329f19 2,352,357-358,405,407-408,428,430-431,478,481-482,553-556
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_logs.rs
+  s_447b7b53283788::t_9c6567941d51ab 39-40
+apps/bcs/crates/services/bcs-edge-permission-store/tests/shared_writer_logs.rs
+  s_447b7b53283788::t_06b3441aa87987 1-127
+apps/bcs/crates/services/bcs-edge-permission/CONTEXT.md
+  s_447b7b53283788::t_d3b7831f164320 10-11
+apps/bcs/crates/services/bcs-edge-permission/Cargo.toml
+  s_447b7b53283788::t_526273f8f559a1 30
+apps/bcs/crates/services/bcs-edge-permission/src/directed.rs
+  s_447b7b53283788::t_90042d432c20d9 61-63
+apps/bcs/crates/services/bcs-edge-permission/tests/directed_management.rs
+  s_447b7b53283788::t_131f1b68a455ff 37-78
+apps/bcs/crates/services/bcs-edge-permission/tests/friend_log_context.rs
+  s_447b7b53283788::t_7f86fe52ff8425 1-63
+apps/bcs/docs/observability/edge-grant-logging.md
+  s_447b7b53283788::t_74c7beeeb1da2c 1-100
+apps/bcs/specs/2026-12-03-directed-default-edge/plan.md
+  s_447b7b53283788::t_c2f592714d5212 12,65,91-115
+apps/bcs/specs/2026-12-03-directed-default-edge/spec.md
+  s_447b7b53283788::t_b85224db9ab359 64-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c630e0cdc6249dbb0ba6c69ba9a2cec94c6d5d30",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    },
+    "s_ca22ab261e9b0a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e88-03c3-7322-b13b-5368b29b9d80",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,46 @@
+engine/adapter/src/engine/community/plugins/tests/test_file_count.py
+  s_aef5d7e13f6c24::t_6a97ee938a4381 73
+engine/adapter/src/engine/community/plugins/file_count_worker.py
+  s_aef5d7e13f6c24::t_26efb1711bb8e8 263
+  s_aef5d7e13f6c24::t_c4461739fc53a8 87-89
+  s_aef5d7e13f6c24::t_6a97ee938a4381 266-270
+engine/adapter/docs/file-count-contract.md
+  s_aef5d7e13f6c24::t_6a97ee938a4381 20,161-162
+  s_aef5d7e13f6c24::t_c4461739fc53a8 32
+engine/adapter/src/engine/community/plugins/tests/test_file_count_symlinks.py
+  s_aef5d7e13f6c24::t_6a97ee938a4381 166,174
+engine/adapter/src/engine/community/plugins/tests/test_file_count_root_symlinks.py
+  s_aef5d7e13f6c24::t_4c109128ab751c 123-137
+  s_aef5d7e13f6c24::t_43b080e1dfab01 1-78
+  s_aef5d7e13f6c24::t_26efb1711bb8e8 79-122
+engine/adapter/specs/file-count-root-symlinks-plan.md
+  s_aef5d7e13f6c24::t_12c941560a679b 1-6,8-19
+  s_aef5d7e13f6c24::t_c4461739fc53a8 7
+engine/adapter/src/engine/community/plugins/file_count.py
+  s_aef5d7e13f6c24::t_6a97ee938a4381 188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b6ef88ed4c1aeb0430204447ca86a23d9458d3b6",
+  "prompts": {},
+  "sessions": {
+    "s_aef5d7e13f6c24": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ede-ebd3-71c2-9c6b-66ab35a80534",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_12c941560a679b": 2,
+    "t_26efb1711bb8e8": 2,
+    "t_43b080e1dfab01": 2,
+    "t_4c109128ab751c": 2,
+    "t_6a97ee938a4381": 2,
+    "t_c4461739fc53a8": 2,
+    "t_ccea4a566aa78f": 2
+  }
+}

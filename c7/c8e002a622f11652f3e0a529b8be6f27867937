@@ -1,0 +1,24 @@
+apps/gateway/configs/schemas/bcn.openapi.json
+  s_d0f149fcb5c36e::t_d483a8969dcd52 1
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_d0f149fcb5c36e::t_d483a8969dcd52 11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c7c8e002a622f11652f3e0a529b8be6f27867937",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d483a8969dcd52": 6
+  }
+}
