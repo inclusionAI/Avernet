@@ -39,15 +39,13 @@ class A2aRunDispatcher:
             "request_type": "a2a_task",
             "task_id": run_id,
             "context_id": request.context_id,
-            "tenant": request.tenant,
-            "message": request.message,
         }
         metadata.pop("external_task_id", None)
 
         self._run_repository.insert_run(
             run_id=run_id,
             bot_id=request.tenant,
-            api_key_prefix=str(request_metadata.get("api_key_prefix", "A2A")),
+            api_key_prefix="A2A",
             message_long=request.message,
             metadata=metadata,
         )
