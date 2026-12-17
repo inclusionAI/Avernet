@@ -1,0 +1,37 @@
+apps/frontend/src/pages/Cron/TaskEditModal.tsx
+  s_b02db7501920dd::t_e511d7f3640c2e 2019
+apps/frontend/src/pages/Market/SkillMarket/SkillCreatePage.tsx
+  s_b02db7501920dd::t_f0c3c469f6bd3a 80,82
+apps/frontend/src/pages/Market/SkillMarket/SkillDetailPage.tsx
+  s_b02db7501920dd::t_d1e84bd7ab9add 536,538
+apps/frontend/src/pages/Market/SkillMarket/SkillMarketComponents.tsx
+  s_b02db7501920dd::t_683cc67634dc9d 268-273,331,335-337,348-351,354-356,361-404,671-673,722-724,856,859-861
+apps/frontend/src/pages/Market/SkillMarket/SkillMarketListPage.tsx
+  s_b02db7501920dd::t_6e04340b2a2dd4 140,142
+apps/frontend/src/pages/Market/SkillMarket/__tests__/AddToSkillSetModal.test.tsx
+  s_1669e2468d44c7::t_d9ae0632298035 1-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c03255f4ee1c7156aecc092c570d24d576ac48fd",
+  "prompts": {},
+  "sessions": {
+    "s_1669e2468d44c7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28423-62d2-7cb1-8df9-3d9550bf4f74",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_b02db7501920dd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28420-dd1d-7f81-921e-2172af3b831d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
