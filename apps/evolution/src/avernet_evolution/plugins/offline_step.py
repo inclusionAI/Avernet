@@ -33,7 +33,11 @@ async def execute(job):
         if (
             job["stage"] != "strategy"
             or manifest.ref != job["ref"]
-            or manifest.ref != "clawevolve/bot-evolution@2.1.1"
+            or manifest.ref
+            not in (
+                "clawevolve/bot-evolution@2.1.1",
+                "clawevolve/bot-evolution@2.1.2",
+            )
             or manifest.needs
         ):
             raise ValueError("unsupported delegated assignment")
