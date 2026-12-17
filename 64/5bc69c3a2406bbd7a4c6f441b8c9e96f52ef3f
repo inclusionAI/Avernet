@@ -1,0 +1,36 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 19-20
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-pack-security.test.ts
+  h_bb3ca6fb13c5df 232-269
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_bb3ca6fb13c5df 35,441-448
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_bb3ca6fb13c5df 159-190
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/workflow-management-lifecycle.test.ts
+  h_bb3ca6fb13c5df 7-8,40-44,156-272
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-management-delete.ts
+  h_bb3ca6fb13c5df 5-6,15-26,30-33,36,48
+apps/evolverun/clawweb/public/modules/workflow/server/services/task-guard/auto-analysis-settings.ts
+  h_bb3ca6fb13c5df 3-4,23-39
+apps/evolverun/clawweb/public/modules/workflow/server/services/workflow-draft-delete.ts
+  h_bb3ca6fb13c5df 1-51
+apps/evolverun/clawweb/public/modules/workflow/web/api/hooks.ts
+  h_bb3ca6fb13c5df 3
+apps/evolverun/clawweb/public/modules/workflow/web/api/useDeleteWorkflow.ts
+  h_bb3ca6fb13c5df 1-40
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/ManagementTab.tsx
+  h_bb3ca6fb13c5df 6,40-51,65-70,73-75,84-85,88-90,93,234,238
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/ManagementTabDelete.test.tsx
+  h_bb3ca6fb13c5df 1-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "645bc69c3a2406bbd7a4c6f441b8c9e96f52ef3f",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
