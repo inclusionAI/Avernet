@@ -1,0 +1,21 @@
+apps/bcs/specs/2026-12-09-reciprocal-bot-friendship/spec.md
+  s_d0f149fcb5c36e::t_b0760eab9877de 1-29
+apps/bcs/specs/README.md
+  s_d0f149fcb5c36e::t_a0e37c06bc8612 11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ec21e863e2b30a34f1cc0704e193c1432e755425",
+  "prompts": {},
+  "sessions": {
+    "s_d0f149fcb5c36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fd0-1716-7a00-b2f2-6200d6c70636",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

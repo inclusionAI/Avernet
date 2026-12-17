@@ -1,0 +1,14 @@
+docs/research/2026-12-09-task-harness-patterns.md
+  h_5b2ec9c12c4d18 1-459
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9b2387b12c83ebd34c00c8c28fe8e0d9189bbed8",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

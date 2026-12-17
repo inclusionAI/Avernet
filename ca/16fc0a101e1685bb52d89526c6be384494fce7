@@ -1,0 +1,56 @@
+apps/evolverun/clawweb/public/modules/workflow/web/pages/approval-session-fetch.ts
+  s_4268df75701490::t_27d4d0e27c3e6f 8-15,52,55-56,60-63,67-68,76,92,95,98
+  s_4268df75701490::t_0c90f8a3b02053 40-49,59,64-66,75,81-91,93-94
+apps/evolverun/clawweb/public/modules/workflow/web/pages/Approval.tsx
+  s_4268df75701490::t_0c90f8a3b02053 93-94,481,531
+  s_4268df75701490::t_4ea3d736693829 592-593,878-880
+  s_4268df75701490::t_8ddca7c21ae908 525-526,528,535,545,684,886-890
+  s_4268df75701490::t_e9018849e9ba91 3,10,13,451,454-457,461,466,512-513,523,529,533,541,544,546-555,589,891
+apps/evolverun/clawweb/public/modules/workflow/docs/dingtalk-approval-auth.md
+  s_4268df75701490::t_b47e43d86ef81f 22-32,35-36
+  s_4268df75701490::t_2dc76c15a9de40 33-34
+apps/evolverun/clawweb/public/modules/workflow/web/pages/use-approval-submission.ts
+  s_4268df75701490::t_0c90f8a3b02053 32,45-46
+  s_4268df75701490::t_4ea3d736693829 8,28-30,33-44,47-49,71-73,77-82,85
+  s_4268df75701490::t_8ddca7c21ae908 31,76
+  s_4268df75701490::t_e9018849e9ba91 1-7,9-27,50-70,74-75,83-84,86-94
+apps/evolverun/clawweb/public/modules/workflow/web/pages/__tests__/ApprovalHostSessionRecovery.test.tsx
+  s_4268df75701490::t_2daa8b8e2c5026 109,120,241
+  s_4268df75701490::t_56efad7f9209dd 33-35,43-46,97-100,121,216,255,301-302,308-315,323-338,340-341
+  s_4268df75701490::t_851a12b2d16713 126-144,147-151,153-154
+  s_4268df75701490::t_e946c4dc4a74d0 53-58,234-235,242
+  s_4268df75701490::t_60853a38a3b646 72,77-82,256-273,275-290
+  s_4268df75701490::t_13d9f401d4bf2c 1-32,36-42,47-52,59-71,73-76,83-96,101-108,110-119,122-125,155-169,171-172,175-188,191-204,206-215,217-233,236-240,243-254,274,291-300,303-307,316-322,339,342-343
+  s_4268df75701490::t_da4bf42816b5f8 145-146,152,170,173-174,189-190,205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ca16fc0a101e1685bb52d89526c6be384494fce7",
+  "prompts": {},
+  "sessions": {
+    "s_4268df75701490": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27239-1a0f-7493-954c-887cb9ac71bf",
+        "model": "GPT-6.2-ASTRA"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c90f8a3b02053": 4,
+    "t_13d9f401d4bf2c": 2,
+    "t_27d4d0e27c3e6f": 1,
+    "t_2daa8b8e2c5026": 2,
+    "t_2dc76c15a9de40": 16,
+    "t_4ea3d736693829": 2,
+    "t_56efad7f9209dd": 2,
+    "t_60853a38a3b646": 1,
+    "t_851a12b2d16713": 4,
+    "t_8ddca7c21ae908": 2,
+    "t_b47e43d86ef81f": 12,
+    "t_e9018849e9ba91": 1,
+    "t_e946c4dc4a74d0": 2
+  }
+}

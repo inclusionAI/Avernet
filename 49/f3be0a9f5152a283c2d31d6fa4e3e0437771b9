@@ -1,0 +1,134 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_skill_set_commands.py
+  s_86ed7224622c51::t_d99e2a2a71c251 5-6,388,391,469-470,477-478,486-489,492-493,498-499,511-514,550-556,582-589
+apps/backend/tests/community/core/mcp/services/test_detail_fanout.py
+  s_c62eac5c1eee27::t_478dbe0f159619 117-137
+apps/backend/src/agentclaw/community/core/skill_center/services/effective_mcp_state_reader.py
+  s_86ed7224622c51::t_08fe1177fdf355 57
+apps/backend/src/agentclaw/community/adapters/http/mcp/schemas.py
+  s_86ed7224622c51::t_227664a9081ad4 78
+apps/backend/src/agentclaw/community/core/mcp/scoped_config_contract.py
+  s_86ed7224622c51::t_227664a9081ad4 9,47
+apps/backend/tests/community/adapters/http/openapi_v1/test_managed_cli_delivery.py
+  s_c62eac5c1eee27::t_09d2418f0ad318 296-300,307,312-316,361-366
+apps/backend/src/agentclaw/community/core/mcp/scoped_config_flow.py
+  s_86ed7224622c51::t_227664a9081ad4 12-13,61-63,390-395,572-577
+apps/backend/tests/community/core/devices/test_teclaw_device_sync.py
+  s_86ed7224622c51::t_c320379185dc02 482-502
+apps/backend/src/agentclaw/community/core/mcp/services/sync_service.py
+  s_86ed7224622c51::t_227664a9081ad4 9-10,734-739,741
+apps/backend/src/agentclaw/community/core/skill_center/errors.py
+  s_86ed7224622c51::t_08fe1177fdf355 3-4,296-316,329,333
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/bot_skillset_installations.py
+  s_86ed7224622c51::t_d2df9a9c089f7b 37-38
+  s_86ed7224622c51::t_d99e2a2a71c251 505-511
+apps/backend/src/agentclaw/community/core/mcp/services/detail_fanout.py
+  s_c62eac5c1eee27::t_841852653ff7e8 17,77,90-98
+apps/backend/tests/community/core/mcp/services/test_sync_conflict_context.py
+  s_86ed7224622c51::t_62b9871edcc254 1-39
+apps/backend/tests/community/core/mcp/test_readonly_mcp_supply.py
+  s_4099a086aa10c2::t_1f7cf0b019851a 1-204
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/mcp/bot_config.py
+  s_86ed7224622c51::t_227664a9081ad4 18,104-105,107,109-111,113-114,122-123
+  s_4099a086aa10c2::t_b1aedc0a4f4a38 106,108,112
+apps/backend/tests/community/adapters/http/openapi_v1/test_bot_mcp_config.py
+  s_86ed7224622c51::t_d1a4da2911e14d 353-384
+apps/backend/docs/arch/generated/dependents.md
+  s_86ed7224622c51::t_4312e61329f351 376
+apps/backend/src/agentclaw/community/core/skill_center/services/bot_capability_state_reader.py
+  s_86ed7224622c51::t_08fe1177fdf355 196-220
+apps/backend/src/agentclaw/community/adapters/http/mcp/router.py
+  s_86ed7224622c51::t_227664a9081ad4 344
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_86ed7224622c51::t_f8f8b34f36734e 495
+  s_86ed7224622c51::t_9fdd3710e4e08a 428,465-494
+apps/backend/src/agentclaw/community/core/mcp/effective_mcp_state_reader_protocol.py
+  s_86ed7224622c51::t_ef3b066cb07c6e 9-14
+apps/backend/src/agentclaw/community/core/devices/services/teclaw_device_sync.py
+  s_86ed7224622c51::t_7fa9381496d6c1 315-317
+  s_c62eac5c1eee27::t_50cc1477939e57 318
+  s_86ed7224622c51::t_227664a9081ad4 42,313-314,319-322
+apps/backend/tests/community/di/modules/test_effective_mcp_state_reader.py
+  s_86ed7224622c51::t_e5726aef16745a 55
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/scoped_mcp_config.py
+  s_86ed7224622c51::t_ef63868d814759 14
+  s_86ed7224622c51::t_08fe1177fdf355 13,15-16,57-75,211-212
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_claim_commands.py
+  s_86ed7224622c51::t_d99e2a2a71c251 17-18,238,244-255
+apps/backend/tests/community/repository/skill_center/test_skill_set_conflict_context.py
+  s_ca437e93bcb8a5::t_454b6c3e501ec9 1-135
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/capability_desired_state.py
+  s_86ed7224622c51::t_d2df9a9c089f7b 86-87
+  s_86ed7224622c51::t_d99e2a2a71c251 454-457
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/cli_control_plane.py
+  s_86ed7224622c51::t_d99e2a2a71c251 5-6,190-194,219-223
+apps/backend/src/agentclaw/community/core/skill_center/capability_state_contract.py
+  s_86ed7224622c51::t_08fe1177fdf355 108-118
+  s_86ed7224622c51::t_9fdd3710e4e08a 21-24,40-41
+apps/backend/src/agentclaw/community/core/devices/README.md
+  s_86ed7224622c51::t_0f3a28b1748d2f 47-52,76
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/mcp_skill_set_control_plane.py
+  s_86ed7224622c51::t_d99e2a2a71c251 5-6,145-149,301-304
+  s_86ed7224622c51::t_7fa9381496d6c1 280,283-286
+  s_86ed7224622c51::t_ad3e23b88e2852 305
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/apply_cli_commands.py
+  s_86ed7224622c51::t_2abbf0f9c5988d 3-4
+  s_86ed7224622c51::t_d99e2a2a71c251 59,76-82,88-96
+apps/backend/tests/community/api/mcp/routers/test_mcp_config_internal_unchanged.py
+  s_86ed7224622c51::t_4b816c017dc25a 264,340-359
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/errors_payloads.py
+  s_86ed7224622c51::t_08fe1177fdf355 37-47
+apps/backend/src/agentclaw/community/core/skill_center/policies/capability_ownership.py
+  s_86ed7224622c51::t_08fe1177fdf355 25,63,76-77
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/default_exclusion_commands.py
+  s_86ed7224622c51::t_d99e2a2a71c251 10-11,224-227
+  s_86ed7224622c51::t_b2a4ea6a1efc08 12
+  s_86ed7224622c51::t_7fa9381496d6c1 201,204-207,228,287-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "49f3be0a9f5152a283c2d31d6fa4e3e0437771b9",
+  "prompts": {},
+  "sessions": {
+    "s_4099a086aa10c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2752a-c5a0-7252-848f-be51cd539cce",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_86ed7224622c51": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27539-4aba-77c2-b864-7842b62fcf4c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_c62eac5c1eee27": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27547-520b-78c3-bfd8-d11359e62ec0",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_ca437e93bcb8a5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2753c-d149-73d1-889e-a4b4328ab522",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_08fe1177fdf355": 1,
+    "t_227664a9081ad4": 1,
+    "t_7fa9381496d6c1": 1,
+    "t_9fdd3710e4e08a": 1,
+    "t_d2df9a9c089f7b": 1,
+    "t_d99e2a2a71c251": 1
+  }
+}

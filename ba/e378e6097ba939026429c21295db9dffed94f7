@@ -1,0 +1,25 @@
+apps/backend/src/agentclaw/community/adapters/http/resources/router.py
+  s_fa83a4a7ddb3d1::t_645b6ac8c59daf 560-564,788-792,864-868
+apps/backend/src/agentclaw/community/core/resources/README.md
+  s_fa83a4a7ddb3d1::t_bd9fe0e1f4a2d4 36-43
+apps/backend/src/agentclaw/community/core/resources/services/resource_service.py
+  s_fa83a4a7ddb3d1::t_ea5f907efa4fae 618,620-629
+apps/backend/tests/community/endpoints/test_legacy_resource_reads.py
+  s_fa83a4a7ddb3d1::t_608d79499f69e0 1-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bae378e6097ba939026429c21295db9dffed94f7",
+  "prompts": {},
+  "sessions": {
+    "s_fa83a4a7ddb3d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27acb-9dd5-70c1-9052-e2b1809962c9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

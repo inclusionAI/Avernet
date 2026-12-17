@@ -1,0 +1,84 @@
+apps/backend/src/agentclaw/community/di/evolution_acceptance/README.md
+  s_37d9b17345492b::t_923106f5117ff4 1,3-5,7-11
+apps/backend/tests/community/factories/evolution_runtime.py
+  s_37d9b17345492b::t_37397604439b7f 8,11,40,46
+apps/backend/docs/flows/examples/rsi-acceptance/bindings.template.json
+  s_37d9b17345492b::t_23f3f1995ac7f9 1-101
+apps/frontend-nextgen/test/components/rsi/RsiPanel.test.tsx
+  s_37d9b17345492b::t_7e197f31cac265 1-123
+apps/backend/src/agentclaw/community/plugins/evolution/README.md
+  s_37d9b17345492b::t_923106f5117ff4 22,72-73
+apps/backend/tests/community/core/bot_genome/test_evolution_run_integration.py
+  s_37d9b17345492b::t_37397604439b7f 18-19,32,37,273-274,292
+apps/backend/tests/community/unit/evolution_run/test_runtime.py
+  s_37d9b17345492b::t_8f9c992e82bf26 30-31,125-132,137-149,167-169,171,196-206,211-213,215-219,224,226-227,231-244,248,269-270,273-275,277-285,291-299,301-305,307-314
+  s_37d9b17345492b::t_cb10a882f9c775 5,8-10,16,25,122-124,133-136,150-166,187-188,207-209,221-223,225,228-230,252,262-263,276,286-288,290,300,306
+  s_37d9b17345492b::t_37397604439b7f 11,19,89,249-250
+apps/backend/docs/flows/bot-rsi-acceptance.zh-CN.md
+  s_37d9b17345492b::t_23f3f1995ac7f9 1-23,41-44,46-59,62-67,69-71,76-115,117-164,166-177,179-222
+  s_37d9b17345492b::t_e055ff105baf58 24-40,45,60-61,68,72-75
+  s_37d9b17345492b::t_21e1666c1db1e9 116,165,178
+apps/backend/docs/flows/examples/rsi-acceptance/meeting-actions-local/SKILL.md
+  s_37d9b17345492b::t_23f3f1995ac7f9 1-15
+apps/backend/src/agentclaw/community/plugins/evolution/sandbox_worker.py
+  s_37d9b17345492b::t_37397604439b7f 19
+apps/backend/tests/community/unit/evolution_run/test_runtime_module.py
+  s_37d9b17345492b::t_37397604439b7f 9,134,150
+apps/backend/src/agentclaw/community/di/evolution_acceptance/__init__.py
+  s_37d9b17345492b::t_923106f5117ff4 1
+apps/backend/tests/community/integration/test_real_rsi_chain.py
+  s_37d9b17345492b::t_37397604439b7f 22,30,36
+  s_37d9b17345492b::t_cb10a882f9c775 20-21,37,42,76-78,95,133-141,143-146,148-152,156-187
+  s_37d9b17345492b::t_0e03c8e5704809 1-7,188-189
+apps/backend/tests/community/unit/evolution_run/conftest.py
+  s_37d9b17345492b::t_37397604439b7f 7
+apps/backend/docs/flows/README.md
+  s_37d9b17345492b::t_23f3f1995ac7f9 19
+apps/backend/src/agentclaw/community/core/README.md
+  s_37d9b17345492b::t_06633c19cff4fa 38
+apps/backend/tests/community/unit/evolution_run/test_promotion.py
+  s_37d9b17345492b::t_8f9c992e82bf26 1,3-7,21-26,37-54,60,63-66
+  s_37d9b17345492b::t_37397604439b7f 12
+  s_37d9b17345492b::t_cb10a882f9c775 27-35,55-58,67-68
+  s_37d9b17345492b::t_8260b9ab942f17 61-62
+apps/backend/tests/community/unit/evolution_run/test_source_ownership.py
+  s_37d9b17345492b::t_06633c19cff4fa 36-37
+  s_37d9b17345492b::t_8f9c992e82bf26 64,70-71,73-76,78-81,89-90,92-101,108
+  s_37d9b17345492b::t_cb10a882f9c775 7-9,65-69,82-87,102-107
+  s_37d9b17345492b::t_5f4566516b7296 31-35
+apps/backend/docs/flows/bot-evolution-control.md
+  s_37d9b17345492b::t_923106f5117ff4 127-131
+  s_37d9b17345492b::t_23f3f1995ac7f9 254-256
+apps/backend/scripts/evolution_smoke.py
+  s_37d9b17345492b::t_923106f5117ff4 7
+apps/evolution/README.md
+  s_37d9b17345492b::t_923106f5117ff4 55-57,425-432
+apps/backend/docs/flows/examples/rsi-acceptance/bindings.ready.json
+  s_37d9b17345492b::t_56c3611fc2c2ff 1-101
+apps/backend/src/agentclaw/community/adapters/bot_genome/real_bot_genome.py
+  s_37d9b17345492b::t_e45e2bcf77f96a 4
+apps/frontend-nextgen/README.md
+  s_37d9b17345492b::t_667a7b3a8acc20 663-677
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  s_37d9b17345492b::t_d376e31d3b8177 6,156-167
+apps/frontend-nextgen/src/services/rsi/errors.ts
+  s_37d9b17345492b::t_90dd025341a412 11-16,28-30
+apps/frontend-nextgen/test/services/rsi/errors.test.ts
+  s_37d9b17345492b::t_2be094effd1158 2,52-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "9a5634894425aad6771a12c0619ad8a398a511b7",
+  "prompts": {},
+  "sessions": {
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
