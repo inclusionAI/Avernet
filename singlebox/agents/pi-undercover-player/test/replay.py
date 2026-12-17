@@ -147,8 +147,42 @@ def replay(worker, game, label, session):
     state = ref["load_state"](session)
     check(state["phase"] == "FINISHED" and state["result"]["winner"] == game["winner"], "Wrong final result")
     check(speeches and ballots, "Missing Pi decisions")
-    print(f"{label}  Pi speeches {speeches}  ballots {ballots}  winner {game['winner']}  FINISHED")
+    role = "undercover" if game["pi"] == game["undercover"] else "civilian"
+    print(f"{label}  Pi {role}  speeches {speeches}  ballots {ballots}  winner {game['winner']}  FINISHED")
     return speeches, ballots
+
+
+def verify_hosts(games, full_archive):
+    hosted = [g for g in games if "openclawHost" in g]
+    seen = set()
+    recovered_count = 0
+    for game in hosted:
+        host = game["openclawHost"]
+        check(host["deal"] in ("random", "seeded"), "Unknown deal method")
+        runs = [s[k] for s in game["stages"] for k in ("speakRun", "voteRun")]
+        recovered = host.get("recoveredTallies", [])
+        check(
+            recovered == [s["voteRun"] for s in game["stages"] if s["voteRun"] in recovered],
+            "Invalid recovered tally",
+        )
+        recovered_count += len(recovered)
+        check(host["verifiedRuns"] == [r for r in runs if r not in recovered], "Host trace out of order")
+        check(len(set(runs)) == len(runs) and seen.isdisjoint(runs), "Duplicate host run")
+        seen.update(runs)
+    if full_archive:
+        check(len(games) >= 6 and len(hosted) >= 3, "Missing archived matches")
+        check(
+            any(g["openclawHost"]["deal"] == "random" and not g["openclawHost"].get("recoveredTallies")
+                for g in hosted),
+            "Missing random deal without tally recovery",
+        )
+        check(any(g["pi"] == g["undercover"] for g in hosted), "Missing real Pi undercover game")
+    if hosted:
+        rejected = sum(len(g["openclawHost"]["rejectedActions"]) for g in hosted)
+        print(
+            f"Recorded OpenClaw host games {len(hosted)}  in-node settlements {len(seen) - recovered_count}  "
+            f"recovered tallies {recovered_count}  rejected actions {rejected}"
+        )
 
 
 def summarize(games, speeches, parsed):
@@ -189,8 +223,6 @@ def main():
     parser.add_argument("records", nargs="*", type=Path, help="Public game files from validation/export.py")
     args = parser.parse_args()
     records = args.records or sorted((ROOT / "validation/openclaw").glob("game-*.json"))
-    if not args.records:
-        check(len(records) >= 3, "Missing archived matches")
     with tempfile.TemporaryDirectory() as directory:
         os.environ["BOT_DATA_DIR"] = directory
         with subprocess.Popen(
@@ -217,6 +249,7 @@ def main():
             finally:
                 worker.stdin.close()
             check(worker.wait(timeout=15) == 0, "Player exited unsuccessfully")
+            verify_hosts(games, not args.records)
             summarize(games, speeches, parsed)
 
 

@@ -6,6 +6,7 @@ import json
 import re
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 
 def digest(value):
@@ -25,14 +26,16 @@ def leaks(text, word):
     )
 
 
+def gateway(path):
+    log = path.read_text(encoding="utf8")
+    bots = set(re.findall(r"Connected to BCS, bot_uuid=([^\s\x1b]+)", log))
+    require(len(bots) == 1, "Expected one bot per gateway log")
+    return bots.pop(), set(re.findall(r"Sent V3 chat final for run_id=(\S+?) \(source=", log))
+
+
 def gateway_finals(logs, seats, pi, records):
     """Match the BCN plugin's terminal sends to BCS deliveries, one gateway per player."""
-    sends = {}
-    for path in logs:
-        log = path.read_text(encoding="utf8")
-        bots = set(re.findall(r"Connected to BCS, bot_uuid=([^\s\x1b]+)", log))
-        require(len(bots) == 1, "Expected one bot per gateway log")
-        sends[bots.pop()] = set(re.findall(r"Sent V3 chat final for run_id=(\S+?) \(source=", log))
+    sends = dict(map(gateway, logs))
     counts = {}
     for seat in seats:
         if seat["kind"] != "bot" or seat["seat"] == pi:
@@ -49,7 +52,100 @@ def gateway_finals(logs, seats, pi, records):
     return counts
 
 
-def export(state, session, runs, seat, logs=()):
+class Move(NamedTuple):
+    action: str
+    start: int
+    end: int
+    text: str
+
+
+def host_moves(transcript, sid):
+    """Read only the referee_move tool in the local test gateway's JSONL format."""
+    allowed = {"deal", "open-round", "open-vote", "speeches-set", "votes-set", "close", "check"}
+    calls, actions, rejected = {}, [], []
+    seen = set()
+    sessions = set()
+    for line in transcript.read_text(encoding="utf8").splitlines():
+        msg = json.loads(line).get("message", {})
+        if msg.get("role") == "user":
+            for block in msg["content"]:
+                sessions.update(re.findall(r"^\* 会话ID: (\S+)$", block.get("text", ""), re.MULTILINE))
+        if msg.get("role") == "assistant":
+            for block in msg["content"]:
+                if block["type"] == "toolCall" and block["name"] == "referee_move":
+                    require(block["id"] not in seen, "Duplicate host tool call")
+                    seen.add(block["id"])
+                    action = block["arguments"]["action"]
+                    require(action in allowed, "Unknown host action")
+                    calls[block["id"]] = (action, msg["timestamp"])
+        if msg.get("role") != "toolResult" or msg["toolName"] != "referee_move":
+            continue
+        require(msg["toolCallId"] in calls and not msg.get("isError"), "Invalid host tool result")
+        action, start = calls.pop(msg["toolCallId"])
+        require(action == msg["details"]["action"] and start <= msg["timestamp"], "Host action mismatch")
+        text = msg["content"][0]["text"]
+        if text == "REJECTED":
+            rejected.append(action)
+        else:
+            actions.append(Move(action, start, msg["timestamp"], text))
+    require(sessions == {sid} and not calls, "Incomplete host trace")
+    return actions, rejected
+
+
+def verify_host(state, session, records, log, transcript, deal, recovered_tally=None):
+    """Correlate one local OpenClaw referee session with BCS. Never export raw messages."""
+    bot, sends = gateway(log)
+    require(bot == state["referee_uuid"] and state.get("revealed_at"), "Wrong referee or missing reveal")
+    require(deal in ("random", "seeded"), "Specify the dealing method")
+    actions, rejected = host_moves(transcript, state["session_id"])
+    require(records and len(actions) == 2 + 2 * len(records), "Incomplete host trace")
+    first, last = actions[0], actions[-1]
+    require(first.action == "deal" and session["created_at"] <= first.start, "Missing deal")
+    require(last.action == "close" and last.start <= session["completed_at"] <= last.end, "Missing close")
+    previous = first.end
+    verified, recovered = [], []
+    for i, record in enumerate(records):
+        run = record["run"]
+        opening, settlement = actions[1 + 2 * i : 3 + 2 * i]
+        op, submit, terminal = (
+            ("open-vote", "votes-set", "tally") if i % 2 else ("open-round", "speeches-set", "collect")
+        )
+        require((opening.action, settlement.action) == (op, submit), "Unexpected host action")
+        require(
+            run["created_by"] == bot and previous <= opening.start <= run["created_at"] <= opening.end,
+            "Run outside host call",
+        )
+        node = next((n for n in record["nodes"] if n["node_id"] == terminal), None)
+        require(node and node["run_id"] == run["run_id"], "Missing or mismatched host node")
+        require(node["assignee_bot_id"] == bot and node["delivery_request_id"] in sends, "Missing host final")
+        sends.remove(node["delivery_request_id"])
+        if run["run_id"] == recovered_tally:
+            # A gateway can close a node with NO_REPLY before the referee has counted the ballots.
+            # Never credit a later recovery as a successful in-node settlement.
+            require(
+                terminal == "tally" and node["artifact_text"] == "NO_REPLY"
+                and opening.end <= node["started_at"] <= node["completed_at"] < settlement.start,
+                "Unexpected tally recovery",
+            )
+            recovered.append(digest(run["run_id"]))
+            previous = settlement.end
+            continue
+        require(
+            opening.end <= node["started_at"] <= settlement.start <= settlement.end <= node["completed_at"]
+            and settlement.text == node["artifact_text"],
+            "Host settlement mismatch",
+        )
+        previous = node["completed_at"]
+        verified.append(digest(run["run_id"]))
+    require(previous <= last.start, "Host closed before tally")
+    require(not recovered_tally or recovered, "Unknown recovered tally")
+    evidence = {"deal": deal, "verifiedRuns": verified, "rejectedActions": rejected}
+    if recovered:
+        evidence["recoveredTallies"] = recovered
+    return evidence
+
+
+def export(state, session, runs, seat, logs=(), *, host=None):
     sid = state["session_id"]
     require(session["session_id"] == sid and session["status"] == "completed", "Session not closed")
     require(
@@ -73,6 +169,7 @@ def export(state, session, runs, seat, logs=()):
                 {"run": digest(run["run_id"]), "round": run["input"]["round"], "status": run["status"]}
             )
     finals = gateway_finals(logs, state["seats"], seat, finished) if logs else {}
+    evidence = verify_host(state, session, finished, *host) if host else None
     stages = []
     key = str(seat)
     for rnd in state["rounds"]:
@@ -100,6 +197,13 @@ def export(state, session, runs, seat, logs=()):
                     if player["kind"] == "bot" and node_id in nodes:
                         require(nodes[node_id]["assignee_bot_id"] == player["bot_uuid"], "Wrong assignee")
                 public[kind + "Run"] = digest(run["run_id"])
+                if evidence and public[kind + "Run"] in evidence.get("recoveredTallies", []):
+                    require(
+                        kind == "vote" and all(
+                            nodes[f"vote_{n}"]["artifact_text"] == row["raw"] for n, row in rows.items()
+                        ),
+                        "Recovered ballots differ from BCS",
+                    )
                 public[field] = {k: v["display"] for k, v in rows.items()}
                 if key not in rows:
                     continue
@@ -143,6 +247,8 @@ def export(state, session, runs, seat, logs=()):
         "discarded": discarded,
         "stages": stages,
     }
+    if evidence:
+        result["openclawHost"] = evidence
     serialized = json.dumps(result, ensure_ascii=False)
     require(all(w not in serialized for w in state["words"].values()), "Secret word in public output")
     return result
@@ -159,12 +265,20 @@ if __name__ == "__main__":
     parser.add_argument("--runs", required=True, type=Path, help="Directory of sm-*.json query responses")
     parser.add_argument("--seat", required=True, type=int)
     parser.add_argument("--gateway-logs", nargs="+", type=Path, default=[])
+    parser.add_argument("--host-log", type=Path)
+    parser.add_argument("--host-transcript", type=Path)
+    parser.add_argument("--deal", choices=["random", "seeded"])
+    parser.add_argument("--recovered-tally", help="Explicitly mark one run settled after a NO_REPLY tally")
     args = parser.parse_args()
+    host = (args.host_log, args.host_transcript, args.deal)
+    if (any(host) or args.recovered_tally) and not all(host):
+        parser.error("--host-log, --host-transcript and --deal must be supplied together")
     data = export(
         load(args.state),
         load(args.session),
         map(load, args.runs.glob("sm-*.json")),
         args.seat,
         args.gateway_logs,
+        host=(*host, args.recovered_tally) if all(host) else None,
     )
     print(json.dumps(data, ensure_ascii=False, indent=2))
