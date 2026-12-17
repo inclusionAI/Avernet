@@ -49,10 +49,25 @@ set +a
 - `chat.abort` 精确取消、迟到结果丢弃、重复派发、超时、`chat.inject` / `chat.history`；
 - 断线重连保留同 session 本人座位与词牌、`already_connected` 重试、V3 能力检查。
 
-## 本地确定性回放与三局记录
+## 真实 BCS + OpenClaw 混合对局记录（3 局）
 
-真实 OpenClaw 混合牌桌需要本机已启动 BCS、OpenClaw Bot 和模型 Key。没有这些环境时，可以用仓库内的确定性回放器
-验证协议、规则与票面解析：
+本机已在真实 BCS 服务端、4 名真实 OpenClaw gateway 玩家 + 1 名主持人和独立 Smolagents 玩家进程
+（BCN V3 WebSocket）上完成 3 局默认 6 人混合牌桌；人类席位通过 BCS HTTP 人类输入 API 驱动。
+模型后端使用本机确定性 OpenAI-compatible 模型端点（manual 模式配置，无外部 LLM 调用），
+OpenClaw 运行时、BCN 插件、BCS 状态机与原主持人脚本均为真实执行。
+
+- 三局结果：平民胜、卧底胜、平民胜；共 10 轮、20 个状态机运行、126 个节点。
+- Smolagents 玩家：8 次发言（超字数 0、泄词 0）；8 次投票全部解析为有效票（无效/无法解析 0）；
+  1 次遗言 0 违规；三局人类恢复消息 0（未发送“卡住了”）。
+- 记录与明细：[validation/real/README.md](validation/real/README.md)，
+  [第 1 局](validation/real/game-01.zh-CN.md) / [第 2 局](validation/real/game-02.zh-CN.md) / [第 3 局](validation/real/game-03.zh-CN.md)，
+  [汇总统计](validation/real/summary.json)，[脱敏原始记录](validation/real/raw/)。
+- `chat.abort` 与迟到任务运行证据：[abort-late-task-evidence.md](validation/real/abort-late-task-evidence.md)
+  （由 `PYTHONPATH=src python tools/abort_evidence.py` 生成，含真实 WebSocket 协议帧与慢模型释放后的检查）。
+
+## 本地确定性回放（离线协议补充）
+
+没有 BCS/OpenClaw 环境时，仍可用离线回放器快速回归协议、规则与票面解析：
 
 ```bash
 PYTHONPATH=src python tools/local_validation.py --write
@@ -66,4 +81,4 @@ PYTHONPATH=src python tools/local_validation.py --write
 - [第 1 局](validation/game-01.zh-CN.md) / [第 2 局](validation/game-02.zh-CN.md) / [第 3 局](validation/game-03.zh-CN.md)
 - [原始节点与协议帧](validation/raw/)（不含私有词牌与完整任务提示）
 
-三局回放覆盖：常规发言/投票、PK 发言/投票、遗言、卧底胜与平民胜，以及发布前框架校验重试。
+三局离线回放覆盖：常规发言/投票、PK 发言/投票、遗言、卧底胜与平民胜，以及发布前框架校验重试。

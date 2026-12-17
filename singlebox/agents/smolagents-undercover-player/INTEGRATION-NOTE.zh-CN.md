@@ -126,7 +126,24 @@ INFO Smolagents player connected; engine ready
 
 分享对局记录时，保留公开过程与统计，隐去认证信息、私有词牌和完整私有任务提示。
 
-## 本地确定性回放（仓库内验证证据）
+## 真实混合牌桌对局记录（本仓库随附）
+
+`validation/real/` 保存了本机真实 BCS + 真实 OpenClaw gateway + `openclaw-channel-bcn` 插件 +
+独立 Smolagents 玩家进程完成的 3 局默认 6 人混合牌桌（4 名 OpenClaw 玩家、1 名 Smolagents 玩家、
+1 个通过 BCS HTTP 人类输入 API 驱动的人类席位）：
+
+- 平民胜、卧底胜、平民胜，共 10 轮；20 个状态机运行 / 126 个节点全部完成；人类恢复消息 0。
+- Smolagents 玩家：8 次发言（超字数 0、泄词 0）；8 次投票全部被原主持人脚本解析为有效票
+  （无效/无法解析 0）；1 次遗言 0 违规。
+- 详细记录与来源：[validation/real/README.md](validation/real/README.md)。
+- `chat.abort` 与迟到任务运行证据：[validation/real/abort-late-task-evidence.md](validation/real/abort-late-task-evidence.md)
+  （可用 `PYTHONPATH=src python tools/abort_evidence.py` 重新生成）。
+
+这组真实运行使用的模型后端是本机确定性 OpenAI-compatible 模型端点（通过 manual 模式与本地 key 配置，
+不调用外部 LLM API），而 OpenClaw 运行时、BCN 插件、BCS 服务端、状态机与原主持人脚本均为真实执行；
+实际接入第三方模型时按上一节填写你的 `PLAYER_MODEL_BASE_URL` / API Key 即可。
+
+## 本地确定性回放（离线协议补充）
 
 本目录附带确定性回放器，用原始主持人脚本渲染任务和判定结果，并走真实的 BCN V3 WebSocket +
 Smolagents 玩家路径；模型用确定性 `Model` 测试替身（不调用外部 LLM），其余座位由确定性脚本驱动，
@@ -137,10 +154,8 @@ cd singlebox/agents/smolagents-undercover-player
 PYTHONPATH=src python tools/local_validation.py --write
 ```
 
-回放结果和三局详细记录见 [README](README.md#本地确定性回放与三局记录)。
-这些记录证明协议握手/ACK/终态事件、任务解析、规则移植、框架校验重试、PK 与遗言路径，
-以及原主持人 `parse_vote` / `check_text` 对所有发布产物的判定；**不是**真实 OpenClaw 对局录屏。
-在已准备好本机 OpenClaw 牌桌的环境里，按上面第 1–4 节即可跑真实混合对局并保存 BCS 日志。
+离线回放结果见 [README](README.md#本地确定性回放离线协议补充)。
+真实混合对局记录见 [validation/real/](validation/real/README.md)。
 
 ## 测试与验收证据
 
