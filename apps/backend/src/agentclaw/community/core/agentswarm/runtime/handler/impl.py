@@ -193,6 +193,7 @@ class SwarmRunHandler:
                                          claim_epoch: int,
                                          ref: dict[str, Any]) -> str:
         """D40 terminal for a run looping on a resultless slice_lost ref."""
+        self.set_slice_lost(True, run_id)
         detail = (
             f"slice_lost reclaim circuit breaker: resultless agent "
             f"agent_id={ref.get('agent_id')} name={ref.get('name')} "
@@ -489,6 +490,12 @@ class SwarmRunHandler:
 
     async def _finalize(self, run_id: RunId, tenant: TenantId, term: TerminationReason,
                         outcome: dict[str, Any], claim_epoch: int) -> str:
+        # Stop the pool first, exactly as _finalize_cancelled does: an attempt
+        # whose failure lands after this point must not start the next one.
+        # Without this a retry minted a persona seconds after the run had
+        # already ended (live-proven on PRE: attempt 2 of a killed agent
+        # materialized 10 s past FINISH and sat ACTIVE until the reaper).
+        self.set_slice_lost(True, run_id)
         await self._close_unfinished_agents(run_id, tenant, claim_epoch, term)
         ok = await run_blocking(
             self._run_repo.update_status,
@@ -513,6 +520,10 @@ class SwarmRunHandler:
     async def _finalize_failure(self, run_id: RunId, tenant: TenantId,
                                 term: TerminationReason, outcome: dict[str, Any],
                                 claim_epoch: int) -> str:
+        # Same pool stop as _finalize: the failure that triggered this path is
+        # the first agent to exhaust its attempts, and its siblings' retries
+        # must not outlive the run.
+        self.set_slice_lost(True, run_id)
         ok = await run_blocking(
             self._run_repo.update_status,
             run_id, tenant,
