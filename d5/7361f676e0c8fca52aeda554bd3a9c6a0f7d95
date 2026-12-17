@@ -1,0 +1,49 @@
+autocoding/AGENTS.md
+  s_36a2c4801efcfb::t_121f5d818c86bd 15
+autocoding/README.md
+  s_36a2c4801efcfb::t_28acd8ba2e8780 20,35
+autocoding/skills/teamclaw-dima-labeling/SKILL.md
+  s_36a2c4801efcfb::t_57e0875c337468 3,12-19,22-24,26,30-42,56,63,68-74,82-95,97
+autocoding/skills/teamclaw-dima-labeling/assets/config.json
+  s_36a2c4801efcfb::t_61b1dd5f2d842f 7,10-12
+autocoding/skills/teamclaw-dima-labeling/assets/teamclaw-developers.txt
+  s_36a2c4801efcfb::t_5d55dace808bc6 1-72
+autocoding/skills/teamclaw-dima-labeling/references/artifacts.md
+  s_36a2c4801efcfb::t_7632f75d3d6f2e 9,16-18
+autocoding/skills/teamclaw-dima-labeling/references/classification.md
+  s_36a2c4801efcfb::t_23f80203adfb36 49,51
+autocoding/skills/teamclaw-dima-labeling/references/code-evidence.md
+  s_36a2c4801efcfb::t_c9ec2f3b548ec7 17,20
+autocoding/skills/teamclaw-dima-labeling/references/preview.md
+  s_36a2c4801efcfb::t_b76dde2387c50c 22
+autocoding/skills/teamclaw-dima-labeling/scripts/artifact.py
+  s_36a2c4801efcfb::t_ec4b3d2a157e0d 7,21,23-31,104,107,112-113,116-127,138-139,159-160,163-166,169-178,190-192,233,235,238
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_common.py
+  s_36a2c4801efcfb::t_001e25f8f3aa95 1-322
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_labels.py
+  s_36a2c4801efcfb::t_6f7cca8a926897 6-14,126-145,147-150,181-205,210-211,213,216-218,220-223,225-234,236-238,240-254,256-320,325-348,354,356-360,362-372,375-376,379,382-383,387-392,395-396,399
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_ownership.py
+  s_36a2c4801efcfb::t_20c46bcc326ed5 1-209
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_tag_ownership.sh
+  s_36a2c4801efcfb::t_debebb504aebb8 2,5
+autocoding/skills/teamclaw-dima-labeling/tests/test_artifact.py
+  s_36a2c4801efcfb::t_42ee74e99529a4 107-120
+autocoding/skills/teamclaw-dima-labeling/tests/test_dima_labels.py
+  s_36a2c4801efcfb::t_9577f503de75ed 11-16,25,31,33-35,40-44,47,84-88,124,172-173,178-179,188,265,284,306,314-317,321-481,483,485-487,491-500,502,504-509,511-512,514-526,529-557,560-562,564-565,568-571,573-577,580-587,590-592,595-597,599-600,602-631
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d57361f676e0c8fca52aeda554bd3a9c6a0f7d95",
+  "prompts": {},
+  "sessions": {
+    "s_36a2c4801efcfb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282a6-d238-7243-ada0-c170f71ba51b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  }
+}
