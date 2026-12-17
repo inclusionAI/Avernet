@@ -29,9 +29,13 @@ export interface CapabilitySetManagerProps {
   onMcp: (setId: string, serverCode: string, active: boolean) => Promise<void>;
   onLoadCandidates: (
     kind: 'skill' | 'mcp',
-    mcpQuery?: { source: 'internal' | 'open-platform'; keyword?: string },
+    mcpQuery?: { source: 'internal' | 'open-platform'; keyword?: string; page?: number },
   ) => Promise<void>;
   candidatesLoading?: boolean;
+  /** MCP 弹窗滚动加载：市场搜索是否还有下一页（驱动底部哨兵）。 */
+  mcpCandidatesHasMore?: boolean;
+  /** 切入 MCP 弹窗时清掉上一会话候选并先行置 loading（页面层 resetMcpCandidates 注入）。 */
+  onResetMcpCandidates?: () => void;
   mcpCallTypes?: Record<string, 'caller' | 'owner'>;
   callerContextEditable?: boolean;
   mcpIdentityDisabledReason?: string;

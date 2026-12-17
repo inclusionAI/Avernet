@@ -230,6 +230,7 @@ export const botEditorService = {
           isOfficial: item.isOfficial === true ? true : undefined,
           isRecommended: item.isRecommended === true ? true : undefined,
           tags: Array.isArray(item.tagList) ? item.tagList.map((tag) => String(tag)) : undefined,
+          iconUrl: item.iconUrl || undefined,
         },
       ];
     });
@@ -243,17 +244,29 @@ export const botEditorService = {
     botId: string,
     spaceId: string | undefined,
     kind: 'skill' | 'mcp',
-    mcpQuery?: { source: 'internal' | 'open-platform'; keyword?: string },
+    mcpQuery?: { source: 'internal' | 'open-platform'; keyword?: string; page?: number },
     ownerId?: string,
   ) {
     if (kind === 'mcp') {
+      // MCP 市场弹窗滚动加载：每页 20 条（后端 page_size 上限 100，20 为其默认值），
+      // hasMore 与 searchSkillCenterSkills 同口径：优先显式 hasMore，否则 total 比较。
+      const pageSize = 20;
+      const page = mcpQuery?.page ?? 1;
       const [boundMcps, mcpServers] = await Promise.all([
         botEditorController.listBotMcps(botId, ownerId),
         botEditorController.searchMarketMcpServers({
           keyword: mcpQuery?.keyword || undefined,
           tenants: mcpQuery?.source === 'open-platform' ? ['THIRD_PARTNER'] : undefined,
+          page,
+          pageSize,
         }),
       ]);
+      const data = mcpServers.data;
+      const hasMore =
+        data?.hasMore ??
+        (typeof data?.total === 'number'
+          ? page * pageSize < data.total
+          : (data?.items?.length ?? 0) >= pageSize);
       return {
         availableMcps: dataOr(mcpServers.data?.items, []).map(
           (item): BotEditorMcp => ({
@@ -261,8 +274,11 @@ export const botEditorService = {
             name: item.name || item.server_code,
             description: item.description,
             active: Boolean(boundMcps.data?.some((bound) => bound.server_code === item.server_code && bound.active)),
+            icon: item.icon || undefined,
+            tags: Array.isArray(item.tags) ? item.tags.map((tag) => String(tag)) : undefined,
           }),
         ),
+        hasMore: Boolean(hasMore) && (mcpServers.data?.items?.length ?? 0) > 0,
         marketSkills: [] as BotEditorSkill[],
         skillCenterSkills: [] as BotEditorSkill[],
         workshopSkills: [] as BotEditorSkill[],
@@ -274,6 +290,7 @@ export const botEditorService = {
     ]);
     return {
       availableMcps: [] as BotEditorMcp[],
+      hasMore: false,
       marketSkills: dataOr(repositorySkills.data?.items, []).map(
         (item): BotEditorSkill => ({
           id: String(item.skill_id ?? item.id ?? ''),

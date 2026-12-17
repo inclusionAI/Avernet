@@ -148,6 +148,8 @@ export function DetailPanelContent({
       onUploadSkillFolder={editor.uploadSkillFolder}
       onLoadCandidates={editor.loadCapabilityCandidates}
       candidatesLoading={editor.candidatesLoading}
+      mcpCandidatesHasMore={editor.mcpCandidatesHasMore}
+      onResetMcpCandidates={editor.resetMcpCandidates}
       onMcp={editor.setSkillSetMcp}
       mcpCallTypes={editor.mcpCallTypes}
       callerContextEditable={editable && editor.callerContextEditable}

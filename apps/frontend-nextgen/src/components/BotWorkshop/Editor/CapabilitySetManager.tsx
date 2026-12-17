@@ -5,7 +5,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Empty } from '@/components/ui/Empty';
 import { Switch } from '@/components/ui/Switch';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
-import type { BotCapabilitySet, BotEditorSkill } from '@/domain/botEditor';
+import type { BotCapabilitySet, BotEditorMcp, BotEditorSkill } from '@/domain/botEditor';
 import { useBotWorkshopClis } from '@/hooks/useBotWorkshopClis';
 import { useCapabilitySetExpansion } from '@/hooks/useCapabilitySetExpansion';
 import type { CapabilityDetailTarget } from '@/services/botWorkshop/botCapabilityDetailService';
@@ -61,6 +61,9 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
     setPickerSuspendedForDetail(false);
     setPicker({ set, kind });
     if (kind === 'skill') void onLoadCandidates(kind);
+    // MCP 候选清缓存：候选常驻页面级 hook，防抖空窗里会闪上一会话的旧列表，
+    // 重开时同步清空并先行置 loading，弹窗挂载后必有新搜索接续。
+    else if (kind === 'mcp') props.onResetMcpCandidates?.();
   };
   const viewPickerSkill = (skill: BotEditorSkill) => {
     if (skill.source === 'local') {
@@ -69,6 +72,11 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
       return;
     }
     const url = getCapabilities().getBotSkillPickerDetailUrl(skill).value;
+    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+  };
+  // MCP 卡片外链与 Skill 同构：MCP 无本地详情抽屉形态，仅外部详情页一种去向。
+  const viewPickerMcp = (mcp: BotEditorMcp) => {
+    const url = getCapabilities().getBotMcpPickerDetailUrl(mcp).value;
     if (url) window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -282,6 +290,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
           suspended={pickerSuspendedForDetail}
           onChangeKind={openPicker}
           onViewSkill={viewPickerSkill}
+          onViewMcp={viewPickerMcp}
           onClose={() => {
             setPicker(undefined);
             setPickerSuspendedForDetail(false);
