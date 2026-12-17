@@ -1,0 +1,75 @@
+apps/backend/src/agentclaw/community/core/agentswarm/README.md
+  s_1d4b293c9b2a8a::t_2169da71f5c6c0 37
+apps/backend/src/agentclaw/community/core/harness/README.md
+  s_1d4b293c9b2a8a::t_7229328de92227 10
+apps/backend/src/agentclaw/community/core/skill_center/README.md
+  s_1d4b293c9b2a8a::t_f7d048f665e238 111
+apps/backend/src/agentclaw/community/core/auth/README.md
+  s_1d4b293c9b2a8a::t_49cf67ad46654d 19
+  s_1d4b293c9b2a8a::t_71228b95db8d8f 3,8,10
+apps/backend/tests/community/architecture/test_module_boundaries.py
+  s_1d4b293c9b2a8a::t_890250a0674304 17
+  s_1d4b293c9b2a8a::t_2b676155a5ad5b 452,456-458,466
+  s_1d4b293c9b2a8a::t_55bd30032e9d41 284-288,313-315
+  s_1d4b293c9b2a8a::t_e393e59c7640c9 262-265,268-271,282,354,357,363-366,368-370
+  s_1d4b293c9b2a8a::t_a86e49c28470a3 416,418-423,427-438,444-448
+  s_1d4b293c9b2a8a::t_f43c3ccf801dac 449-451,453-455,459-465,467-468
+  s_1d4b293c9b2a8a::t_c89fff71292f5f 14-15
+  s_1d4b293c9b2a8a::t_cb9b29dcdf8c49 12-13,16
+  s_1d4b293c9b2a8a::t_f6a3c68d68071e 266-267,272-281,283,289-312,316-353,355-356,358-362,367
+  s_1d4b293c9b2a8a::t_959d3ddf157d52 417,424-426,439-443
+apps/backend/src/agentclaw/community/core/aicoding/README.md
+  s_1d4b293c9b2a8a::t_46b77f46c20c2f 15
+docs/arch/context-boundary-format.md
+  s_1d4b293c9b2a8a::t_70ccd0f16d8431 102,111
+  s_1d4b293c9b2a8a::t_ee52b4ccc2ddf1 62-65,68-73
+  s_1d4b293c9b2a8a::t_f7c17759a21bd7 48
+  s_1d4b293c9b2a8a::t_7503bd12885db2 90-92
+  s_1d4b293c9b2a8a::t_f7a0a6bdbdd055 66-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "224c46398c6f54fc2cd1d472a2601ab2e6552d56",
+  "prompts": {},
+  "sessions": {
+    "s_1d4b293c9b2a8a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1fce33a7-cad2-44f9-9278-0cf9aec9a8d4",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_091ae69e83708f": 1,
+    "t_2169da71f5c6c0": 1,
+    "t_2b676155a5ad5b": 1,
+    "t_37bdebcdc39c90": 1,
+    "t_46b77f46c20c2f": 1,
+    "t_47279e70bf504d": 1,
+    "t_49cf67ad46654d": 1,
+    "t_55bd30032e9d41": 1,
+    "t_5be6c3d64b93a0": 1,
+    "t_70ccd0f16d8431": 1,
+    "t_71228b95db8d8f": 1,
+    "t_7229328de92227": 1,
+    "t_7503bd12885db2": 1,
+    "t_77501820e5974e": 1,
+    "t_890250a0674304": 1,
+    "t_94139251ac4fce": 1,
+    "t_959d3ddf157d52": 1,
+    "t_a86e49c28470a3": 1,
+    "t_c89fff71292f5f": 1,
+    "t_cb9b29dcdf8c49": 1,
+    "t_e393e59c7640c9": 1,
+    "t_eb15538d469a40": 1,
+    "t_ee52b4ccc2ddf1": 1,
+    "t_f43c3ccf801dac": 1,
+    "t_f6a3c68d68071e": 1,
+    "t_f7a0a6bdbdd055": 1,
+    "t_f7c17759a21bd7": 1,
+    "t_f7d048f665e238": 1
+  }
+}

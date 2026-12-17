@@ -1,0 +1,23 @@
+apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md
+  s_6061092568be4d::t_a827f24780b770 246-247
+apps/backend/src/agentclaw/community/core/bot_copy/manifest_document.py
+  s_6061092568be4d::t_a827f24780b770 158-160,187-189,267
+apps/backend/tests/community/bot_copy/test_export.py
+  s_6061092568be4d::t_d758922ad4af31 337-372,478
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "46b0c7e0bf0ddc937b1c968016a21ea855d8ae49",
+  "prompts": {},
+  "sessions": {
+    "s_6061092568be4d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24bdf-2c06-7633-a29b-fb6befe7094c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+apps/backend/specs/2026-11-27-context-collab-relational-product-storage/delivery.md
+  h_059e888e5e4e82 1010-1065
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/README.md
+  h_059e888e5e4e82 49-53
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/REPLANNING.md
+  h_059e888e5e4e82 4-10,49-52,108-109,139,141-143
+apps/backend/src/agentclaw/community/core/task/context_collab/l5_methods/stage_replanning.py
+  h_059e888e5e4e82 132,136-140
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 196-198,204-206,219-224,373-375
+apps/backend/tests/community/core/task/context_collab/test_stage_replanning.py
+  h_059e888e5e4e82 223-228,232-238,240,245-247,249-253,255,257-268,272-274,692
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py
+  h_059e888e5e4e82 322,325,345-350,359-370,375-384,387-420,422-447,689-690
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fcec739dd36e442351930847c92a9ae08e4310e6",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

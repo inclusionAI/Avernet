@@ -1,0 +1,52 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 36-47
+simulator/.simulator.conf.example
+  h_a129abc57ede46 25-26,28-29
+simulator/AGENTS.md
+  h_a129abc57ede46 294-299,1211-1235,1238-1241,1244-1248
+simulator/justfile
+  h_a129abc57ede46 67,175-176,178,184-185
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 209-212,254,263-311,972,1003-1007,1111-1112,1114,1289-1290,1296,1431-1433,1455-1459,1494-1508
+simulator/scripts/help.sh
+  h_a129abc57ede46 139-142,148-152,337-343
+simulator/scripts/native-k3s.sh
+  h_a129abc57ede46 104
+simulator/scripts/push-image.sh
+  h_a129abc57ede46 23-24,48-75,80-85,97-106,118,121-122,140-141,170-172,174-179
+simulator/scripts/registry-login.sh
+  h_a129abc57ede46 2-3,7,10-15,17,19-21,26-37,39-43,47-48,63,66-73
+simulator/scripts/start-service.sh
+  h_a129abc57ede46 45-54,61
+simulator/scripts/telemetry/common.sh
+  h_a129abc57ede46 6-8,11,13-21,24-27,29,33-34,36-43
+simulator/scripts/telemetry/emit.sh
+  h_a129abc57ede46 95-96,113,120,122,132-137
+simulator/scripts/telemetry/telemetry.sh
+  h_a129abc57ede46 67-68,70,72,108-109,111
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 656-657,773-778,852,856,859,863-864,873-875,879,882-883,891,895,906,910,921,928,936,943,947,949-950,2217-2266,3281-3284,3355-3356
+simulator/scripts/tests/test_apparmor.py
+  h_a129abc57ede46 314
+simulator/scripts/tests/test_registry_login.py
+  h_a129abc57ede46 1-61
+simulator/scripts/up-image.sh
+  h_a129abc57ede46 5-7,33
+simulator/scripts/up.sh
+  h_a129abc57ede46 49-59
+simulator/tests/test_default_skills_command.py
+  h_a129abc57ede46 73
+simulator/tests/test_telemetry.py
+  h_a129abc57ede46 8,10,46-49,75-76,154-206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "214a0c7df874491ff6785a5cc3499afae12f94d1",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

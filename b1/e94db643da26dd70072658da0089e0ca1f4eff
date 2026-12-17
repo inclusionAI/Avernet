@@ -1,0 +1,68 @@
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  h_7d0b9a8bece088 381
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/router.py
+  h_7d0b9a8bece088 277,598-600,602,604,851
+apps/backend/src/agentclaw/community/adapters/http/task/todos/auto_import_agent_internal_router.py
+  h_7d0b9a8bece088 26
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/RELATIONAL-STORAGE.md
+  h_7d0b9a8bece088 85-86
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/persistence/product_relational_models.py
+  h_7d0b9a8bece088 56
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_7d0b9a8bece088 58-62
+apps/backend/src/agentclaw/community/core/task/context_collab/sql/2026_11_27_product_relational_storage.sql
+  h_7d0b9a8bece088 25
+apps/backend/src/agentclaw/community/core/task/context_collab/sql/2026_11_29_product_profile_name_idempotency.sql
+  h_7d0b9a8bece088 1-12
+apps/backend/src/agentclaw/community/core/task/todos/errors.py
+  h_7d0b9a8bece088 144-147
+apps/backend/src/agentclaw/community/core/task/todos/product_creation_models.py
+  h_7d0b9a8bece088 10,13-16,47-122,160-165
+apps/backend/src/agentclaw/community/core/task/todos/product_creation_protocol.py
+  h_7d0b9a8bece088 58-66
+apps/backend/src/agentclaw/community/core/task/todos/scheduler.py
+  h_7d0b9a8bece088 1,13-15,18-19,30,35,40,82,86,103-113,116-117,161-167,179-181,183
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_bot_team_service.py
+  h_7d0b9a8bece088 18-20,31-33,109-117,122-123,135,138,143,289-297,367-375,386,396-410,498-500,583-593,609
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_creation_service.py
+  h_7d0b9a8bece088 13-15,23-25,34-36,49,52-53,261,302,304,307-311,416-537
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_7d0b9a8bece088 289-309
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_progress_service.py
+  h_7d0b9a8bece088 55,289-290
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  h_7d0b9a8bece088 461,473-476,631,635
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_endpoints.py
+  h_7d0b9a8bece088 262-265,471,942,956,963-965,1420-1422
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_product_profile.py
+  h_7d0b9a8bece088 30,41,90-108,111,150-153,257-274
+apps/backend/tests/community/core/task/todos/test_todo_bot_team_service.py
+  h_7d0b9a8bece088 182-184,274-276,343,345,347,350-352,383,414-416
+apps/backend/tests/community/core/task/todos/test_todo_product_collet_runtime.py
+  h_7d0b9a8bece088 21-27,103-104,177-200,311-313,398,417-418,426-427,448-542
+apps/backend/tests/community/core/task/todos/test_todo_product_creation_service.py
+  h_7d0b9a8bece088 455-457,459-461,472,478,497,499-503
+apps/backend/tests/community/core/task/todos/test_todo_progress_projection_scheduler.py
+  h_7d0b9a8bece088 3
+apps/backend/tests/community/core/task/todos/test_todo_scheduler.py
+  h_7d0b9a8bece088 10,12-15,19,22-29,39,42-43,47-53,56-57,67,69-71,74-86,89,93,95,97,99-100,102,105-106,108-119,122-128,162,164-170,172-173,178-182,184-188,190,194,196,198-199,203-204,208,210-214,216-217,221-224,228,230,232-234,238-240,244,246-250,252-254,257,263-264,271,273,282-283,293
+apps/backend/tests/community/endpoints/test_todo_auto_import_endpoints.py
+  h_7d0b9a8bece088 15,176-193,526-574
+apps/backend/tests/community/endpoints/test_todo_workbench.py
+  h_7d0b9a8bece088 47-53,230-242,404-408,737,742
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_evidence_and_schema.py
+  h_7d0b9a8bece088 60-62
+apps/backend/tests/community/repository/task/context_collab/product_relational/test_profile_storage.py
+  h_7d0b9a8bece088 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1e94db643da26dd70072658da0089e0ca1f4eff",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+apps/evolution/.aci/rsi-plugin-publish.aci.yml
+  h_d4c664c87f7cc5 14-15,62
+apps/evolution/ci/rsi/checkout.sh
+  h_d4c664c87f7cc5 3
+apps/evolution/ci/rsi/runner.sh
+  h_d4c664c87f7cc5 10,17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6f28935b5a8e11a13f84cc185002acce0295101a",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

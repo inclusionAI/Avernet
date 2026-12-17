@@ -1,0 +1,18 @@
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/README.md
+  h_10f6235a5d078a 26-27
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/src/bcn.rs
+  h_10f6235a5d078a 16,52-63,69-77,79-110,218-220,263,277,384,389,396-408,422-439,469,471-472,483-509,511,523-527,529-533,538-539,541,543,566,568,578,581-586,607,610,613,616,619,634
+apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
+  h_10f6235a5d078a 283-284,287-297
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9a91088a5409ada22ca07f3b44b919582c2e2a37",
+  "prompts": {},
+  "humans": {
+    "h_10f6235a5d078a": {
+      "author": "卓人 <hx410025@antgroup.com>"
+    }
+  }
+}

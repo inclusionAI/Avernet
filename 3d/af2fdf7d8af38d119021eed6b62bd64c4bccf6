@@ -1,0 +1,22 @@
+apps/frontend-nextgen/scripts/public-tests.list
+  s_36f1137b402725::t_0c2fd8b8cdf5a8 461-462,482,484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3daf2fdf7d8af38d119021eed6b62bd64c4bccf6",
+  "prompts": {},
+  "sessions": {
+    "s_36f1137b402725": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a255d1-4825-7aa2-ac0b-bc66ec188f4c",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0c2fd8b8cdf5a8": 5
+  }
+}

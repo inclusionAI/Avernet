@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/protocols.py
+  h_d4c664c87f7cc5 11-12,14-29
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  h_d4c664c87f7cc5 214
+apps/backend/tests/community/endpoints/test_openapi_evolution_control.py
+  h_d4c664c87f7cc5 1-12,18-46,54-57,61,71-253,259-260,314-470
+apps/backend/tests/community/endpoints/test_openapi_genome.py
+  h_d4c664c87f7cc5 666-716
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fde9e7ce9789a661dd9caf4786fdf81a8978d6f9",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,66 @@
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-block.ts
+  h_bb3ca6fb13c5df 1-134
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 32
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-block.test.ts
+  h_bb3ca6fb13c5df 2-229
+  h_bb3ca6fb13c5df 1
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-dispatch.ts
+  h_bb3ca6fb13c5df 1-66
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-legacy-fence.ts
+  h_bb3ca6fb13c5df 1-69
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-failed.test.ts
+  h_bb3ca6fb13c5df 1-147
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-result-save-failed.ts
+  h_bb3ca6fb13c5df 1-131
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-dispatch.test.ts
+  h_bb3ca6fb13c5df 2-184
+  h_bb3ca6fb13c5df 1
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/legacy-retry-write-fence.ts
+  h_bb3ca6fb13c5df 2,43
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-reconcile.ts
+  h_bb3ca6fb13c5df 2,25
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/node-result-save-block.ts
+  h_bb3ca6fb13c5df 1-118
+apps/evolverun/clawweb/public/modules/workflow/server/services/run-recovery-action.ts
+  h_bb3ca6fb13c5df 1,120
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-block.mysql.test.ts
+  h_bb3ca6fb13c5df 1-73
+apps/evolverun/clawweb/public/app/clawweb/server/public-bootstrap.ts
+  h_bb3ca6fb13c5df 14,77,323-327
+apps/evolverun/clawweb/public/app/clawweb/server/internal-engine-auth.ts
+  h_bb3ca6fb13c5df 2-3,16-17,23-24,28-30
+apps/evolverun/clawweb/public/modules/workflow/docs/node-result-save-block-contract.md
+  h_bb3ca6fb13c5df 1-199
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-run-retry-checkpoint.ts
+  h_bb3ca6fb13c5df 3,92,126,152
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-failed.mysql.test.ts
+  h_bb3ca6fb13c5df 1-80
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/audited-retry-ledger.ts
+  h_bb3ca6fb13c5df 1,283,313,473
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/flow-retry-request-repository.ts
+  h_bb3ca6fb13c5df 12,50-51,78,136-140,145-146
+apps/evolverun/clawweb/public/shared/server/middleware/internal-engine-signature.ts
+  h_bb3ca6fb13c5df 1-57
+apps/evolverun/clawweb/public/app/clawweb/server/__tests__/public-internal-engine.test.ts
+  h_bb3ca6fb13c5df 2,8,11,219-423
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-execution-repository.ts
+  h_bb3ca6fb13c5df 2-5,97,208-219,224-236,288-293,295-296,304,310-311,337-348,361,375,377
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/result-save-failure-marker.ts
+  h_bb3ca6fb13c5df 1-41
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/node-executions.ts
+  h_bb3ca6fb13c5df 1,9-10,15,22-26,311,313
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-result-save-dispatch.mysql.test.ts
+  h_bb3ca6fb13c5df 1-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ebb66c56ca6ea7cdb6c219c72eef40c7080d11d",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

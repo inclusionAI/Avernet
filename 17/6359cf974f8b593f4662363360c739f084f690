@@ -1,0 +1,34 @@
+autocoding/skills/teamclaw-implement/SKILL.md
+  h_059e888e5e4e82 3,10,15-26
+autocoding/skills/teamclaw-implement/assets/snapshot-wave-context-collab.example.json
+  h_059e888e5e4e82 1-22
+autocoding/skills/teamclaw-implement/references/acceptance-assessor.md
+  h_059e888e5e4e82 11-12
+autocoding/skills/teamclaw-implement/references/delivery.md
+  h_059e888e5e4e82 3-19,129
+autocoding/skills/teamclaw-implement/references/execution.md
+  h_059e888e5e4e82 3-8
+autocoding/skills/teamclaw-implement/references/node-repair.md
+  h_059e888e5e4e82 12-13
+autocoding/skills/teamclaw-implement/references/queue.md
+  h_059e888e5e4e82 6-7
+autocoding/skills/teamclaw-implement/references/snapshot-protocol.md
+  h_059e888e5e4e82 14,18,27,31-41,63-64,71-72
+autocoding/skills/teamclaw-implement/references/wave-execution.md
+  h_059e888e5e4e82 25-26
+autocoding/skills/teamclaw-implement/tests/test_reporting.py
+  h_059e888e5e4e82 675-676,678-679,750-800
+autocoding/skills/teamclaw-implement/tests/test_snapshot_protocol.py
+  h_059e888e5e4e82 22,84-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "176359cf974f8b593f4662363360c739f084f690",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

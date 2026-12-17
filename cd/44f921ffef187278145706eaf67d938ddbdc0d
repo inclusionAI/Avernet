@@ -1,0 +1,21 @@
+FEATURE-MAP.md
+  s_6264950e1f77c2::t_0ffe0bf4691293 10
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_6264950e1f77c2::t_70a50eb70a6c41 57-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cd44f921ffef187278145706eaf67d938ddbdc0d",
+  "prompts": {},
+  "sessions": {
+    "s_6264950e1f77c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2514f-543d-7512-a1f4-2a66c7ab314a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

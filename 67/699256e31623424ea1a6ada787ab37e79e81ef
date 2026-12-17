@@ -1,0 +1,19 @@
+submodules/avernet
+  s_178d917498defc::t_9a750ffe2f13fd 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "67699256e31623424ea1a6ada787ab37e79e81ef",
+  "prompts": {},
+  "sessions": {
+    "s_178d917498defc": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "c91f58b9-3a72-4db8-80f1-e2f29e91f177",
+        "model": "glink/GLM-5.3:glink_domestic"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

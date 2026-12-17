@@ -1,0 +1,232 @@
+.github/workflows/singlebox-coverage.yml
+  h_7a798d84ef6599 242,249,268-269
+apps/baas/src/secbaas/community/core/utils/proxypass_utils.py
+  h_7a798d84ef6599 58-60
+apps/baas/tests/e2e/FEATURE-MAP.md
+  h_7a798d84ef6599 12,19-20
+apps/baas/tests/e2e/contracts/golden_support.py
+  h_7a798d84ef6599 1-170
+apps/baas/tests/e2e/contracts/test_health_golden.py
+  h_7a798d84ef6599 1-149
+apps/baas/tests/e2e/contracts/test_stream_golden.py
+  h_7a798d84ef6599 1-203
+apps/baas/tests/e2e/contracts/test_template_golden.py
+  h_7a798d84ef6599 1-185
+apps/backend/specs/2026-10-28-service-env-eval-api/spec.md
+  h_7a798d84ef6599 48-49
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/service_envs/router.py
+  h_7a798d84ef6599 94-95,131
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/router.py
+  h_7a798d84ef6599 76-79,298-306,325,332,340,353,364
+apps/backend/src/agentclaw/community/adapters/http/task/task_list_filters.py
+  h_7a798d84ef6599 7-11,44-61
+apps/backend/src/agentclaw/community/adapters/http/task/task_read_routes.py
+  h_7a798d84ef6599 41-44,149-157,171,177,184,197,208
+apps/backend/src/agentclaw/community/core/repository/implementations/task/task_info_repository.py
+  h_7a798d84ef6599 9,13-16,157-183,191,207,217,237
+apps/backend/src/agentclaw/community/core/repository/protocols/task/core.py
+  h_7a798d84ef6599 35-42,78,80-85,96,100,104-105
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/README.md
+  h_7a798d84ef6599 54-67
+apps/backend/src/agentclaw/community/core/task/context_collab/l1_interoperate_deliver/openapi_bot_delivery.py
+  h_7a798d84ef6599 33-51,223-231
+apps/backend/src/agentclaw/community/core/task/task_center/task_service.py
+  h_7a798d84ef6599 28-30,853,856-861,873,883
+apps/backend/src/agentclaw/community/core/task/task_center/task_service_queries.py
+  h_7a798d84ef6599 33-35,355,357-358,363-367,381,383-384,393
+apps/backend/src/agentclaw/community/core/task/task_service_protocol.py
+  h_7a798d84ef6599 32-34,82,84-85,97,99-100
+apps/backend/tests/community/adapters/http/openapi_v1/test_service_env_endpoints.py
+  h_7a798d84ef6599 52
+apps/backend/tests/community/adapters/http/task/test_task_internal_dashboard_list.py
+  h_7a798d84ef6599 140-141,145-146,148,224,233,250,262,268,290,296
+apps/backend/tests/community/core/task/context_collab/l1_interoperate_deliver/test_openapi_bot_delivery.py
+  h_7a798d84ef6599 132-215
+apps/backend/tests/community/core/task/contracts/test_task_http_adapter.py
+  h_7a798d84ef6599 87,101-110,119,124-128,696-777
+apps/backend/tests/community/endpoints/test_openapi_service_envs.py
+  h_7a798d84ef6599 91-98,122
+apps/backend/tests/community/repository/task/test_task_info_repository.py
+  h_7a798d84ef6599 303-385
+apps/backend/tests/e2e/FEATURE-MAP.md
+  h_7a798d84ef6599 9,21,27,33,190,193,216,220
+apps/backend/tests/e2e/conftest.py
+  h_7a798d84ef6599 11,18,24-25,27,84-100,151-153,182-215,325-326,337,397-399,403-405,428,431-433,446-457,460-461,465-470,472-474,477-478
+apps/backend/tests/e2e/legacy/test_spaces_mcp.py
+  h_7a798d84ef6599 18,23-32,48-58,65-73,85-96,106-109,112-119,122-130,140-148,151-153,156-159,161-169,172-177,182-192,201-204,208-210,212-220,228-252,254-263,269-272,280-284,287-305,307-317,319-324,329-332,339-345,348-355,357-362,365-370,372-378,382-390,403-407,415,435,440-442,452,457-462,464-471,473-484,487-494,498-507,536-550,554,557-572,576-579,585-591,593,597-602,604-606,617-619,622-630
+apps/backend/tests/e2e/test_auth_golden.py
+  h_7a798d84ef6599 1-152
+apps/backend/tests/e2e/test_c2_readback_golden.py
+  h_7a798d84ef6599 1-216
+apps/backend/tests/e2e/test_collab_golden.py
+  h_7a798d84ef6599 1-165
+apps/backend/tests/e2e/test_diag_golden.py
+  h_7a798d84ef6599 1-154
+apps/backend/tests/e2e/test_market_cli_golden.py
+  h_7a798d84ef6599 1-147
+apps/backend/tests/e2e/test_market_clis.py
+  h_7a798d84ef6599 49-51,53-61,70-75
+apps/backend/tests/e2e/test_mcp_golden.py
+  h_7a798d84ef6599 1-242
+apps/backend/tests/e2e/test_skill_center_golden.py
+  h_7a798d84ef6599 1-139
+apps/backend/tests/e2e/test_skill_ownership_golden.py
+  h_7a798d84ef6599 1-206
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs
+  h_7a798d84ef6599 760-777,783,785-786,814,843,876
+apps/bcs/crates/bootstrap/bcs/src/config/tests.rs
+  h_7a798d84ef6599 2
+apps/bcs/crates/contracts/bcs-domain/src/lib.rs
+  h_7a798d84ef6599 25
+apps/bcs/crates/contracts/bcs-domain/src/mention.rs
+  h_7a798d84ef6599 1-298
+apps/bcs/crates/contracts/bcs-domain/src/routing.rs
+  h_7a798d84ef6599 36-38
+apps/bcs/crates/service-api/bcs-service-api/src/lib.rs
+  h_7a798d84ef6599 31
+apps/bcs/crates/services/bcs-message-flow/src/group_flow.rs
+  h_7a798d84ef6599 6
+apps/bcs/crates/services/bcs-message-flow/src/group_flow/routing.rs
+  h_7a798d84ef6599 340-341
+apps/bcs/crates/services/bcs-message-flow/src/queued_group/projection.rs
+  h_7a798d84ef6599 253-265
+apps/bcs/crates/services/bcs-message-flow/src/queued_group/tests.rs
+  h_7a798d84ef6599 239-259
+apps/bcs/crates/services/bcs-message-flow/tests/cases/contract_message_flow/web_send_projection.rs
+  h_7a798d84ef6599 518-568
+apps/bcs/crates/services/bcs-routing/src/core/router.rs
+  h_7a798d84ef6599 189,194,212-216,222,580-583,589,753-754,895
+apps/bcs/crates/services/bcs-routing/src/core/router/mentions.rs
+  h_7a798d84ef6599 4-14,17-34,37-40
+apps/bcs/crates/services/bcs-routing/src/core/router/tests/broadcast.rs
+  h_7a798d84ef6599 242-243,428-486
+apps/bcs/crates/services/bcs-routing/src/core/router/tests/overlay.rs
+  h_7a798d84ef6599 499-525
+apps/bcs/crates/tools/bcs-bridge/cli/tests/register.rs
+  h_7a798d84ef6599 146-147,154
+apps/bcs/crates/tools/bcs-bridge/core/tests/codex_desktop.rs
+  h_7a798d84ef6599 2,10-16,29,157,179,188,195,218
+apps/bcs/scripts/e2e_coverage.sh
+  h_7a798d84ef6599 43-47,141,145-146,296,324-325,331,333,336,371-375,378-412,423-425,427-429,527,543-544,553,560-561,567,578,608
+apps/bcs/scripts/start_bcs_bots.sh
+  h_7a798d84ef6599 564-695,813,827
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  h_7a798d84ef6599 491,495-500
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  h_7a798d84ef6599 667-673,676
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/assessment-review.test.ts
+  h_7a798d84ef6599 2,6-118,159-180,294-402
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/bootstrap-evidence.test.ts
+  h_7a798d84ef6599 4-5,129-150
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/agent-service.ts
+  h_7a798d84ef6599 2,12,31,36,374,678
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/assessment-review.ts
+  h_7a798d84ef6599 4,6,10,12-13,19-22,33-53,56,60-61,64,67-86,92-95,113-142,147-165,171-173,195-202,208-218,220-221,223-225,232-233,235-238
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  h_7a798d84ef6599 1-9,26-58
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-evidence.ts
+  h_7a798d84ef6599 1,3,68-97
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/no-recovery-evidence.ts
+  h_7a798d84ef6599 17,133-136
+apps/frontend-nextgen/src/components/CollaborationPrivacy/BotGeneralConfigDialog/BotGeneralConfigDialogBody.tsx
+  h_7a798d84ef6599 105-106,116
+apps/frontend-nextgen/src/components/CollaborationPrivacy/settingsSections.tsx
+  h_7a798d84ef6599 91-92,104
+apps/frontend-nextgen/src/pages/Lab/Tasks/index.tsx
+  h_7a798d84ef6599 8,35,45,112,119-122
+apps/frontend-nextgen/src/pages/MyTask/MyTaskPage.tsx
+  h_7a798d84ef6599 8,45,65,132,164,170-173
+apps/frontend-nextgen/src/pages/MyTask/components/UserTaskTab.tsx
+  h_7a798d84ef6599 10,43-47,56,60,82,86,114-119,147-161
+apps/frontend-nextgen/src/pages/MyTask/hooks/useMyTaskTasks.ts
+  h_7a798d84ef6599 7,16,25,62,68,80
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSidebarItems.tsx
+  h_7a798d84ef6599 135-138,191
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationDirectory.ts
+  h_7a798d84ef6599 113-118
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSelection.ts
+  h_7a798d84ef6599 8-13,59-70,111
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionCreation.ts
+  h_7a798d84ef6599 2,11,19-21,23-27,51-52,232
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionPlaceholder.ts
+  h_7a798d84ef6599 129
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessionResolution.ts
+  h_7a798d84ef6599 8,21,26-27
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.ts
+  h_7a798d84ef6599 47-59,61,64-71,73,123,132,143-144,162-163,168-171,173-177,179,182-183,191,198,232,236-237,248,252-253,257,265-266
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationSessions.types.ts
+  h_7a798d84ef6599 12-13,16-17
+apps/frontend-nextgen/src/services/botWorkshop/botPolicy.ts
+  h_7a798d84ef6599 255-257
+apps/frontend-nextgen/src/services/myTask.ts
+  h_7a798d84ef6599 15-17,24-25,85-115,120,126,128-129
+apps/frontend-nextgen/test/components/CollaborationPrivacy/BotGeneralConfigDialog.test.tsx
+  h_7a798d84ef6599 328
+apps/frontend-nextgen/test/pages/Lab/Tasks.test.tsx
+  h_7a798d84ef6599 575,582
+apps/frontend-nextgen/test/pages/MyTask/MyTaskPage.test.tsx
+  h_7a798d84ef6599 111
+apps/frontend-nextgen/test/pages/MyTask/myTaskSort.test.ts
+  h_7a798d84ef6599 1-56
+apps/frontend-nextgen/test/pages/MyTask/useMyTaskTasks.test.tsx
+  h_7a798d84ef6599 42-61
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationSidebar.test.tsx
+  h_7a798d84ef6599 156-190,280,282,344,486,497,501
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationDirectory.test.tsx
+  h_7a798d84ef6599 198-227
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationSessions.test.tsx
+  h_7a798d84ef6599 681-747
+apps/frontend-nextgen/test/services/botWorkshop/botPolicy.test.ts
+  h_7a798d84ef6599 255-257,260,268-275,293-308
+apps/proxy/src/sandboxproxy/community/adapters/web/routes.py
+  h_7a798d84ef6599 26,29,34-36,83-89
+apps/proxy/tests/integration/test_ws_routes.py
+  h_7a798d84ef6599 6-9,12,24-44,83,87,89-135,226,241,254,264,274
+singlebox/MODULES.md
+  h_7a798d84ef6599 23-46
+singlebox/ci/bcs_coverage_prebuild.py
+  h_7a798d84ef6599 1-81
+singlebox/ci/singlebox_coverage.sh
+  h_7a798d84ef6599 31-32,71-97,328-329,346-356,360,363,370,375-377,391-395,458-459,520,551,559,562,571,574,583-585,595
+singlebox/ci/tests/test_singlebox_acceptance_orchestration.py
+  h_7a798d84ef6599 79-83
+singlebox/ci/tests/test_singlebox_coverage_workflow.py
+  h_7a798d84ef6599 213-225
+singlebox/ci/tests/test_singlebox_e2e_phases.py
+  h_7a798d84ef6599 99,134-216
+singlebox/ci/tests/test_singlebox_parallel_pipeline.py
+  h_7a798d84ef6599 167-168
+singlebox/ci/tests/test_singlebox_startup_parallel.py
+  h_7a798d84ef6599 1-524
+singlebox/lib/hybrid_options.sh
+  h_7a798d84ef6599 1-217
+singlebox/modules/all.sh
+  h_7a798d84ef6599 45-60,89-171
+singlebox/modules/bcs.sh
+  h_7a798d84ef6599 758-761,782-784
+singlebox/modules/bcs_coverage.sh
+  h_7a798d84ef6599 1-120
+singlebox/modules/bots.sh
+  h_7a798d84ef6599 1468-1469,1746-1749,1922-1923
+singlebox/singlebox.sh
+  h_7a798d84ef6599 468,508,510,723-726,854-856
+singlebox/verity/test_singlebox_coverage_gate.sh
+  h_7a798d84ef6599 27,286,343,368,397,429,465,498,514,549,569
+singlebox/verity/test_singlebox_service_guards.sh
+  h_7a798d84ef6599 63-70
+tests/e2e/avernet_e2e/domain_registry.py
+  h_7a798d84ef6599 31-35,153-154,175-176,212-213,251-256,268-273,347
+tests/e2e/avernet_e2e/golden.py
+  h_7a798d84ef6599 1-92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "28e7fb02c9fe5ac74d57ab8b74176878c46f2a92",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

@@ -1,0 +1,64 @@
+apps/bcs-internal/worker-configs/worker-config-prod.toml
+  s_64a7c1d7255982::t_2ab22fb070447a 1
+apps/bcs-internal/worker-configs/worker-config-gray.toml
+  s_64a7c1d7255982::t_2ab22fb070447a 1
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/shutdown_hook.rs
+  s_64a7c1d7255982::t_0821b165b623e4 45-46
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/dev_process.rs
+  s_64a7c1d7255982::t_0821b165b623e4 69
+apps/bcs-internal/worker-configs/worker-config-dev.toml
+  s_64a7c1d7255982::t_2ab22fb070447a 1
+apps/bcs-internal/worker-configs/worker-config.toml
+  s_64a7c1d7255982::t_89abc08755f24f 1
+  s_64a7c1d7255982::t_0821b165b623e4 3
+apps/bcs-internal/scripts/worker-process-acceptance.py
+  s_64a7c1d7255982::t_89abc08755f24f 260
+  s_64a7c1d7255982::t_0821b165b623e4 256
+apps/bcs-internal/worker-configs/worker-config-local.toml
+  s_64a7c1d7255982::t_2ab22fb070447a 1-2
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/tests/cli.rs
+  s_64a7c1d7255982::t_66cab8b4884fa5 87
+  s_64a7c1d7255982::t_0821b165b623e4 21,54-55,59,62,64-66
+  s_64a7c1d7255982::t_89abc08755f24f 22,73
+apps/bcs-internal/scripts/package-worker.sh
+  s_64a7c1d7255982::t_89abc08755f24f 15
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  s_64a7c1d7255982::t_89abc08755f24f 91
+  s_64a7c1d7255982::t_0821b165b623e4 90
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/lifecycle.rs
+  s_64a7c1d7255982::t_0821b165b623e4 141
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config/profile.rs
+  s_64a7c1d7255982::t_0821b165b623e4 13
+apps/bcs-internal/worker-configs/worker-config-pre.toml
+  s_64a7c1d7255982::t_2ab22fb070447a 1
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/main.rs
+  s_64a7c1d7255982::t_8e12bd6dc19588 26,59,64-65,67-69,97
+  s_64a7c1d7255982::t_89abc08755f24f 63
+  s_64a7c1d7255982::t_0821b165b623e4 25,27,51-53,66
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/README.md
+  s_64a7c1d7255982::t_4444641a14690b 26
+  s_64a7c1d7255982::t_2ab22fb070447a 28-29,31-32
+  s_64a7c1d7255982::t_89abc08755f24f 30,55-56
+apps/bcs-internal/crates/bootstrap/bcs-worker-internal/src/config.rs
+  s_64a7c1d7255982::t_0821b165b623e4 4,27-28,60-61,105,107,109,164
+  s_64a7c1d7255982::t_8e12bd6dc19588 106,165
+  s_64a7c1d7255982::t_2ab22fb070447a 90-92,94,96,98
+  s_64a7c1d7255982::t_89abc08755f24f 26,112-114,116-117,119
+  s_64a7c1d7255982::t_580f26c338d552 110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a4181e31e87e7bdd0e29900d8f75269d61557424",
+  "prompts": {},
+  "sessions": {
+    "s_64a7c1d7255982": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21302-a515-7f10-8bae-1a51fe8e47d1",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

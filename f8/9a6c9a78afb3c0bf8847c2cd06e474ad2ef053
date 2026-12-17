@@ -1,0 +1,19 @@
+apps/frontend-nextgen/scripts/public-tests.list
+  s_09501c0fa7e35d::t_27b20258829860 44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f89a6c9a78afb3c0bf8847c2cd06e474ad2ef053",
+  "prompts": {},
+  "sessions": {
+    "s_09501c0fa7e35d": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b91d2d46-e3e6-40c5-a8a7-3cdefcf23d9c",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

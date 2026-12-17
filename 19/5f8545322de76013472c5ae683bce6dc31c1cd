@@ -1,0 +1,52 @@
+apps/bcs/scripts/e2e-test/a2a_workbench.py
+  s_122f478275c2e1::t_3def62cbf431b7 1,7,13-18,20-21,38-49,58-59,68-84,86-94
+  s_122f478275c2e1::t_13e3250aeef309 85
+apps/bcs/scripts/e2e-test/a2a_story.py
+  s_122f478275c2e1::t_6981932f25ef29 169-170
+  s_122f478275c2e1::t_88299e2ef26cbd 109-141
+  s_122f478275c2e1::t_7ffd869c584f8f 193-195
+  s_122f478275c2e1::t_27b4e7acf0f294 247-254
+  s_122f478275c2e1::t_813f9c34629661 301-305
+  s_122f478275c2e1::t_7fb057abd208a6 276
+  s_122f478275c2e1::t_e36b2b7050e711 318-344,351-353
+  s_122f478275c2e1::t_9662a62ecd7328 290-291
+  s_122f478275c2e1::t_6004819806379e 47
+  s_122f478275c2e1::t_7ecfec70fa8bd3 590-592
+  s_122f478275c2e1::t_22e176b8e20e17 593
+  s_122f478275c2e1::t_3b5cf91a4022d3 594-661
+  s_122f478275c2e1::t_f6de0f877152a7 345-350
+  s_122f478275c2e1::t_65e507a4e5cd84 11,21,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "195f8545322de76013472c5ae683bce6dc31c1cd",
+  "prompts": {},
+  "sessions": {
+    "s_122f478275c2e1": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "719fb927-6480-4882-aa9d-eb9ea3db8d79",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_13e3250aeef309": 6,
+    "t_27b4e7acf0f294": 6,
+    "t_3b5cf91a4022d3": 6,
+    "t_3def62cbf431b7": 6,
+    "t_6004819806379e": 6,
+    "t_65e507a4e5cd84": 6,
+    "t_6981932f25ef29": 6,
+    "t_7ecfec70fa8bd3": 6,
+    "t_7fb057abd208a6": 6,
+    "t_7ffd869c584f8f": 6,
+    "t_813f9c34629661": 6,
+    "t_88299e2ef26cbd": 6,
+    "t_9662a62ecd7328": 6,
+    "t_e36b2b7050e711": 6,
+    "t_f6de0f877152a7": 6
+  }
+}

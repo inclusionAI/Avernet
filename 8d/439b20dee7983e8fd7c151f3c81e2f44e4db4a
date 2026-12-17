@@ -1,0 +1,19 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-bot-scope.test.ts
+  s_1a4a2d2bbbd786::t_adf42750040255 128,132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8d439b20dee7983e8fd7c151f3c81e2f44e4db4a",
+  "prompts": {},
+  "sessions": {
+    "s_1a4a2d2bbbd786": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24188-8472-7bd2-b1db-6ad35a7f480c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

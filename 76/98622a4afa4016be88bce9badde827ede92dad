@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_task.py
+  h_7d0b9a8bece088 307
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/router.py
+  h_7d0b9a8bece088 429
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_7d0b9a8bece088 272,274-276
+apps/backend/tests/community/core/task/todos/test_todo_auto_import_service.py
+  h_7d0b9a8bece088 325-342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7698622a4afa4016be88bce9badde827ede92dad",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

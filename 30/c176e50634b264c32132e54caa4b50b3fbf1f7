@@ -1,0 +1,34 @@
+engine/adapter/src/engine/community/plugins/dws_hosting/README.md
+  s_3b198be521bb7f::t_ac52bc3c5cada3 84-86
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_live_intake.py
+  s_3b198be521bb7f::t_ac52bc3c5cada3 4,13-14,23-42
+  s_da96134b58a0df::t_564c8d0cdaff88 43-44
+engine/adapter/src/engine/community/plugins/dws_hosting/wire.py
+  s_3b198be521bb7f::t_c9c7ea0f562b55 197-201,211
+engine/adapter/src/engine/community/core/dws_hosting/tests/test_connection_wire.py
+  s_3b198be521bb7f::t_c9c7ea0f562b55 211-227,264-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30c176e50634b264c32132e54caa4b50b3fbf1f7",
+  "prompts": {},
+  "sessions": {
+    "s_3b198be521bb7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a166c7-61d8-7221-aa2e-e6efde122735",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    },
+    "s_da96134b58a0df": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a12ffa-87b8-7f91-9a44-7fb14851272a",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

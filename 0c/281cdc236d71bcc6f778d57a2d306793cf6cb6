@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/core/task/README.md
+  h_d4c664c87f7cc5 262-263
+apps/backend/src/agentclaw/community/core/task/task_runner/client/open_api_bot_adapter.py
+  h_d4c664c87f7cc5 70,78,80,82,84,86-93,319,350,360-365,369-371
+apps/backend/src/agentclaw/community/core/task/task_runner/client/ports.py
+  h_d4c664c87f7cc5 99-100,126-128
+apps/backend/tests/community/core/task/task_runner/integration/test_open_api_bot_adapter.py
+  h_d4c664c87f7cc5 9,267,269,271-309
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0c281cdc236d71bcc6f778d57a2d306793cf6cb6",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

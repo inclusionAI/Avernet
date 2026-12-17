@@ -1,0 +1,36 @@
+apps/backend/src/agentclaw/community/api/knowledge_content_service.py
+  s_241edf2eb224a4::t_7c6f7f473358d6 44-48
+  s_241edf2eb224a4::t_a793683f713e91 49
+apps/backend/src/agentclaw/community/core/knowledge_management/README.md
+  s_241edf2eb224a4::t_7c6f7f473358d6 219-245
+apps/backend/src/agentclaw/community/adapters/knowledge_platform/content.py
+  s_241edf2eb224a4::t_7c6f7f473358d6 67-74
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/content_router.py
+  s_241edf2eb224a4::t_7c6f7f473358d6 7,17,42-44
+  s_241edf2eb224a4::t_63b94330c3d388 45-46
+apps/backend/src/agentclaw/community/adapters/http/knowledge_management/content_schemas.py
+  s_241edf2eb224a4::t_7c6f7f473358d6 9-26
+apps/backend/specs/2026-12-10-knowledge-search/spec.md
+  s_241edf2eb224a4::t_17170d0e636e96 1-40
+apps/backend/tests/community/knowledge_management/test_search_http.py
+  s_241edf2eb224a4::t_f216debbcd3071 1-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8f20ab8e126eb6b7d4bda31c61d7330c15b44dd2",
+  "prompts": {},
+  "sessions": {
+    "s_241edf2eb224a4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dfb-7c85-7de2-b2f7-b3fb68cf5335",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "qiaoyifan <28057829+qiaoyifan@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7c6f7f473358d6": 4
+  }
+}

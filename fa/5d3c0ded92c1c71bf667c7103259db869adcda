@@ -1,0 +1,26 @@
+apps/bcs/scripts/e2e-test/edge_permission.sh
+  s_2c8f86be76ebe0::t_eb10e25e09db43 807-808,810-831,833-836,838-869,871-872,875-881,896-921
+  s_2c8f86be76ebe0::t_ff6e8b5d5d5394 832,837,870,873-874,882-895
+apps/bcs/scripts/e2e-test/group_session_ws_probe.py
+  s_2c8f86be76ebe0::t_ff6e8b5d5d5394 39,62-67,177,212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fa5d3c0ded92c1c71bf667c7103259db869adcda",
+  "prompts": {},
+  "sessions": {
+    "s_2c8f86be76ebe0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25366-30e5-7141-83af-477305d10604",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_eb10e25e09db43": 8,
+    "t_ff6e8b5d5d5394": 8
+  }
+}

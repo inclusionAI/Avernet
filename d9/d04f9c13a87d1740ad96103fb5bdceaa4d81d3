@@ -1,0 +1,60 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/todos/progress_schemas.py
+  h_059e888e5e4e82 120-127,193
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  h_059e888e5e4e82 83
+apps/backend/src/agentclaw/community/core/task/todos/progress_models.py
+  h_059e888e5e4e82 82
+apps/backend/src/agentclaw/community/core/task/todos/service_protocol.py
+  h_059e888e5e4e82 46-53
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  h_059e888e5e4e82 154,224,259,262,345,887,891,893
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_progress_service.py
+  h_059e888e5e4e82 513-520,570-571
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_service.py
+  h_059e888e5e4e82 195-204
+apps/backend/tests/community/adapters/http/openapi_v1/task/todos/test_todo_endpoints.py
+  h_059e888e5e4e82 1431,1590
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  h_059e888e5e4e82 389-391,397-416,430-434,1651-1694
+apps/backend/tests/community/core/task/todos/test_todo_product_progress.py
+  h_059e888e5e4e82 359-396
+apps/backend/tests/community/core/task/todos/test_todo_service.py
+  h_059e888e5e4e82 1444-1455
+apps/frontend-nextgen/README.md
+  h_059e888e5e4e82 763-766
+apps/frontend-nextgen/src/domain/todos/models.ts
+  h_059e888e5e4e82 413
+apps/frontend-nextgen/src/pages/Lab/Todos/TodoDetailPage.tsx
+  h_059e888e5e4e82 57-59,315
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressPanel.tsx
+  h_059e888e5e4e82 9,17,69
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoProgressStageItem.tsx
+  h_059e888e5e4e82 41,49,67-72,74-79,122,125
+apps/frontend-nextgen/src/pages/Lab/Todos/components/useTodoDetailParticipants.ts
+  h_059e888e5e4e82 70-82
+apps/frontend-nextgen/src/services/backendApi/todos/todoMapper.ts
+  h_059e888e5e4e82 433
+apps/frontend-nextgen/test/pages/Lab/TodoDetail.test.tsx
+  h_059e888e5e4e82 230
+apps/frontend-nextgen/test/pages/Lab/TodoDetailCancel.test.tsx
+  h_059e888e5e4e82 129-131
+apps/frontend-nextgen/test/pages/Lab/TodoProductInteraction.test.tsx
+  h_059e888e5e4e82 294
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProgressPanel.test.tsx
+  h_059e888e5e4e82 45
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProgressStageItem.test.tsx
+  h_059e888e5e4e82 47,56,117-135
+apps/frontend-nextgen/test/services/backendApi/todos/todoMapper.test.ts
+  h_059e888e5e4e82 144,200
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d9d04f9c13a87d1740ad96103fb5bdceaa4d81d3",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

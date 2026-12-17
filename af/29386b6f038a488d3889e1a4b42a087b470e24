@@ -1,0 +1,47 @@
+tests/e2e/avernet_e2e/selector.py
+  s_3b41cf9b17ceb2::t_a5075ae1b845bb 76,157-221,241-280
+  s_3b41cf9b17ceb2::t_3c368a1255b436 7-69,85,91-115,117-132,224-239
+  s_3b41cf9b17ceb2::t_1900df7dfac667 1-6,70-75,77-84,86-90,116,133-156,222-223,240,281-302
+tests/e2e/test_framework_self.py
+  s_3b41cf9b17ceb2::t_a5075ae1b845bb 853,871,976-979,984-997
+  s_3b41cf9b17ceb2::t_3c368a1255b436 154,551-552,828-852,854-870,872-975,980-983
+tests/e2e/avernet_e2e/evidence.py
+  s_3b41cf9b17ceb2::t_3c368a1255b436 75-77,102-103,193,271-272
+  s_3b41cf9b17ceb2::t_6d8498d4befee8 1-12,14-45,47-74,78-101,104-115,125-140,142-192,194-195,197-198,200,202-212,224-226,228,235-237,244-270,273-280
+  s_3b41cf9b17ceb2::t_a5075ae1b845bb 116-124,141,213-221,223,227,230-232,234,239-241,243
+  s_3b41cf9b17ceb2::t_3bbfb85dc0254e 13,46,196,199,201,222,229,233,238,242
+tests/e2e/avernet_e2e/cli.py
+  s_3b41cf9b17ceb2::t_a5075ae1b845bb 13-14,132-138
+  s_3b41cf9b17ceb2::t_6d8498d4befee8 7,10,21,263-269,273-276,300-308,312-314,316-321
+  s_3b41cf9b17ceb2::t_b3ad83511541ad 12,309-311
+docs/verify/e2e-standard.md
+  s_3b41cf9b17ceb2::t_a5075ae1b845bb 20,27-30,73-88
+FEATURE-MAP.md
+  s_3b41cf9b17ceb2::t_a5075ae1b845bb 38-44
+tests/e2e/avernet_e2e/recorder.py
+  s_3b41cf9b17ceb2::t_6d8498d4befee8 45-47,50,53,58,63-71,147-151,153,155-158,215
+  s_3b41cf9b17ceb2::t_5826463d2ec292 154
+tests/e2e/avernet_e2e/discovery.py
+  s_3b41cf9b17ceb2::t_826d93e6659231 1-84
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "af29386b6f038a488d3889e1a4b42a087b470e24",
+  "prompts": {},
+  "sessions": {
+    "s_3b41cf9b17ceb2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254ef-983f-7033-a924-eab9e989d0d2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3c368a1255b436": 1,
+    "t_6d8498d4befee8": 1,
+    "t_a5075ae1b845bb": 1
+  }
+}

@@ -1,0 +1,30 @@
+apps/backend/tests/e2e/conftest.py
+  s_c8cf6c78b7c17b::t_071e2e7ba2fe43 404-405
+apps/backend/tests/e2e/test_cli_tools.py
+  s_c8cf6c78b7c17b::t_071e2e7ba2fe43 1,6,11-15
+apps/backend/tests/e2e/test_mcp.py
+  s_c8cf6c78b7c17b::t_071e2e7ba2fe43 20,63,107-109
+apps/backend/tests/e2e/test_skill_sets.py
+  s_c8cf6c78b7c17b::t_071e2e7ba2fe43 257
+apps/backend/tests/e2e/test_skill_catalog.py
+  s_c8cf6c78b7c17b::t_071e2e7ba2fe43 73-74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e2b0032f76455e02fb25c77f70d9052abe702ed2",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_071e2e7ba2fe43": 13
+  }
+}
