@@ -67,7 +67,7 @@ class BotHttpA2aTargetResolver:
             bot_uuid=self._own_bot_uuid(binding),
             port=self._config.adapter_port,
             path=_AGENT_ROOT_PATH,
-            tenant=self._tenant(binding, metadata),
+            tenant=self._tenant(metadata),
             device_affinity=strip_agent_main_prefix(session_id)
             if session_id is not None
             else None,
@@ -84,7 +84,7 @@ class BotHttpA2aTargetResolver:
             )
             raise BotNotAvailableError(bot_id)
 
-        logger.debug(
+        logger.info(
             "a2a target probe bot_id=%s session_id=%s base_url=%s device_id=%s "
             "engine_type=%s",
             bot_id,
@@ -110,17 +110,10 @@ class BotHttpA2aTargetResolver:
 
     def _tenant(
         self,
-        binding: BotBindingInfo,
         metadata: dict[str, Any],
     ) -> str:
-        tenant = ""
-        if binding.device_props:
-            tenant = binding.device_props.get("tenant", "")
-        if not tenant:
-            tenant = metadata.get("tenant", "")
-        if not tenant:
-            tenant = binding.bot_id
-        return tenant
+        tenant = metadata.get("tenant", "")
+        return tenant if tenant else "team_claw"
 
 
 def _agent_base_url(http_url: str) -> str:
