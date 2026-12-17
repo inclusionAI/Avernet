@@ -184,7 +184,7 @@
     "core/repository/publish_record/_orm_repository.py::OrmPublishRecordRepository.try_mark_skipped": 63,
     "core/service/a2a/_dispatch.py::A2aRunDispatcher.dispatch": 54,
     "core/service/a2a/_http_target_resolver.py::BotHttpA2aTargetResolver.resolve": 54,
-    "core/service/a2a/_run_executor.py::A2aRunExecutor.execute": 79,
+    "core/service/a2a/_run_executor.py::A2aRunExecutor.execute": 77,
     "core/service/api_gateway/_key_service.py::DefaultAPIKeyService.create_key": 56,
     "core/service/bcn/_bcn_service.py::DefaultBcnDownlinkService.handle_chat_abort": 74,
     "core/service/bcn/_bcn_service.py::DefaultBcnDownlinkService.handle_chat_history": 81,

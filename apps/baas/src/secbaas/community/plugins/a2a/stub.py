@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 from fastapi import APIRouter
 
 from secbaas.community.api.a2a import (
+    A2aGatewayChunk,
     A2aGatewayRequest,
-    A2aGatewayResult,
     A2aTarget,
 )
 from secbaas.community.spi.a2a import A2aRunDispatcher, A2aTaskManager
@@ -34,9 +36,10 @@ class StubA2aRemoteClient:
     def __init__(self, target: A2aTarget) -> None:
         self.target = target
 
-    async def send(self, request: A2aGatewayRequest) -> A2aGatewayResult:
-        return A2aGatewayResult(
-            "",
+    async def stream(
+        self, request: A2aGatewayRequest
+    ) -> AsyncIterator[A2aGatewayChunk]:
+        yield A2aGatewayChunk(
             metadata={
                 "disabled": True,
                 "provider": "stub",
