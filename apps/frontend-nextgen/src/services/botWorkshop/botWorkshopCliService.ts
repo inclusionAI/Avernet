@@ -12,6 +12,7 @@ function mapCli(item: SetCliDto): BotEditorCli {
     name: item.name || item.cli_code,
     command: item.command || undefined,
     description: item.description || undefined,
+    version: item.version || undefined,
   };
 }
 

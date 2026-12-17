@@ -157,6 +157,20 @@ describe('botEditorController', () => {
       expect.objectContaining({ method: 'GET' }),
     );
   });
+  // 契约锁（2026-12-17 滚动加载 422 实证）：McpMarketSearchRequest 为 _STRICT 模型，
+  // 请求体混入多余 key（如外层 page/pageSize）会整单 422「Invalid request」；
+  // 外层分页口径必须归一为 page_num/page_size 后再进 body。
+  it('MCP 市场搜索请求体只携带后端契约字段且分页归一为 page_num/page_size', async () => {
+    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(ok);
+    await botEditorController.searchMarketMcpServers({
+      keyword: '天气',
+      tenants: ['THIRD_PARTNER'],
+      page: 2,
+      pageSize: 20,
+    });
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+    expect(body).toEqual({ keyword: '天气', tenants: ['THIRD_PARTNER'], page_num: 2, page_size: 20 });
+  });
   test.each([
     ['skill set resources', () => botEditorController.listSkillSetResources('bot-1', 'owner-1')],
     ['skill set members', () => botEditorController.listSkillSetSkills('bot-1', '7', 'owner-1')],

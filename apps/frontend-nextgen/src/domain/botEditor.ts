@@ -14,6 +14,8 @@ export interface BotEditorSkill {
   isRecommended?: boolean;
   /** 标签 chips（SkillCenter tagList；其余来源缺省为空数组不展示） */
   tags?: string[];
+  /** 市场图标 URL（SkillCenter iconUrl；其余来源缺省回退占位图标） */
+  iconUrl?: string;
 }
 
 export interface BotEditorMcp {
@@ -22,6 +24,10 @@ export interface BotEditorMcp {
   description?: string;
   active: boolean;
   source?: 'market' | 'workshop';
+  /** 市场图标 URL（缺省回退占位图标） */
+  icon?: string;
+  /** 标签 chips（缺省空数组不展示） */
+  tags?: string[];
 }
 
 export interface BotEditorCli {
@@ -29,6 +35,7 @@ export interface BotEditorCli {
   name: string;
   command?: string;
   description?: string;
+  version?: string;
 }
 
 export type BotCliDeliveryStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';

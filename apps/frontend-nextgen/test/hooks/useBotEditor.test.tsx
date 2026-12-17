@@ -51,6 +51,7 @@ it('协作者打开 MCP 候选时使用 Bot Owner 寻址', async () => {
   mockedLoad.mockRejectedValue(new Error('test load stopped'));
   mockedLoadCapabilityCandidates.mockResolvedValue({
     availableMcps: [],
+    hasMore: false,
     marketSkills: [],
     skillCenterSkills: [],
     workshopSkills: [],
