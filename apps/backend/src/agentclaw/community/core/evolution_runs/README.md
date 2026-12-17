@@ -72,6 +72,10 @@ A state transition consumes the current random fence. Hard expiry, cancellation 
 ### Optional simulator delegation
 
 The deployment can admit a manual delegation for one Bot and its owner.
+The registered release supplies the image digest. Submit freezes the Bot's
+business space and dispatch checks it again together with the owner and digest.
+A missing business space prevents delegation. Ordinary profiles retain their
+existing image admission checks.
 Backend checks the configured pair, profile, engine, image and registered
 parameter schema before freezing the assignment. A deployment can change the
 permitted strategy without editing the run service. No plugin image runs in
@@ -84,6 +88,10 @@ assignment before launch. The service checks the receipt against that ID and
 persists the association once. Early callbacks must wait and cannot bind a task.
 After the container exits, the Run remains running.
 ClawWeb waits for Backend to confirm the task ID before starting the Bot.
+ClawWeb signs the Run ID, newline and exact JSON bytes with HMAC-SHA256
+using a callback key derived from the service grant key (HMAC-SHA256 with
+the UTF-8 label `rsi-callback-v1`). Only the hex signature is sent in
+`X-RSI-Callback`. Both peers must use the same protocol.
 ClawWeb posts versioned snapshots to the internal external-events route and
 retries transient errors. Backend never polls ClawWeb. Only the final snapshot
 with Bench evidence can complete a Run. Cancellation fences the Run. ClawWeb

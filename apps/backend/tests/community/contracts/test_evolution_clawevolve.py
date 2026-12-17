@@ -2,6 +2,8 @@
 
 import asyncio
 import hashlib
+import hmac
+import json
 from secrets import token_hex
 from types import SimpleNamespace
 
@@ -34,15 +36,24 @@ from tests.community.factories.evolution_release import (
 
 
 @pytest.mark.parametrize(
-    "scenario", ["complete", "cancel", "wrong_receipt", "other", "wrong_image"]
+    "scenario",
+    [
+        "complete",
+        "cancel",
+        "wrong_receipt",
+        "other",
+        "wrong_image",
+        "missing_space",
+        "unpublished",
+    ],
 )
 def test_native(world, app_with_testing_modules, monkeypatch, scenario):
-    seed_control(world)
+    seed_control(world, space_id=None if scenario == "missing_space" else 42)
     token = token_hex(32)
     image = "registry.test/plugins/ce@sha256:" + "a" * 64
     from dataclasses import replace
 
-    policy = delegated_policy(image, hashlib.sha256(token.encode()).hexdigest())
+    policy = delegated_policy(hashlib.sha256(token.encode()).digest())
     if scenario == "other":
         policy = replace(
             policy,
@@ -52,8 +63,6 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
             genes=("persona/IDENTITY.md",),
             max_seconds=600,
         )
-    if scenario == "wrong_image":
-        policy = replace(policy, image="registry.test/plugins/ce@sha256:" + "c" * 64)
     name, version = policy.strategy.split("@")
     config = EvolutionControlConfig(
         publisher_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest(),
@@ -112,9 +121,6 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         budget=dict(max_usd=0, max_wall_clock_s=policy.max_seconds),
         params={"goal": "hello", "max_rounds": 1},
     )
-    if scenario == "wrong_image":
-        assert call("PUT", "/bindings", json={"bindings": [binding]}).status_code == 422
-        return
     for bad in (
         {"budget": dict(max_usd=0, max_wall_clock_s=policy.max_seconds + 1)},
         {"allowed_genes": ["persona/OTHER.md"]},
@@ -159,16 +165,32 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
     def submit():
         return call("POST", "/runs", json={"binding_id": "ce"}).json()["data"]["run"]
 
+    if scenario in ("wrong_image", "missing_space"):
+        if scenario == "wrong_image":
+            draft["pins"]["ce"]["strategy"]["image"] = image[:-1] + "c"
+            repo.replace(
+                *scope,
+                OWNER,
+                draft["etag"],
+                {"bindings": draft["bindings"], "pins": draft["pins"]},
+            )
+        assert call("POST", "/runs", json={"binding_id": "ce"}).status_code == 422
+        return
     rid = submit()
     assert submit() == rid
 
     endpoint = "/api/internal/evolution/v1/runs/" + rid + "/external-events"
 
     def send(event):
-        return client.post(endpoint, json=event, headers={"X-RSI-Callback": token})
+        raw = json.dumps(event).encode()
+        signature = hmac.digest(
+            policy.callback_key, rid.encode() + b"\n" + raw, "sha256"
+        ).hex()
+        return client.post(endpoint, content=raw, headers={"X-RSI-Callback": signature})
 
     class Provider:
         def delegated_task_id(self, job):
+            assert job["space"] == "42"
             assert job["ref"] == policy.strategy
             assert job["params"] == binding["params"]
             assert "task_id" not in job
@@ -190,6 +212,12 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
 
     provider = Provider()
     dispatcher = world.get(EvolutionDispatcher)
+    if scenario == "unpublished":
+        monkeypatch.setattr(service.releases, "lookup", lambda *_: None)
+        assert asyncio.run(dispatcher.dispatch_once(provider))
+        assert not hasattr(provider, "job")
+        assert call("GET", "/runs/" + rid).json()["data"]["run"]["status"] == "failed"
+        return
     assert asyncio.run(dispatcher.dispatch_once(provider))
     assert not asyncio.run(dispatcher.dispatch_once(provider))
     if scenario == "wrong_receipt":
@@ -203,6 +231,15 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         "stage": "plan",
     }
     assert client.post(endpoint, json=data).status_code == 401
+    raw = json.dumps(data).encode()
+    for message in (b"wrong-run\n" + raw, rid.encode() + b"\n" + raw + b" "):
+        signature = hmac.digest(policy.callback_key, message, "sha256").hex()
+        assert (
+            client.post(
+                endpoint, content=raw, headers={"X-RSI-Callback": signature}
+            ).status_code
+            == 401
+        )
 
     assert send(data).json() == {"action": "continue"}
     assert send(data).json() == {"action": "continue"}
@@ -234,11 +271,9 @@ def test_production_scope_excludes_ordinary_profiles():
         smoke_env="prod",
         smoke_bot="bot",
         smoke_entity="entity",
-        delegation=delegated_policy(image, "b" * 64),
+        delegation=delegated_policy(b"b" * 32),
     )
-    assert set(EvolutionControlConfig(**settings).approved_profiles()) == {
-        "clawevolve-delegate@1"
-    }
+    assert EvolutionControlConfig(**settings).delegation == settings["delegation"]
     with pytest.raises(ValueError):
         EvolutionControlConfig(
             **settings, smoke_strategy_image=image, smoke_evaluator_image=image

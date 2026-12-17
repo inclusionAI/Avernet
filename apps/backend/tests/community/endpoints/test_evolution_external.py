@@ -1,6 +1,7 @@
 """ClawWeb service callbacks on a delegated RSI run."""
 
-from hashlib import sha256
+import hmac
+import json
 from time import time
 
 from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel
@@ -25,7 +26,7 @@ from tests.community.framework import (
 
 _PATH = "/api/internal/evolution/v1/runs/{run_id}/external-events"
 _RUN = "a" * 32
-_CALLBACK = "test-callback"
+_CALLBACK = b"x" * 32
 _PAYLOAD = {
     "profile": "clawevolve-delegate@1",
     "space": "42",
@@ -44,10 +45,7 @@ def _seed_delegated_run(world):
         smoke_env=env,
         smoke_entity=ENTITY,
         smoke_bot=BOT,
-        delegation=delegated_policy(
-            "registry.test/plugins/ce@sha256:" + "b" * 64,
-            sha256(_CALLBACK.encode()).hexdigest(),
-        ),
+        delegation=delegated_policy(_CALLBACK),
     )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     now = int(time())
@@ -74,7 +72,13 @@ def _seed_delegated_run(world):
     seed=_seed_delegated_run,
     input=CaseInput(
         path_params={"run_id": _RUN},
-        headers={"X-RSI-Callback": _CALLBACK},
+        headers={
+            "X-RSI-Callback": hmac.digest(
+                _CALLBACK,
+                (_RUN + "\n" + json.dumps(_EVENT, separators=(",", ":"))).encode(),
+                "sha256",
+            ).hex()
+        },
         json_body=_EVENT,
     ),
     expect=ExpectSuccess(status=200, json_equals={"action": "continue"}),

@@ -64,7 +64,7 @@ class EvolutionControlConfig:
 
     def native_allowed(self, env, tenant, bot, user_id) -> bool:
         return bool(
-            self.delegation and self.delegation.enabled
+            self.delegation
             and user_id
             and user_id == bot.current_owner_id
             and (env, tenant, bot.entity_id, bot.bot_id)
@@ -82,8 +82,6 @@ class EvolutionControlConfig:
         pairs = {}
         if self.smoke_strategy_image:
             pairs[PERSONA] = (self.smoke_strategy_image, self.smoke_evaluator_image, "")
-        if self.delegation and self.delegation.enabled:
-            pairs[self.delegation.profile] = (self.delegation.image, "", "")
         if self.meeting_model:
             pairs[MEETING] = (
                 self.meeting_strategy_image,
@@ -124,24 +122,18 @@ class EvolutionControlConfig:
             raise ValueError(
                 "strategy and evaluator publishers require separate credentials"
             )
-        if self.delegation and self.delegation.enabled:
-            from avernet_evolution.image_identity import pinned_image
-
+        if self.delegation:
             from avernet_evolution.smoke_profiles import MEETING, PERSONA
 
-            pinned_image(self.delegation.image)
-            if not re.fullmatch("[a-f0-9]{64}", self.delegation.callback_sha256):
-                raise ValueError("Missing callback identity")
-            if not self.delegation.space.strip() or self.delegation.profile in (MEETING, PERSONA):
+            if len(self.delegation.callback_key) != 32 or self.delegation.profile in (MEETING, PERSONA):
                 raise ValueError("invalid delegation scope")
-        space = self.delegation.space if self.delegation else ""
         if self.allow_all_bots_in_smoke_env and self.smoke_env not in {"dev", "pre"}:
             raise ValueError(
                 "allow_all_bots_in_smoke_env is only allowed when smoke_env is dev or pre"
             )
         if any(
             (
-                space,
+                self.delegation,
                 self.smoke_env,
                 self.smoke_bot,
                 self.smoke_entity,
@@ -161,7 +153,7 @@ class EvolutionControlConfig:
                     self.smoke_env in {"dev", "pre"}
                     or (
                         self.smoke_env == "prod"
-                        and self.delegation and self.delegation.enabled
+                        and self.delegation
                         and not any((self.smoke_strategy_image, self.smoke_evaluator_image,
                                      self.meeting_strategy_image, self.meeting_evaluator_image,
                                      self.meeting_model))
@@ -171,7 +163,7 @@ class EvolutionControlConfig:
                 and self.smoke_entity
             ):
                 raise ValueError("incomplete or invalid offline RSI smoke lane")
-            if space and not any(
+            if self.delegation and not any(
                 (
                     self.smoke_strategy_image,
                     self.smoke_evaluator_image,

@@ -1,6 +1,5 @@
 """Private, scoped native-task snapshots. No publisher or browser credentials."""
 
-import hashlib
 import hmac
 from typing import Annotated, Literal
 
@@ -76,16 +75,17 @@ async def external_event(
 ):
     from starlette.concurrency import run_in_threadpool
 
-    if not config.delegation or not config.delegation.callback_sha256 or config.smoke_env != get_current_env():
+    if not config.delegation or config.smoke_env != get_current_env():
         raise HTTPException(404)
     callback_header = request.headers.get("x-rsi-callback", "")
-    if not callback_header or not hmac.compare_digest(
-        hashlib.sha256(callback_header.encode()).hexdigest(), config.delegation.callback_sha256
-    ):
+    if not callback_header or not callback_header.isascii():
         raise HTTPException(401)
     raw = await request.body()
     if len(raw) > 4096:
         raise HTTPException(413)
+    expected = hmac.digest(config.delegation.callback_key, run_id.encode() + b"\n" + raw, "sha256").hex()
+    if not hmac.compare_digest(callback_header, expected):
+        raise HTTPException(401)
     try:
         event = Snapshot.model_validate_json(raw)
     except ValidationError:

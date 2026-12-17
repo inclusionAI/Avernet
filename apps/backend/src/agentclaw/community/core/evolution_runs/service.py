@@ -77,7 +77,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         profiles,
         *,
         delegation=None,
-        can_delegate=False,
+        delegated_space=None,
     ):
         scope = key(env, tenant, bot.entity_id, bot.bot_id)
         submission, fingerprint = key(scope, operator, request_key), key(body)
@@ -91,8 +91,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         )
         if binding and delegation and delegation.matches(binding):
             if (
-                not can_delegate
-                or profiles.get(delegation.profile) != (delegation.image, "", "")
+                type(delegated_space) is not int or delegated_space <= 0
                 or bot.engine_type != delegation.engine
                 or operator != bot.owner_id
                 or body.get("params")
@@ -114,7 +113,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
                 bot=asdict(bot),
                 operator=operator,
                 budget=binding["budget"],
-                space=delegation.space,
+                space=str(delegated_space),
                 params=binding["params"],
                 scores=None,
                 events=[],
@@ -274,6 +273,14 @@ class OfflineRuns(EvolutionRunServiceProtocol):
         stage = p["stage"]
         bot = BotRef(**p["bot"])
         if p.get("executor"):
+            from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+
+            release = self.releases.lookup(
+                p["bot_env"], get_current_avernet_tenant(), "strategy",
+                *p["strategy"]["ref"].rsplit("@", 1),
+            )
+            if not release or release["runtime"]["image"] != p["strategy"]["image"]:
+                raise ValueError("delegated release changed")
             job = {
                 k: p[k]
                 for k in ("profile", "stage", "space", "operator", "bot_env")

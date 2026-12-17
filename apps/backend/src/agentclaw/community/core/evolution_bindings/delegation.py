@@ -1,12 +1,14 @@
 """Manual delegation contract. The server pins the strategy image."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from avernet_evolution.core.evolution_strategy.params_schema import validate
+from avernet_evolution.image_identity import pinned_image
 
 from agentclaw.community.core.evolution_catalog.protocols import (
     PinnedRelease,
     PluginSelection,
 )
-from avernet_evolution.core.evolution_strategy.params_schema import validate
 
 
 @dataclass(frozen=True)
@@ -19,10 +21,7 @@ class Delegation:
     engine: str
     genes: tuple[str, ...]
     max_seconds: int
-    image: str
-    space: str
-    callback_sha256: str
-    enabled: bool
+    callback_key: bytes = field(repr=False)
     legacy_executor: str = ""
 
     def matches(self, binding: dict) -> bool:
@@ -46,8 +45,7 @@ class Delegation:
 
     def pins(self, binding, releases, env, tenant):
         if (
-            not self.enabled
-            or binding["strategy"] != self.strategy
+            binding["strategy"] != self.strategy
             or binding["evaluator"] != self.evaluator
             or binding["verification_profile"] != self.profile
             or binding.get("mutation_scope") is not None
@@ -59,7 +57,7 @@ class Delegation:
         release = releases.lookup(
             env, tenant, "strategy", *self.strategy.rsplit("@", 1)
         )
-        if not release or release["runtime"]["image"] != self.image:
+        if not release:
             raise ValueError("unapproved delegated release")
         schema = release.get("params_schema")
         params = binding["params"]
@@ -74,5 +72,6 @@ class Delegation:
             ):
                 raise ValueError("invalid delegated parameter")
         return PluginSelection(
-            PinnedRelease(self.strategy, self.image), PinnedRelease(self.evaluator, "")
+            PinnedRelease(self.strategy, pinned_image(release["runtime"]["image"])),
+            PinnedRelease(self.evaluator, ""),
         ).to_pin_dict()

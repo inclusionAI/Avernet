@@ -95,12 +95,6 @@ class EvolutionDispatcher(LifecycleBase):
         write: bool = False,
     ) -> None:
         c, p = self.config, row["payload"]
-        if (
-            p["strategy"]["image"],
-            p["evaluator"].get("image", ""),
-            p.get("model", ""),
-        ) != c.approved_profiles().get(p["profile"]):
-            raise PermissionError("unapproved profile")
         policy = c.delegation
         if policy and p["profile"] == policy.profile:
             if (
@@ -108,11 +102,18 @@ class EvolutionDispatcher(LifecycleBase):
                 or p["executor"] not in ("delegated", policy.legacy_executor)
                 or p["strategy"]["ref"] != policy.strategy
                 or p["evaluator"]["ref"] != policy.evaluator
-                or p["space"] != policy.space
+                or p["evaluator"].get("image")
+                or p["bot_env"] != c.smoke_env
             ):
                 raise PermissionError("unapproved delegation")
         elif p.get("executor"):
             raise PermissionError("unexpected delegated executor")
+        elif (
+            p["strategy"]["image"],
+            p["evaluator"].get("image", ""),
+            p.get("model", ""),
+        ) != c.approved_profiles().get(p["profile"]):
+            raise PermissionError("unapproved profile")
         b = BotAddressResolver(bots).resolve(
             bot_id=c.smoke_bot, entity_id=c.smoke_entity
         )
@@ -120,6 +121,10 @@ class EvolutionDispatcher(LifecycleBase):
             p["bot"][k] for k in ("entity_id", "bot_id", "owner_id")
         ):
             raise PermissionError("Bot identity changed")
+        if p.get("executor") and (
+            p["space"] != str(b.bot.get("space_id")) or p["operator"] != b.current_owner_id
+        ):
+            raise PermissionError("delegated Bot scope changed")
         resolve = (
             resolve_explicit_permission_level
             if write

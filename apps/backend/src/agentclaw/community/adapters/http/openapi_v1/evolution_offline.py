@@ -131,7 +131,8 @@ async def dispatch(request, bot, operator, caller, config, provider):
                 await request.json(),
                 config.approved_profiles(),
                 delegation=config.delegation,
-                can_delegate=config.native_allowed(env, tenant, bot, operator),
+                delegated_space=bot.bot.get("space_id")
+                if config.native_allowed(env, tenant, bot, operator) else None,
             )
             return JSONResponse(
                 accepted({"run": rid}, request).model_dump(mode="json"), status_code=202

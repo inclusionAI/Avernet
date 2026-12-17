@@ -72,7 +72,7 @@ class EvolutionRunServiceProtocol(Protocol):
         profiles: dict[str, tuple[str, str, str]],
         *,
         delegation: Delegation | None = None,
-        can_delegate: bool = False,
+        delegated_space: int | None = None,
     ) -> str: ...
 
     @abstractmethod
