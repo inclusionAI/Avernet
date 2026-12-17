@@ -42,30 +42,28 @@ export function CapabilitySetPicker({
     onUploadSkillFolder,
   } = manager;
   const selectedSet = sets.find((set) => set.id === picker.set.id);
-  const pickerKindSelector =
-    selectedSet && !selectedSet.isDefault && manager.cliOptions ? (
-      <Segmented
-        aria-label="能力类型"
-        value={picker.kind}
-        options={[
-          { value: 'skill', label: 'Skill' },
-          ...(canAddMcp ? [{ value: 'mcp' as const, label: 'MCP' }] : []),
-          { value: 'cli', label: 'CLI' },
-        ]}
-        className="w-fit"
-        onChange={(kind) => {
-          if (!cli.busy && kind !== picker.kind) onChangeKind(selectedSet, kind);
-        }}
-      />
-    ) : undefined;
-  if (!selectedSet) return null;
+  if (!selectedSet || selectedSet.isDefault) return null;
+  const pickerKindSelector = manager.cliOptions ? (
+    <Segmented
+      aria-label="能力类型"
+      value={picker.kind}
+      options={[
+        { value: 'skill', label: 'Skill' },
+        ...(canAddMcp ? [{ value: 'mcp' as const, label: 'MCP' }] : []),
+        { value: 'cli', label: 'CLI' },
+      ]}
+      className="w-fit"
+      onChange={(kind) => {
+        if (!cli.busy && kind !== picker.kind) onChangeKind(selectedSet, kind);
+      }}
+    />
+  ) : undefined;
   return picker.kind === 'cli' ? (
     <CapabilityPickerModal
       kind="cli"
       open
       editable={cliEditable}
       kindSelector={pickerKindSelector}
-      restoreDefault={selectedSet.isDefault}
       existingIds={(cli.members[selectedSet.id] ?? selectedSet.clis).map((item) => item.code)}
       onOpenChange={(open) => {
         if (!open) onClose();

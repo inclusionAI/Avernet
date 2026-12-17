@@ -11,7 +11,6 @@ interface CliMarketPickerProps {
   editable: boolean;
   existingIds: string[];
   kindSelector?: ReactNode;
-  restoreDefault?: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: (item: BotEditorCli) => Promise<void>;
 }
@@ -21,7 +20,6 @@ export function CliMarketPicker({
   editable,
   existingIds,
   kindSelector,
-  restoreDefault,
   onOpenChange,
   onAdd,
 }: CliMarketPickerProps) {
@@ -80,12 +78,8 @@ export function CliMarketPicker({
     >
       <ModalContent size="lg" className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden">
         <ModalHeader className="shrink-0">
-          <ModalTitle>{restoreDefault ? '恢复默认 CLI' : '添加 CLI'}</ModalTitle>
-          <ModalDescription>
-            {restoreDefault
-              ? '选择适用于当前 Bot 的系统默认 CLI，恢复其默认成员身份。'
-              : '从市场选择 CLI，加入当前能力集。'}
-          </ModalDescription>
+          <ModalTitle>添加 CLI</ModalTitle>
+          <ModalDescription>从市场选择 CLI，加入当前能力集。</ModalDescription>
         </ModalHeader>
         {kindSelector}
         <Input
@@ -121,7 +115,6 @@ export function CliMarketPicker({
           ) : items.length ? (
             items.map((item) => {
               const added = existingIds.includes(item.code);
-              const action = restoreDefault ? '恢复' : '添加';
               return (
                 <div
                   key={item.code}
@@ -133,11 +126,11 @@ export function CliMarketPicker({
                   </div>
                   <Button
                     size="sm"
-                    aria-label={added ? `${item.name}已在能力集` : `${action}${item.name}`}
+                    aria-label={added ? `${item.name}已在能力集` : `添加${item.name}`}
                     disabled={!editable || added || submitting}
                     onClick={() => void add(item)}
                   >
-                    {added ? '已添加' : action}
+                    {added ? '已添加' : '添加'}
                   </Button>
                 </div>
               );
