@@ -95,8 +95,9 @@ async def test_target_resolver_uses_http_connection() -> None:
     )
 
     assert target.bot_id == "bot-123"
-    assert target.base_url == "http://example.com"
+    assert target.base_url == "http://example.com/"
     assert target.metadata["engine_type"] == "openclaw"
+    assert target.metadata["token"] == "token"
     assert binding_resolver.calls == [
         {
             "bot_id": "bot-123",
