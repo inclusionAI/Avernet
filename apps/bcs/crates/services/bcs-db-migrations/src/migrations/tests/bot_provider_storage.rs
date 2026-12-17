@@ -45,7 +45,7 @@ fn bot_provider_storage_uses_unique_versions_after_fixed_loop() {
     // human-mention migration is MySQL version 030, Group context
     // owners is 034, collaboration drafts is 035 and bot authority
     // is MySQL version 036.
-    assert_eq!(versions, (1..=53).collect::<Vec<_>>());
+    assert_eq!(versions, (1..=54).collect::<Vec<_>>());
     assert_eq!(mysql[27], "028_fixed_loop_runtime.sql");
     assert_eq!(mysql[28], "029_bot_provider_storage.sql");
     assert_eq!(mysql[29], "030_group_human_mention_notify_mode.sql");
@@ -72,6 +72,7 @@ fn bot_provider_storage_uses_unique_versions_after_fixed_loop() {
     assert_eq!(mysql[50], "051_retire_legacy_friendship_etl_views.sql");
     assert_eq!(mysql[51], "052_collaboration_checkpoint_progress_version.sql");
     assert_eq!(mysql[52], "053_chat_dist_sessions.sql");
+    assert_eq!(mysql[53], "054_bot_policy_profile.sql");
 }
 
 #[tokio::test]

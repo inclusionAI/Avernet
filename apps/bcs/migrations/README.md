@@ -377,6 +377,63 @@ read/write failure propagation on Memory and SQLite. The
 migration; validate the two update paths on the target OceanBase version and
 confirm their SQL no longer compares JSON.
 
+## Bot policy permission profile slot (MySQL 054 / SQLite 051)
+
+| Version | File | Purpose |
+| --- | --- | --- |
+| 054 | `mysql/054_bot_policy_profile.sql` | Swap the profile unique key to admit a separate non-default `bot_policy` slot |
+| 051 | `sqlite/051_bot_policy_profile.sql` | Same key shape for SQLite (expression index) |
+
+A Bot/env may now hold three active profiles at most: one `is_default=1`
+profile, one non-default profile named exactly `bot_policy`, and one other
+non-default profile. The published index name `uk_profile_bot_env_default` is
+kept. MySQL adds the virtual generated column `bot_policy_slot` and makes it
+the fifth unique-key column; the column is computed by the database and is
+never supplied by business INSERTs or serialized into JSON. SQLite expresses
+the same slot with a `CASE` expression inside a partial unique index. No
+backfill is required.
+
+**The MySQL ALTER must run in a write-stop window.** It swaps the unique key
+in one atomic `ALTER TABLE`; do not run it while older writers still insert
+profiles. `bcs-admin migrate --apply` guards the version: it executes the ALTER
+only when the live table has the complete pre-053 shape (4-column unique key,
+no `bot_policy_slot`), records the version without replaying DDL when the
+complete post-053 shape is already present, and refuses a half-applied shape or
+a reserved-name conflict. A version already recorded goes through the ordinary
+checksum validation.
+
+External executors of `bcs-admin migrate --emit-sql` must run these checks
+before importing the emitted SQL. **Stop if the first query returns any row**;
+a pre-existing `bot_policy` profile name must be resolved first, and the
+existing template must never be imported blindly:
+
+```sql
+SELECT id FROM permission_profiles
+WHERE CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) LIMIT 1;
+SELECT index_name, non_unique, seq_in_index, column_name FROM information_schema.statistics
+WHERE table_schema=DATABASE() AND table_name='permission_profiles'
+  AND index_name='uk_profile_bot_env_default' ORDER BY seq_in_index;
+```
+
+The second query must return exactly `bot_id`, `env`, `is_default`, `status`
+(all `non_unique=0`) for a pre-053 table, or the same four plus
+`bot_policy_slot` for a completed table. Anything else is a half-applied shape:
+do not import the ALTER; reconcile the index manually and record the version
+with the file checksum.
+
+SQLite startup applies 050 automatically after 049. The migration body runs in
+one transaction: a guard `SELECT` rejects a pre-existing reserved-name row
+before the `DROP INDEX`/`CREATE UNIQUE INDEX` pair, and a failed body leaves
+the old index and all rows in place with no version-50 history record. If the
+body completes but the version row is not written, retrying the same index swap
+converges. Historical migration bodies and checksums are frozen; only the new
+version is registered.
+
+Verification: the ordinary `bcs-db-migrations` suite covers the fresh, upgrade,
+reserved-name-conflict and idempotent-replay paths on SQLite. The
+`BCS_TEST_MYSQL_URL`-gated chain test covers MySQL in the full-chain CI job.
+Real MySQL/OceanBase evidence is required before claiming the chain applies.
+
 ## Bot authority generated columns (MySQL/OceanBase 036)
 
 The explicitly requested OceanBase compatibility correction keeps
