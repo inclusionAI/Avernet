@@ -119,7 +119,12 @@ async function run(db: IDatabase, lease: DistributedLease) {
   return stats;
 }
 
-export function reconcileDiagnosisScope(db: IDatabase) {
+export async function reconcileDiagnosisScope(db: IDatabase) {
+  // Check before claiming the lease so disabled polls never consume the hourly window.
+  const row = await new AppConfigRepository(db).findByKey('diagnosis_scope_runtime');
+  if (row?.enabled !== 1 || JSON.parse(row.config_json)?.enabled !== true) {
+    return { acquired: false } as const;
+  }
   return new DistributedLockService(new DistributedLockRepository(db)).withLease({
     environment: 'prod', scene: 'diagnosis-scope', tenantId: 'teamclaw', resourceKey: 'hourly',
     leaseMs: 60000, renewEveryMs: 15000, minIntervalMs: 3600000,

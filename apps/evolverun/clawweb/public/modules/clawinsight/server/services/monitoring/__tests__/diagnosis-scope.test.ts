@@ -6,10 +6,15 @@ import { migrations } from '@avernet/clawweb-shared/server/schema';
 import { AppConfigRepository } from '@avernet/clawevolve/server/repositories/app-config-repository';
 import { database } from './test-database.js';
 import { diagnosisShard, readDiagnosisScope } from '../diagnosis-scope.js';
+import { createMonitoringRuntime } from '../monitoring-runtime.js';
+import { fixtureIntegration } from './identity-fixtures.js';
 import { reconcileDiagnosisScope } from '../diagnosis-sync.js';
 import { BotDiagnosisRecoveryConfigRepository } from '../../../repositories/bot-diagnosis-recovery-config-repository.js';
 
 let db: IDatabase;
+const runtimeKey = 'diagnosis_scope_runtime';
+const trusted = { ...fixtureIntegration,
+  scope: { tenant: 'teamclaw', allowedTargetEnvs: ['prod'] }, isolatedStorageTenant: 'teamclaw' };
 const bot = { botId: 'demo_04', entityId: '00123', env: 'prod' };
 const query = { env: 'prod', shardId: '03', mode: 'full' };
 const fetchScope = (args = query) => readDiagnosisScope(db, args);
@@ -30,10 +35,94 @@ beforeEach(async () => {
     owner_id TEXT DEFAULT '001', active_engine TEXT DEFAULT 'openclaw', bot_type TEXT DEFAULT 'personal', is_delete INTEGER DEFAULT 0,
     avernet_tenant TEXT DEFAULT 'teamclaw')`);
   await db.exec("INSERT INTO ac_bots(id,bot_id,entity_id,env,status) VALUES (1,'demo_04','00123','prod','ACTIVE')");
+  await new AppConfigRepository(db).create({ config_key: runtimeKey, config_json: '{"enabled":true}' });
   await new AppConfigRepository(db).create({ config_key: 'session_recovery_teams', updated_by: 'test',
     config_json: JSON.stringify({ teams: { default: {}, extra: { high_protection: true } } }) });
 });
-afterEach(async () => { await db.close(); });
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+  await db.close();
+});
+
+it('polls the live switch without taking a lease while off or resetting the cooldown on re-enable', async () => {
+  const app = new AppConfigRepository(db);
+  await app.delete(runtimeKey);
+  vi.useFakeTimers();
+  vi.stubEnv('SERVER_ENV', 'gray');
+  vi.stubEnv('DIAGNOSIS_SCOPE_HOURLY', '1');
+  const reads = vi.spyOn(db, 'query');
+  const scans = () => reads.mock.calls.filter(([sql]) => sql.includes('FROM ac_bots')).length;
+  const locks = () => db.query("SELECT * FROM clawweb_distributed_locks WHERE scene='diagnosis-scope'");
+  const poll = () => vi.advanceTimersByTimeAsync(60000);
+  createMonitoringRuntime(() => db, Date.now, trusted);
+  createMonitoringRuntime(() => db, Date.now, trusted);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(reads.mock.calls.filter(([, params]) => params?.[0] === runtimeKey)).toHaveLength(1);
+  await app.create({ config_key: runtimeKey, config_json: '{"enabled":false}' });
+  await poll();
+  await app.update(runtimeKey, { enabled: 0, config_json: '{"enabled":true}' });
+  await poll();
+  expect(await locks()).toEqual([]);
+  expect(scans()).toBe(0);
+  expect(await current()).toBeNull();
+
+  await app.update(runtimeKey, { enabled: 1 });
+  await poll();
+  expect(await current()).toMatchObject({ diagnosisEnabled: true, recoveryEnabled: false });
+  const lease = await locks();
+  expect(lease).toHaveLength(1);
+  await app.update(runtimeKey, { config_json: '{"enabled":false}' });
+  await poll();
+  await app.update(runtimeKey, { config_json: '{"enabled":true}' });
+  await poll();
+  expect(scans()).toBe(1);
+  expect(await locks()).toEqual(lease);
+
+  await db.exec("UPDATE clawweb_distributed_locks SET next_acquire_at_ms=0 WHERE scene='diagnosis-scope'");
+  await db.exec("UPDATE ac_bots SET status='RELEASED'");
+  await app.update(runtimeKey, { config_json: '{"enabled":false}' });
+  await poll();
+  expect(scans()).toBe(1);
+  expect((await current())?.diagnosisEnabled).toBe(true);
+  await app.update(runtimeKey, { config_json: '{"enabled":true}' });
+  await poll();
+  expect(scans()).toBe(2);
+  expect((await current())?.diagnosisEnabled).toBe(false);
+});
+
+it('skips malformed or unreadable settings and recovers on the next valid poll', async () => {
+  vi.useFakeTimers();
+  vi.stubEnv('SERVER_ENV', 'prod');
+  vi.stubEnv('DIAGNOSIS_SCOPE_HOURLY', '0');
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(AppConfigRepository.prototype, 'findByKey').mockRejectedValueOnce(new Error('private detail'));
+  createMonitoringRuntime(() => db, Date.now, trusted);
+  await vi.advanceTimersByTimeAsync(0);
+  for (const raw of ['{', 'null', '{}', '[]', 'true', '{"enabled":"true"}', '{"enabled":1}']) {
+    await db.exec('UPDATE ce_app_config SET config_json=? WHERE config_key=?', [raw, runtimeKey]);
+    await vi.advanceTimersByTimeAsync(60000);
+  }
+  expect(errors).toHaveBeenCalled();
+  expect(JSON.stringify(errors.mock.calls)).not.toContain('private detail');
+  expect(await db.query("SELECT * FROM clawweb_distributed_locks WHERE scene='diagnosis-scope'")).toEqual([]);
+  expect(await current()).toBeNull();
+  await new AppConfigRepository(db).update(runtimeKey, { config_json: '{"enabled":true}' });
+  await vi.advanceTimersByTimeAsync(60000);
+  expect((await current())?.diagnosisEnabled).toBe(true);
+});
+
+it('leaves storage untouched outside trusted TeamClaw production and gray hosts', () => {
+  const getDb = vi.fn(() => db);
+  vi.stubEnv('SERVER_ENV', 'pre');
+  createMonitoringRuntime(getDb, Date.now, trusted);
+  vi.stubEnv('SERVER_ENV', 'prod');
+  createMonitoringRuntime(getDb, Date.now, { ...trusted, isolatedStorageTenant: 'other' });
+  createMonitoringRuntime(getDb, Date.now, { ...trusted, scope: { ...trusted.scope, allowedTargetEnvs: ['pre'] } });
+  createMonitoringRuntime(getDb, Date.now, { ...trusted, scope: { ...trusted.scope, tenant: 'other' } });
+  expect(getDb).not.toHaveBeenCalled();
+});
 
 it('one scan across two hosts, stable versions, deleted ACTIVE dominates and recovery stays off', async () => {
   const spy = vi.spyOn(db, 'query');
@@ -72,7 +161,7 @@ it('does not enroll legacy allowlist entries or ambiguous source keys', async ()
   await new AppConfigRepository(db).create({ config_key: 'session_recovery_allowlist', updated_by: 'test',
     config_json: JSON.stringify({ allowed_bots: [{ bot_id: bot.botId, entity_id: bot.entityId, env: 'prod' }] }) });
   await tick(); expect(await current()).toBeNull();
-  await db.exec('DELETE FROM ce_app_config');
+  await db.exec('DELETE FROM ce_app_config WHERE config_key<>?', [runtimeKey]);
   await db.exec("INSERT INTO ac_bots(id,bot_id,entity_id,env,status) VALUES (2,'demo_04','00123','prod','ACTIVE')");
   await tick(); expect(await current()).toBeNull();
 });
@@ -104,14 +193,15 @@ it('rolls back the batch and keeps the one-hour cooldown even on failure', async
 
 it('checks the live shared digest before reading any shard, independently of the worker', async () => {
   const { createInsightRouter } = await import('../../../routes/insight.js');
-  const { createMonitoringRuntime } = await import('../monitoring-runtime.js');
-  const { fixtureIntegration } = await import('./identity-fixtures.js');
   const { default: express } = await import('express');
   vi.stubEnv('SERVER_ENV', 'gray');
-  vi.stubEnv('DIAGNOSIS_SCOPE_HOURLY', '0');
-  const runtime = createMonitoringRuntime(() => db, Date.now, { ...fixtureIntegration,
-    scope: { tenant: 'teamclaw', allowedTargetEnvs: ['prod'] }, isolatedStorageTenant: 'teamclaw' });
+  await tick();
   const app = new AppConfigRepository(db);
+  await app.delete(runtimeKey);
+  vi.useFakeTimers();
+  const runtime = createMonitoringRuntime(() => db, Date.now, trusted);
+  await vi.advanceTimersByTimeAsync(0);
+  vi.useRealTimers();
   const key = 'diagnosis_scope_auth';
   const first = randomBytes(32).toString('hex');
   const second = randomBytes(32).toString('hex');
@@ -119,7 +209,6 @@ it('checks the live shared digest before reading any shard, independently of the
   const server = express().use('/api/insight/v1', createInsightRouter(null, { monitoring: runtime })).listen(0, '127.0.0.1');
   try {
     await new Promise<void>(resolve => server.once('listening', resolve));
-    await tick();
     const base = `http://127.0.0.1:${(server.address() as {port: number}).port}/api/insight/v1/internal/monitoring/diagnosis-scope`;
     const path = '?mode=full&env=prod&shardId=03';
     const get = (value: string, query = path) => fetch(base + query, { headers: { Authorization: `Bearer ${value}` } });
@@ -155,7 +244,7 @@ it('checks the live shared digest before reading any shard, independently of the
     }
     await db.exec('DROP TABLE ce_app_config');
     expect((await get(second)).status).toBe(503);
-  } finally { server.close(); vi.unstubAllEnvs(); }
+  } finally { server.close(); }
 });
 
 it('partitions 40k rows exactly once, reads only changes, fails a partial detail read', async () => {
