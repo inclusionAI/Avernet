@@ -52,9 +52,6 @@ impl A2aCardSource {
         }
     }
 }
-/// Small availability projection. No Card or credential value.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct A2aBotAvailability { pub bot_uuid:String, pub provider_id:String, pub provider_bot_ref:String, pub ready:bool, pub interfaces:Value, pub authentication:Value }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct A2aBotRecord {
     #[serde(default)]

@@ -5,11 +5,9 @@ mod provider_alias;
 mod generated_card_binding;
 use std::sync::Arc;
 use bcs_bot_store::a2a::DbA2aBotStore;
-use bcs_chat_run_store::a2a::DbA2aRunStore;
 use bcs_db_api::{DbPlugin,DbSqlFlavor,DbStatement};
 use bcs_service_api::port::repo::a2a_bot::*;
-use bcs_service_api::port::repo::a2a_run::*;
-use bcs_test_support::contract::a2a_bot::{a2a_bot_repo_port_contract_tests,a2a_run_repo_port_contract_tests};
+use bcs_test_support::contract::a2a_bot::a2a_bot_repo_port_contract_tests;
 use serde_json::json;
 
 fn card()->A2aBotRecord {
@@ -28,15 +26,6 @@ fn card()->A2aBotRecord {
         revision:1,
     }
 }
-fn run()->A2aRunRecord {
-    let card=card();
-    let interface=select_a2a_interface(&card.agent_card,|_,_|true).unwrap();
-    A2aRunRecord {run_id:"a2a-run".into(),scope:A2aContextScope {bot_id:card.bot_uuid,session_id:"session".into(),provider_id:"provider".into(),
-        provider_bot_ref:"remote".into(),interface_url:interface.url.clone(),tenant:None,route_fingerprint:None},group_id:"group".into(),interface,
-        credential_kind:"downlink_bcs_to_provider".into(),extensions:vec![],message_id:"initial-message".into(),request_digest:"digest".into(),
-        remote_task_id:None,context_id:None,task_version:None,state:A2aRunState::Submitting,deadline_ms:121000,budget:None,pending_input:None,updated_at_ms:1000,version:1}
-}
-
 /// The caller owns a fully migrated disposable schema and its cleanup.
 pub async fn verify(db:Arc<dyn DbPlugin>) {
     let columns=db.query(DbStatement::new("SELECT COLUMN_NAME AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='bcs_bots' AND (COLUMN_NAME LIKE 'a2a_%' OR COLUMN_NAME LIKE 'agent_card%') ORDER BY COLUMN_NAME")).await.unwrap();
@@ -56,7 +45,6 @@ pub async fn verify(db:Arc<dyn DbPlugin>) {
     assert_eq!(cards.discovery_cards(&["a2a-bot".into()],Some("agent"),&["REFUND_LOOKUP".into()]).await.unwrap()["a2a-bot"],Some(card().agent_card));
     assert_eq!(cards.discovery_cards(&["a2a-bot".into()],Some("agent"),&["legacy-skill".into()]).await.unwrap()["a2a-bot"],None);
     assert!(DbA2aBotStore::new(db.clone(),"foreign".into(),DbSqlFlavor::Mysql).get("a2a-bot").await.unwrap().is_none());
-    assert!(cards.availability_many(&["a2a-bot".into()]).await.unwrap()[0].ready);
     db.execute(DbStatement::new("ALTER TABLE bcs_bots ADD CONSTRAINT reject_a2a_card CHECK (agent_card_revision <> 2)")).await.unwrap();
     let mut update=card();update.revision=2;
     assert!(cards.compare_and_set(&update,1).await.is_err());assert_eq!(cards.get("a2a-bot").await.unwrap().unwrap().revision,1);
@@ -66,30 +54,11 @@ pub async fn verify(db:Arc<dyn DbPlugin>) {
     assert!(cards.compare_and_set(&inline,1).await.unwrap());
     assert_eq!(cards.get("a2a-bot").await.unwrap(),Some(inline));
     assert!(cards.refreshable(None,16).await.unwrap().is_empty());
-    let runs=DbA2aRunStore::new(db.clone(),"a2a-test".into(),DbSqlFlavor::Mysql);
-    a2a_run_repo_port_contract_tests(&runs,run()).await;
-    bcs_test_support::contract::a2a_bot::a2a_message_context_contract_tests(&runs,run()).await;
-    let mut first=run();first.run_id="failed-association".into();first.scope.session_id="another-session".into();
-    assert!(runs.create(&first).await.unwrap());
-    db.execute(DbStatement::new("ALTER TABLE bcs_a2a_contexts ADD CONSTRAINT reject_a2a_context CHECK (context_id <> 'another-context')")).await.unwrap();
-    let mut accepted=first.clone();accepted.version=2;accepted.remote_task_id=Some("another-remote-task".into());accepted.context_id=Some("another-context".into());accepted.state=A2aRunState::Running;
-    assert!(runs.compare_and_set(&accepted,1).await.is_err());assert_eq!(runs.get(&first.run_id).await.unwrap(),Some(first.clone()));
-    assert!(runs.context(&first.scope).await.unwrap().is_none());
-    let orphan=db.query(DbStatement::new("SELECT COUNT(*) AS found FROM bcs_a2a_tasks WHERE env='a2a-test' AND remote_task_id='another-remote-task'")).await.unwrap();
-    assert_eq!(orphan[0].get_i64("found").unwrap(),Some(0),"failed context association must roll back the Task reservation too");
-    db.execute(DbStatement::new("ALTER TABLE bcs_a2a_contexts DROP CHECK reject_a2a_context")).await.unwrap();
-    for table in ["bcs_a2a_tasks", "bcs_a2a_run_bindings", "bcs_a2a_contexts"] {
-        let rows=db.query(DbStatement::new(format!("SELECT id, CAST(gmt_create AS CHAR) AS created, CAST(gmt_modified AS CHAR) AS modified FROM {table} LIMIT 1"))).await.unwrap();
-        assert!(rows[0].get_i64("id").unwrap().unwrap()>0);
-        assert!(rows[0].get_string("created").unwrap().is_some());
-        assert!(rows[0].get_string("modified").unwrap().is_some());
-    }
-    bcs_test_support::contract::a2a_bot::a2a_many_run_task_contract_tests(&runs,run()).await;
     verify_generated_card_storage(db.clone()).await;
     generated_card_binding::verify(db.clone(),DbSqlFlavor::Mysql).await;
     verify_source_identity(db.clone()).await;
     provider_alias::verify(db.clone(),&bcs_bot_store::DbProviderStore::mysql(db.clone())).await;
-    println!("A2A MySQL: Card/Run, JSON search, transactional failure and shared Task contracts passed");
+    println!("A2A MySQL: Card registration, JSON search and transactional failure contracts passed");
 }
 
 

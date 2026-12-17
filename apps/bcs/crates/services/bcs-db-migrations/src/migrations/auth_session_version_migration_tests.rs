@@ -92,6 +92,7 @@ async fn auth_session_version_upgrade_clears_legacy_tokens_once() -> DbResult<()
             (47, "dist_immutable_objects"),
             (48, "retire_legacy_friendship"),
             (49, "collaboration_checkpoint_progress_version"),
+            (50, "chat_dist_sessions"),
         ],
         "only versions after 41 are pending on the upgrade path"
     );

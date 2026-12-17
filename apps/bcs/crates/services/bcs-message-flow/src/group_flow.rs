@@ -577,7 +577,7 @@ impl MessageFlowService for BcsMessageFlow {
             if row.run_id.as_deref() != Some(run_id) && row.request_id.as_deref() != Some(run_id)
                 && metadata.get("downstream_run_id").and_then(Value::as_str) != Some(run_id) { continue; }
             let owner: BotRunTransportOwner = serde_json::from_value(metadata.get("owner").cloned().unwrap_or(Value::Null))?;
-            if row.semantic_projection_json.get("chat_route").is_some() && matches!(owner, BotRunTransportOwner::A2a { .. }) {
+            if matches!(owner, BotRunTransportOwner::A2a { .. }) {
                 return Err(ServiceError::Forbidden("A2A run cannot accept Provider callbacks".into()));
             }
             if !provider_owner_matches_target(&owner, &self.resolve_queued_target(&row, false).await?) {

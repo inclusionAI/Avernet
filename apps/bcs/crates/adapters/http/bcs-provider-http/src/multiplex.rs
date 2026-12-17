@@ -129,7 +129,6 @@ impl GroupHistoryBotRequestPort for HistoryRequestMux {
 pub struct InteractionProviderMux {
     websocket: Arc<dyn InteractionProviderPort>,
     provider: Arc<HttpProviderTransport>,
-    a2a:Option<Arc<dyn InteractionProviderPort>>,
 }
 
 impl InteractionProviderMux {
@@ -140,11 +139,9 @@ impl InteractionProviderMux {
         Self {
             websocket,
             provider,
-            a2a:None,
         }
     }
 
-    pub fn with_a2a(mut self,a2a:Arc<dyn InteractionProviderPort>)->Self {self.a2a=Some(a2a);self}
 }
 
 #[async_trait]
@@ -154,8 +151,8 @@ impl InteractionProviderPort for InteractionProviderMux {
         command: InteractionProviderCommand,
     ) -> ServiceResult<InteractionProviderAck> {
         match &command.target {
-            BotDeliveryTarget::A2a { .. } => self.a2a.as_ref().ok_or_else(||ServiceError::InvalidOperation {
-                message: "A2A Structured Input is not configured".into(), request_id: None })?.resolve_interaction(command).await,
+            BotDeliveryTarget::A2a { .. } => Err(ServiceError::InvalidOperation {
+                message: "chat gateway does not support Structured Input".into(), request_id: None }),
             BotDeliveryTarget::WebSocket { .. } => self.websocket.resolve_interaction(command).await,
             BotDeliveryTarget::HttpProvider { .. } => {
                 self.provider.resolve_interaction(command).await

@@ -43,6 +43,9 @@ use bcs_service_api::{ChatResponseMode, ChatRunMetricCount, DirectChatClientKind
 
 const TERMINAL_STATES: &str = "'completed','failed','cancelled'";
 
+#[path = "gateway_sql.rs"]
+mod gateway_sql;
+
 /// SQL-backed direct chat run repository.
 pub struct SqlChatRunRepo {
     db: Arc<dyn DbPlugin>,

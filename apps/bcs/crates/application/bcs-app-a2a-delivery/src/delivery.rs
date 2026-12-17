@@ -6,7 +6,7 @@ use futures::{stream::BoxStream, StreamExt};
 use bcs_protocol::{BcsFrame, MessageContent};
 use bcs_service_api::{BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDeliveryCommand, BotDeliveryPort,
     BotDeliveryResult, BotDeliveryTarget, BotEventCommand, BotRunContextPort, ChatEventState,
-    RedactedToken, ProviderEventIngestCommand, ProviderEventIngestService, ProviderEventSource,
+    BotRunScope, ManagedMessageDeliveryService, ProviderEventIngestCommand, ProviderEventIngestService, ProviderEventSource,
     ProviderRunTransport, ServiceError, ServiceResult};
 use bcs_service_api::core::a2a_delivery::{A2aDeliveryCoreService, A2aRunChange, A2aSubmission, SubmissionStatus};
 use bcs_service_api::types::a2a_auth::CHAT_GATEWAY;
@@ -14,39 +14,31 @@ use bcs_service_api::types::a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRun
 use bcs_service_api::types::a2a_bot::A2aBinding;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use bcs_a2a_binding_api::{delivery::{A2aCallContext, HttpCallTarget, HttpDeliveryPeer, NOT_CONNECTED, identity_failure}, structured_exec, tools};
+use bcs_a2a_binding_api::delivery::{A2aCallContext, HttpCallTarget, HttpDeliveryPeer, NOT_CONNECTED};
 use crate::{binding_client::BindingClient, projection::{Output, Projection}};
 
 #[path = "delivery_driver.rs"]
 mod driver;
 #[path = "delivery_poll.rs"]
 mod poll;
-#[path = "delivery_interaction.rs"]
-mod interaction;
 #[path = "delivery_error.rs"]
 mod delivery_error;
-pub use interaction::InputRuntime;
 
 pub use bcs_a2a_binding_api::delivery::DEDUP_EXTENSION;
 
 #[derive(Clone)]
-struct Runtime { ingest: Weak<dyn ProviderEventIngestService>, contexts: Arc<dyn BotRunContextPort> }
-
-#[derive(Clone)]
-struct Active {
-    target:BotDeliveryTarget,
-    stop:tokio::sync::watch::Sender<bool>,
-    resolutions:tokio::sync::mpsc::Sender<interaction::Resolution>,
+struct Runtime {
+    ingest: Weak<dyn ProviderEventIngestService>,
+    contexts: Arc<dyn BotRunContextPort>,
+    deliveries: Weak<dyn ManagedMessageDeliveryService>,
 }
 
 struct Inner {
     http: Option<Arc<dyn HttpDeliveryPeer>>,
     core: Arc<dyn A2aDeliveryCoreService>,
     runtime: RwLock<Option<Runtime>>,
-    active: Mutex<HashMap<String, Active>>,
-    input: RwLock<Option<InputRuntime>>,
+    active: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
     slots: Arc<tokio::sync::Semaphore>,
-    identity: Option<Arc<dyn bcs_app_identity_api::OutboundAppIdentity>>,
 }
 
 #[derive(Clone)]
@@ -75,7 +67,7 @@ fn now_ms() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_defa
 impl A2aTaskDriver {
     pub fn new(core: Arc<dyn A2aDeliveryCoreService>) -> Self {
         Self { inner: Arc::new(Inner { http: None, core, runtime: RwLock::new(None),
-            active: Mutex::new(HashMap::new()), input:RwLock::new(None), slots: Arc::new(tokio::sync::Semaphore::new(256)), identity: None }) }
+            active: Mutex::new(HashMap::new()), slots: Arc::new(tokio::sync::Semaphore::new(256)) }) }
     }
 
     /// Install the embedding host's standard HTTP operations before sharing the driver.
@@ -84,16 +76,21 @@ impl A2aTaskDriver {
         Ok(self)
     }
 
-    pub fn with_app_identity(mut self, plugin: Arc<dyn bcs_app_identity_api::OutboundAppIdentity>) -> ServiceResult<Self> {
-        Arc::get_mut(&mut self.inner)
-            .ok_or_else(|| invalid("configure application identity before sharing transport"))?
-            .identity = Some(plugin);
-        Ok(self)
+    pub fn set_ingest(&self, ingest: Arc<dyn ProviderEventIngestService>, contexts: Arc<dyn BotRunContextPort>,
+        deliveries: Arc<dyn ManagedMessageDeliveryService>) -> ServiceResult<()> {
+        *self.inner.runtime.write().map_err(|_|invalid("runtime lock failed"))? = Some(Runtime {
+            ingest: Arc::downgrade(&ingest), contexts, deliveries: Arc::downgrade(&deliveries),
+        });
+        Ok(())
     }
 
-    pub fn set_ingest(&self, ingest: Arc<dyn ProviderEventIngestService>, contexts: Arc<dyn BotRunContextPort>) -> ServiceResult<()> {
-        *self.inner.runtime.write().map_err(|_|invalid("runtime lock failed"))? = Some(Runtime { ingest: Arc::downgrade(&ingest), contexts });
-        Ok(())
+    async fn tracking_lost(&self, record: &A2aRunRecord) -> ServiceResult<()> {
+        let deliveries = self.runtime()?.deliveries.upgrade().ok_or_else(||invalid("delivery queue unavailable"))?;
+        let scope = BotRunScope {
+            bot_id: record.scope.bot_id.clone(), group_id: String::new(), session_id: record.scope.session_id.clone(),
+        };
+        deliveries.mark_run_transport_unknown(&scope, &record.run_id, now_ms()).await
+            .map_err(|_|invalid("uncertain Run persistence failed"))
     }
 
     fn runtime(&self) -> ServiceResult<Runtime> {
@@ -101,40 +98,16 @@ impl A2aTaskDriver {
             .ok_or_else(||invalid("event ingestion not configured"))
     }
 
-    fn route_fingerprint(&self, interface:&bcs_service_api::types::a2a_bot::A2aInterface)->ServiceResult<Option<String>> {
-        if interface.binding==A2aBinding::Custom {
-            return bcs_a2a_binding_api::registry().fingerprint(&interface.url).map(Some)
-                .map_err(|_|invalid("custom route unavailable"));
-        }
-        if interface.binding!=A2aBinding::Grpc {return Ok(None);}
-        Err(invalid("gRPC mesh is not configured"))
-    }
-
     async fn client(&self, record: &A2aRunRecord) -> ServiceResult<BindingClient> {
         let bearer = self.inner.core.bearer(record).await?;
-        let negotiated = record.extensions.iter().filter(|uri|tools::is_extension(uri.as_str())
-            || matches!(uri.as_str(), DEDUP_EXTENSION | structured_exec::EXTENSION))
-            .map(String::as_str).collect::<Vec<_>>().join(",");
-        if record.interface.binding == A2aBinding::Custom {
-            if record.scope.route_fingerprint != self.route_fingerprint(&record.interface)? {
-                return Err(invalid("frozen custom route changed; remote Task must not be retargeted"));
-            }
-            return bcs_a2a_binding_api::registry().client(&record.interface.url, record.interface.tenant.as_deref(),
-                bearer.as_ref().map(RedactedToken::expose_secret), &negotiated, Duration::from_millis(record.deadline_ms.saturating_sub(now_ms()).max(5_000)))
-                .map(BindingClient::Binding).map_err(|_|invalid("custom client unavailable"));
-        }
-        if record.interface.binding == A2aBinding::Grpc {
-            return Err(invalid("gRPC mesh is not configured"));
-        }
         let peer = self.inner.http.as_ref().ok_or_else(http_unconfigured)?;
-        let chat_gateway = record.credential_kind == CHAT_GATEWAY;
         let target = HttpCallTarget {
-            chat_gateway,
+            chat_gateway: true,
             interface: record.interface.clone(), context: A2aCallContext {
                 provider_id: record.scope.provider_id.clone(), run_id: record.run_id.clone(), bot_id: record.scope.bot_id.clone(),
             },
-            deadline_ms: record.deadline_ms, bearer, extensions: negotiated,
-            identity: if chat_gateway { None } else { self.inner.identity.clone() },
+            deadline_ms: record.deadline_ms, bearer: Some(bearer), extensions: record.extensions.join(","),
+            identity: None,
         };
         peer.validate_target(&target)?;
         Ok(BindingClient::Hosted(peer.clone(), Arc::new(target)))
@@ -159,7 +132,7 @@ impl A2aTaskDriver {
         let runtime = self.runtime()?;
         let ingest = runtime.ingest.upgrade().ok_or_else(||invalid("event ingestion stopped"))?;
         payload["run_id"] = json!(record.run_id);
-        payload["bcs_group_id"] = json!(record.group_id);
+        payload["bcs_group_id"] = json!("");
         payload["bcs_session_id"] = json!(record.scope.session_id);
         let event_type = if matches!(state, ChatEventState::ToolCallStart | ChatEventState::ToolCallEnd) {
             payload["ts"] = json!(now_ms()); "agent"
@@ -167,7 +140,7 @@ impl A2aTaskDriver {
         let command=ProviderEventIngestCommand {
             source: ProviderEventSource::A2a { binding: record.interface.binding, update_mode: record.interface.update_mode },
             event: BotEventCommand { bot_id: record.scope.bot_id.clone(), run_id: record.run_id.clone(),
-                group_id: record.group_id.clone(), bcs_session_id: Some(record.scope.session_id.clone()),
+                group_id: String::new(), bcs_session_id: Some(record.scope.session_id.clone()),
                 event_type: event_type.into(), event_payload: payload, state },
         };
         if !terminal {ingest.ingest_provider_event(command).await?;return Ok(());}
@@ -194,21 +167,20 @@ impl A2aTaskDriver {
 #[async_trait]
 impl BotDeliveryPort for A2aTaskDriver {
     async fn is_available(&self, target: &BotDeliveryTarget) -> bool {
-        let binding_ready=match target {
-            BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Custom =>
-                bcs_a2a_binding_api::registry().fingerprint(&interface.url).is_ok(),
-            BotDeliveryTarget::A2a {interface,..} if interface.binding==A2aBinding::Grpc => false,
-            BotDeliveryTarget::A2a {..}=>self.inner.http.is_some(),
-            _=>false,
-        };
-        binding_ready && self.runtime().is_ok_and(|runtime| runtime.ingest.upgrade().is_some())
+        matches!(target, BotDeliveryTarget::A2a { credential_kind, interface, .. }
+            if credential_kind == CHAT_GATEWAY && interface.binding == A2aBinding::JsonRpc && interface.protocol_version == "1.0")
+            && self.inner.http.is_some() && self.runtime().is_ok_and(|runtime| runtime.ingest.upgrade().is_some())
     }
 
     async fn deliver(&self, cmd: BotDeliveryCommand) -> ServiceResult<BotDeliveryResult> {
         let BotDeliveryTarget::A2a { bot_id, provider_id, provider_bot_ref, interface, credential_kind, extensions, .. } = &cmd.target else {
             return Err(invalid("incorrect delivery target"));
         };
-        if matches!(interface.binding, A2aBinding::HttpJson | A2aBinding::JsonRpc) && self.inner.http.is_none() {
+        if credential_kind != CHAT_GATEWAY || cmd.delivery_kind != bcs_service_api::BotDeliveryKind::Send
+            || interface.binding != A2aBinding::JsonRpc || interface.protocol_version != "1.0" {
+            return Err(invalid("only direct chat gateway delivery is enabled"));
+        }
+        if self.inner.http.is_none() {
             return Err(http_unconfigured());
         }
         let BcsFrame::Request(frame) = &cmd.frame else { return Err(invalid("request frame required")); };
@@ -220,7 +192,7 @@ impl BotDeliveryPort for A2aTaskDriver {
         if params.get("attachments").and_then(Value::as_array).is_some_and(|a|!a.is_empty()) { return Ok(rejected_input(bot_id,"nontext attachments unsupported")); }
         let message: MessageContent = serde_json::from_value(params.get("message").cloned().ok_or_else(||invalid("message required"))?)?;
         let mut tags = Vec::new();
-        if credential_kind == CHAT_GATEWAY && let Some(raw) = params.get("tags") {
+        if let Some(raw) = params.get("tags") {
             let Some(values) = raw.as_array() else { return Ok(rejected_input(bot_id, "tags must be a string array")); };
             for value in values {
                 let Some(tag) = value.as_str().map(str::trim) else { return Ok(rejected_input(bot_id, "tags must be strings")); };
@@ -237,12 +209,12 @@ impl BotDeliveryPort for A2aTaskDriver {
             .filter(|v|!v.is_empty()).ok_or_else(||invalid("trusted session required"))?;
         let runtime = self.runtime()?;
         let context = runtime.contexts.get_context(&cmd.run_id).await.ok_or_else(||invalid("trusted local Run not registered"))?;
-        if context.bot_id != *bot_id || context.bcs_session_id.as_deref() != Some(session) || context.terminal {
+        if context.bot_id != *bot_id || context.bcs_session_id.as_deref() != Some(session) || context.terminal
+            || !context.group_id.is_empty() {
             return Err(invalid("local Run scope mismatch"));
         }
         let scope = A2aContextScope { bot_id: bot_id.clone(), session_id: session.into(), provider_id: provider_id.clone(),
-            provider_bot_ref: provider_bot_ref.clone(), interface_url: interface.url.clone(), tenant: interface.tenant.clone(),
-            route_fingerprint:self.route_fingerprint(interface)? };
+            provider_bot_ref: provider_bot_ref.clone(), interface_url: interface.url.clone(), tenant: interface.tenant.clone() };
         let digest = hex::encode(Sha256::digest(if tags.is_empty() {
             serde_json::to_vec(&parts)?
         } else {
@@ -255,44 +227,28 @@ impl BotDeliveryPort for A2aTaskDriver {
             return Err(invalid("submission already exists; query outcome before retry"));
         }
         let slot = self.inner.slots.clone().try_acquire_owned().map_err(|_|ServiceError::DeliveryNotSent { code: "a2a_capacity", retryable: true })?;
-        let negotiated: Vec<_> = extensions.iter().filter(|declaration|declaration.uri == DEDUP_EXTENSION
-            || (interface.update_mode == bcs_service_api::types::a2a::A2aUpdateMode::Stream
-                && (tools::is_extension(&declaration.uri) || (declaration.uri == structured_exec::EXTENSION
-                    && structured_exec::compatible_params(&declaration.params) && self.input_runtime().is_ok()))))
+        let negotiated = extensions.iter().filter(|declaration| declaration.uri == DEDUP_EXTENSION)
             .map(|declaration| declaration.uri.clone()).collect();
-        let initial_budget = if negotiated.iter().any(|uri| uri == structured_exec::EXTENSION) {
-            let input = self.input_runtime()?;
-            Some(input.budgets.initialize(now_ms(), context.deadline_ms, input.limits)?)
-        } else { None };
         let mut record = self.inner.core.prepare(A2aSubmission {
             run_id: cmd.run_id.clone(), scope, group_id: context.group_id, interface: interface.clone(),
             credential_kind: credential_kind.clone(), extensions: negotiated, request_digest: digest,
-            deadline_ms: context.deadline_ms, budget: initial_budget.as_ref().map(|change| change.state.clone()),
+            deadline_ms: context.deadline_ms,
         }).await?;
         let client = self.client(&record).await
-            .map_err(|error| if credential_kind == CHAT_GATEWAY {
-                ServiceError::DeliveryNotSent {
-                    code: "a2a_chat_gateway_preflight",
-                    retryable: matches!(error, ServiceError::InternalError(_)),
-                }
-            } else { error })?;
+            .map_err(|error| ServiceError::DeliveryNotSent {
+                code: "a2a_chat_gateway_preflight",
+                retryable: matches!(error, ServiceError::InternalError(_)),
+            })?;
         self.inner.core.reserve(&record).await?;
         if !runtime.contexts.begin_provider_transport(&record.run_id, record.deadline_ms).await
             || !runtime.contexts.bind_provider_transport(&record.run_id, ProviderRunTransport::A2a { binding: record.interface.binding, update_mode: record.interface.update_mode }).await {
             self.inner.core.transition(&mut record, A2aRunChange::Failed).await?;
             return Err(invalid("Run event source conflict"));
         }
-        if let Some(change)=initial_budget {
-            if change.deadline_ms!=record.deadline_ms {
-                let change = self.update_budget(&record, bcs_service_api::types::run_budget::RunBudgetUpdate::InitialLimit(change)).await?;
-                self.inner.core.transition(&mut record, A2aRunChange::InitialLimit(change)).await?;
-            }
-        }
         let (stop, receiver) = tokio::sync::watch::channel(false);
-        let (resolutions,resolution_receiver)=tokio::sync::mpsc::channel(64);
-        self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.insert(record.run_id.clone(), Active {target:cmd.target.clone(),stop,resolutions});
+        self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.insert(record.run_id.clone(), stop);
         let lease = Lease { inner: self.inner.clone(), run_id: record.run_id.clone(), _slot: slot };
-        let mut message = json!({"messageId":record.message_id,"role":"ROLE_USER","parts":parts});
+        let mut message = json!({"messageId":record.run_id,"role":"ROLE_USER","parts":parts});
         if !tags.is_empty() { message["metadata"] = json!({"tags":tags}); }
         if let Some(context) = &record.context_id { message["contextId"] = json!(context); }
         let mut configuration=json!({"acceptedOutputModes":["text/plain"]});
@@ -320,16 +276,7 @@ impl BotDeliveryPort for A2aTaskDriver {
             match first_result {
                 Ok(Ok(value)) => { received = Some(value); break; }
                 Ok(Err(error)) => {
-                    if let Some(message) = identity_failure(&error) {
-                        if attempt == 0 {
-                            let payload = json!({"state": "error", "errorKind": "a2a_application_identity",
-                                "errorCode": "A2A_APPLICATION_IDENTITY_NOT_SENT", "errorMessage": message});
-                            return self.rejected(&mut record, payload, message).await;
-                        }
-                        // A prior network attempt may already have reached the peer.
-                        break;
-                    }
-                    if matches!(client, BindingClient::Hosted(..)) && error.message == NOT_CONNECTED {
+                    if error.message == NOT_CONNECTED {
                         if attempt == 0 {
                             let payload = json!({"state":"error", "errorKind":"a2a_transport", "errorCode":"A2A_NOT_SENT", "errorMessage":error.message});
                             return self.rejected(&mut record, payload, "request did not reach the peer").await;
@@ -346,12 +293,12 @@ impl BotDeliveryPort for A2aTaskDriver {
         }
         let (stream, event) = match received {
             Some(value) => value,
-            None => { self.inner.core.transition(&mut record, A2aRunChange::Unknown).await?; return Err(invalid("submission outcome unknown; retry budget exhausted or dedup not negotiated")); }
+            None => {
+                self.inner.core.transition(&mut record, A2aRunChange::Unknown).await?;
+                return Err(invalid("submission outcome unknown, remote execution unconfirmed after first response attempts"));
+            }
         };
-        let mut projection = Projection::default().with_tools_versions(
-            record.extensions.iter().any(|uri|uri == tools::EXTENSION),
-            record.extensions.iter().any(|uri|uri == tools::EXTENSION_V2),
-        );
+        let mut projection = Projection::default();
         let finished = match self.apply(&mut record, &mut projection, event).await {
             Ok(value) => value,
             Err(error) => { self.tracking_failed(&mut record).await; return Err(error); }
@@ -363,7 +310,7 @@ impl BotDeliveryPort for A2aTaskDriver {
                 let _lease = lease;
                 let result=if record.interface.update_mode==bcs_service_api::types::a2a::A2aUpdateMode::Poll {
                     transport.drive_poll(&mut record,&mut projection,receiver).await
-                } else {transport.drive(&mut record, &mut projection, stream, receiver,resolution_receiver).await};
+                } else {transport.drive(&mut record, &mut projection, stream, receiver).await};
                 if result.is_err() {
                     transport.tracking_failed(&mut record).await;
                 }
@@ -373,9 +320,11 @@ impl BotDeliveryPort for A2aTaskDriver {
     }
 
     async fn abort(&self, cmd: BotAbortDeliveryCommand) -> ServiceResult<BotAbortDeliveryResult> {
-        if matches!(&cmd.target, BotDeliveryTarget::A2a { interface, .. } if matches!(interface.binding, A2aBinding::HttpJson | A2aBinding::JsonRpc)) && self.inner.http.is_none() {
-            return Err(http_unconfigured());
+        if !cmd.group_id.is_empty() || !matches!(&cmd.target, BotDeliveryTarget::A2a { credential_kind, interface, .. }
+            if credential_kind == CHAT_GATEWAY && interface.binding == A2aBinding::JsonRpc && interface.protocol_version == "1.0") {
+            return Err(invalid("only direct chat gateway cancellation is enabled"));
         }
+        if self.inner.http.is_none() { return Err(http_unconfigured()); }
         self.cancel(cmd).await
     }
 }

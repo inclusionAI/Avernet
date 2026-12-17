@@ -327,21 +327,6 @@ async fn sqlite_a2a_repository_conformance() {
 }
 
 #[tokio::test]
-async fn availability_is_bounded_scope_local_and_retains_invalid_a2a_markers() {
-    let db = database().await;
-    let store = DbA2aBotStore::sqlite(db.clone(), "test".into());
-    assert!(store.availability_many(&["bot".into()]).await.unwrap().is_empty());
-    assert!(store.compare_and_set(&record(), 0).await.unwrap());
-    let states = store.availability_many(&["bot".into(), "plugin".into(), "missing".into()]).await.unwrap();
-    assert_eq!(states.len(), 1);
-    assert!(states[0].ready);
-    assert!(DbA2aBotStore::sqlite(db.clone(), "other".into()).availability_many(&["bot".into()]).await.unwrap().is_empty());
-    db.execute(DbStatement::new("UPDATE bcs_bots SET agent_card='{}' WHERE env='test' AND bot_uuid='bot'")).await.unwrap();
-    assert!(!store.availability_many(&["bot".into()]).await.unwrap()[0].ready);
-    assert!(store.availability_many(&vec!["bot".into(); 257]).await.is_err());
-}
-
-#[tokio::test]
 async fn source_key_lookup_is_exact_bounded_and_propagates_read_failures() {
     use std::sync::atomic::{AtomicBool,AtomicUsize,Ordering};
     use bcs_service_api::types::a2a_bot::a2a_management::SOURCE_AGENT_EXTENSION;
@@ -386,7 +371,7 @@ impl DbPlugin for CountedDb {
 }
 
 #[tokio::test]
-async fn refresh_and_availability_have_one_bounded_query_even_on_failure() {
+async fn refresh_has_one_bounded_query_even_on_failure() {
     use std::sync::atomic::{AtomicBool,AtomicUsize,Ordering};
     let inner=database().await;
     let setup=DbA2aBotStore::sqlite(inner.clone(),"test".into());
@@ -399,16 +384,9 @@ async fn refresh_and_availability_have_one_bounded_query_even_on_failure() {
     let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
     assert_eq!(store.refreshable(None,u32::MAX).await.unwrap().len(),16);
     assert_eq!(db.queries.swap(0,Ordering::SeqCst),1);
-    let ids=(0..256).map(|n|format!("batch-{n:03}")).collect::<Vec<_>>();
-    assert_eq!(store.availability_many(&ids).await.unwrap().len(),256);
-    assert_eq!(db.queries.swap(0,Ordering::SeqCst),1);
-    assert!(store.availability_many(&vec!["bot".into();257]).await.is_err());
-    assert_eq!(db.queries.load(Ordering::SeqCst),0);
     db.fail.store(true,Ordering::SeqCst);
     assert!(store.refreshable(None,16).await.is_err());
     assert_eq!(db.queries.swap(0,Ordering::SeqCst),1);
-    assert!(store.availability_many(&ids).await.is_err());
-    assert_eq!(db.queries.load(Ordering::SeqCst),1);
 }
 
 #[tokio::test]

@@ -1,7 +1,4 @@
-use bcs_bot_store::MemoryProviderStore;
-use bcs_chat_run_store::a2a::DbA2aRunStore;
-use bcs_db_api::DbSqlFlavor;
-use bcs_db_local::LocalSqliteDbPlugin;
+use bcs_chat_run_store::{MemoryChatRunRepo, ChatRunRecord, ChatRunRepoPort, ChatRunCompletionPolicy};
 use bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl;
 use std::sync::Arc;
 
@@ -20,25 +17,22 @@ async fn chat_gateway_secret_is_bound_to_the_frozen_bot_and_origin() {
             Ok(SecretRecord { name: name.into(), user: String::new(), value: " gateway-token\n".into() })
         }
     }
-    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
-    bcs_db_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
-    let runs = Arc::new(DbA2aRunStore::new(db, "test".into(), DbSqlFlavor::Sqlite));
+    let runs = Arc::new(MemoryChatRunRepo::new());
     let config = ChatGatewayConfig { base_url: "https://gateway.example.org".into(), token_secret: "chat-secret".into() };
     let url = config.endpoint("recipient");
     assert_eq!(url, "https://gateway.example.org/a2a/agents/recipient");
-    let core = A2aDeliveryCoreServiceImpl::new(runs, Arc::new(MemoryProviderStore::new()))
+    let core = A2aDeliveryCoreServiceImpl::new(runs)
         .with_chat_gateway(config, Arc::new(Secrets));
     let mut record = core.prepare(A2aSubmission {
         run_id: "run".into(), group_id: String::new(), deadline_ms: 1000, request_digest: "digest".into(),
-        credential_kind: CHAT_GATEWAY.into(), budget: None, extensions: Vec::new(),
+        credential_kind: CHAT_GATEWAY.into(), extensions: Vec::new(),
         scope: A2aContextScope {
             bot_id: "recipient".into(), provider_id: "provider".into(), provider_bot_ref: "agent".into(),
-            session_id: "session".into(), tenant: None, route_fingerprint: None, interface_url: url.clone(),
+            session_id: "session".into(), tenant: None, interface_url: url.clone(),
         },
         interface: A2aInterface { binding: A2aBinding::JsonRpc, url, protocol_version: "1.0".into(), tenant: None, update_mode: A2aUpdateMode::Poll },
     }).await.unwrap();
-    core.reserve(&record).await.unwrap();
-    assert_eq!(core.bearer(&record).await.unwrap().unwrap().expose_secret(), "gateway-token");
+    assert_eq!(core.bearer(&record).await.unwrap().expose_secret(), "gateway-token");
     record.scope.bot_id = "wrong".into();
     assert!(core.bearer(&record).await.is_err());
     record.scope.bot_id = "recipient".into();
@@ -58,7 +52,7 @@ async fn chat_gateway_secret_is_bound_to_the_frozen_bot_and_origin() {
     record.interface.tenant = Some(record.scope.bot_id.clone());
     assert!(core.bearer(&record).await.is_err());
     record.scope.tenant = record.interface.tenant.clone();
-    assert_eq!(core.bearer(&record).await.unwrap().unwrap().expose_secret(), "gateway-token");
+    assert_eq!(core.bearer(&record).await.unwrap().expose_secret(), "gateway-token");
     record.interface.url = "https://other.example.org/rpc".into();
     record.scope.interface_url = record.interface.url.clone();
     assert!(core.bearer(&record).await.is_err());
@@ -66,12 +60,10 @@ async fn chat_gateway_secret_is_bound_to_the_frozen_bot_and_origin() {
 
 #[tokio::test]
 async fn conformance_a2a_delivery_core() {
-    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
-    bcs_db_migrations::run_sqlite_migrations(db.as_ref())
-        .await
-        .unwrap();
-    let runs = Arc::new(DbA2aRunStore::new(db, "test".into(), DbSqlFlavor::Sqlite));
-    let core = A2aDeliveryCoreServiceImpl::new(runs, Arc::new(MemoryProviderStore::new()));
+    let runs = Arc::new(MemoryChatRunRepo::new());
+    runs.create(ChatRunRecord::new("first".into(), "bot".into(), "sender".into(), "session".into(),
+        1000, 121000, None, bcs_service_api::ChatResponseMode::Full, ChatRunCompletionPolicy::WaitForFinal)).await.unwrap();
+    let core = A2aDeliveryCoreServiceImpl::new(runs);
     bcs_test_support::contract::core::a2a_delivery::a2a_delivery_core_service_contract_tests(&core)
         .await;
 }

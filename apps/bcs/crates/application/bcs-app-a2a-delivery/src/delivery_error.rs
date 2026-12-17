@@ -34,9 +34,6 @@ fn diagnostic(error:&a2a::A2AError)->Value {
 
 pub(super) fn protocol_failure(error:&a2a::A2AError,operation:&str)->ServiceError {
     // Query/cancel errors are request failures, not proof of a Task terminal.
-    if let Some(message) = identity_failure(error) {
-        return invalid(message);
-    }
     invalid(&format!("{operation}: {}",diagnostic(error)))
 }
 

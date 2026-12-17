@@ -498,9 +498,8 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         // scope/accepted alias rather than treating an expired index as proof
         // that the downstream work stopped.
         let downstream_run_id = metadata.downstream_run_id.unwrap_or_else(|| run_id.clone());
-        if let BotRunTransportOwner::A2a { provider_id, provider_bot_ref } = &metadata.owner {
-            if !matches!(&target, BotDeliveryTarget::A2a { provider_id: current_id, provider_bot_ref: current_ref, .. }
-                if current_id == provider_id && current_ref == provider_bot_ref) {
+        if matches!(&metadata.owner, BotRunTransportOwner::A2a { .. }) {
+            if BotRunTransportOwner::from_target(&target) != metadata.owner {
                 return Err(invalid("queue original A2A owner changed"));
             }
             // A2A cancellation addresses one persisted remote Task through the

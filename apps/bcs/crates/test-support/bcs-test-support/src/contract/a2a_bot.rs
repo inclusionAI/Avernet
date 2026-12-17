@@ -98,36 +98,6 @@ pub async fn a2a_bot_management_service_contract_tests(service: &dyn A2aBotManag
     assert!(service.configure(command).await.is_err());
 }
 
-pub async fn a2a_run_repo_port_contract_tests(
-    repo: &dyn bcs_service_api::port::repo::a2a_run::A2aRunRepoPort,
-    record: bcs_service_api::port::repo::a2a_run::A2aRunRecord,
-) {
-    use bcs_service_api::port::repo::a2a_run::A2aRunState;
-    assert!(repo.get(&record.run_id).await.unwrap().is_none());
-    assert!(repo.create(&record).await.unwrap());
-    assert!(!repo.create(&record).await.unwrap());
-    assert_eq!(repo.get(&record.run_id).await.unwrap(), Some(record.clone()));
-    assert!(repo.context(&record.scope).await.unwrap().is_none());
-    let mut accepted = record;
-    accepted.version = 2;
-    accepted.remote_task_id = Some("remote-task".into());
-    accepted.context_id = Some("remote-context".into());
-    accepted.state = A2aRunState::Running;
-    accepted = repo.compare_and_set(&accepted, 1).await.unwrap().unwrap();
-    assert!(repo.compare_and_set(&accepted, 1).await.unwrap().is_none());
-    assert_eq!(repo.context(&accepted.scope).await.unwrap().as_deref(), Some("remote-context"));
-    assert_eq!(repo.active(&accepted.scope).await.unwrap(), vec![accepted.clone()]);
-    accepted.version = 3;
-    accepted.state = A2aRunState::Completed;
-    accepted = repo.compare_and_set(&accepted, 2).await.unwrap().unwrap();
-    assert!(repo.active(&accepted.scope).await.unwrap().is_empty());
-    assert_eq!(repo.context(&accepted.scope).await.unwrap().as_deref(), Some("remote-context"));
-    accepted.version = 4;
-    accepted.state = A2aRunState::Running;
-    assert!(repo.compare_and_set(&accepted, 3).await.unwrap().is_none());
-}
-
-
 /// Explicit Card-aware registration contract: one successful creation,
 /// non-replayable runtime credential and strict duplicate rejection. The driver
 /// must also inspect the same persistent Bot/Card/authority state.
@@ -157,79 +127,4 @@ pub async fn a2a_provider_registration_core_service_contract_tests(
     assert!(matches!(core.register(provider, token, params, card).await,
         Err(bcs_service_api::ServiceError::Conflict(_))));
     created
-}
-
-/// A remote Task is unique, but its local run bindings are many-to-one.
-/// Task input revisions fence stale writers across different run versions.
-pub async fn a2a_many_run_task_contract_tests(
-    repo: &dyn bcs_service_api::port::repo::a2a_run::A2aRunRepoPort,
-    mut initial: bcs_service_api::port::repo::a2a_run::A2aRunRecord,
-) {
-    use bcs_service_api::port::repo::a2a_run::A2aRunState;
-    initial.run_id="shared-run-1".into();initial.scope.session_id="shared-session".into();
-    assert!(repo.create(&initial).await.unwrap());
-    let mut first=initial.clone();first.remote_task_id=Some("shared-task".into());first.context_id=Some("shared-context".into());
-    first.state=A2aRunState::InputRequired;first.version=2;
-    first.pending_input=Some(serde_json::json!({"input":"shared","accepted":[]}));
-    first=repo.compare_and_set(&first,1).await.unwrap().unwrap();
-    let mut second=initial;second.run_id="shared-run-2".into();second.message_id="second-message".into();
-    assert!(repo.create(&second).await.unwrap());
-    second.remote_task_id=first.remote_task_id.clone();second.context_id=first.context_id.clone();
-    second.state=A2aRunState::Running;second.version=2;
-    second=repo.compare_and_set(&second,1).await.unwrap().unwrap();
-    assert_eq!(second.pending_input,first.pending_input);
-    assert_eq!(second.remote_task_id,first.remote_task_id);
-    assert_ne!(second.task_version,first.task_version);
-    let mut unbound_cleanup=second.clone();unbound_cleanup.run_id="failed-first-binding".into();unbound_cleanup.task_version=None;
-    assert!(repo.has_other_active_task_run(&unbound_cleanup).await.unwrap());
-    assert!(repo.has_other_active_task_run(&first).await.unwrap());
-    assert!(repo.has_other_active_task_run(&second).await.unwrap());
-    // Run 1's own version is still valid, but its shared Task snapshot is stale.
-    first.version+=1;
-    assert!(repo.compare_and_set(&first,2).await.unwrap().is_none());
-    first=repo.get(&first.run_id).await.unwrap().unwrap();first.version+=1;
-    first.pending_input=Some(serde_json::json!({"input":"shared","accepted":["approve"]}));
-    first=repo.compare_and_set(&first,2).await.unwrap().unwrap();
-    let fresh=repo.get(&second.run_id).await.unwrap().unwrap();
-    assert_eq!(fresh.pending_input,first.pending_input);
-    assert_eq!(fresh.state,A2aRunState::Running); // Run state is independent.
-    second.version+=1;
-    assert!(repo.compare_and_set(&second,2).await.unwrap().is_none());
-    let mut unversioned=fresh.clone();unversioned.version+=1;unversioned.task_version=None;
-    assert!(repo.compare_and_set(&unversioned,2).await.unwrap().is_none());
-    assert_eq!(repo.get(&fresh.run_id).await.unwrap().unwrap(),fresh);
-    let mut retarget=fresh.clone();retarget.version+=1;retarget.remote_task_id=Some("different-task".into());
-    assert!(repo.compare_and_set(&retarget,2).await.unwrap().is_none());
-    assert_eq!(repo.get(&fresh.run_id).await.unwrap().unwrap(),fresh);
-    // Completing one binding does not complete other runs sharing this Task.
-    first.version+=1;first.state=A2aRunState::Completed;
-    repo.compare_and_set(&first,3).await.unwrap().unwrap();
-    assert_eq!(repo.get(&second.run_id).await.unwrap().unwrap().state,A2aRunState::Running);
-    assert!(!repo.has_other_active_task_run(&second).await.unwrap());
-}
-
-/// Message-only responses establish a cross-round context with no Task row.
-pub async fn a2a_message_context_contract_tests(
-    repo: &dyn bcs_service_api::port::repo::a2a_run::A2aRunRepoPort,
-    mut record: bcs_service_api::port::repo::a2a_run::A2aRunRecord,
-) {
-    use bcs_service_api::port::repo::a2a_run::A2aRunState;
-    record.run_id="message-context-first".into();record.scope.session_id="message-context-session".into();
-    assert!(repo.create(&record).await.unwrap());
-    record.version=2;record.state=A2aRunState::Completed;record.context_id=Some("message-context".into());
-    let first=repo.compare_and_set(&record,1).await.unwrap().unwrap();
-    assert_eq!(first,record);assert!(first.remote_task_id.is_none());assert!(first.task_version.is_none());
-    assert_eq!(repo.context(&first.scope).await.unwrap(),first.context_id);
-    assert!(repo.active(&first.scope).await.unwrap().is_empty());
-    record.run_id="message-context-next".into();record.version=1;record.state=A2aRunState::Submitting;
-    assert!(repo.create(&record).await.unwrap());
-    let before=record.clone();record.version=2;record.state=A2aRunState::Completed;
-    record.context_id=Some("foreign-message-context".into());
-    assert!(repo.compare_and_set(&record,1).await.unwrap().is_none());
-    assert_eq!(repo.get(&record.run_id).await.unwrap(),Some(before));
-    assert_eq!(repo.context(&first.scope).await.unwrap(),first.context_id,"failed binding must roll back context upsert");
-    record.context_id=first.context_id.clone();
-    assert_eq!(repo.compare_and_set(&record,1).await.unwrap(),Some(record));
-    let mut other=first.scope;other.session_id="other-message-session".into();
-    assert!(repo.context(&other).await.unwrap().is_none());
 }

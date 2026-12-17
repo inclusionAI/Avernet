@@ -18,6 +18,8 @@ use bcs_service_api::port::repo::{
     ChatRunState,
 };
 use bcs_service_api::{ChatRunMetricCount, DirectChatClientKind, DirectChatRunState};
+use crate::gateway::{GatewayRoute, check_identity, conflict};
+use bcs_service_api::{ServiceResult, port::repo::chat_run::ChatGatewayRepoPort, types::a2a_delivery::A2aRunRecord};
 
 /// In-process direct chat run repository.
 #[derive(Debug, Default, Clone)]
@@ -28,6 +30,8 @@ pub struct MemoryChatRunRepo {
 #[derive(Debug, Default)]
 struct Inner {
     runs: HashMap<String, ChatRunRecord>,
+    gateway: HashMap<String, (GatewayRoute, Option<String>)>,
+    sessions: HashMap<(String, String), String>,
     cap: usize,
 }
 
@@ -75,8 +79,8 @@ impl MemoryChatRunRepo {
     pub fn with_capacity(cap: usize) -> Self {
         Self {
             inner: Arc::new(RwLock::new(Inner {
-                runs: HashMap::new(),
                 cap,
+                ..Default::default()
             })),
         }
     }
@@ -223,6 +227,7 @@ impl ChatRunRepoPort for MemoryChatRunRepo {
             .collect();
         let mut dropped = Vec::with_capacity(drop_ids.len());
         for key in &drop_ids {
+            guard.gateway.remove(key);
             if let Some(record) = guard.runs.remove(key) {
                 dropped.push(record);
             }
@@ -250,6 +255,7 @@ impl ChatRunRepoPort for MemoryChatRunRepo {
             .collect();
         let mut dropped = Vec::with_capacity(drop_ids.len());
         for key in &drop_ids {
+            guard.gateway.remove(key);
             if let Some(record) = guard.runs.remove(key) {
                 dropped.push(record);
             }
@@ -281,5 +287,74 @@ impl ChatRunRepoPort for MemoryChatRunRepo {
             }
         }
         Ok(counts)
+    }
+}
+
+impl Inner {
+    fn open_run(&self, run: &A2aRunRecord) -> ServiceResult<&ChatRunRecord> {
+        self.runs.get(&run.run_id).filter(|chat| !chat.state.is_terminal()
+            && chat.bot_uuid == run.scope.bot_id && chat.session_key == run.scope.session_id)
+            .ok_or_else(conflict)
+    }
+}
+
+#[async_trait]
+impl ChatGatewayRepoPort for MemoryChatRunRepo {
+    async fn gateway_run(&self, run_id: &str) -> ServiceResult<Option<A2aRunRecord>> {
+        let guard = self.inner.read().await;
+        let Some((route, task)) = guard.gateway.get(run_id) else { return Ok(None); };
+        let chat = guard.runs.get(run_id).ok_or_else(conflict)?;
+        let context = guard.sessions.get(&(chat.session_key.clone(), chat.bot_uuid.clone())).cloned();
+        route.clone().restore(run_id, chat.bot_uuid.clone(), chat.session_key.clone(), chat.state,
+            chat.expires_at_ms, context, task.clone()).map(Some)
+    }
+
+    async fn dist_session(&self, session: &str, bot: &str) -> ServiceResult<Option<String>> {
+        Ok(self.inner.read().await.sessions.get(&(session.into(), bot.into())).cloned())
+    }
+
+    async fn reserve_gateway(&self, run: &A2aRunRecord) -> ServiceResult<()> {
+        let mut guard = self.inner.write().await;
+        let chat = guard.open_run(run)?;
+        if guard.sessions.get(&(chat.session_key.clone(), chat.bot_uuid.clone())) != run.context_id.as_ref() {
+            return Err(conflict());
+        }
+        if guard.gateway.contains_key(&run.run_id) || (chat.delivery_id.is_none()
+            && guard.gateway.keys().filter_map(|id| guard.runs.get(id)).any(|other|
+                other.delivery_id.is_none() && !other.state.is_terminal()
+                    && other.bot_uuid == chat.bot_uuid && other.session_key == chat.session_key)) {
+            return Err(conflict());
+        }
+        guard.gateway.insert(run.run_id.clone(), (GatewayRoute::capture(run)?, None));
+        Ok(())
+    }
+
+    async fn bind_gateway(&self, run: &A2aRunRecord, first_session: bool) -> ServiceResult<()> {
+        let context = check_identity(run)?;
+        let mut guard = self.inner.write().await;
+        guard.open_run(run)?;
+        let (route, task) = guard.gateway.get(&run.run_id).ok_or_else(conflict)?;
+        if route != &GatewayRoute::capture(run)? || (task.is_some() && task != &run.remote_task_id) {
+            return Err(conflict());
+        }
+        let key = (run.scope.session_id.clone(), run.scope.bot_id.clone());
+        match guard.sessions.get(&key) {
+            Some(saved) if saved == context => {}
+            None if first_session => { guard.sessions.insert(key, context.into()); }
+            _ => return Err(conflict()),
+        }
+        guard.gateway.get_mut(&run.run_id).ok_or_else(conflict)?.1 = run.remote_task_id.clone();
+        Ok(())
+    }
+
+    async fn confirm_gateway_cancel(&self, run: &A2aRunRecord) -> ServiceResult<()> {
+        let mut guard = self.inner.write().await;
+        guard.open_run(run)?;
+        let (route, task) = guard.gateway.get_mut(&run.run_id).ok_or_else(conflict)?;
+        if task.is_none() || task != &run.remote_task_id || route != &GatewayRoute::capture(run)? {
+            return Err(conflict());
+        }
+        route.cancelled = true;
+        Ok(())
     }
 }

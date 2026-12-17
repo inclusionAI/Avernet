@@ -1,153 +1,90 @@
 use std::sync::Arc;
-use bcs_chat_run_store::a2a::DbA2aRunStore;
 use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement};
 use bcs_db_local::LocalSqliteDbPlugin;
-use bcs_service_api::port::repo::a2a_run::{A2aContextScope, A2aRunRecord, A2aRunRepoPort, A2aRunState};
-use bcs_service_api::types::a2a_bot::{A2aBinding, A2aInterface, A2aUpdateMode};
-use bcs_test_support::contract::a2a_bot::a2a_run_repo_port_contract_tests;
+use bcs_test_support::contract::chat_gateway::initial;
+use bcs_chat_run_store::{ChatRunRepoPort, MemoryChatRunRepo, SqlChatRunRepo};
+use bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort;
 
-async fn initialize(db: &dyn DbPlugin) {
-    db.execute(DbStatement::new("CREATE TABLE bcs_bots (bot_uuid TEXT, env TEXT, is_deleted INTEGER DEFAULT 0, gmt_modified TEXT DEFAULT CURRENT_TIMESTAMP)")).await.unwrap();
-    for sql in bcs_db_api::split_sql_statements(include_str!("../../../../migrations/sqlite/039_bot_a2a.sql")).into_iter() {
-        db.execute(DbStatement::new(sql)).await.unwrap();
-    }
-}
-
-fn initial() -> A2aRunRecord {
-    A2aRunRecord { run_id: "local-run".into(), scope: A2aContextScope { bot_id: "bot".into(),
-        session_id: "session".into(), provider_id: "provider".into(), provider_bot_ref: "remote".into(),
-        interface_url: "https://example.org/agent".into(), tenant: None, route_fingerprint:None }, group_id: "group".into(),
-        interface: A2aInterface { url: "https://example.org/agent".into(), tenant: None, protocol_version: "1.0".into(),
-            binding: A2aBinding::HttpJson, update_mode: A2aUpdateMode::Stream }, credential_kind: "downlink_bcs_to_provider".into(),
-        extensions: vec![], message_id: "local-run".into(), request_digest: "test-digest".into(), remote_task_id: None, context_id: None, task_version:None,
-        budget:None,pending_input:None,
-        state: A2aRunState::Submitting, deadline_ms: 121000, updated_at_ms: 1000, version: 1 }
-}
-fn accepted(mut record: A2aRunRecord) -> A2aRunRecord {
-    record.version = 2;
-    record.remote_task_id = Some("remote-task".into()); record.context_id = Some("remote-context".into());
-    record.state = A2aRunState::Running;
-    record
-}
-
-#[tokio::test]
-async fn explicit_context_columns_preserve_scope_isolation() {
-    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap()); initialize(db.as_ref()).await;
-    let store=DbA2aRunStore::new(db.clone(),"test".into(),DbSqlFlavor::Sqlite);
-    assert!(store.create(&initial()).await.unwrap());
-    store.compare_and_set(&accepted(initial()),1).await.unwrap().unwrap();
-    let rows=db.query(DbStatement::new("SELECT bot_id,session_id,provider_id,provider_bot_ref,interface_url,tenant,route_fingerprint,context_id FROM bcs_a2a_contexts")).await.unwrap();
-    assert_eq!(rows[0].get_string("session_id").unwrap().as_deref(),Some("session"));
-    assert_eq!(store.context(&initial().scope).await.unwrap().as_deref(),Some("remote-context"));
-}
-
-#[tokio::test]
-async fn sqlite_remote_run_conformance() {
-    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap()); initialize(db.as_ref()).await;
-    let store = DbA2aRunStore::new(db, "test".into(), DbSqlFlavor::Sqlite);
-    a2a_run_repo_port_contract_tests(&store, initial()).await;
-    bcs_test_support::contract::a2a_bot::a2a_message_context_contract_tests(&store,initial()).await;
-}
-
-#[tokio::test]
-async fn failed_context_write_rolls_back_task_identity_and_version() {
-    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap()); initialize(db.as_ref()).await;
-    let store = DbA2aRunStore::new(db.clone(), "test".into(), DbSqlFlavor::Sqlite);
-    assert!(store.create(&initial()).await.unwrap());
-    db.execute(DbStatement::new("CREATE TRIGGER reject_context BEFORE INSERT ON bcs_a2a_contexts BEGIN SELECT RAISE(ABORT, 'test failure'); END")).await.unwrap();
-    assert!(store.compare_and_set(&accepted(initial()), 1).await.is_err());
-    assert_eq!(store.get("local-run").await.unwrap(), Some(initial()));
-    assert!(store.context(&initial().scope).await.unwrap().is_none());
-}
-
-#[tokio::test]
-async fn one_remote_task_cannot_be_rebound_to_a_different_local_session() {
-    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap()); initialize(db.as_ref()).await;
-    let store = DbA2aRunStore::new(db, "test".into(), DbSqlFlavor::Sqlite);
-    let first = initial(); assert!(store.create(&first).await.unwrap());
-    assert!(store.compare_and_set(&accepted(first), 1).await.unwrap().is_some());
-    let mut second = initial(); second.run_id = "other-run".into(); second.scope.session_id = "other-session".into();
-    assert!(store.create(&second).await.unwrap());
-    assert!(store.compare_and_set(&accepted(second.clone()), 1).await.is_err());
-    assert_eq!(store.get("other-run").await.unwrap(), Some(second.clone()));
-    assert!(store.context(&second.scope).await.unwrap().is_none());
-}
-
-#[tokio::test]
-async fn file_reopen_preserves_context_and_isolates_bot_route_and_environment() {
-    let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("correlation.db");
-    {
-        let db = Arc::new(LocalSqliteDbPlugin::new_file(&path).unwrap()); initialize(db.as_ref()).await;
-        let store = DbA2aRunStore::new(db, "test".into(), DbSqlFlavor::Sqlite);
-        assert!(store.create(&initial()).await.unwrap());
-        assert!(store.compare_and_set(&accepted(initial()), 1).await.unwrap().is_some());
-    }
-    let db = Arc::new(LocalSqliteDbPlugin::new_file(&path).unwrap());
-    let store = DbA2aRunStore::new(db.clone(), "test".into(), DbSqlFlavor::Sqlite);
-    assert_eq!(store.context(&initial().scope).await.unwrap().as_deref(), Some("remote-context"));
-    for scope in [A2aContextScope { bot_id: "other".into(), ..initial().scope },
-        A2aContextScope { interface_url: "https://example.org/other".into(), ..initial().scope },
-        A2aContextScope { route_fingerprint:Some("different-route".into()), ..initial().scope }] {
-        assert!(store.context(&scope).await.unwrap().is_none());
-    }
-    assert!(DbA2aRunStore::new(db, "other-env".into(), DbSqlFlavor::Sqlite).get("local-run").await.unwrap().is_none());
-}
-
-#[tokio::test]
-async fn input_budget_and_snapshot_round_trip_across_process_reopen() {
-    use bcs_service_api::types::run_budget::{RunBudgetState,RunBudgetPhase};
-    let dir=tempfile::tempdir().unwrap();let path=dir.path().join("input.db");
-    let mut waiting=accepted(initial());waiting.state=A2aRunState::InputRequired;
-    waiting.budget=Some(RunBudgetState {remaining_execution_ms:90_000,total_deadline_ms:1_000_000,input_wait_limit_ms:600_000,
-        phase:RunBudgetPhase::Waiting {started_at_ms:30_000,deadline_ms:630_000}});
-    waiting.pending_input=Some(serde_json::json!({"request":"opaque-adapter-snapshot","fullSchema":{"retained":true}}));
-    {
-        let db=Arc::new(LocalSqliteDbPlugin::new_file(&path).unwrap());initialize(db.as_ref()).await;
-        let store=DbA2aRunStore::new(db,"test".into(),DbSqlFlavor::Sqlite);
-        assert!(store.create(&initial()).await.unwrap());waiting=store.compare_and_set(&waiting,1).await.unwrap().unwrap();
-    }
-    let store=DbA2aRunStore::new(Arc::new(LocalSqliteDbPlugin::new_file(&path).unwrap()),"test".into(),DbSqlFlavor::Sqlite);
-    assert_eq!(store.get("local-run").await.unwrap(),Some(waiting));
-}
-
-#[tokio::test]
-async fn audit_columns_follow_successful_run_and_context_updates() {
-    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap()); initialize(db.as_ref()).await;
-    let store = DbA2aRunStore::new(db.clone(), "test".into(), DbSqlFlavor::Sqlite);
-    assert!(store.create(&initial()).await.unwrap());
-    assert!(store.compare_and_set(&accepted(initial()), 1).await.unwrap().is_some());
-    for table in ["bcs_a2a_run_bindings", "bcs_a2a_tasks", "bcs_a2a_contexts"] {
-        let rows = db.query(DbStatement::new(format!("SELECT id, gmt_create, gmt_modified FROM {table}"))).await.unwrap();
-        assert!(rows[0].get_i64("id").unwrap().unwrap() > 0);
-        assert!(rows[0].get_string("gmt_create").unwrap().is_some());
-        assert!(rows[0].get_string("gmt_modified").unwrap().is_some());
-        db.execute(DbStatement::new(format!("UPDATE {table} SET gmt_create='2000-01-01 00:00:00', gmt_modified='2000-01-01 00:00:00'"))).await.unwrap();
-    }
-    let mut next = store.get("local-run").await.unwrap().unwrap(); next.version = 3;
-    assert!(store.compare_and_set(&next, 2).await.unwrap().is_some());
-    // A stale CAS must leave both the domain record and its audit metadata untouched.
-    assert!(store.compare_and_set(&next, 2).await.unwrap().is_none());
-    for table in ["bcs_a2a_run_bindings", "bcs_a2a_tasks", "bcs_a2a_contexts"] {
-        let rows = db.query(DbStatement::new(format!("SELECT gmt_create, gmt_modified FROM {table}"))).await.unwrap();
-        assert_eq!(rows[0].get_string("gmt_create").unwrap().as_deref(), Some("2000-01-01 00:00:00"));
-        if table=="bcs_a2a_contexts" {
-            assert_eq!(rows[0].get_string("gmt_modified").unwrap().as_deref(),Some("2000-01-01 00:00:00"));
-        } else {
-            assert_ne!(rows[0].get_string("gmt_modified").unwrap().as_deref(),Some("2000-01-01 00:00:00"));
-        }
-    }
-}
-
-#[tokio::test]
-async fn many_runs_share_one_task_with_revision_fencing() {
-    let db=Arc::new(LocalSqliteDbPlugin::new().unwrap());initialize(db.as_ref()).await;
-    let store=DbA2aRunStore::new(db,"test".into(),DbSqlFlavor::Sqlite);
-    bcs_test_support::contract::a2a_bot::a2a_many_run_task_contract_tests(&store,initial()).await;
-}
+use bcs_test_support::contract::chat_gateway as gateway;
 
 struct CountedDb {
     inner:Arc<LocalSqliteDbPlugin>,
     calls:std::sync::Mutex<Vec<String>>,
+}
+
+async fn gateway_store() -> (Arc<CountedDb>, SqlChatRunRepo) {
+    let inner = Arc::new(LocalSqliteDbPlugin::new().unwrap());
+    let db = Arc::new(CountedDb { inner, calls: Default::default() });
+    let repo = SqlChatRunRepo::new(db.clone(), DbSqlFlavor::Sqlite,
+        Arc::new(bcs_cache_local::InMemoryCachePlugin::new()), "test:".into(), 60_000, "test".into());
+    repo.create(gateway::chat(&gateway::direct(initial(), "bootstrap"))).await.unwrap();
+    db.inner.execute(DbStatement::new("DELETE FROM bcs_chat_runs")).await.unwrap();
+    for sql in bcs_db_api::split_sql_statements(include_str!("../../../../migrations/sqlite/050_chat_dist_sessions.sql")) {
+        db.inner.execute(DbStatement::new(sql)).await.unwrap();
+    }
+    db.calls.lock().unwrap().clear();
+    (db, repo)
+}
+
+#[tokio::test]
+async fn gateway_rounds_without_execution_tables_or_duplicate_session_writes() {
+    let (db, repo) = gateway_store().await;
+    gateway::chat_gateway_repo_port_contract_tests(&repo, initial()).await;
+    let calls = std::mem::take(&mut *db.calls.lock().unwrap());
+    assert_eq!(calls.iter().filter(|sql| sql.contains("bcs_a2a_")).count(), 0);
+    assert_eq!(calls.iter().filter(|sql| sql.contains("INTO bcs_chat_dist_sessions")).count(), 1);
+    assert_eq!(calls.iter().filter(|sql| sql.contains("SET dist_task_id=")).count(), 100);
+    assert_eq!(calls.iter().filter(|sql| sql.contains("SET dist_route=")).count(), 100);
+    let counts = db.inner.query(DbStatement::new(
+        "SELECT COUNT(*) AS runs, COUNT(DISTINCT dist_task_id) AS tasks, \
+         (SELECT COUNT(*) FROM bcs_chat_dist_sessions) AS sessions FROM bcs_chat_runs")).await.unwrap();
+    for (column, expected) in [("runs", 100), ("tasks", 100), ("sessions", 1)] {
+        assert_eq!(counts[0].get_i64(column).unwrap(), Some(expected));
+    }
+    db.inner.execute(DbStatement::new("DELETE FROM bcs_chat_runs")).await.unwrap();
+    assert_eq!(repo.dist_session("bcs-cli:Same", "bot").await.unwrap().as_deref(), Some("S1"));
+    let other = SqlChatRunRepo::new(db.clone(), DbSqlFlavor::Sqlite,
+        Arc::new(bcs_cache_local::InMemoryCachePlugin::new()), "test:".into(), 60_000, "other".into());
+    assert!(other.dist_session("bcs-cli:Same", "bot").await.unwrap().is_none());
+    gateway::conflicts(&repo, initial()).await;
+    assert!(db.calls.lock().unwrap().iter().all(|sql| !sql.contains("bcs_a2a_")));
+}
+
+#[tokio::test]
+async fn gateway_memory_retains_session_after_chat_history_cleanup() {
+    let repo = MemoryChatRunRepo::new();
+    gateway::chat_gateway_repo_port_contract_tests(&repo, initial()).await;
+    assert_eq!(repo.delete_expired_terminal(u64::MAX, 1).await.unwrap().len(), 100);
+    assert!(repo.gateway_run("gateway-0").await.unwrap().is_none());
+    assert_eq!(repo.dist_session("bcs-cli:Same", "bot").await.unwrap().as_deref(), Some("S1"));
+    gateway::conflicts(&repo, initial()).await;
+}
+
+#[tokio::test]
+async fn first_task_failure_rolls_back_session_and_concurrent_mapping_cannot_overwrite() {
+    let (db, repo) = gateway_store().await;
+    let mut first = gateway::direct(initial(), "first");
+    let mut second = gateway::direct(initial(), "second");
+    for run in [&mut first, &mut second] {
+        let mut row = gateway::chat(run);
+        row.delivery_id = Some(run.run_id.clone());
+        repo.create(row).await.unwrap();
+        repo.reserve_gateway(run).await.unwrap();
+        run.remote_task_id = Some(format!("task-{}", run.run_id));
+        run.context_id = Some(format!("session-{}", run.run_id));
+    }
+    db.inner.execute(DbStatement::new("CREATE TRIGGER reject_task BEFORE UPDATE OF dist_task_id ON bcs_chat_runs \
+        BEGIN SELECT RAISE(ABORT, 'task unavailable'); END")).await.unwrap();
+    assert!(repo.bind_gateway(&first, true).await.is_err());
+    assert!(repo.dist_session("bcs-cli:Same", "bot").await.unwrap().is_none());
+    db.inner.execute(DbStatement::new("DROP TRIGGER reject_task")).await.unwrap();
+    let (left, right) = tokio::join!(repo.bind_gateway(&first, true), repo.bind_gateway(&second, true));
+    assert_ne!(left.is_ok(), right.is_ok());
+    let (winner, mut other) = if left.is_ok() { (first, second) } else { (second, first) };
+    assert_eq!(repo.dist_session("bcs-cli:Same", "bot").await.unwrap(), winner.context_id);
+    assert!(repo.gateway_run(&other.run_id).await.unwrap().unwrap().remote_task_id.is_none());
+    other.context_id = winner.context_id;
+    repo.bind_gateway(&other, true).await.unwrap();
 }
 #[async_trait::async_trait]
 impl DbPlugin for CountedDb {
@@ -166,67 +103,4 @@ impl DbPlugin for CountedDb {
         self.inner.transaction(steps).await
     }
     async fn health_check(&self)->bcs_db_api::DbResult<bcs_db_api::DbHealth> {self.inner.health_check().await}
-}
-
-#[tokio::test]
-async fn association_sql_cost_stays_bounded_with_shared_tasks_and_large_input() {
-    let inner=Arc::new(LocalSqliteDbPlugin::new().unwrap());initialize(inner.as_ref()).await;
-    let db=Arc::new(CountedDb {inner,calls:Default::default()});
-    let store=DbA2aRunStore::new(db.clone(),"test".into(),DbSqlFlavor::Sqlite);
-    assert!(store.create(&initial()).await.unwrap());
-    assert_eq!(db.calls.lock().unwrap().len(),1);db.calls.lock().unwrap().clear();
-    let mut next=accepted(initial());next.pending_input=Some(serde_json::json!({"schema":"x".repeat(64*1024)}));
-    let mut current=store.compare_and_set(&next,1).await.unwrap().unwrap();
-    assert_eq!(db.calls.lock().unwrap().len(),5);db.calls.lock().unwrap().clear();
-    // Additional bindings do not cause subsequent writes to fan out over runs.
-    for n in 0..16 {
-        let mut run=initial();run.run_id=format!("shared-{n}");assert!(store.create(&run).await.unwrap());
-        store.compare_and_set(&accepted(run),1).await.unwrap().unwrap();
-    }
-    current=store.get(&current.run_id).await.unwrap().unwrap();db.calls.lock().unwrap().clear();
-    let stale=current.clone();current.version+=1;
-    current=store.compare_and_set(&current,2).await.unwrap().unwrap();
-    let calls=std::mem::take(&mut *db.calls.lock().unwrap());
-    assert_eq!(calls.len(),3);
-    assert!(calls.iter().all(|sql|!sql.contains("bcs_a2a_contexts")));
-    let mut stale=stale;stale.version+=1;
-    for _ in 0..3 {
-        db.calls.lock().unwrap().clear();
-        assert!(store.compare_and_set(&stale,2).await.unwrap().is_none());
-        assert_eq!(db.calls.lock().unwrap().len(),3); // fixed-size transaction, no retry loop
-    }
-    db.calls.lock().unwrap().clear();assert_eq!(store.active(&current.scope).await.unwrap().len(),2);
-    assert_eq!(db.calls.lock().unwrap().len(),1);
-    db.calls.lock().unwrap().clear();assert!(store.has_other_active_task_run(&current).await.unwrap());
-    assert_eq!(db.calls.lock().unwrap().len(),1);
-}
-
-#[tokio::test]
-async fn poll_mode_survives_storage_and_task_binding() {
-    let db=Arc::new(LocalSqliteDbPlugin::new().unwrap()); initialize(db.as_ref()).await;
-    let store=DbA2aRunStore::new(db,"test".into(),DbSqlFlavor::Sqlite);
-    let mut record=initial();record.interface.update_mode=A2aUpdateMode::Poll;
-    assert!(store.create(&record).await.unwrap());
-    assert_eq!(store.get(&record.run_id).await.unwrap(),Some(record.clone()));
-    let running=accepted(record);
-    let mut expected=running.clone();
-    // First remote Task admission allocates the shared Task revision.
-    expected.task_version=Some(1);
-    assert_eq!(store.compare_and_set(&running,1).await.unwrap(),Some(expected.clone()));
-    assert_eq!(store.get(&running.run_id).await.unwrap(),Some(expected));
-}
-
-#[tokio::test]
-async fn custom_binding_round_trips_with_frozen_route_fingerprint() {
-    let db = Arc::new(LocalSqliteDbPlugin::new().unwrap()); initialize(db.as_ref()).await;
-    let store = DbA2aRunStore::new(db, "test".into(), DbSqlFlavor::Sqlite);
-    let mut record = initial(); record.interface.binding = A2aBinding::Custom;
-    record.interface.url = "custom-a2a://route/opaque".into();
-    record.scope.interface_url = record.interface.url.clone();
-    record.scope.route_fingerprint = Some("adapter-v1-target-hash".into());
-    assert!(store.create(&record).await.unwrap());
-    assert_eq!(store.get(&record.run_id).await.unwrap(),Some(record.clone()));
-    let accepted = accepted(record);
-    store.compare_and_set(&accepted,1).await.unwrap().unwrap();
-    assert_eq!(store.get(&accepted.run_id).await.unwrap().unwrap().interface.binding,A2aBinding::Custom);
 }

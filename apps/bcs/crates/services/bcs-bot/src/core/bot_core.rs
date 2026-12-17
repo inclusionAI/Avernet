@@ -112,10 +112,6 @@ impl BotCore {
     /// Compatibility builder; admitted anonymous Cards no longer need a runtime opt-in.
     pub fn with_a2a_anonymous(self,_allow:bool)->Self {self}
 
-    pub fn with_a2a_route_policy(mut self, guard:bcs_route_security::OutboundUrlGuard)->Self {
-        self.a2a_url_guard=guard;self
-    }
-
     pub fn with_a2a_cards(mut self, cards: Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>) -> Self {
         self.a2a_cards = Some(cards);
         self
@@ -465,7 +461,7 @@ impl BotRegistryCoreService for BotCore {
     }
 
     async fn resolve_abort_target(&self,bot_id:&str)->ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id, delivery::Request::Abort).await
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Default).await
     }
 
     async fn resolve_coordination_surface(
