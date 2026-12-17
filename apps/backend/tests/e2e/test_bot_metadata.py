@@ -181,7 +181,8 @@ def test_copy_convergence(bot_path, api, sim_api, resource_registry, e2e_recorde
         destination = (bot["bot_id"], bot["bot_name"], bot["status"])
         if state is not None:
             assert (state["source_bot_id"], state["operation_id"]) == (
-                source, result["operation_id"]
+                source,
+                result["operation_id"],
             )
             return state["status"] == "FAILED", (*destination, state["status"])
         # The public projection drops copy_state after convergence.
@@ -212,7 +213,7 @@ def test_copy_convergence(bot_path, api, sim_api, resource_registry, e2e_recorde
     ],
     summary="Dispatch personal bot initialization and poll the persisted terminal state",
 )
-def test_bot_initialization(bot_path, api, sim_api, e2e_recorder):
+def test_bot_initialization(initialization_skill, bot_path, api, sim_api, e2e_recorder):
     path = bot_path + "/data-init"
     started = api("POST", path, body={"force": True})
     e2e_recorder.expect("dispatch acknowledged", started["status"], "in_progress")

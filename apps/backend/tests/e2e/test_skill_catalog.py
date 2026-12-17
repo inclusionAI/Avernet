@@ -15,7 +15,7 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Locate a governed Git skill in the tree, detail, and marketplace and refuse anonymous global sync",
 )
-def test_repository_discovery(api, sim_api, e2e_recorder):
+def test_repository_discovery(governed_catalog, api, sim_api, e2e_recorder):
     import os
 
     import httpx

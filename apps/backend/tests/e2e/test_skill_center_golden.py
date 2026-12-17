@@ -30,7 +30,7 @@ from avernet_e2e.marker import e2e_case
     summary="Discover a governed Repo Skill, deliver its exact SKILL.md through an active SkillSet, and release the final owner",
 )
 def test_catalog_skill_delivery(
-    golden_bot_path, api, sim_api, resource_registry, e2e_recorder
+    governed_catalog, golden_bot_path, api, sim_api, resource_registry, e2e_recorder
 ):
     bot = golden_bot_path
     catalog = "/openapi/v1/bots/skills/repository"

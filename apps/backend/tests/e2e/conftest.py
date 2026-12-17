@@ -25,6 +25,16 @@ from avernet_e2e.plugin import (
 from avernet_e2e.recorder import AssertionRecord
 from avernet_e2e.sim_client import BotAuthorizationRequired, ensure_owner_baseline_bot
 
+from tests.e2e.simulator_data import (  # noqa: F401
+    collaboration_context,
+    disabled_import_rule,
+    gateway_app_key,
+    governed_catalog,
+    initialization_skill,
+    routing_rule,
+    simulator_data,
+    trace_id,
+)
 from tests.e2e.task_projection_fixtures import (  # noqa: F401
     completed_collaboration,
     completed_todo,

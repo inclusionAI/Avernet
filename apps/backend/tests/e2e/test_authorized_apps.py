@@ -50,15 +50,9 @@ def test_account_grant(signed_api, resource_registry, e2e_recorder):
     summary="Delegate one bot to a gateway application, reconcile both grant lists, and revoke it",
 )
 def test_bot_application_delegation(
-    bot_path, api, binary_api, sim_api, resource_registry, e2e_recorder
+    bot_path, gateway_app_key, api, binary_api, sim_api, resource_registry, e2e_recorder
 ):
-    import os
-
-    key = os.environ.get("SIM_TEST_APP_API_KEY")
-    if not key:
-        reason = "An application credential for the Simulator tenant is required"
-        e2e_recorder.mark_blocked(reason)
-        raise RuntimeError(reason)
+    key = gateway_app_key
     path = bot_path + "/authorized-apps"
     bot_id = bot_path.rsplit("/", 1)[1]
     headers = {"Authorization": "Bearer " + key}
