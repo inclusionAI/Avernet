@@ -364,6 +364,7 @@ describe('monitoring browser HTTP identity and enrollment boundary', () => {
     const stored = await new BotDiagnosisRecoveryConfigRepository(db).find({ botId: 'mock-bot-oc', entityId: '001234', env: 'prod' });
     expect(stored).toMatchObject({ diagnosisEnabled: true, recoveryEnabled: true, version: 1 });
     expect(JSON.parse(stored!.configJson)).toEqual({ team_key: 'default',
+      active_engine: 'openclaw', bot_type: 'personal', high_protection: false,
       notifications: { owner: { enabled: true }, group: { enabled: true } } });
     expect((await configure(0)).status).toBe(409);
     principal.staffId = 'another-owner'; principal.isClawInsightAdmin = true;
@@ -402,8 +403,9 @@ describe('monitoring browser HTTP identity and enrollment boundary', () => {
     input.configJson = JSON.stringify({ team_key: '97', notifications: {
       owner: { enabled: true }, group: { enabled: true },
     } });
-    const expectedJson = input.configJson;
-    const written = { ...input, version: 1 };
+    const expectedJson = JSON.stringify({ ...JSON.parse(input.configJson),
+      active_engine: 'openclaw', bot_type: 'personal', high_protection: false });
+    const written = { ...input, configJson: expectedJson, version: 1 };
     expect(await put(input)).toMatchObject({ status: 200, body: { configuration: written }, cache: 'no-store' });
     expect(await call(path)).toMatchObject({ status: 200, body: { configuration: written } });
     expect(await call(configPath('mock-bot-te'))).toMatchObject({ status: 200, body: { configuration: null } });
@@ -420,7 +422,9 @@ describe('monitoring browser HTTP identity and enrollment boundary', () => {
     expect(await call(path)).toMatchObject({ status: 200,
       body: { configuration: { diagnosisEnabled: false, recoveryEnabled: false, version: 2, configJson: expectedJson } } });
     expect(await put({ ...input, version: 2, configJson: '{}' })).toMatchObject({ status: 200,
-      body: { configuration: { diagnosisEnabled: false, recoveryEnabled: true, version: 3, configJson: '{}' } } });
+      body: { configuration: { diagnosisEnabled: false, recoveryEnabled: true, version: 3, configJson: JSON.stringify({
+        active_engine: 'openclaw', bot_type: 'personal', high_protection: false, diagnosis_team_key: 'default',
+      }) } } });
     expect(await call(configPath('mock-bot-te'), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input) })).toMatchObject({ status: 200 });
     principal.tenant = 'another-tenant';

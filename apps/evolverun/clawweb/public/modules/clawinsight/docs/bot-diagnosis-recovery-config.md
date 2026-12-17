@@ -1,8 +1,7 @@
 # Bot diagnosis and recovery configuration
 
 This change owns ClawWeb configuration, recovery admission/notification, and the
-existing Insight page. The upstream diagnosis scanner/scheduler is unchanged;
-its owner can consume `diagnosis_enabled` independently.
+existing Insight page. The optional hourly worker and the internal roster API are described below.
 
 ## Storage and identity
 
@@ -15,8 +14,10 @@ Columns: auto-increment `id`, the three identity columns, independent numeric
 `diagnosis_enabled` and `recovery_enabled` (default 0), `config_json` TEXT NOT
 NULL, `version` (starts at 1), `updated_by`, `gmt_create`, `gmt_modified`.
 The identity index uses the monitoring schema's case-sensitive collations and
-fits the 767-byte index limit. Owner enrollment explicitly initializes the default team
-and both notification flags; raw repository callers can still supply `{}`.
+fits the 767-byte index limit. Owner enrollment initializes the default team, both notification flags, engine, Bot type and low protection.
+Every administrator PUT derives `active_engine` and `bot_type` from the directory and `high_protection` from the effective recovery team. The final JSON must fit in 8 KiB.
+If `team_key` is absent, leave it absent. Use the legacy handbook lookup by current Owner and store the resolved name (or `default` for no match) in the reserved `diagnosis_team_key` for collectors only. This preserves handbook, model and quota selection. An explicit `team_key` supersedes this field and clears it on write.
+As before, raw repository callers can still supply `{}`.
 Switch updates use compare-and-swap on `version` and never overwrite JSON.
 
 Recovery requests identify the Owner. Current `ac_bots` ownership resolves the
@@ -416,3 +417,26 @@ Invalid stored pool values, missing target identities and configuration/read
 failures still reject new creation rather than discard occupancy. An absent
 optional team configuration follows the existing built-in default-team policy;
 it is distinct from a failed or malformed configuration read.
+
+## Hourly reconciliation and per-shard diagnosis scope
+
+The production and gray TeamClaw hosts share the existing v158 lease table. No extra tables or indexes are needed. Set `DIAGNOSIS_SCOPE_HOURLY=1` to enable the worker. Each instance checks the lease on startup and once a minute. Only the holder reads TC. The database enforces at least one hour between starts, including failed attempts. Check `[diagnosis-scope]` logs for failures, elapsed time and row counts. Changes commit in batches of up to 100 with up to three retries on a version conflict.
+
+Only `prod` targets participate. Match `(bot_id, entity_id, env)` exactly. Apply these rules in order.
+
+1. Deletion, `RECYCLED` or `RELEASED` closes both switches on an existing row.
+2. Support OpenClaw personal and service Bots and TeClaw personal Bots. For unsupported pairs, turn off diagnosis and preserve recovery even if the status is `FAILED`. Do not create new rows for them.
+3. Enroll eligible `ACTIVE` Bots with diagnosis on, recovery off and the default team. Existing eligible rows regain diagnosis and retain their current recovery flag. Observed stops will have cleared recovery. An entire stop and restart between scans cannot be detected. Leave unconfigured legacy recovery allowlist entries and handbook assignments for explicit migration. Only legacy handbook lookup uses `owner_id`. Directory identity and hashing always use `entity_id`.
+4. Keep the switches of supported Bots in other states unchanged. Repair missing roster metadata on existing valid configurations, including `{}`. Report missing or ambiguous identities without inferring a deletion. Preserve existing notification policy, unknown JSON fields and the last valid protection flag on team-policy errors.
+
+### Read contract
+
+`GET /api/insight/v1/internal/monitoring/diagnosis-scope?env=prod&shardId=03&mode=full` returns `shardId`, `env`, `mode`, `nextSince`, `count` and `items`. For `mode=delta`, pass the last successfully applied `nextSince` as the URL-encoded `since`. Use HTTPS and restrict this path to collector networks. The GET requires a dedicated shared Bearer token even when the hourly worker is off. An authorized collector can read any shard. `shardId` partitions work. The token grants no write permissions. Existing monitoring POSTs and governance APIs are unchanged.
+
+1. Generate 32 random bytes and encode them as a hex string. Inject that string into each collector as `CLAW_DIAGNOSIS_SCOPE_TOKEN` using its private environment. Keep it out of source, query parameters, logs and the database.
+2. Hash the exact UTF-8 token string with SHA-256, without a trailing newline. An administrator creates `diagnosis_scope_auth` with `POST /api/evolve/app-config`. Its `config_json` is a JSON-encoded string containing the single field `token_sha256` with the 64-character hex digest. Use `PUT /api/evolve/app-config/diagnosis_scope_auth` to rotate the digest. Coordinate rotation with collector restarts.
+3. Forward the `Authorization: Bearer` header over HTTPS without logging it. Each host checks the enabled configuration on every authenticated request before reading the roster. Missing or incorrect credentials return 401. Missing, disabled, malformed or unreadable configuration returns 503 for requests with a well-formed Bearer header. No separate GET switch or host restart is needed.
+
+A repeatable-read transaction uses the database clock for the exclusive upper bound. Delta reads `gmt_modified` starting one second before the last cursor. Hash the compact UTF-8 JSON array `[bot_id,entity_id]` with SHA-256. Interpret the full digest as a big-endian unsigned integer modulo ten plus one. Read only matching primary keys in batches of 100. Full omits unsupported pairs and rows with malformed or missing roster metadata. Delta emits these as disabled to withdraw only the affected Bot. The GET logs an aggregate count for malformed metadata and never changes the stored switches. A subsequent repair makes the Bot eligible again. Disabled rows need no JSON. Identity, version, database or incomplete batch errors fail the request so the client retains the previous roster and cursor. A fresh full read on each daily launch corrects late commits beyond the overlap window.
+
+Verify all enabled rows and the ten disjoint response sets after the first reconciliation. Check the private route from an allowed collector and confirm ingress denies untrusted sources. Removing the hourly flag and restarting the participating hosts stops further scheduled writes. Existing configurations are retained.
