@@ -444,6 +444,10 @@ class CollaborationStorage:
                 invocations[payload["key"]] = payload["value"]
             elif event.event_kind == "collaboration_dsl.receipt":
                 receipts[payload["key"]] = payload["value"]
+        for rollout in rollouts:
+            rollout["error_msg"] = invocations.get(f"{rollout['id']}:root", {}).get(
+                "error_msg", ""
+            )
         state = RuntimeState(
             {
                 "id": row.id,

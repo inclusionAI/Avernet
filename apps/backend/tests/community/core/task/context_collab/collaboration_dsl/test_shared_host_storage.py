@@ -123,7 +123,7 @@ async def test_artifact_reuses_existing_manifest_and_same_scope_provenance(
     other = await h.facade.create_product_collet(
         other_profile.id, "different objective"
     )
-    with pytest.raises(Invalid, match="provenance"):
+    with pytest.raises(Invalid, match="artifact_not_found"):
         h.journal.artifact(record.artifact_id, other.id)
     with avernet_tenant_scope("other-tenant"):
         with pytest.raises(Invalid):
@@ -222,5 +222,5 @@ async def test_unregistered_or_tampered_shared_manifest_is_never_accepted(produc
         )
     with pytest.raises(Invalid, match="corrupt"):
         h.journal.artifact(artifact["artifact_id"], collet.id)
-    with pytest.raises(Invalid, match="provenance"):
+    with pytest.raises(Invalid, match="artifact_not_found"):
         h.journal.artifact("0" * 32, collet.id)
