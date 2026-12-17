@@ -23,6 +23,26 @@ launching the suite. They do not change the server or infer success from it.
 - `BCS_E2E_CHAT_ENGINE=live` asks the engine to echo a per-run value and
   compares the exact response content. A completed but empty run fails.
 
+### Run the deployment regression tests
+
+Run [test_e2e_deployment.py](../ci/tests/test_e2e_deployment.py) from the
+repository root when changing deployment option validation, A2A peer binding
+or Agent identity rejection checks.
+
+```bash
+python3 -m unittest discover -s apps/bcs/scripts/ci/tests -p 'test_e2e_deployment.py' -v
+```
+
+These tests exercise the harness with a temporary loopback HTTP server,
+mocked Agent responses and `e2e.sh --list`. They check the advertised peer
+address, reject unsafe listeners, verify exact rejection codes and catch
+invalid options before setup. They require Python 3, Bash and a free local
+port. No running BCS or Singlebox stack is needed.
+
+Run this command explicitly. The live suite and current CI workflows do
+not run this file automatically. Use the live suite separately to verify
+cross-network connectivity and real server responses.
+
 ## Gateway and Worker runtime
 
 Both the standalone and split BCS coverage flows enable the Gateway–Worker

@@ -1,4 +1,7 @@
-"""Deployment choices must retain distinct, strict E2E contracts."""
+"""Deployment choices must retain distinct, strict E2E contracts.
+
+See [run instructions](../../e2e-test/README.md#run-the-deployment-regression-tests).
+"""
 import json
 import os
 from pathlib import Path
