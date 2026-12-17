@@ -1,0 +1,38 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/engine/router.py
+  s_b9650206fbd3d1::t_5ac42b3543cede 46,275,288-290,308-309
+apps/backend/src/agentclaw/community/core/engine_runtime/errors.py
+  s_b9650206fbd3d1::t_5ac42b3543cede 118-121,125,143
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/responses.py
+  s_b9650206fbd3d1::t_5ac42b3543cede 240,802
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/engine/schemas.py
+  s_b9650206fbd3d1::t_5ac42b3543cede 93-97
+  s_b9650206fbd3d1::t_b4f78425cda1e9 90-92,98-99,156
+apps/backend/src/agentclaw/community/core/engine_runtime/relay.py
+  s_b9650206fbd3d1::t_5ac42b3543cede 50,398-399
+apps/backend/src/agentclaw/community/core/engine_runtime/README.md
+  s_b9650206fbd3d1::t_91dbc42e6ceafe 164-172
+apps/backend/src/agentclaw/community/core/engine_runtime/__init__.py
+  s_b9650206fbd3d1::t_d006605b90a86d 15,42
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_engine_restart.py
+  s_b9650206fbd3d1::t_c2d5437e9e0e95 74-114
+apps/backend/tests/community/core/engine_runtime/test_restart_conflict.py
+  s_b9650206fbd3d1::t_8f4fab1d84d4c9 1-39
+apps/backend/tests/e2e/test_conversation_golden.py
+  s_b9650206fbd3d1::t_47403cceb34ffd 134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d4a6f2e22dde44f09efe483481295284796ba0de",
+  "prompts": {},
+  "sessions": {
+    "s_b9650206fbd3d1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274d3-b01d-7e90-832c-51388c20d769",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

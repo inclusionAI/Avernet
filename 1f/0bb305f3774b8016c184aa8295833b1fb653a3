@@ -1,0 +1,100 @@
+tests/e2e/test_baseline_bot_preflight.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 1-116
+  s_08ee1c1ed4d289::t_0f0e1dd0f05dce 1-116
+tests/e2e/test_selector_domains.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 3,235-239,258-278
+  s_80ce11c782e94d::t_ca9758186aa3bc 261-277
+  s_80ce11c782e94d::t_5119628e14776b 3,258-260,278
+  s_9c8f008f6ba0c8::t_aa916b6227ff26 235-239
+apps/backend/tests/e2e/legacy/collaboration_support.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 4,61
+  s_08ee1c1ed4d289::t_bcb849adade8df 4,61
+apps/baas/tests/e2e/contracts/test_template_golden.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 18
+  s_9521c719eff032::t_5d90f88643f1ab 18
+tests/e2e/avernet_e2e/sim_client.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 12-14,16,37,90-96,99-100,113-117,128-130,156-160,198-200,236-238,258-260,263-265,267-269,286-353
+  s_08ee1c1ed4d289::t_bcb849adade8df 12-14,16,37,90-96,99-100,113-117,128-130,156-160,198-200,236-238,258-260,263-265,267-269,286-310,312,315,318-350,352-353
+  s_08ee1c1ed4d289::t_1cc17a0b7b208c 311,313-314,316-317,351
+apps/backend/tests/e2e/conftest.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 14-16,26,87
+  s_08ee1c1ed4d289::t_bcb849adade8df 26,87
+  s_08ee1c1ed4d289::t_48e6a33aa1fede 14-16
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_f2e7f2d3d41e7e::t_df9159aed25088 190,223
+  s_80ce11c782e94d::t_f506f90a74adc7 190
+  s_9c8f008f6ba0c8::t_b2a5e4cae37f41 223
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_f2e7f2d3d41e7e::t_df9159aed25088 20-21
+  s_9521c719eff032::t_f1d1136c303fa4 20
+  s_9521c719eff032::t_5d90f88643f1ab 21
+apps/backend/tests/e2e/test_skill_ownership_golden.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 17,179-182
+  s_9c8f008f6ba0c8::t_d20831e4b7ee2d 179-182
+  s_9c8f008f6ba0c8::t_6c25720101e034 17
+apps/baas/tests/e2e/contracts/test_openapi_runtime.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 7-11,26
+  s_08ee1c1ed4d289::t_0f0e1dd0f05dce 7-11
+  s_08ee1c1ed4d289::t_bcb849adade8df 26
+apps/baas/tests/e2e/contracts/test_stream_golden.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 35
+  s_9521c719eff032::t_f1d1136c303fa4 35
+tests/e2e/avernet_e2e/domain_registry.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 155,179,355
+  s_80ce11c782e94d::t_fe9fd87e739b29 355
+  s_9c8f008f6ba0c8::t_207efa1921b47b 155,179
+apps/backend/tests/e2e/test_manifest_golden.py
+  s_f2e7f2d3d41e7e::t_df9159aed25088 12
+  s_80ce11c782e94d::t_f506f90a74adc7 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1f0bb305f3774b8016c184aa8295833b1fb653a3",
+  "prompts": {},
+  "sessions": {
+    "s_08ee1c1ed4d289": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a87-02bf-7d81-9f3f-9154125433d6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_80ce11c782e94d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d5-23a3-7b00-b8e3-ba684fe91ce3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_9521c719eff032": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279e0-aadd-7b13-81bb-3e21cb7c830f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_9c8f008f6ba0c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a87-0153-7f82-9834-a7d3be39a742",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_f2e7f2d3d41e7e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a9f-3ac4-7c52-9a45-609a086f3eb0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_df9159aed25088": 1
+  }
+}

@@ -1,0 +1,25 @@
+apps/evolution/tests/test_ifeval_smoke.py
+  s_c78e35598d02f2::t_24c70573ea4548 64-69,82,92-93,99-101,179,235-241,265-267,272-278
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/__init__.py
+  s_c78e35598d02f2::t_24c70573ea4548 103-104
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/kubernetes.py
+  s_c78e35598d02f2::t_24c70573ea4548 138
+apps/evolution/src/avernet_evolution/core/evolution_verify/service.py
+  s_c78e35598d02f2::t_24c70573ea4548 276-277,281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "548643f373e2a5c6ba4e8da952c976cbc9573f5d",
+  "prompts": {},
+  "sessions": {
+    "s_c78e35598d02f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22bdb-7f67-76c3-beaa-444497f807d0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

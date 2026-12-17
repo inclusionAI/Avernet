@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/community/di/modules/evolution_jobs_module.py
+  s_ce625daa72d1cc::t_bd99b50e54afca 42-43
+apps/backend/src/agentclaw/community/adapters/bot_genome/real_bot_genome.py
+  s_ce625daa72d1cc::t_6af11344511d83 99
+apps/backend/src/agentclaw/community/plugins/evolution/job_http.py
+  s_ce625daa72d1cc::t_0b9e2afd163fd5 16-23,68,74,82,90,104,110,119,129,139-142,153-157,166,181,190,198
+apps/backend/src/agentclaw/community/core/evolution_run/app.py
+  s_ce625daa72d1cc::t_ae7394783edf9a 133-134
+apps/backend/src/agentclaw/community/core/evolution_run/container_host.py
+  s_ce625daa72d1cc::t_7712d4504ddaa7 63-65
+apps/backend/src/agentclaw/community/core/evolution_run/sandbox.py
+  s_ce625daa72d1cc::t_c7ca41c2725db2 26-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f9387b9546f94f1da799bdae53971d1cff5e8de7",
+  "prompts": {},
+  "sessions": {
+    "s_ce625daa72d1cc": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "c5175a82-240b-44a0-8da2-abd680219eec",
+        "model": "claude-opus-5-5-medium"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

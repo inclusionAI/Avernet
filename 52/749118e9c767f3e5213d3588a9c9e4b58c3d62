@@ -1,0 +1,28 @@
+apps/frontend-nextgen/src/components/BotWorkshop/deviceRetryFeature.ts
+  s_e1e121a06f69fa::t_ec27e0ea320ee1 4-7,9
+apps/frontend-nextgen/test/components/BotWorkshop/deviceRetryFeature.test.ts
+  s_e1e121a06f69fa::t_b12ca387b25bd6 4-6,10-11
+apps/frontend-nextgen/src/components/BotWorkshop/PublishProgressModal.tsx
+  s_e1e121a06f69fa::t_c8e5911d204605 301-302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "52749118e9c767f3e5213d3588a9c9e4b58c3d62",
+  "prompts": {},
+  "sessions": {
+    "s_e1e121a06f69fa": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "b7c950af-837e-4e13-b8de-f65706b0efa8",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b12ca387b25bd6": 51,
+    "t_c8e5911d204605": 51,
+    "t_ec27e0ea320ee1": 51
+  }
+}

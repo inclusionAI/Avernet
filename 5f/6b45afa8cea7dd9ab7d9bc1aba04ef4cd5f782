@@ -6,6 +6,11 @@ singlebox/ci/bcs.avernet.conf
   "git_ai_version": "1.7.4",
   "base_commit_sha": "5f6b45afa8cea7dd9ab7d9bc1aba04ef4cd5f782",
   "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
   "sessions": {
     "s_b033c54cc00da7": {
       "agent_id": {

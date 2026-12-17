@@ -1,0 +1,23 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/remote_vm_funnel.py
+  s_f8f209aa9ec551::t_6908055dd5b089 3,9,255-256,292,294-304
+autocoding/skills/teamclaw-verifier/scripts/verifier/remote_vm_funnel.py
+  s_f8f209aa9ec551::t_52d0f9882c9797 3,9,255-256,292,294-304
+autocoding/skills/teamclaw-verifier/tests/test_stage2_unblock.py
+  s_f8f209aa9ec551::t_f8f4b5f85dcb88 76-95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "dfa22c0a103ae657dff18081b1df5e13825569a2",
+  "prompts": {},
+  "sessions": {
+    "s_f8f209aa9ec551": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d82-109f-7d93-9ff6-9afae2011200",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
