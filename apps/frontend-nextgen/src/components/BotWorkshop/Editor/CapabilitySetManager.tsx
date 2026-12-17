@@ -213,12 +213,14 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                           compact={compact}
                           editable={cliEditable}
                           cliStates={cliStates}
-                          showCliIdentity={set.active && cliOptions?.serviceBot}
+                          cliIdentity={
+                            cliOptions?.serviceBot === false ? 'fixed-owner' : set.active && cliOptions ? 'service' : undefined
+                          }
                           identityEditable={props.callerContextEditable && canUseCliState}
                           identityDisabledReason="需要当前草稿的编辑权限和编辑锁才能切换 CLI 调用身份"
                           updatingIdentityId={updatingCliIdentity}
                           onIdentity={updateCliIdentity}
-                          onAdd={cliOptions ? () => openPicker(set, 'cli') : undefined}
+                          onAdd={set.isDefault || !cliOptions ? undefined : () => openPicker(set, 'cli')}
                           onRemove={
                             cliOptions
                               ? (code) =>
