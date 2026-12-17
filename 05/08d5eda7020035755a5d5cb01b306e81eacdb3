@@ -1,0 +1,53 @@
+engine/docker/arca-openclaw/tests/test_start_openclaw.sh
+  s_02f79795f3d37a::t_c2404f4a0a357d 198-199,209-214,250-251
+  s_02f79795f3d37a::t_67a829dadd7178 44,224-249,252-256,276
+engine/docker/arca-openclaw/Dockerfile
+  s_02f79795f3d37a::t_b1b154bf997a5b 259-267
+engine/docker/arca-openclaw/opt/bin/start_openclaw.sh
+  s_02f79795f3d37a::t_b1b154bf997a5b 179-192,198,200-209
+engine/docker/arca-openclaw/opt/openclaw-patches/exec-abort-cleanup/runtime.mjs
+  s_02f79795f3d37a::t_0d5bfce775d385 1-11
+engine/docker/arca-openclaw/tests/test_exec_abort_cleanup.cjs
+  s_02f79795f3d37a::t_c03b06d1af02fd 131-142
+  s_02f79795f3d37a::t_b5f841bc27c4de 1-130
+engine/docker/arca-openclaw/tests/exec_abort_smoke.mjs
+  s_02f79795f3d37a::t_c03b06d1af02fd 1-76
+engine/docker/arca-openclaw/opt/openclaw-patches/exec-abort-cleanup/manifest.json
+  s_02f79795f3d37a::t_f802dcf30664d8 1-10
+engine/docker/arca-openclaw/tests/test_netbox.py
+  s_02f79795f3d37a::t_c2404f4a0a357d 14,148
+  s_02f79795f3d37a::t_4a282fbe712b32 168-169,171
+engine/docker/arca-openclaw/opt/openclaw-patches/exec-abort-cleanup/preload.cjs
+  s_02f79795f3d37a::t_0d5bfce775d385 1-24,26-41,43-48,57-74
+  s_02f79795f3d37a::t_4a282fbe712b32 25,42,49-56
+engine/docker/arca-openclaw/opt/openclaw-patches/exec-abort-cleanup/tools.mjs
+  s_02f79795f3d37a::t_0d5bfce775d385 1-50
+engine/docker/arca-openclaw/README.md
+  s_02f79795f3d37a::t_4a282fbe712b32 55-87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0508d5eda7020035755a5d5cb01b306e81eacdb3",
+  "prompts": {},
+  "sessions": {
+    "s_02f79795f3d37a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a05bec-667c-7102-9d27-cc8ec88f9217",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0d5bfce775d385": 12,
+    "t_4a282fbe712b32": 12,
+    "t_67a829dadd7178": 12,
+    "t_b1b154bf997a5b": 12,
+    "t_b5f841bc27c4de": 12,
+    "t_c03b06d1af02fd": 12,
+    "t_c2404f4a0a357d": 12,
+    "t_f802dcf30664d8": 12
+  }
+}
