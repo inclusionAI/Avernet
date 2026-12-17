@@ -37,6 +37,20 @@ class StrategyTests(unittest.TestCase):
         self.assertIn('--driver', call.call_args.args)
         self.assertNotIn('--manager', call.call_args.args)
 
+    def test_peer_preserves_each_members_instructions(self):
+        source = QUOTE / 'profiles'
+        config = {'strategy': 'peer-to-peer', 'repository': ROOT.parents[4], 'port_start': 35001,
+                  'bcs_url': 'http://localhost:21000', 'plugin_path': Path('/unused'),
+                  'model_data': {'models': {}, 'agents': {'defaults': {'model': 'test/model'}}}}
+        with tempfile.TemporaryDirectory() as directory, patch('adapters.local.agents.listening', return_value=False):
+            team = LocalTeam(config, source, Path(directory) / 'run')
+            for bot, port in zip(team.manifest['bots'], team.ports):
+                expected = (source / bot['source'] / 'AGENTS.md').read_bytes()
+                _, env = team.prepare(bot, port)
+                workspace = Path(env['OPENCLAW_WORKSPACE_DIR'])
+                self.assertEqual((workspace / 'AGENTS.md').read_bytes(), expected)
+                self.assertTrue((workspace / 'skills/bcs-coordination/SKILL.md').is_file())
+
     def test_solo_config_excludes_default_capabilities(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'source'

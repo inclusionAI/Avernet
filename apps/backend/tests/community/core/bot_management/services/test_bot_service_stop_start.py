@@ -299,6 +299,7 @@ class TestStartBotBcnRegister:
             name="TestBot",
             summary="summary",
             avatar_url="",
+            a2a_supported=False,
         )
         # 注册成功 → ext 中只标记一个 bcn_registered=True 的布尔, 不落 token / uuid
         mock_ext.assert_called_once_with(
@@ -346,6 +347,7 @@ class TestStartBotBcnRegister:
             name="TestBot",
             summary="personal summary",
             avatar_url="",
+            a2a_supported=False,
         )
         mock_ext.assert_called_once_with(
             bot_id="bot001",
@@ -378,6 +380,7 @@ class TestStartBotBcnRegister:
             name="TestBot",
             summary="aicoding personal summary",
             avatar_url="",
+            a2a_supported=False,
         )
         mock_ext.assert_called_once_with(
             bot_id="bot001",
@@ -406,6 +409,7 @@ class TestStartBotBcnRegister:
             name="TestBot",
             summary="",
             avatar_url="",
+            a2a_supported=False,
         )
 
     def test_non_claude_code_triggers_bcn_register(self):
@@ -443,6 +447,7 @@ class TestStartBotBcnRegister:
             name="TestBot",
             summary="summary",
             avatar_url="",
+            a2a_supported=False,
         )
         mock_ext.assert_called_once_with(
             bot_id="bot001",
@@ -476,6 +481,7 @@ class TestStartBotBcnRegister:
             summary="svc-summary",
             provider_bot_ref="bot001:staff_user001",
             avatar_url="",
+            a2a_supported=True,
         )
         mock_ext.assert_called_once_with(
             bot_id="bot001",
@@ -508,6 +514,7 @@ class TestStartBotBcnRegister:
             connection_mode="plugin",
             avatar_url="",
             provider_bot_ref="bot001:staff_user001",
+            a2a_supported=True,
         )
         mock_ext.assert_called_once_with(
             bot_id="bot001",
@@ -619,6 +626,7 @@ class TestStartBotBcnRegister:
             name="TestBot",
             summary="",
             avatar_url="",
+            a2a_supported=False,
         )
 
     @pytest.mark.parametrize("raw_value", [None, "", "   "])
@@ -787,6 +795,7 @@ def test_start_registers_all_combinations_despite_disabled_capability_and_drm(en
         name="TestBot",
         summary="",
         avatar_url="",
+        a2a_supported=engine == "openclaw",
     )
     if bot_type in {"personal", "service"}:
         expected["provider_bot_ref"] = "bot001:staff_user001"
@@ -811,4 +820,5 @@ def test_replacement_restart_reaches_real_start_registration():
         teamclaw_bot_uuid="bot001", owner_workno="user001", name="TestBot",
         summary="", connection_mode="plugin", avatar_url="",
         provider_bot_ref="bot001:staff_user001",
+        a2a_supported=True,
     )

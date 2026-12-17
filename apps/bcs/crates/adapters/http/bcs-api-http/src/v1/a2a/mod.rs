@@ -14,9 +14,10 @@ use axum::{
 use bcs_service_api::application::v1::{ApplicationError, a2a::A2aService};
 use std::sync::Arc;
 
+pub(super) fn provider_bot_router() -> Router<ApiState> { backfill::router() }
+
 pub fn router() -> Router<ApiState> {
     Router::new()
-        .route("/api/v1/collaboration/a2a/agents/agent-card:backfill", axum::routing::any(backfill::handle))
         .route("/api/v1/collaboration/a2a/agents", axum::routing::any(management::handle))
         .route("/api/v1/collaboration/a2a/agents/{bot_id}/agent-card", axum::routing::any(management::handle))
         .route("/api/v1/collaboration/a2a/agents/{bot_id}/agent-card:refresh", axum::routing::any(management::handle))

@@ -84,6 +84,19 @@ describe('overview protocol and validation', () => {
       expect.objectContaining({ overallScore: null, p95DurationMs: null }),
     );
   });
+  it.each([
+    [66.7, 2.5, 66.7, 2.5],
+    [0, 100, 0, 100],
+    [100, null, 100, null],
+    [null, null, null, null],
+    [101, -1, null, null],
+  ])('validates health percentages %s and %s on a 0–100 scale', async (successRate, nodeFailureRate, success, failure) => {
+    request.mockResolvedValueOnce({ data: { successRate, nodeFailureRate } });
+    expect(await createOverviewService().health('wf', { days: 7 })).toMatchObject({
+      successRate: success,
+      nodeFailureRate: failure,
+    });
+  });
   it('rejects malformed lists and wrong workflow rows rather than silently substituting zero', async () => {
     const service = createOverviewService();
     for (const response of [

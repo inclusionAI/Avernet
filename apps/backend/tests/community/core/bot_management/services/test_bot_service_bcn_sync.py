@@ -231,6 +231,7 @@ class TestSyncBotToBcn:
             "bot_name": "Test Bot",
             "bot_desc": "Test Description",
             "owner_id": "85020",
+            "active_engine": "openclaw",
         }
         mock_repo.list_matches_by_legacy_locator.side_effect = (
             lambda *_: [dict(mock_repo.get_by_id_and_owner.return_value, id=1, entity_id="85020")]
@@ -251,6 +252,7 @@ class TestSyncBotToBcn:
             name="New Bot Name",
             summary="New Description",
             avatar_url="",
+            a2a_supported=True,
         )
 
     def test_sync_bot_to_bcn_uses_existing_values_when_none(
@@ -266,6 +268,7 @@ class TestSyncBotToBcn:
             "bot_name": "Existing Name",
             "bot_desc": "Existing Description",
             "owner_id": "85020",
+            "active_engine": "claude_code",
         }
         mock_repo.list_matches_by_legacy_locator.side_effect = (
             lambda *_: [dict(mock_repo.get_by_id_and_owner.return_value, id=1, entity_id="85020")]
@@ -286,6 +289,7 @@ class TestSyncBotToBcn:
             name="New Name",
             summary="Existing Description",  # Uses existing description
             avatar_url="",
+            a2a_supported=False,
         )
 
     def test_sync_bot_to_bcn_forwards_request_headers(
@@ -325,6 +329,8 @@ class TestSyncBotToBcn:
             summary="Existing Description",
             request_headers=request_headers,
             avatar_url="",
+            # No saved engine: never advertise A2A by omission.
+            a2a_supported=False,
         )
 
     def test_sync_bot_to_bcn_handles_bcn_error(

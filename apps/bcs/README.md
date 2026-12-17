@@ -16,8 +16,8 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [API contracts](api-contracts/README.md)
 - [Bot-ID chat and AgentCard management](crates/adapters/http/bcs-http/CONTEXT.md#a2a-card-administration)
 - [Direct and group A2A rollout configuration and operator permissions](crates/adapters/http/bcs-http/CONTEXT.md#chat-a2a-gray-policy)
-- [Plugin Bot gateway routing](crates/services/bcs-message-flow/CONTEXT.md#chat-gateway-routing) and [Connector target resolution](crates/services/bcs-bot/CONTEXT.md#provides)
-- [Chat gateway routing, fallback and queued delivery recovery](crates/services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+- [Plugin Bot and Connector target resolution](crates/services/bcs-bot/CONTEXT.md#provides)
+- [Chat gateway routing by Bot path or RPC tenant, fallback and queued recovery](crates/services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
 - [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
 - [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status
 - [Retained membership amendment](specs/2026-11-20-retained-membership-lease/spec.md) — CAS termination, client clocks and 30-day storage retention

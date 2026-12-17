@@ -26,7 +26,7 @@ async fn generated_cards_allow_ordinary_updates_without_repairing_provider_metad
         let mut initial = profile_update("Same Name", AvatarChange::Keep);
         if legacy_binding { initial.capabilities.agent_code = Some("immutable-parent".into()); }
         core.update_profile_existing(id, initial).await.unwrap();
-        let template = AgentCardTemplate::new("https://example.test/a2a/rpc".into()).unwrap();
+        let template = AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.test/a2a/rpc".into()).unwrap();
         if legacy_binding {
             db.execute(DbStatement::with_params(
                 "INSERT INTO bcs_provider_bot_bindings (bot_uuid,env,provider_id,provider_bot_ref,disabled) VALUES (?,?,'provider','reference',0)",

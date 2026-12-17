@@ -176,6 +176,15 @@ async fn chat_gateway_keeps_the_admission_route_when_the_allowlist_changes() {
     let mut invalid = included.clone();
     invalid.semantic_projection_json["chat_route"]["gateway"]["interface"]["url"] = json!("https://other.example.org");
     assert!(runtime.preparation.prepare(&invalid).await.is_err());
+    let mut rpc = included.clone();
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["url"] = json!("https://gateway.example.org/rpc");
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("other");
+    assert!(runtime.preparation.prepare(&rpc).await.is_err());
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("bot-observer");
+    let rpc_prepared = runtime.preparation.prepare(&rpc).await.unwrap();
+    assert!(runtime.preparation.still_valid(&rpc_prepared).await);
+    rpc.transport_context_json = Some(rpc_prepared.transport_context_json);
+    assert_eq!(runtime.preparation.prepare_abort(&rpc).await.unwrap().target, rpc_prepared.command.target);
     let mut changed = included.clone();
     changed.semantic_projection_json["chat_route"]["owner"]["provider_id"] = json!("changed");
     assert!(runtime.preparation.prepare(&changed).await.is_err());
@@ -197,11 +206,12 @@ async fn chat_gateway_keeps_the_admission_route_when_the_allowlist_changes() {
 
 #[tokio::test]
 async fn chat_gateway_inline_cancel_uses_the_persisted_task_after_rollout_stops() {
-    check_gateway_cancel(false).await;
-    check_gateway_cancel(true).await;
+    check_gateway_cancel(false, false).await;
+    check_gateway_cancel(true, false).await;
+    check_gateway_cancel(false, true).await;
 }
 
-async fn check_gateway_cancel(stream_wins: bool) {
+async fn check_gateway_cancel(stream_wins: bool, rpc: bool) {
     use bcs_service_api::types::a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState};
     use bcs_service_api::port::repo::a2a_run::A2aRunRepoPort;
     let policy = Arc::new(bcs_message_flow::CacheChatA2aGrayPolicy::new(
@@ -217,12 +227,16 @@ async fn check_gateway_cancel(stream_wins: bool) {
         session_key: "direct:cancel".into(), timeout_ms: 60_000, client: None, tags: vec![],
         response_mode: ChatResponseMode::Full, caller_wait_mode: None, organization_code: None, provider_bypass_headers: vec![],
     }).await.unwrap();
-    let BotDeliveryTarget::A2a { interface, credential_kind, provider_id, provider_bot_ref, bot_id, .. } =
+    let BotDeliveryTarget::A2a { mut interface, credential_kind, provider_id, provider_bot_ref, bot_id, .. } =
         harness.support.bot_delivery.targets().await.remove(0) else { panic!("expected A2A"); };
+    if rpc {
+        interface.url = "https://gateway.example.org/rpc".into();
+        interface.tenant = Some(bot_id.clone());
+    }
     let runs = bcs_chat_run_store::a2a::DbA2aRunStore::new(harness.db.clone().unwrap(), "dev".into(), bcs_db_api::DbSqlFlavor::Sqlite);
     let mut record = A2aRunRecord {
         run_id: run.into(), scope: A2aContextScope { bot_id, provider_id, provider_bot_ref, session_id: "direct:cancel".into(),
-            interface_url: interface.url.clone(), tenant: None, route_fingerprint: None },
+            interface_url: interface.url.clone(), tenant: interface.tenant.clone(), route_fingerprint: None },
         group_id: String::new(), interface: interface.clone(), credential_kind, extensions: vec![],
         message_id: run.into(), request_digest: "digest".into(), remote_task_id: None, context_id: None,
         task_version: None, state: A2aRunState::Submitting, deadline_ms: 60_000, budget: None, pending_input: None, updated_at_ms: 1, version: 1,

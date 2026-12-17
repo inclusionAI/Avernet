@@ -182,4 +182,23 @@ describe("bounded asynchronous file sink", () => {
     await sink.flush();
     expect(fs.appendFile).not.toHaveBeenCalled();
   });
+
+  it("defaults to a 16 MiB queue, buffering bursts without drops until the hard cap", async () => {
+    const warning = vi.fn();
+    const sink = createBoundedFileLogSink({ filePath: path, onWarning: warning });
+    const line = "x".repeat(4095) + "\n"; // 4096 UTF-8 bytes.
+    const full = 16 * 1024 * 1024 / 4096; // Exactly fills the default queue.
+    for (let i = 0; i < full; i++) expect(sink.write(line)).toBe(true);
+    expect(sink.getStats()).toEqual({ queuedBytes: 16 * 1024 * 1024, droppedLines: 0, writeFailures: 0 });
+    expect(warning).not.toHaveBeenCalled();
+    // The hard bound still rejects beyond capacity instead of growing.
+    expect(sink.write(line)).toBe(false);
+    expect(sink.getStats()).toEqual({ queuedBytes: 16 * 1024 * 1024, droppedLines: 1, writeFailures: 0 });
+    expect(warning).toHaveBeenCalledOnce();
+    await sink.flush();
+    // Drained through the unchanged 64 KiB batches: 4096 lines / 16 per batch.
+    expect(fs.appendFile).toHaveBeenCalledTimes(256);
+    expect(sink.getStats().droppedLines).toBe(1);
+    expect(sink.getStats().queuedBytes).toBe(0);
+  });
 });

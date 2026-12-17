@@ -55,7 +55,7 @@ impl BcsMessageFlow {
         let config = self.chat_gateway().ok_or_else(conflict)?;
         let route = match frozen.gateway {
             Some(gateway) => {
-                if config.validate().is_err() || gateway.interface.url != config.endpoint(bot_id) {
+                if !config.accepts_interface(bot_id, &gateway.interface) {
                     return Err(conflict());
                 }
                 ChatRoute::FrozenGateway(gateway)
