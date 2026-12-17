@@ -5,6 +5,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from agentclaw.community.core.workspace.engine_sandbox import DirectoryItem, EngineBuildPlan, ReadOnlyRule
+from agentclaw.community.core.workspace.skill_sync import FILESYSTEM_SKILL_SYNC
 from agentclaw.community.di import config as cfg
 from agentclaw.community.log import get_logger
 
@@ -21,11 +22,8 @@ _OPENCLAW_RSYNC_EXCLUDES = [
     "workspace/.openclaw/",
     "workspace/.git/",
     "workspace/*/.git/",
-    "workspace/skills/skills-repo",
-    "workspace/skills/.skills-repo*",
+    *FILESYSTEM_SKILL_SYNC.runtime_excludes,
     "workspace/skills/skills-center",
-    "workspace/skills-pool/skills-repo",
-    "workspace/skills-pool/.skills-repo*",
     "workspace/clawbench_results/",
     "workspace/clawbench_template_generate/",
     "skills/*/.git/",
