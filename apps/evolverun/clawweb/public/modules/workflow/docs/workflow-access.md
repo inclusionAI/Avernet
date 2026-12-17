@@ -156,6 +156,38 @@ replace request authentication with client-supplied role flags. Lifecycle operat
 retain their existing authorization and safety policies. This rule does not change
 the space-membership boundary described below.
 
+## Discarding an unpublished database draft
+
+Creating or cloning a workflow can save `wf/<workflowId>` before there is any
+release. In the native management page, **Delete workflow** confirms a database
+operation, not removal of Git content or retirement of a running workflow.
+
+- The guarded `DELETE /api/workflows/:workflowId` without a query keeps its
+  original database-only contract: a Pack binding or any history returns
+  `409 WORKFLOW_RETIREMENT_REQUIRED`. Existing TeamClaw clients do not opt in.
+- The native page explicitly sends `?retainPack=true` with `X-Pack-Version-CSRF: 1`.
+  Other values or repeated parameters are invalid. The host still authenticates
+  the actor and checks the origin. The public runner accepts only its fixed local
+  developer identity with an exact edit grant. On hosts with verified platform
+  administrators, that role can replace the exact edit grant, not the safety checks.
+- In one transaction, the server checks the exact draft, legacy Pack operations,
+  and all history (including inactive or edit records). Explicit discard accepts
+  a same-ID or unbound draft only, with no recorded release version (NULL or 0),
+  no other draft or release using its Pack ID, and no run, schedule or webhook
+  trigger referencing the workflow. A conflict returns `409 WORKFLOW_RETIREMENT_REQUIRED`;
+  unresolved legacy operations return `409 LEGACY_PACK_OPERATION_UNRESOLVED`.
+  Failed checks are not evidence of missing records.
+- Success removes the draft, grants, command bindings, notification and callback
+  configurations, [automation policy and repair recipients](workflow-automation.md)
+  together. The server verifies the exact configuration keys and embedded workflow
+  identity under lock. The client requires `{ok: true, workflowId}` for the
+  requested ID and never automatically retries an unconfirmed delete.
+
+Git files, branches and tags are **not** read, modified or removed. The retained
+branch can prevent recreation with the same ID. This operation does not reconcile
+an uncertain Git push or prove the absence of tags; resolve uncertain saves and
+publishes before discarding a draft. It does not stop any runtime service.
+
 ## Space-bound workflow discovery
 
 `GET /api/workflows/space-accessible?spaceId=...` is a separate, stricter list
