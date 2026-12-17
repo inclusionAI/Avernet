@@ -632,6 +632,16 @@ Regression coverage: [sidebar filters](test/pages/Workspace/Chat/components/Conv
 [request lifecycle](test/pages/Workspace/Chat/hooks/useConversationSessionFilters.test.tsx)
 and [conversation service](test/services/workspace/conversationService.test.ts).
 
+## Coding Bot archive shortcut
+
+The selected, expanded managed/team Coding Bot exposes an archive shortcut at
+its own list footer in `all` when the archive host is available. It follows short
+lists and sticks to the bottom of the current Bot's list while scrolling. The
+shortcut and return action reuse the existing scope selector, preserving the
+origin and open conversation. No prefetch is needed: show a nonzero count only
+from a complete, unfiltered archive cache for this origin.
+Regression coverage: [archive shortcuts](test/pages/Workspace/Chat/components/ConversationSidebarItems.collabCodingArchives.test.tsx).
+
 ## Conversation Bot type badges
 
 Conversation sidebar Bots identified by `isAgentCodingBot` always display
