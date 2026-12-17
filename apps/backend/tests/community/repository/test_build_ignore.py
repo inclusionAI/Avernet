@@ -183,7 +183,8 @@ async def test_coding_editor_count_and_build_share_template_and_rules(repo, acti
     key = {**KEY, "engine_type": "aicoding"}
     legacy = {**KEY, "engine_type": "claude_code"}
     repo.change(**legacy, operation="add", path="workspace/old", modifier="owner")
-    expected = ["workspace/old"] if active_engine == "claude_code" else []
+    # An unrelated engine record must never seed this engine's first edit.
+    expected = []
     ui = await editor.query(BuildIgnoreQuery("bot", "entity", "r"), "owner", is_admin=True)
     assert ui["engine_type"] == "aicoding"
     assert ui["paths"] == expected
@@ -192,12 +193,12 @@ async def test_coding_editor_count_and_build_share_template_and_rules(repo, acti
     before = await counter._policy(query, bot)
     assert list(before.paths) == expected
     assert "workspace/source" in before.build_policy.additional_excludes
-    for operation, path in [("add", "workspace/new"), ("remove", "workspace/old"), ("remove", "workspace/new")]:
+    for operation, path in [("add", "workspace/new"), ("remove", "workspace/new")]:
         updated = await editor.change(BuildIgnoreCommand("bot", "entity", "r", operation, path),
                                       "owner", is_admin=True)
         if operation == "add":
             expected.append(path)
-        elif path in expected:
+        else:
             expected.remove(path)
         assert updated["paths"] == expected
         policy = await counter._policy(query, bot)

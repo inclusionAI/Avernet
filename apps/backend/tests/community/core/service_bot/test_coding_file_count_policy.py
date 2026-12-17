@@ -36,6 +36,7 @@ def service(provider):
 async def test_coding_policy_uses_build_defaults_and_declared_repositories():
     bot = {
         "active_engine": "aicoding",
+        "ext": {"build_rsync_excludes": ["workspace/generated/"]},
         "template_config": {
             "backend_repo": [{"repo_url": "https://example.test/team/source.git"}]
         },
@@ -47,7 +48,7 @@ async def test_coding_policy_uses_build_defaults_and_declared_repositories():
     assert policy.ignore_revision == 3
     assert policy.build_policy.engine_type == "aicoding"
     assert "workspace/source" in policy.build_policy.default_excludes
-    assert "workspace/source" in policy.build_policy.additional_excludes
+    assert policy.build_policy.additional_excludes == ("workspace/generated/", "workspace/source")
     assert (
         "workspace/????????-????-????-????-????????????/"
         in policy.build_policy.default_excludes
@@ -71,7 +72,7 @@ async def test_openclaw_has_no_new_build_policy_or_changed_metadata():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "echo", [False, True, "mismatch", "invalid_digest", "not_applied"]
+    "echo", [False, True, "mismatch", "missing_revision", "not_applied"]
 )
 async def test_coding_requires_matching_build_policy_receipt(echo):
     policy = await service(AICodingSandboxProvider(Mock()))._policy(
@@ -95,12 +96,11 @@ async def test_coding_requires_matching_build_policy_receipt(echo):
         data.update(
             build_policy_revision=policy.build_policy.revision,
             default_excludes_applied=True,
-            effective_default_policy_revision="a" * 64,
         )
     if echo == "mismatch":
         data["build_policy_revision"] = "b" * 64
-    elif echo == "invalid_digest":
-        data["effective_default_policy_revision"] = "G" * 64
+    elif echo == "missing_revision":
+        del data["build_policy_revision"]
     elif echo == "not_applied":
         data["default_excludes_applied"] = False
     http = Mock(
@@ -172,3 +172,23 @@ async def test_editor_defaults_opt_in_uses_only_current_draft_and_tolerates_old_
     assert result['paths'] == plain['paths'] == ['workspace/private']
     assert result['default_excludes'] == (['/workspace/.runtime-home/'] if reply == 'installed' else plain['default_excludes'])
     counter.rules.change.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("standard_route_missing", [False, True])
+async def test_legacy_count_route_is_unsupported_without_transport_special_case(standard_route_missing):
+    from unittest.mock import AsyncMock
+    from agentclaw.community.plugin_api.device_adapter_transport import DeviceAdapterEndpointNotFoundError
+
+    invoke = AsyncMock(side_effect=DeviceAdapterEndpointNotFoundError(
+        '{"error":"not found"}', standard_route_missing=standard_route_missing,
+    ))
+    resolver = Mock(resolve_for_binding_invoke=Mock(return_value=SimpleNamespace(conn_info={})))
+    runtime = HttpFileCountRuntime(Mock(), resolver, SimpleNamespace(invoke=invoke), Mock())
+    query = FileCountQuery("bot", "entity", "draft", "workspace", "r", "effective")
+    policy = await service(AICodingSandboxProvider(Mock()))._policy(query, {"active_engine": "aicoding"})
+    result = await runtime.query(FileCountBinding(1, "baas", "device"), "replica", query, "actor", policy)
+    assert result["error_code"] == "unsupported"
+    assert result["file_count"] is None
+    invoke.assert_awaited_once()
+    assert invoke.await_args.args[1] == "POST"

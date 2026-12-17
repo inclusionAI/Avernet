@@ -149,11 +149,11 @@ requests for additional allowed roots that lack this build namespace return
 This count is a live filtered source count, **not the final artifact count**.
 For `aicoding` and `claude_code`, effective counts exclude system build patterns
 as well as literal user paths. The Backend sends the versioned build plan to
-each instance. A successful instance must acknowledge `build_policy_revision`,
-`default_excludes_applied=true` and a digest `effective_default_policy_revision`
-of the actual rules (installed publisher defaults plus Bot-specific additions on
-fast disk). A missing policy capability or invalid receipt never yields a raw
-fallback. The build-ignore response optionally includes `default_excludes` for
+each instance. A successful instance must acknowledge `build_policy_revision`
+and `default_excludes_applied=true`. On fast disk the installed publisher supplies
+its defaults, combined with Bot-specific additions. A missing policy capability or
+invalid receipt never yields a raw fallback.
+The build-ignore response optionally includes `default_excludes` for
 read-only display; do not add these patterns to the user's `paths` or POST them.
 The editor may request `include_runtime_defaults=true` on the internal build-ignore
 GET. For a single Coding draft it asks the installed publisher for display rules

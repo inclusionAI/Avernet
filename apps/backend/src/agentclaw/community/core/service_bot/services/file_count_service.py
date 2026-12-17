@@ -5,8 +5,6 @@ from time import monotonic
 from typing import Any
 
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
-from agentclaw.community.core.bot_management.engines.registry import resolve_bot_engine
-from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.kernel.build_ignore import BuildIgnoreConfig
 from agentclaw.community.core.runtime_binding.models import RuntimeBindingRequest, RuntimeBindingTarget
 from agentclaw.community.core.runtime_binding.errors import RuntimeBindingResolutionError
@@ -14,7 +12,7 @@ from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveErr
 from agentclaw.community.kernel.file_count import FileCountBinding, FileCountBuildPolicy, FileCountError, FileCountPolicy, FileCountQuery, safe_log_fields
 from agentclaw.community.log import get_logger
 
-from .build_ignore_rules import TemplateLoader, build_ignore_key, count_build_policy, preview_bot, preview_plan
+from .build_ignore_rules import TemplateLoader, preview_plan
 
 logger = get_logger()
 INSTANCE_CONCURRENCY = 2
@@ -118,15 +116,11 @@ class FileCountService:
         return result.get("default_excludes")
 
     async def _policy(self, query, bot):
-        bot = await preview_bot(bot, query.bot_id, self.load_template)
-        provider = self.sandbox_registry.resolve(resolve_bot_engine(bot) or DEFAULT_ENGINE_TYPE)
-        plan = preview_plan(provider, bot)
+        plan, build_policy = await preview_plan(bot, query.bot_id, self.sandbox_registry, self.load_template)
         config = await asyncio.to_thread(
-            self.rules.get, **build_ignore_key(self.env, query.entity_id, query.bot_id, bot, plan),
+            self.rules.get, env=self.env, bot_id=query.bot_id,
+            entity_id=query.entity_id, engine_type=plan.engine_type,
         )
         if config is None:
             config = BuildIgnoreConfig()
-        build_policy = None
-        if plan.preview_build_excludes is True:
-            build_policy = count_build_policy(provider, plan)
         return FileCountPolicy(config.paths, config.revision, build_policy)

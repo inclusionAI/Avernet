@@ -103,7 +103,6 @@ def _make_claude_code_build_plan(rsync_excludes: list[str]) -> EngineBuildPlan:
         extra_sync_source_relpath=".claude",
         extra_sync_target_relpath="claude",
         rsync_excludes=rsync_excludes,
-        preview_build_excludes=True,
     )
 
 

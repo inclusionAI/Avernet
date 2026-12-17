@@ -42,7 +42,6 @@ class EngineBuildPlan:
     # Extra individual files to copy after the primary rsync. Useful for
     # preserving a small allowlist inside an otherwise excluded runtime dir.
     extra_include_files: list[str] = field(default_factory=list)
-    preview_build_excludes: bool = False
 
 
 @runtime_checkable

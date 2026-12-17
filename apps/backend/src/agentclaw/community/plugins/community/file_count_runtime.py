@@ -140,14 +140,10 @@ class HttpFileCountRuntime:
                 ):
                     raise FileCountError("invalid_engine_response")
                 if policy is not None and policy.build_policy is not None:
-                    actual_revision = data.get("effective_default_policy_revision")
                     if (data.get("build_policy_revision") != policy.build_policy.revision
-                        or data.get("default_excludes_applied") is not True
-                        or not isinstance(actual_revision, str) or len(actual_revision) != 64
-                        or any(char not in "0123456789abcdef" for char in actual_revision)):
+                            or data.get("default_excludes_applied") is not True):
                         raise FileCountError("invalid_engine_response")
-                    result.update(default_excludes_applied=True,
-                                  effective_default_policy_revision=actual_revision)
+                    result["default_excludes_applied"] = True
                 result.update(status="success", path=data["path"], file_count=data["file_count"],
                               skills_local_file_count=data["skills_local_file_count"],
                               complete=data["complete"], timed_out=data["timed_out"])

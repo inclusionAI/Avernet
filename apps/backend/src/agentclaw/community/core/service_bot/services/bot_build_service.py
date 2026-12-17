@@ -33,7 +33,6 @@ from agentclaw.community.core.repository.protocols.identity import UserListRepos
 from agentclaw.community.core.service_bot.services.runtime_artifact_policy import resolve_runtime_artifacts
 from agentclaw.community.core.repository.protocols.build_ignore import BuildIgnoreRepositoryProtocol
 from agentclaw.community.core.service_bot.services.build_ignore_rules import (
-    build_ignore_key,
     extra_root_rules,
     is_excluded,
     validate_required_paths,
@@ -323,7 +322,8 @@ class BotBuildService:
         snapshot_started = time.monotonic()
         try:
             ignore_config = self._build_ignore_repository.get(
-                **build_ignore_key(self._env, entity_id, bot_id, bot, build_plan)
+                env=self._env, entity_id=entity_id, bot_id=bot_id,
+                engine_type=build_plan.engine_type,
             )
         except Exception as exc:
             logger.error(

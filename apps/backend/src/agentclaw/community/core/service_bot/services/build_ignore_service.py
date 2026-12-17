@@ -9,12 +9,10 @@ from agentclaw.community.core.bot_collaborator.collaborator_service_protocol imp
     CollaboratorServiceProtocol,
 )
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
-from agentclaw.community.core.bot_management.engines.registry import resolve_bot_engine
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.build_ignore import (
     BuildIgnoreRepositoryProtocol,
 )
-from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 from agentclaw.community.kernel.build_ignore import (
     BuildIgnoreCommand,
@@ -26,9 +24,7 @@ from agentclaw.community.kernel.build_ignore import (
 from agentclaw.community.kernel.file_count import FileCountBuildPolicy, FileCountQuery
 from agentclaw.community.log import get_logger
 
-from .build_ignore_rules import (
-    TemplateLoader, build_ignore_key, count_build_policy, preview_bot, preview_plan, validate_required_paths,
-)
+from .build_ignore_rules import TemplateLoader, preview_plan, validate_required_paths
 
 logger = get_logger()
 
@@ -102,13 +98,14 @@ class BuildIgnoreService:
                     raise BuildIgnoreError("permission_denied")
             if bot.get("bot_type") != "service":
                 raise BuildIgnoreError("not_service_bot")
-            bot = await preview_bot(bot, command.bot_id, self.load_template)
-            provider = self.sandbox_registry.resolve(
-                resolve_bot_engine(bot) or DEFAULT_ENGINE_TYPE
-            )
-            plan = preview_plan(provider, bot)
+            plan, build_policy = await preview_plan(bot, command.bot_id, self.sandbox_registry, self.load_template)
             fields["engine_type"] = plan.engine_type
-            key = build_ignore_key(self.env, command.entity_id, command.bot_id, bot, plan)
+            key = dict(
+                env=self.env,
+                bot_id=command.bot_id,
+                entity_id=command.entity_id,
+                engine_type=plan.engine_type,
+            )
             changed = False
             if changing:
                 path = normalize_build_ignore_path(command.path)
@@ -141,7 +138,7 @@ class BuildIgnoreService:
                 changed=changed,
                 request_id=command.request_id,
             )
-            if plan.preview_build_excludes is True:
+            if build_policy is not None:
                 defaults = None
                 if not changing and command.include_runtime_defaults:
                     # Display metadata is optional. An offline draft must not block rule management.
@@ -150,12 +147,12 @@ class BuildIgnoreService:
                             defaults = await self.draft_defaults(
                                 FileCountQuery(command.bot_id, command.entity_id, "draft", "workspace",
                                                command.request_id, "defaults", 1.5),
-                                operator_id, bot["owner_id"], count_build_policy(provider, plan),
+                                operator_id, bot["owner_id"], build_policy,
                             )
                     except Exception as exc:
                         logger.info("backend.build_ignore.defaults_unavailable request_id=%s error_type=%s",
                                     command.request_id, type(exc).__name__)
-                result["default_excludes"] = list(plan.rsync_excludes) if defaults is None else defaults
+                result["default_excludes"] = list(build_policy.default_excludes) if defaults is None else defaults
             log_result = dict(result)
             log_result.pop("default_excludes", None)
             if sum(len(p.encode()) for p in config.paths) > 4096:

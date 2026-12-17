@@ -5,47 +5,34 @@ from collections.abc import Callable
 from typing import Any
 
 from agentclaw.community.core.bot_management.engines.registry import resolve_bot_engine
-from agentclaw.community.core.workspace.engine_sandbox import EngineBuildPlan, EngineSandboxProvider
+from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
+from agentclaw.community.core.workspace.engine_sandbox import EngineBuildPlan, EngineSandboxRegistry
+from agentclaw.community.core.workspace.engines import parse_build_rsync_excludes_from_ext
 from agentclaw.community.kernel.file_count import FileCountBuildPolicy
 
 TemplateLoader = Callable[[str], dict[str, Any] | None]
 
 
-async def preview_bot(bot: dict[str, Any], bot_id: str, load_template: TemplateLoader) -> dict[str, Any]:
-    """Enrich the authorized repository row just as BotService does for a build."""
-    if resolve_bot_engine(bot) not in ("aicoding", "claude_code") or "template_config" in bot:
-        return bot
-    return {**bot, "template_config": await asyncio.to_thread(load_template, bot_id)}
+async def preview_plan(
+    bot: dict[str, Any], bot_id: str, registry: EngineSandboxRegistry, load_template: TemplateLoader,
+) -> tuple[EngineBuildPlan, FileCountBuildPolicy | None]:
+    """Use the same resolved engine and Bot-specific rules for editing and counting."""
+    engine = resolve_bot_engine(bot) or DEFAULT_ENGINE_TYPE
+    if engine not in ("aicoding", "claude_code"):
+        return registry.resolve(engine).get_build_plan(bot=bot), None
 
-
-def build_ignore_key(env: str, entity_id: str, bot_id: str, bot: dict[str, Any], plan: EngineBuildPlan) -> dict[str, str]:
-    """Only a template-driven runtime switch can have a pre-template key."""
-    key = dict(env=env, entity_id=entity_id, bot_id=bot_id, engine_type=plan.engine_type)
-    if plan.engine_type == "aicoding" and bot.get("template_config"):
-        previous = resolve_bot_engine({**bot, "template_config": None})
-        if previous == "claude_code":
-            key["legacy_engine_type"] = previous
-    return key
-
-
-def preview_plan(provider: EngineSandboxProvider, bot: dict[str, Any]) -> EngineBuildPlan:
-    """Resolve exactly the same system rules for the rule editor and preview."""
-    plan = provider.get_build_plan(bot=bot)
-    if plan.preview_build_excludes is not True or not bot.get("ext"):
-        return plan
-    from agentclaw.community.core.workspace.engines import parse_build_rsync_excludes_from_ext
-
-    additions = parse_build_rsync_excludes_from_ext(bot["ext"])
-    if not additions:
-        return plan
-    return provider.get_build_plan(build_rsync_excludes_append=additions, bot=bot)
-
-
-def count_build_policy(provider: EngineSandboxProvider, plan: EngineBuildPlan) -> FileCountBuildPolicy:
-    base_rules = set(provider.get_build_plan().rsync_excludes)
-    return FileCountBuildPolicy(
+    if "template_config" not in bot:
+        bot = {**bot, "template_config": await asyncio.to_thread(load_template, bot_id)}
+        engine = resolve_bot_engine(bot) or engine
+    provider = registry.resolve(engine)
+    plan = provider.get_build_plan(
+        bot=bot, build_rsync_excludes_append=parse_build_rsync_excludes_from_ext(bot.get("ext")),
+    )
+    # Fast disk uses the installed publisher's defaults plus only the Bot-specific rules.
+    base = set(provider.get_build_plan().rsync_excludes)
+    return plan, FileCountBuildPolicy(
         plan.engine_type, tuple(plan.rsync_excludes),
-        tuple(rule for rule in plan.rsync_excludes if rule not in base_rules),
+        tuple(rule for rule in plan.rsync_excludes if rule not in base),
     )
 
 
