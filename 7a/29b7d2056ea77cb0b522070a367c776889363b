@@ -1,0 +1,49 @@
+apps/bcs-internal/README.md
+  s_d9983e51f0a1b5::t_6ce76fe5228549 15,20-23,26
+  s_d9983e51f0a1b5::t_b490d3bc00eabb 16-19,24-25,51
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/chat_gateway_runtime.rs
+  s_d9983e51f0a1b5::t_95c8d124789fe1 183-184,200-208
+  s_d9983e51f0a1b5::t_b08f5b23cd9213 146,156-158,320-321
+  s_d9983e51f0a1b5::t_1722315729dac6 1-87,89-145,147-155,159-163,182,185-199,209-233,235-249,251-253,259-280,282,302-303,306-309,319,322-329
+  s_d9983e51f0a1b5::t_b9828b428a015a 250
+  s_d9983e51f0a1b5::t_111d4f13d34559 234
+  s_d9983e51f0a1b5::t_8fb99ab996513c 88,164-181,254-258,281,283-301,304-305,310-318
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/CONTEXT.md
+  s_d9983e51f0a1b5::t_b490d3bc00eabb 11-14,29
+apps/bcs-internal/Cargo.lock
+  s_d9983e51f0a1b5::t_aced60a3f41f2d 2524,3026
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/a2a_sdk_tests.rs
+  s_cdcc309dbdc567::t_9bb5f513d9d222 8,10,32
+  s_cdcc309dbdc567::t_a91dcab0a1c1c5 18,33,38,40-42,44-46,48-51,55-82,86-89,118,129-133
+apps/bcs-internal/crates/bootstrap/bcs-internal/Cargo.toml
+  s_d9983e51f0a1b5::t_1722315729dac6 44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7a29b7d2056ea77cb0b522070a367c776889363b",
+  "prompts": {},
+  "sessions": {
+    "s_cdcc309dbdc567": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26481-7c66-7043-a8a3-85112c96b213",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_d9983e51f0a1b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e1f-d066-7ae3-b4fd-2982bf86c99e",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_95c8d124789fe1": 30,
+    "t_b490d3bc00eabb": 30,
+    "t_ff937ca97725f7": 30
+  }
+}
