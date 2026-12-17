@@ -1,0 +1,96 @@
+apps/backend/tests/community/core/apply_engine/materialisers/test_nas_bot_file_sync.py
+  s_51bda39141ee36::t_561ec62365e8ee 10,18-19,24-27,528-596,598-606,609-634
+  s_51bda39141ee36::t_bc94aa2f8f2ec6 635-664
+  s_51bda39141ee36::t_37a9aa26466add 137,178,182-185,190-193,214,217,261-266,284,450
+  s_51bda39141ee36::t_b56b8196cd932c 597,607-608
+  s_dab3c15b364533::t_3422cf68ce5cad 507-516,518,665-666
+apps/backend/src/agentclaw/community/core/workspace/engines/claude_code.py
+  s_51bda39141ee36::t_badb8cee7d80e6 7
+  s_51bda39141ee36::t_a583ca566364a2 144-146
+apps/backend/src/agentclaw/community/core/repository/implementations/skill_center/skill.py
+  s_51bda39141ee36::t_5c692136a40c7f 221-230,247-250
+apps/backend/tests/community/core/workspace/test_engine_sandbox_providers.py
+  s_51bda39141ee36::t_38eaf0fcaa809d 331-335
+apps/backend/tests/community/core/service_bot/services/test_bot_build_service_skill_artifact.py
+  s_51bda39141ee36::t_561ec62365e8ee 152-161,165,242-244,253-281
+  s_dab3c15b364533::t_e7283ad2112850 68-76
+apps/backend/src/agentclaw/community/core/workspace/engines/openclaw.py
+  s_51bda39141ee36::t_badb8cee7d80e6 8,25
+apps/backend/src/agentclaw/community/core/workspace/engines/aicoding.py
+  s_51bda39141ee36::t_badb8cee7d80e6 9
+  s_51bda39141ee36::t_a583ca566364a2 223-225
+apps/backend/tests/community/core/skill_center/test_local_skill_upload_dst_asset.py
+  s_51bda39141ee36::t_badb8cee7d80e6 222,226,231,238
+  s_51bda39141ee36::t_5c692136a40c7f 62,98
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/nas_bot_file_sync.py
+  s_51bda39141ee36::t_b56b8196cd932c 37,98-99,101-132,137
+  s_51bda39141ee36::t_37a9aa26466add 38-39,42-50,52,85-95,148-166,182,188,253-258,285,288,315
+  s_51bda39141ee36::t_38eaf0fcaa809d 100,284
+  s_dab3c15b364533::t_ca932ff0456c9b 96-97,133-136,138-147,259-267,286-287,292,294-298,310-314,316-323,325-341,343-369
+apps/backend/src/agentclaw/community/di/modules/apply_engine_module.py
+  s_51bda39141ee36::t_37a9aa26466add 144,526,543
+apps/backend/tests/community/core/bot_management/engines/aicoding/test_fastdisk_publish.py
+  s_51bda39141ee36::t_a583ca566364a2 396-411
+apps/backend/src/agentclaw/community/core/workspace/engine_sandbox.py
+  s_51bda39141ee36::t_badb8cee7d80e6 5-6,47
+apps/backend/src/agentclaw/community/core/skill_center/services/local_skill_upload_dst_asset.py
+  s_51bda39141ee36::t_badb8cee7d80e6 137-138,146,156
+  s_51bda39141ee36::t_5c692136a40c7f 141
+apps/backend/src/agentclaw/community/core/workspace/skill_sync.py
+  s_51bda39141ee36::t_b56b8196cd932c 26
+  s_51bda39141ee36::t_a583ca566364a2 31,33
+  s_51bda39141ee36::t_38eaf0fcaa809d 24-25,32
+  s_51bda39141ee36::t_badb8cee7d80e6 1-23,27-30,34-35
+apps/backend/src/agentclaw/community/core/workspace/engines/hermes.py
+  s_51bda39141ee36::t_38eaf0fcaa809d 3-4
+  s_51bda39141ee36::t_badb8cee7d80e6 17,30
+apps/backend/tests/community/repository/skill_center/test_synced_local_skill.py
+  s_51bda39141ee36::t_5c692136a40c7f 1-44
+apps/backend/src/agentclaw/community/core/repository/protocols/skill_center.py
+  s_51bda39141ee36::t_5c692136a40c7f 453-465
+  s_dab3c15b364533::t_e341d1f97ee84b 452
+apps/backend/src/agentclaw/community/core/apply_engine/README.md
+  s_51bda39141ee36::t_37a9aa26466add 114-119,229
+apps/backend/src/agentclaw/community/core/apply_engine/context.py
+  s_dab3c15b364533::t_7e317a1130ee08 29,34
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/bot_file_sync.py
+  s_dab3c15b364533::t_99263efa8d5bb2 126-128,136-138
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities_write.py
+  s_dab3c15b364533::t_f01aacfd87dcb8 125-132
+apps/backend/tests/community/core/apply_engine/test_bot_synced_local_skill_resolve.py
+  s_dab3c15b364533::t_3c38a4623b38ab 313-352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1f249fd2356bd3e361c74e4462efb5e8cf47507a",
+  "prompts": {},
+  "sessions": {
+    "s_51bda39141ee36": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2832d-9d70-7a80-a859-c1dfa2ea34ea",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_dab3c15b364533": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28334-c1de-7933-b577-3f4574cd7462",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_37a9aa26466add": 1,
+    "t_38eaf0fcaa809d": 1,
+    "t_561ec62365e8ee": 1,
+    "t_5c692136a40c7f": 1,
+    "t_a583ca566364a2": 1,
+    "t_b56b8196cd932c": 1,
+    "t_badb8cee7d80e6": 1,
+    "t_bc94aa2f8f2ec6": 1
+  }
+}
