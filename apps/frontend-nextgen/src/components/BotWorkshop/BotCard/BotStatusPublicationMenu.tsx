@@ -172,7 +172,7 @@ export function BotStatusPublicationMenu({
                       // 的决策位（提醒/失败态都没有静默提交出口），点菜单即进预检。
                       if (action === 'publish_staging') {
                         setOpen(false);
-                        // 仅 openclaw 引擎做文件数预检（引擎白名单拍板 2026-12-10）：
+                        // OpenClaw 和 Coding 引擎做文件数预检；
                         // 其余引擎直走既有提交通道（评测门/最新性守卫照常生效）
                         if (shouldSkipTrialPublishFileCheck(bot)) {
                           void menu.run('publish_staging', item).then((result) => {

@@ -77,16 +77,16 @@ def test_consumer_surfaces_empty_engine_ext_from_local_noop() -> None:
 
     result = producer.produce_artifact(
         ArtifactBuildRequest.create(
-            bot={"bot_id": "b1", "entity_id": "u1"}, version=3
+            bot={"bot_id": "b1", "entity_id": "u1", "owner_id": "new-owner"}, version=3
         )
     )
 
     assert result.success is True
-    # Engine payload empty (Noop); producer injects the stable entity locator,
+    # Engine payload empty (Noop); producer injects the current authorization Owner,
     # draft stage and an empty bot_name.
     assert result.ext["config_artifact"]["engine_ext"] == {
         "bot_id": "b1",
-        "owner_id": "u1",
+        "owner_id": "new-owner",
         "bot_name": "",
         "stage": "draft",
     }
@@ -117,7 +117,7 @@ def test_consumer_carries_mock_engine_ext_verbatim() -> None:
 
     result = producer.produce_artifact(
         ArtifactBuildRequest.create(
-            bot={"bot_id": "b2", "entity_id": "u2"}, version=5
+            bot={"bot_id": "b2", "entity_id": "u2", "owner_id": "new-owner"}, version=5
         )
     )
 
@@ -127,7 +127,7 @@ def test_consumer_carries_mock_engine_ext_verbatim() -> None:
     assert pinned["engine_ext"] == {
         **opaque,
         "bot_id": "b2",
-        "owner_id": "u2",
+        "owner_id": "new-owner",
         "bot_name": "",
         "stage": "draft",
     }

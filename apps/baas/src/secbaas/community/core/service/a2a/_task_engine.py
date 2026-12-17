@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from secbaas.community.api.a2a import A2aTaskResult
 from secbaas.community.core.repository.bot_run import TERMINAL_STATUSES, BotRunRecord
+from secbaas.community.logger import get_logger
 
 from ._event_store import A2aEvent, A2aEventStore
 
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 
 _DEFAULT_TIMEOUT_SECONDS = 660.0
 _MAX_POLL_INTERVAL_SECONDS = 1.0
+
+logger = get_logger("core-a2a")
 
 
 class A2aTaskEngine:
@@ -84,6 +87,11 @@ class A2aTaskEngine:
 
             remaining = deadline - time.monotonic()
             if remaining <= 0:
+                logger.warning(
+                    "a2a task wait timed out run_id=%s timeout_s=%g",
+                    task_id,
+                    timeout_seconds,
+                )
                 return await self._timeout_result(task_id, timeout_seconds)
 
             await asyncio.sleep(min(delay, remaining))
@@ -136,8 +144,14 @@ class A2aTaskEngine:
     def cancel(self, task_id: str) -> bool:
         run = self._run_repository.get_by_run_id(task_id)
         if run is None:
+            logger.info("a2a cancel skipped run_id=%s reason=run_not_found", task_id)
             return False
         if run.status in TERMINAL_STATUSES:
+            logger.info(
+                "a2a cancel skipped run_id=%s reason=already_terminal status=%s",
+                task_id,
+                run.status,
+            )
             return False
         self._run_repository.update_aborted(
             task_id,
@@ -153,6 +167,9 @@ class A2aTaskEngine:
                 "state": "CANCELED",
                 "reason": "canceled by A2A CancelTask",
             },
+        )
+        logger.info(
+            "a2a run canceled run_id=%s previous_status=%s", task_id, run.status
         )
         return True
 

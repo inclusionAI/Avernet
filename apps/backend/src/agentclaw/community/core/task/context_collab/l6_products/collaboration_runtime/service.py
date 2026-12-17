@@ -52,6 +52,7 @@ from .candidate_scope import (
     StaticCandidateScopeHook,
 )
 from ...runtime_logging import runtime_logged, runtime_span, runtime_event
+from .task_validation import validate_task_transition, validate_finish_evidence
 from .commands import (
     command,
     intervene,
@@ -943,13 +944,17 @@ class DslProductRuntime:
         # Read/authority fence before any verification I/O; late requests do not
         # fetch new provider evidence, and cannot advance a superseded task.
         state = await asyncio.to_thread(self.storage.read, collet_id, actor)
-        task, dispatch, _, active = _active(state, task_id, attempt_id, actor)
+        task, dispatch, stage, active = _active(state, task_id, attempt_id, actor)
         receipt_key = digest([actor.actor.to_dict(), "command", request_id])
         if receipt_key in state.receipts:
             receipt = state.receipts[receipt_key]
             if receipt["fingerprint"] != digest([task_id, attempt_id, event, payload]):
                 raise Conflict("task command receipt conflict")
             return receipt["result"]
+        if active:
+            validate_task_transition(state, task, stage, event)
+            if event == "propose_finish":
+                validate_finish_evidence(payload)
         if (
             active
             and event in {"report_final", "report_error", "report_blocked"}

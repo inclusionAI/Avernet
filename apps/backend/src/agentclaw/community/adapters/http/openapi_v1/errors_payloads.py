@@ -10,6 +10,7 @@ from agentclaw.community.api.bot_config_manifest_service import (
     ManifestValidationError,
 )
 from agentclaw.community.adapters.http.openapi_v1.errors_genome import genome_error_data
+from agentclaw.community.adapters.http.openapi_v1.errors import BotEditLockRequiredError
 from agentclaw.community.core.bot_management.bot_quota import (
     BotQuotaExceededError,
 )
@@ -27,6 +28,10 @@ from agentclaw.community.core.skill_center.errors import (
     SkillOfflineBlockedError,
     SkillSetControlPlaneConflictError,
 )
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabTaskValidationError,
+    ContextCollabTaskConflict,
+)
 from agentclaw.community.core.task.todos.errors import (
     TodoSourceAlreadyImportedError,
 )
@@ -34,6 +39,10 @@ from agentclaw.community.core.task.todos.errors import (
 
 def error_data(exc: Exception) -> object | None:
     """Return caller-actionable error data for explicitly admitted types."""
+    if isinstance(exc, ContextCollabTaskValidationError | ContextCollabTaskConflict):
+        return {"reason": exc.reason.value}
+    if isinstance(exc, BotEditLockRequiredError):
+        return {"holder_name": exc.holder_name} if exc.holder_name else None
     if isinstance(exc, SkillSetControlPlaneConflictError):
         data = {}
         if exc.cli_owner is not None:

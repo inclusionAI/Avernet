@@ -93,8 +93,8 @@ class ExternalComposeProducer(DeployArtifactProducer):
         """
         artifact = self._composer.compose(self._compose_request(bot, version, occasion))
         # Enrich the engine's opaque payload with the backend-owned identity + stage
-        # keys. The legacy ``owner_id`` runtime locator is the stable Bot entity;
-        # it must not move to the new administrator after Owner handoff.
+        # keys. ``owner_id`` is the current administrator used by the engine for
+        # authorization; immutable entity/storage coordinates stay in ComposeRequest.
         # ``bot_id`` / ``bot_name`` come from the same bot-row
         # fields ``_compose_request`` reads; build is always the draft stage
         # (verify/online re-stamp later). Shared with the runtime device-sync plugin
@@ -102,7 +102,7 @@ class ExternalComposeProducer(DeployArtifactProducer):
         engine_ext = enrich_engine_ext(
             self._fetch_engine_ext(bot),
             bot_id=bot.get("bot_id", ""),
-            owner_id=bot.get("entity_id") or bot.get("owner_id", ""),
+            owner_id=bot.get("owner_id", ""),
             bot_name=bot.get("bot_name", ""),
             stage=PublishStage.DRAFT,
         )

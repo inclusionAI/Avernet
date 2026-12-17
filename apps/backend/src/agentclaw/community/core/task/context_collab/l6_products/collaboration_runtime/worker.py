@@ -13,7 +13,7 @@ from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
 )
-from .interpreter import tick, _roster, append_plan, FINAL
+from .interpreter import tick, _roster, append_plan, failed, FINAL
 from ...runtime_logging import runtime_logged, runtime_span, runtime_event
 from .runtime_context import new_runtime_logging_for_snapshot
 from .worker_skills import worker_skill_scope
@@ -466,7 +466,7 @@ class CollaborationWorker:
                     else 3
                 )
                 if count >= maximum:
-                    record["status"] = "FAILED"
+                    failed(record, "host_operation_retry_exhausted")
                     op["status"] = "FAILED"
                 else:
                     budget_record["failure_retries"] = count + 1

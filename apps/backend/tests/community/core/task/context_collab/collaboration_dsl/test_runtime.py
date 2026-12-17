@@ -315,7 +315,7 @@ async def test_final_relay_hop_rejects_next_and_accepts_finish(runtime):
         h,
         c,
         event="propose_finish",
-        body={"evidence_refs": ["artifact-1"]},
+        body={"evidence_refs": ["a" * 32]},
         request="finish",
     )
     await finish(h, c, request="final")
@@ -375,7 +375,7 @@ async def test_relay_chain_stops_at_second_budgeted_hop(runtime):
         h,
         c,
         event="propose_finish",
-        body={"evidence_refs": ["artifact-1"]},
+        body={"evidence_refs": ["a" * 32]},
         request="finish",
     )
     await finish(h, c, request="second-done")
@@ -386,7 +386,7 @@ async def test_relay_chain_stops_at_second_budgeted_hop(runtime):
 
 
 @pytest.mark.asyncio
-async def test_final_relay_hop_without_finish_fails_closed(runtime):
+async def test_final_relay_hop_without_decision_rejects_report_without_failing(runtime):
     h = runtime
     p = await h.facade.create_product_profile(
         "relay",
@@ -397,9 +397,12 @@ async def test_final_relay_hop_without_finish_fails_closed(runtime):
     )
     c = await h.facade.create_product_collet(p.id, "relay")
     await h.dsl.worker.drive(c.id, h.actor)
-    await finish(h, c, request="done-without-finish")
+    with pytest.raises(Conflict, match="relay_decision_required"):
+        await finish(h, c, request="done-without-finish")
     await h.dsl.worker.drive(c.id, h.actor)
-    assert h.storage.read(c.id, h.actor).collet["status"] == "FAILED"
+    state = h.storage.read(c.id, h.actor)
+    assert state.collet["status"] == "RUNNING"
+    assert state.stages[0]["status"] == "RUNNING"
 
 
 @pytest.mark.asyncio

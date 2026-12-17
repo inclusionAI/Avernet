@@ -60,13 +60,14 @@ class _HttpResolver:
         return self.conn_info
 
 
-def _binding() -> BotBindingInfo:
+def _binding(*, device_props: dict | None = None) -> BotBindingInfo:
     return BotBindingInfo(
         bot_id="bot-123",
         entity_id="",
         device_id="device-123",
         device_provider="baas",
         binding_id=1,
+        device_props=device_props or {},
         engine_type="openclaw",
     )
 
@@ -149,6 +150,40 @@ async def test_target_resolver_maps_tags_to_lifecycle_stage(
     await resolver.resolve("bot-123", metadata=metadata)
 
     assert binding_resolver.calls[0]["lifecycle_stage"] == expected_stage
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("metadata", "expected_tenant"),
+    [
+        ({"tenant": "tenant-123"}, "tenant-123"),
+        ({"tenant": ""}, "team_claw"),
+        ({"tenant": None}, "team_claw"),
+        ({}, "team_claw"),
+    ],
+)
+async def test_target_resolver_reads_tenant_from_metadata_only(
+    metadata: dict,
+    expected_tenant: str,
+) -> None:
+    http_resolver = _HttpResolver(
+        HttpConnectionInfo(
+            http_url="http://example.com/",
+            token="token",
+            device_id="device-123",
+        )
+    )
+    resolver = BotHttpA2aTargetResolver(
+        binding_resolver=_BindingResolver(
+            _binding(device_props={"tenant": "device-tenant"})
+        ),
+        http_resolver=http_resolver,
+        config=BaasBotServiceConfig(),
+    )
+
+    await resolver.resolve("bot-123", metadata=metadata)
+
+    assert http_resolver.calls[0]["tenant"] == expected_tenant
 
 
 @pytest.mark.asyncio

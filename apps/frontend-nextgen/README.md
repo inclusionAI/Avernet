@@ -950,3 +950,10 @@ flows. Personal Spaces remain single-user. Owner-only actions keep their current
 permission bars. Deploy the compatible Backend first: the editor requires its
 additive `can_edit` lock response. Tests cover personal lock state, stale identity
 responses, lock navigation and existing service/Coding behaviors.
+
+## Edit-lock conflict messages
+
+The shared request error formatter translates `Edit lock required` using the
+optional `data.holder_name`: “该 Bot 正由 <花名> 编辑中”. Missing or blank names
+(including older Backend responses) use “该 Bot 正由其他成员编辑中,需要编辑锁”.
+This adds no frontend request or polling.

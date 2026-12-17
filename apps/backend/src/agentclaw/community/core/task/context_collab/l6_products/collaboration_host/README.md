@@ -56,7 +56,9 @@ skills, seed templates, grant Bot access or convert legacy executions.
   raw transport envelope or caller-selected `bot_id`. A missing capability receipt is a
   reporting failure, never chat-only completion. Relay@3 handoffs expose
   `relay_stage`/`max_relay_stages`, and the instruction tells the final worker not to
-  propose another hop.
+  propose another hop. Relay instructions also require artifact registration,
+  next/finish acceptance, then `report_final`, including historical relay grants.
+  A premature final report is rejected without completing the Stage.
 - The trusted task bridge remains deployment wiring behind those capabilities.
   **Deployment ingress must restrict its read/write routes to trusted callers.**
   The application implements no network ACL. The internal bridge carries an
@@ -80,7 +82,11 @@ skills, seed templates, grant Bot access or convert legacy executions.
   provenance checks only and does not use a reviewer Bot for semantic
   acceptance. Group all/quorum still requires distinct attributed contributors
   with original shared-session delivery evidence; only the coordinator can
-  submit aggregate completion.
+  submit aggregate completion. `propose_finish` accepts only an exact
+  `{"evidence_refs":[...]}` payload containing 1..100 unique 32-character lowercase
+  hexadecimal IDs returned by registration for this Task/attempt and frozen
+  roster. Prefixes (`artifact:`), prose, URLs and prior-task IDs are not references
+  in this contract. This does not widen evidence access to other tasks or roots.
 - Host/provider receipts are durable and scoped in append-only
   `collaboration_dsl.host_operation.reserved/observed` events in the existing
   `ac_context_collab_event` table, under the real Collet context. Operations are

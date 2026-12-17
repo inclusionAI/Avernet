@@ -542,6 +542,14 @@ class ProductionCollaborationHost:
             relay_instruction += "\n"
         else:
             relay_instruction = ""
+        if type(grant) is dict:
+            relay_instruction += (
+                "接力收尾顺序：先登记本 Task/attempt 的真实产物，"
+                "再提交 propose_next 或 propose_finish 并确认 accepted=true，"
+                "最后提交 report_final；不得颠倒顺序。"
+                "propose_finish.evidence_refs 只能使用本棒服务端返回的裸 artifact_id，"
+                "不得添加 artifact: 前缀、自由文本或前棒产物 ID。\n"
+            )
         skill_rule = "只按宿主激活的 operation/skill_name 调用技能。"
         if repository and grant and repository_allowed(handoff["operations"]):
             skill_rule = repository_instruction(OpenClawPoolPaths()) + "\n"

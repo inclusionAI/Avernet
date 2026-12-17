@@ -16,8 +16,11 @@ from secbaas.community.core.service.bot_run import (
     extract_lifecycle_stage_from_tags,
     strip_agent_main_prefix,
 )
+from secbaas.community.logger import get_logger
 
 _AGENT_ROOT_PATH = "/"
+
+logger = get_logger("core-a2a")
 
 
 class BotHttpA2aTargetResolver:
@@ -53,13 +56,18 @@ class BotHttpA2aTargetResolver:
             lifecycle_stage=extract_lifecycle_stage_from_tags(metadata.get("tags")),
         )
         if binding is None:
+            logger.warning(
+                "a2a target unavailable bot_id=%s session_id=%s reason=no_binding",
+                bot_id,
+                session_id,
+            )
             raise BotNotAvailableError(bot_id)
 
         conn_info = await self._http_resolver.dispatch_bot_http_conn_info(
             bot_uuid=self._own_bot_uuid(binding),
             port=self._config.adapter_port,
             path=_AGENT_ROOT_PATH,
-            tenant=self._tenant(binding, metadata),
+            tenant=self._tenant(metadata),
             device_affinity=strip_agent_main_prefix(session_id)
             if session_id is not None
             else None,
@@ -67,8 +75,24 @@ class BotHttpA2aTargetResolver:
 
         base_url = _agent_base_url(conn_info.http_url)
         if not base_url:
+            logger.warning(
+                "a2a target unavailable bot_id=%s session_id=%s reason=invalid_base_url "
+                "http_url=%s",
+                bot_id,
+                session_id,
+                conn_info.http_url,
+            )
             raise BotNotAvailableError(bot_id)
 
+        logger.info(
+            "a2a target probe bot_id=%s session_id=%s base_url=%s device_id=%s "
+            "engine_type=%s",
+            bot_id,
+            session_id,
+            base_url,
+            conn_info.device_id,
+            binding.engine_type,
+        )
         return A2aTarget(
             bot_id=bot_id,
             base_url=base_url,
@@ -86,17 +110,10 @@ class BotHttpA2aTargetResolver:
 
     def _tenant(
         self,
-        binding: BotBindingInfo,
         metadata: dict[str, Any],
     ) -> str:
-        tenant = ""
-        if binding.device_props:
-            tenant = binding.device_props.get("tenant", "")
-        if not tenant:
-            tenant = metadata.get("tenant", "")
-        if not tenant:
-            tenant = binding.bot_id
-        return tenant
+        tenant = metadata.get("tenant", "")
+        return tenant if tenant else "team_claw"
 
 
 def _agent_base_url(http_url: str) -> str:

@@ -338,3 +338,95 @@ async def test_internal_bridge_rejects_superseded_attempt_artifacts(
     )
     assert response.status_code == 200, response.text
     assert response.json()["data"] == {"accepted": False, "late": True}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("max_stages", [1, 2])
+async def test_relay_requires_decision_before_final_and_can_retry_safely(
+    production, internal_client, max_stages
+):
+    h, client = production, internal_client
+    collet = await create(
+        h,
+        options("relay_distributed", {"max_rollout_num": 1, "max_stages": max_stages}),
+    )
+    d = active(h, collet)
+    base = identity(collet, d, bot_id=next(iter(d["members"])))
+    artifact = client.post(
+        "/context/artifacts",
+        json={**base, "name": "result", "content": "verified result"},
+    ).json()["data"]
+    final = {
+        **base,
+        "request_id": "final",
+        "event": "report_final",
+        "payload": {"artifacts": [artifact]},
+    }
+    before = h.storage.read(collet.id, h.actor)
+    response = client.post("/context/commands", json=final)
+    assert response.status_code == 409
+    assert response.json()["data"] == {"reason": "relay_decision_required"}
+    after = h.storage.read(collet.id, h.actor)
+    assert after.collet == before.collet
+    assert after.tasks == before.tasks
+    assert after.receipts == before.receipts
+    assert after.stages == before.stages
+    finish = {
+        **base,
+        "request_id": "finish",
+        "event": "propose_finish",
+        "payload": {"evidence_refs": [artifact["artifact_id"]]},
+    }
+    assert client.post("/context/commands", json=finish).json()["data"] == {
+        "accepted": True
+    }
+    response = client.post("/context/commands", json=final)
+    assert response.status_code == 200
+    assert response.json()["data"] == {"accepted": True, "status": "SUCCEEDED"}
+    await h.dsl.worker.drive(collet.id, h.actor)
+    assert h.storage.read(collet.id, h.actor).collet["status"] == "SUCCEEDED"
+    assert client.post("/context/commands", json=final).json() == response.json()
+    assert client.post("/context/commands", json=finish).json()["data"] == {
+        "accepted": True
+    }
+    finish["request_id"] = "another-finish"
+    response = client.post("/context/commands", json=finish)
+    assert response.status_code == 409
+    assert response.json()["data"] == {"reason": "execution_already_terminal"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "refs,reason",
+    [
+        (["artifact:" + "a" * 32], "invalid_artifact_id"),
+        (["result prose must not leak"], "invalid_artifact_id"),
+        (["g" * 32], "invalid_artifact_id"),
+        (["a" * 32, "a" * 32], "invalid_finish_evidence"),
+        (["f" * 32], "artifact_not_found"),
+    ],
+)
+async def test_finish_rejects_invalid_evidence_with_safe_reason(
+    production, internal_client, refs, reason
+):
+    h, client = production, internal_client
+    collet = await create(h, options("relay_distributed", {"max_rollout_num": 1}))
+    d = active(h, collet)
+    before = h.storage.read(collet.id, h.actor)
+    response = client.post(
+        "/context/commands",
+        json={
+            **identity(collet, d, bot_id=next(iter(d["members"]))),
+            "event": "propose_finish",
+            "payload": {"evidence_refs": refs},
+        },
+    )
+    assert response.status_code == 422
+    body = response.json()
+    assert body["code"] == 422000
+    assert body["data"] == {"reason": reason}
+    assert "result prose" not in response.text
+    after = h.storage.read(collet.id, h.actor)
+    assert after.collet == before.collet
+    assert after.tasks == before.tasks
+    assert after.receipts == before.receipts
