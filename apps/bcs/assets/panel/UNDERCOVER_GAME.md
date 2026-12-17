@@ -376,3 +376,33 @@ voting with abstain confirmation, and walks through PK, elimination and the
 finale while showing the graph-derived workflow statuses. Run `npm run verify`
 to verify the same five states, privacy boundaries, workflow ordering and
 keyboard behavior against the built UMD bundle.
+
+### Real BCS run verification
+
+On 2026-12-17 the theme was checked against a live local BCS server rather
+than only the preview fixture. A real `manager_worker` session was created with
+one referee bot, five player bots and one present human (seat 4, viewer
+`human_001`). The referee bot used the repository's `undercover.py` flow
+(`init`, `open-round`, `speeches-set`, `open-vote`) and the five player bots
+answered their real `[State Machine Task]` deliveries over the BCS bot
+WebSocket; the human spoke and voted through the Night Radio panel's own
+forms. The panel loaded the generated `speak-r1` / `vote-r1` panel parameters
+and polled BCS graph endpoints through the proxy.
+
+| Phase | Server graph (checked against panel) | Result |
+| --- | --- | --- |
+| Speech | 7 nodes, 21 transitive-closure edges; `speak_1`–`speak_6` completed in seat order, then `collect`; node timestamps do not overlap | 7 serial single-node workflow steps; 4/4 panel refreshes matched every server node status |
+| Vote | `vote_start` → six `vote_N` nodes in parallel → `tally`; 12 edges; all six vote intervals overlapped (five Bot votes started within 52 ms), `tally` started 5 ms after the last vote completed | 3 workflow steps with a `并行` middle column of six nodes; `主持人计票` last; 3/3 panel refreshes matched every server node status |
+
+Server timestamp evidence (epoch ms): speech `speak_1` 1797518831762–1797518832975,
+`speak_2` 1797518832979–1797518834189, `speak_3` 1797518834195–1797518835409,
+`speak_4` (human) 1797518835414–1797518875461, `speak_5` 1797518875466–1797518876666,
+`speak_6` 1797518876672–1797518877875, `collect` 1797518877881–1797518879078.
+Vote `vote_start` 1797518912515–1797518913718, `vote_1`–`vote_6` started
+1797518913720–1797518913772, the five Bot votes completed 1797518914920–1797518914972,
+`vote_4` (human) completed 1797518940786, and `tally` ran 1797518940791–1797518941990.
+The run IDs were `sm-e767ac7b-e676-4681-93c9-d5efc7be44cd` (speech) and
+`sm-a72afd7d-c6ec-49c0-9e24-519b37bcb3ca` (vote).
+
+[Real run — speech at human turn](test/undercover-game/screenshots/night-radio/real-run-speech.png) ·
+[Real run — parallel vote with host tally pending](test/undercover-game/screenshots/night-radio/real-run-vote.png)
