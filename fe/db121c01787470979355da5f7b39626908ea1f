@@ -1,0 +1,18 @@
+apps/frontend-nextgen/README.md
+  h_059e888e5e4e82 860-866
+apps/frontend-nextgen/src/pages/Lab/Todos/components/TodoCreateModal.tsx
+  h_059e888e5e4e82 7,38-40,144-161
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoCreateModal.test.tsx
+  h_059e888e5e4e82 5-13,24,77,84,97-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fedb121c01787470979355da5f7b39626908ea1f",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

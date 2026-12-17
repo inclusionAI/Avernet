@@ -1,0 +1,14 @@
+submodules/avernet
+  h_61281d7158529e 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "346c4ac8e9d174b55c9ecb503db09eb46cf20f3d",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

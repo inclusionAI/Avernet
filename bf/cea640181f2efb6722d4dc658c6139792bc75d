@@ -1,0 +1,162 @@
+apps/frontend-nextgen/src/hooks/useBotAdvancedConfig.ts
+  s_ab9ea9031506a4::t_3e8fbb71904bc2 40-41,71,78,91,93,95-96
+  s_ab9ea9031506a4::t_84cc69c59fb953 4-8,18-19,21-28
+apps/frontend-nextgen/test/hooks/useBotEditorReadonlyGate.test.tsx
+  s_ab9ea9031506a4::t_fd7d1311f0d770 1-8,10-68,75-92,98-145
+  s_ab9ea9031506a4::t_aff558468ee44a 9
+  s_ab9ea9031506a4::t_c517edfb7c9b93 69-74,93-97
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/index.tsx
+  s_ab9ea9031506a4::t_64b1cc2cbd632c 207-209,213
+  s_ab9ea9031506a4::t_43b682d0379583 206
+  s_ab9ea9031506a4::t_8e87221424c5f0 62-63
+  s_ab9ea9031506a4::t_50904b137a47b3 84
+apps/frontend-nextgen/src/hooks/useBotEngineConfig.ts
+  s_ab9ea9031506a4::t_952f1ccff55b7f 31
+  s_ab9ea9031506a4::t_554a1d46c2f42b 40
+  s_ab9ea9031506a4::t_7f4b7817ee4e84 58-59
+  s_ab9ea9031506a4::t_fd5e1c0da2cb9a 45
+  s_ab9ea9031506a4::t_77881ef31b823e 70
+  s_ab9ea9031506a4::t_c9bef3929ca712 3,7-13
+  s_ab9ea9031506a4::t_ac6aea0cae3d7c 52
+apps/frontend-nextgen/test/pages/BotWorkshop/DwsHostingEntry.test.tsx
+  s_ab9ea9031506a4::t_b50e04f69dba49 98
+  s_ab9ea9031506a4::t_e350a5957a4d45 100
+apps/frontend-nextgen/src/pages/BotWorkshop/Detail/DetailNavigation.tsx
+  s_de9efb8b1442f4::t_c7f2dbc614d8c0 40-41
+  s_de9efb8b1442f4::t_856492e20a9b47 70,72
+  s_de9efb8b1442f4::t_7d8a9ee76fb954 71
+apps/frontend-nextgen/src/services/botWorkshop/editorReadonlyGate.ts
+  s_ab9ea9031506a4::t_b69fa5ab0a0ab5 113
+  s_ab9ea9031506a4::t_376c1132b187c0 1-112,114-132
+apps/frontend-nextgen/src/hooks/useBotLocalSkillUpload.ts
+  s_ab9ea9031506a4::t_da43d346581710 3,11-12,17
+  s_ab9ea9031506a4::t_6caace575deaed 22
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_ab9ea9031506a4::t_a983862163e920 51
+  s_ab9ea9031506a4::t_917df401c7a91f 53
+  s_ab9ea9031506a4::t_13a4c6b02c9228 60-61
+  s_ab9ea9031506a4::t_50e49834490c61 20-23,25
+  s_ab9ea9031506a4::t_16f3843979e570 72,77,86,140,144,152,157-158,162,168,170-171,177-178,194-195,198,200-201,205,209,213,222,235,243,248-249,252,255
+  s_ab9ea9031506a4::t_c359e72c0db8f0 56
+  s_ab9ea9031506a4::t_3c2bece2a7511e 37-39,41-48
+apps/frontend-nextgen/src/hooks/useSkillSetActivation.ts
+  s_ab9ea9031506a4::t_a915e7419cd286 41
+  s_ab9ea9031506a4::t_3a05ae7220077b 3
+  s_ab9ea9031506a4::t_80f91594e7bccf 60
+  s_ab9ea9031506a4::t_6e6acb05ec61ac 18-19
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_ab9ea9031506a4::t_c21b2fe6861571 20-21
+  s_ab9ea9031506a4::t_4d102a75a071e7 106,116,124-129
+  s_ab9ea9031506a4::t_bc11e3eb679f20 119,130-144
+apps/frontend-nextgen/test/services/botWorkshop/editorReadonlyGate.test.ts
+  s_ab9ea9031506a4::t_f4e4d7c777fc0b 5
+  s_ab9ea9031506a4::t_ebc54ab4c55ca4 32,38-41
+  s_ab9ea9031506a4::t_5813e8aec0d48d 1-4,6-31,33-37,42-59,73-105
+  s_ab9ea9031506a4::t_d5f1083ff2a687 60-72
+apps/frontend-nextgen/src/hooks/useBotEditorCandidates.ts
+  s_ab9ea9031506a4::t_e452d7dd80e820 3,9-15
+  s_ab9ea9031506a4::t_fdd662ea641df8 37
+  s_ab9ea9031506a4::t_05d7abf91b18cd 53
+apps/frontend-nextgen/test/hooks/useBotAdvancedConfigReadonlyGate.test.ts
+  s_ab9ea9031506a4::t_44ac0f6d8179b7 4-68
+  s_ab9ea9031506a4::t_213c5f7e0e5f63 1-3
+apps/frontend-nextgen/src/hooks/useRoutineActivation.ts
+  s_ab9ea9031506a4::t_9a94bac22ef364 69
+  s_ab9ea9031506a4::t_74ad9982e8d309 20-21
+  s_ab9ea9031506a4::t_51e6eccd1c42cb 44
+  s_ab9ea9031506a4::t_cbe299e800f7df 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bfcea640181f2efb6722d4dc658c6139792bc75d",
+  "prompts": {},
+  "sessions": {
+    "s_ab9ea9031506a4": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "7cad38a0-c624-4d37-a74f-751802239e65",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_de9efb8b1442f4": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "4e91b5f8-eef0-4b1a-b675-cca2bda5ca6d",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03b783e78c56d9": 6,
+    "t_05d7abf91b18cd": 6,
+    "t_05e9cd77687ac9": 6,
+    "t_13a4c6b02c9228": 6,
+    "t_16f3843979e570": 6,
+    "t_19a9c054783b9e": 5,
+    "t_213c5f7e0e5f63": 6,
+    "t_2560b68539e986": 5,
+    "t_29d86ee4b13a5c": 6,
+    "t_376c1132b187c0": 6,
+    "t_3a05ae7220077b": 6,
+    "t_3c2bece2a7511e": 6,
+    "t_3daa22e735f4b3": 5,
+    "t_3e8fbb71904bc2": 6,
+    "t_424d6ad3056206": 6,
+    "t_43b682d0379583": 6,
+    "t_44ac0f6d8179b7": 6,
+    "t_4d102a75a071e7": 6,
+    "t_50904b137a47b3": 6,
+    "t_50e49834490c61": 6,
+    "t_51e6eccd1c42cb": 6,
+    "t_5239dcec9bf8a0": 6,
+    "t_528ba3a18c34fc": 6,
+    "t_554a1d46c2f42b": 6,
+    "t_5813e8aec0d48d": 6,
+    "t_64b1cc2cbd632c": 6,
+    "t_6caace575deaed": 6,
+    "t_6e6acb05ec61ac": 6,
+    "t_7297ec153f3fea": 6,
+    "t_74ad9982e8d309": 6,
+    "t_77881ef31b823e": 6,
+    "t_7d8a9ee76fb954": 4,
+    "t_7f4b7817ee4e84": 6,
+    "t_80f91594e7bccf": 6,
+    "t_84cc69c59fb953": 6,
+    "t_856492e20a9b47": 4,
+    "t_8e87221424c5f0": 6,
+    "t_917df401c7a91f": 6,
+    "t_952f1ccff55b7f": 6,
+    "t_9a94bac22ef364": 6,
+    "t_a915e7419cd286": 6,
+    "t_a983862163e920": 6,
+    "t_ac6aea0cae3d7c": 6,
+    "t_aff558468ee44a": 6,
+    "t_b0d990fc4d3656": 6,
+    "t_b50e04f69dba49": 6,
+    "t_b69fa5ab0a0ab5": 6,
+    "t_ba1172b425abab": 6,
+    "t_bc11e3eb679f20": 6,
+    "t_c21b2fe6861571": 6,
+    "t_c359e72c0db8f0": 6,
+    "t_c517edfb7c9b93": 6,
+    "t_c7f2dbc614d8c0": 4,
+    "t_c8e9019e8be559": 5,
+    "t_c9a7ddd1926d79": 6,
+    "t_c9bef3929ca712": 6,
+    "t_cbe299e800f7df": 6,
+    "t_d32900885bc4b3": 6,
+    "t_d5f1083ff2a687": 6,
+    "t_da43d346581710": 6,
+    "t_e350a5957a4d45": 6,
+    "t_e452d7dd80e820": 6,
+    "t_ebc54ab4c55ca4": 6,
+    "t_f0925c40f6eb04": 6,
+    "t_f4e4d7c777fc0b": 6,
+    "t_fd5e1c0da2cb9a": 6,
+    "t_fd7d1311f0d770": 6,
+    "t_fdd662ea641df8": 6
+  }
+}

@@ -1,0 +1,24 @@
+apps/backend/tests/e2e/conftest.py
+  s_c8cf6c78b7c17b::t_42fda00b7f01ea 358-369
+apps/backend/tests/e2e/test_directory.py
+  s_c8cf6c78b7c17b::t_42fda00b7f01ea 111-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f4e8754bf32480770f26dc80cad6228318eb341b",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_42fda00b7f01ea": 15
+  }
+}

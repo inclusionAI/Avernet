@@ -1,0 +1,32 @@
+apps/baas/src/secbaas/community/adapters/web/routers/gateway/message_router.py
+  h_a129abc57ede46 112,214
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  h_a129abc57ede46 154,285
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/model.py
+  h_a129abc57ede46 9-11,120-131
+apps/baas/src/secbaas/community/api/bot_runtime/__init__.py
+  h_a129abc57ede46 37,78
+apps/baas/src/secbaas/community/api/bot_runtime/_models.py
+  h_a129abc57ede46 8,127-140,162
+apps/baas/src/secbaas/community/api/bot_runtime/_protocols.py
+  h_a129abc57ede46 28,312,344
+apps/baas/src/secbaas/community/core/service/bcn/_bcn_attachments.py
+  h_a129abc57ede46 1-27
+apps/baas/src/secbaas/community/core/service/bcn/_bcn_service.py
+  h_a129abc57ede46 34-37,49-50,327,365,390
+apps/baas/src/secbaas/community/core/service/bot_run/_runner.py
+  h_a129abc57ede46 35,157,302,484,1066,1152,1199
+apps/baas/tests/unit/adapters/web/open_api/test_message_router.py
+  h_a129abc57ede46 283,764
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "761b371d8aeabd5348ee48a984ab884393ead4ae",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_driver.py
+  h_d4c664c87f7cc5 201-205,218-230
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  h_d4c664c87f7cc5 265,276,281-304,312,326-328,333-334
+apps/backend/tests/community/contracts/test_mount_v1_e2e_driver.py
+  h_d4c664c87f7cc5 812-1184
+apps/evolution/examples/image-strategies/aicoding-rsi/aicoding_strategy.py
+  h_d4c664c87f7cc5 32,238-263,280-281,293-294,315,326-331,341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "20b6ad7f036be199fdfbde153852904d13b0b9c2",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
