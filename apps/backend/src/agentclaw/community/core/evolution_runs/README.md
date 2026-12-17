@@ -63,6 +63,7 @@ internal_dependencies:
   - agentclaw.community.core.bot_genome
   - agentclaw.community.core.evolution_bindings
   - agentclaw.community.core.repository
+  - agentclaw.community.utils.avernet_tenant
 ```
 
 ### Change impact
