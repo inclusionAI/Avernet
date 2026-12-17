@@ -61,7 +61,7 @@ cargo check --locked --workspace --all-targets
 python3 -m pytest -q tests/openapi
 ```
 
-基线预期：MySQL 052、SQLite 049、`bcs-service-api` 12.0.0。不要把已有失败与本次新增失败混记；按测试名保存对照。没有依赖时先按各应用 README 准备本地工具链。
+基线预期：MySQL 052、SQLite 049、`bcs-service-api` 16.0.0。不要把已有失败与本次新增失败混记；按测试名保存对照。没有依赖时先按各应用 README 准备本地工具链。
 
 ### Task 1: 固定策略 JSON、资格与增量准入契约
 **Files:**
@@ -135,7 +135,7 @@ pub fn blocking_ids(ids: &[String], facts: &[BotPolicyFact]) -> Vec<String> {
     ids.iter().filter(|id| !ok.contains(*id)).cloned().collect::<BTreeSet<_>>().into_iter().collect()
 }
 ```
-- [ ] **1.4** 两个 trait 分文件注册。`facts` 是群检查的纯读取，`ensure` 和 `save` 只能由已鉴权操作调用。因 T10 新增 `ApplicationError` 变体影响穷举匹配，本轮 `bcs-service-api` 主版本从 12.0.0 升至 13.0.0，记录重编译和合同传播范围。
+- [ ] **1.4** 两个 trait 分文件注册。`facts` 是群检查的纯读取，`ensure` 和 `save` 只能由已鉴权操作调用。因 T10 新增 `ApplicationError` 变体影响穷举匹配，本轮 `bcs-service-api` 主版本从 16.0.0 升至 17.0.0，记录重编译和合同传播范围。
 ```rust
 #[async_trait::async_trait]
 pub trait BotPolicyRepoPort: Send + Sync {
@@ -177,7 +177,7 @@ pub async fn bot_policy_core_service_contract_tests(core: &dyn BotPolicyCoreServ
 
 ### Task 2: 让默认、普通非默认与策略 Profile 可以共存
 **Files:**
-- Create: `migrations/mysql/053_bot_policy_profile.sql`、`migrations/sqlite/050_bot_policy_profile.sql`、`S/bcs-db-migrations/src/migrations/bot_policy_tests.rs`、`M/src/migrate/bot_policy.rs`。
+- Create: `migrations/mysql/054_bot_policy_profile.sql`、`migrations/sqlite/051_bot_policy_profile.sql`、`S/bcs-db-migrations/src/migrations/bot_policy_tests.rs`、`M/src/migrate/bot_policy.rs`。
 - Modify: `S/bcs-db-migrations/src/lib.rs`（清单、分派、checksum、测试模块）、`M/src/migrate.rs`（`apply_mysql_migration`）、`migrations/README.md`。
 - Test: `S/bcs-db-migrations/src/migrations/{tests,tests/bot_provider_storage,auth_session_version_migration_tests,catalog_labels_tests,collaboration_checkpoint_tests}.rs`、`M/src/{migrate_mysql_chain_tests,migrate_human_input_index_tests,migrate_retire_chain_contract}.rs`。
 **Interfaces:** 消费原 `uk_profile_bot_env_default` 和迁移历史；产出 `bot_policy_profile` 版本、保留名校验与唯一槽位。不是为每个模板名增加一个可写槽位。历史 DDL 及嵌入 Rust 的 SQLite 旧迁移均冻结。
@@ -206,7 +206,7 @@ async fn bot_policy_has_its_own_slot() -> DbResult<()> {
 }
 ```
 - [ ] **2.2** `cargo test -p bcs-db-migrations bot_policy_has_its_own_slot`，预期第三条 INSERT 被旧唯一索引拒绝。MySQL 先在 `mysql_v20_prefix_upgrade_reports_the_complete_pending_tail` 断言 `Some(53)`、`21..=53`、`applied_versions=33` 和新文件名，运行 `cargo test -p bcs-admin mysql_v20_prefix_upgrade_reports_the_complete_pending_tail`，预期仍为 52。
-- [ ] **2.3** SQLite 在 **50 未记录时** 执行事务：先用带 `with_transaction_u64_columns(["ok"])` 的单行 `SELECT CASE WHEN EXISTS (SELECT 1 FROM permission_profiles WHERE name='bot_policy') THEN NULL ELSE 1 END AS ok` 拒绝存量保留名，再用 `bcs_db_api::split_sql_statements` 加入下列 DDL。注册 `SqliteMigration { version:50, name:"bot_policy_profile" }`，checksum 按 49 分支增加 `include_bytes!("../../../../migrations/sqlite/050_bot_policy_profile.sql")`。不改 `schema.rs` 旧初始化；保留原索引名，事务完成但历史未写时，未开放新写入，重做索引可收敛。
+- [ ] **2.3** SQLite 在 **51 未记录时** 执行事务：先用带 `with_transaction_u64_columns(["ok"])` 的单行 `SELECT CASE WHEN EXISTS (SELECT 1 FROM permission_profiles WHERE name='bot_policy') THEN NULL ELSE 1 END AS ok` 拒绝存量保留名，再用 `bcs_db_api::split_sql_statements` 加入下列 DDL。注册 `SqliteMigration { version:51, name:"bot_policy_profile" }`，checksum 按 49 分支增加 `include_bytes!("../../../../migrations/sqlite/051_bot_policy_profile.sql")`。不改 `schema.rs` 旧初始化；保留原索引名，事务完成但历史未写时，未开放新写入，重做索引可收敛。
 ```sql
 DROP INDEX IF EXISTS uk_profile_bot_env_default;
 CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(

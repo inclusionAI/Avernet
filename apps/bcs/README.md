@@ -22,6 +22,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Configured catalog labels](docs/catalog-labels.md): policy, Agent/Group omission, persistence, full publication and compatibility gates.
 - [Distributed coordination contracts](crates/service-api/bcs-service-api/src/port/repo/distributed/README.md) — portable contracts and provider status
 - [Retained membership amendment](specs/2026-11-20-retained-membership-lease/spec.md) — CAS termination, client clocks and 30-day storage retention
+- [Public-group Bot usage policy](specs/2026-12-16-public-group-bot-usage/verification.md) — Owner-only `/bots/{bot_id}/policy`; local acceptance recorded, with MySQL, live cross-service and rollback gaps called out.
 - [Runtime store plugin API](crates/plugin-api/bcs-store-api/README.md) — capability contracts and provider harnesses
 - [Monolithic A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md) — only ordinary Direct Chat can call a configured gateway. Other sends require WebSocket or a Provider webhook.
 - [Distributed Direct A2A](crates/services/bcs-direct-a2a-runner/CONTEXT.md) — Gateway admission, typed runner and [host composition](crates/bootstrap/bcs/src/dist_direct_a2a.rs)

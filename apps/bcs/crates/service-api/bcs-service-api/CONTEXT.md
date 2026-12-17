@@ -25,6 +25,10 @@ The major version moves to 17.0.0 because a following change adds an
 `ApplicationError` variant that breaks exhaustive matches; every consumer of
 `bcs-service-api` must recompile against 17.0.0.
 
+Local acceptance covers the contract harnesses, SQLite/Memory stores, BCS HTTP
+admission and Gateway forwarding; it is recorded with the remaining MySQL and
+rollback gaps in the [public-group policy verification](../../../specs/2026-12-16-public-group-bot-usage/verification.md).
+
 ## Version 16.0.0 — caller-provided Chat Gateway contexts
 
 `ChatGatewayConfig` adds `context_mode` (`downstream_assigned` by default, or

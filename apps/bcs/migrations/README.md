@@ -463,6 +463,18 @@ flow (wired by the rollout task): it applies every page and then performs a
 full dry-run verification, so a restart covers an earlier interrupted run and
 an invalid row stops startup.
 
+**Rollback boundary.** Once any Policy write has happened (backfill, SQLite
+startup seeding or registration initialization), a build that does not know
+`bot_policy` is no longer a rollback candidate: it would not preserve the
+policy row, runtime isolation or the new admission rule, and must not touch the
+upgraded data. A compatible rollback build must keep the same slot/index,
+registration lifecycle and admission behavior. This branch has no such
+previously released build to restore, and the isolated-environment rehearsal
+(stop writes → upgrade → backfill/verify → switch → explicit close → compatible
+rollback → reconnect → re-upgrade) could not be run here. The recorded status is
+**兼容回退未演练**; keep maintenance mode and forward-fix instead. Disabling the
+Owner entry or pausing admission is not a substitute for compatibility.
+
 ## Bot authority generated columns (MySQL/OceanBase 036)
 
 The explicitly requested OceanBase compatibility correction keeps

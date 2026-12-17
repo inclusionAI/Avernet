@@ -1,0 +1,226 @@
+---
+status: local-delivery
+date: 2026-12-18
+owner: BCS bot collaboration and edge permission
+---
+
+# 公开群 Bot 使用授权验收记录
+
+本记录只陈述本机隔离环境实际执行的结果。`通过` 指对应命令或用例真实运行并通过；
+`未验证` 指环境缺失或未执行，不能以跳过、模拟或代码阅读代替。MySQL 专项门禁在本环境
+没有隔离数据库，因此没有运行；真实 Gateway/Frontend 双用户联调同样没有运行。
+
+## 1. 基线与候选
+
+| 项目 | 值 |
+| --- | --- |
+| 设计/计划基线 | `origin/dev` @ `4d102ca01e` |
+| 当前 `origin/dev` | `1748484ec5`（不是本分支祖先；脚本门禁使用 merge-base） |
+| shell 门禁比较基线 | `git merge-base origin/dev HEAD` = `4d102ca01e` |
+| T1–T14 候选代码 | `9ff1d66f44` |
+| T15 测试提交 | `cd915d46a4` |
+| T15 文档提交 | 本文件所在提交 |
+
+## 2. 15.6 交付范围核销
+
+| 检查项 | 结果 | 证据 |
+| --- | --- | --- |
+| 只新增 `/bots/{bot_id}/policy` 的 GET/PATCH | 通过 | `api-contracts/v1/openapi.yaml` 仅新增该子资源路径；`bot-policy.yaml` 只有 `get`/`patch`；HTTP 路由测试 `policy_mounts_no_other_methods_and_head_never_reads` |
+| 普通 Bot 接口和 `mine` 不变 | 通过 | `bots.yaml` 的 `mine` 与普通 PATCH 字段集合无 diff；`ordinary_bot_routes_never_touch_the_policy_service`；T11 `ordinary_flows_never_read_the_policy` |
+| 无 Backend 改动 | 通过 | `git diff --stat 4d102ca01e..HEAD -- apps/backend` 为空 |
+| 无 Session 表变更 | 通过 | 迁移只涉及 `permission_profiles`；Session 测试仅作回归 |
+| 无 Bot 新列 | 通过 | `054_bot_policy_profile.sql` 的生成列在 `permission_profiles`；`bcs_bots` 无新增列 |
+| 无旧迁移重写 | 通过 | `git diff --name-status 4d102ca01e..HEAD -- apps/bcs/migrations` 只有 README 和两个新增文件 |
+
+`bcs-service-api` 从基线 `16.0.0` 升到 `17.0.0`（新增 `ApplicationError` 变体会破坏穷举
+匹配），所有工作区消费者一起重新编译。DTO 构造、错误枚举、存储和装配的传播范围由
+T1/T7/T10/T11 的契约与测试覆盖，逐项见 §3。API-1 公开 API 差异检查在本环境跳过（见
+§4），因此版本号本身的机器校验**未验证**；上表的主版本变化来自源码 diff。
+
+### 2.1 API 传播分析（本次没有 PR）
+
+- **影响的 consumer**：所有依赖 `bcs-service-api` 的工作区 crate，包括 `bcs-bot`、
+  `bcs-group`、`bcs-edge-permission(-store)`、`bcs-app-{bot,group,session}`、
+  `bcs-api-http`、`bcs-http` 和 bootstrap；它们随工作区一起重编译。
+- **主版本**：`bcs-service-api` 16.0.0 → 17.0.0；新增的 `ApplicationError::NonPublicParticipants`
+  使下游穷举匹配必须显式处理。
+- **DTO 构造**：新增只有 `bot_id` 与 `allow_public_workflow_usage` 的 Policy 视图和 PATCH
+  请求；普通 Bot DTO 和 `mine` 不变。
+- **错误枚举**：V1 公开群准入新增 `409 non_public_participant` 和可选
+  `data.details.blocking_bot_ids`；其他错误语义不变。
+- **存储与装配**：`permission_profiles` 新增非默认 `bot_policy` 槽；SQLite/MySQL 群写入在
+  事务内复核；Memory 共享 Bot 写锁；bootstrap 在两个组合根注入同一个策略 Core。
+
+## 3. AC-01–AC-18 结果
+
+| AC | 结果 | 实际证据 | 缺口 |
+| --- | --- | --- | --- |
+| AC-01 | 通过（BCS HTTP/SQLite） | `integration_friend_cutover/bot_policy.rs::policy_controls_public_group_admission_and_participant_adds`：409 只列 B → Owner `/policy` PATCH → 公开 → 非成员建会话；B 保持 `protected` | 真实 Gateway 未联调 |
+| AC-02 | 通过（BCS HTTP/单元） | 同一集成用例断言 Human→Bot 与 Bot→Bot 好友请求仍为 pending；T3 `authority_runtime_isolation` 证明策略不可作为运行时模板 | 无 |
+| AC-03 | 通过（BCS HTTP/SQLite） | `ordinary_flows_never_read_the_policy`：两个公开群关闭 B 后，新建/继续/恢复会话、临时增员、Channel、失败状态机重跑、`/groups/my` 均成功且策略读写增量为零 | MySQL 锁/零读门禁未验证 |
+| AC-04 | 通过（SQLite/Memory） | `public_visibility_with_denied_policy_is_rejected`、`private_visibility_with_granted_policy_is_allowed_on_existing_group_transition`、建群/增员策略用例；DM、`same_owner`、邀请限制的既有用例保留 | MySQL 未验证 |
+| AC-05 | 通过（authority fixture） | `owner_authority_follows_pending_accept_and_cancel`、`one_owner_check_authorizes_a_patch_even_across_acceptance`、`historical_version_zero_owner_is_accepted_only_with_compatibility` | 真实转交联调未运行 |
+| AC-06 | 通过（SQLite/Memory） | `new_public_group_requires_every_bot_policy`、`private_to_public_rechecks_all_members`、`public_to_public_checks_only_the_delta`、`public_private_public_checks_the_new_public_transition`；Chat/ManagerWorker/StateMachine 的既有管理用例保留 | MySQL 事务未验证 |
+| AC-07 | 通过（Jest） | `botPolicy.test.ts`、`useBotPolicy.test.tsx`、`BotGeneralConfigDialog`/`ExternalBotGeneralConfigDialog` 用例：完整 ID、失败重载、切换身份丢弃晚到响应 | 浏览器与真实后端未联调 |
+| AC-08 | 部分通过 | `admission_batch_cost_is_pinned`、`facts_rejects_an_oversized_batch`、回填 0/1/100/101/名单位置用例；100 条分批与末批失败回滚 | MySQL 批量与锁证据未验证 |
+| AC-09 | 通过（SQLite/Memory） | `policy_and_visibility_do_not_change_each_other_or_sibling_fields`；T11 启动后切换可见性布尔值不变 | MySQL 未验证 |
+| AC-10 | 通过（SQLite/BCS HTTP） | `adding_c_never_reads_the_closed_policy_of_b`、`removed_then_reinvited_bot_is_checked_again`；T11 增 C 成功、增 D 只列 D | MySQL 未验证 |
+| AC-11 | 通过（HTTP/模拟网关/前端单元） | 路由非法体 400、HEAD 405、401/403/404/409/5xx；Gateway ASGI 转发不改方法/路径/体并重签身份；OpenAPI 契约集合；前端客户端零 `mine` 字段 | 真实 Gateway 进程未运行 |
+| AC-12 | 部分通过 | `concurrent_first_get_initializes_once`、`first_get_and_patch_converge_on_one_row`、`revoked_after_the_application_precheck_is_denied_at_commit`、Memory 并发门闩用例 | MySQL `performance_schema` 锁等待未验证 |
+| AC-13 | 通过（authority fixture） | `historical_version_zero_owner_is_accepted_only_with_compatibility`：兼容打开时旧 Owner 无需 `mine`，关闭时 403 | 真实兼容开关未联调 |
+| AC-14 | 通过（SQLite/Memory） | `public_is_only_an_initializer`、`save_before_first_get_keeps_explicit_false`、`ensure_uses_exact_visibility_once_and_never_recomputes`；T11 删除策略后 GET 补齐、显式关闭不被覆盖 | MySQL 未验证 |
+| AC-15 | 通过（SQLite） | `bot_policy_has_its_own_slot`、`save_preserves_unknown_keys_and_never_reseeds`、`a_bot_policy_row_in_the_default_slot_is_malformed`；默认/其他非默认模板保持 | MySQL 054 链未执行 |
+| AC-16 | 通过（SQLite/Memory） | `bot_policy_is_not_a_runtime_profile`、`corrupt_and_duplicate_keys_fail_every_read_and_write_without_mutation`、`escape_aliased_duplicate_keys_are_rejected`、`tombstone_policy_with_a_live_bot_is_an_integrity_error`；Store 直写重复键用例 | MySQL 未验证 |
+| AC-17 | 通过（SQLite/Memory） | `memory_agent_restart`、`authority_lifecycle` 的注销/同 UUID 复活用例、Provider 复活 HTTP 用例 | MySQL 生命周期未验证 |
+| AC-18 | 部分通过；兼容回退未演练 | 迁移 fresh/upgrade/保留名冲突/重复启动/跨批回填；T11 启动补齐、坏 JSON/末页失败阻断启动 | MySQL 054 与兼容回退未验证 |
+
+## 4. 15.3 回归矩阵
+
+所有命令在 `apps/bcs` 执行，`cargo` 使用 `PATH="$HOME/.cargo/bin:$PATH"`。
+`exit 77` 表示跳过，不记为通过。
+
+| # | 命令 | 退出码 | 结果与失败名 |
+| --- | --- | --- | --- |
+| 1 | `cargo check --workspace --all-targets --locked` | 0 | 通过 |
+| 2 | `cargo test --locked --no-fail-fast -p …`（15 个包，见 brief） | 0（修复后重跑） | 首轮 101；修复后全矩阵与 doc-tests 通过；`authority_cutover` 5 passed |
+| 3 | `cargo test -p bcs --test integration_friend_cutover --test directed_friend_interop --test integration_group_visibility -- --test-threads=1` | 见 §4.1 | 见下方 |
+| 4 | `python3 -m pytest -q tests/openapi` | 1 | 4 failed / 195 passed；仅下列 4 个既有失败 |
+| 5 | `BCS_BASE_REF=origin/dev bash scripts/ci/check-public-api.sh` | 77 | 跳过：`cargo-public-api` 未安装；**未验证** |
+| 6 | `bash scripts/ci/check-store-boundaries.sh` | 0 | `PASS [R10]` |
+| 7 | `bash scripts/ci/check-r25-conformance.sh` | 1 | R25.1 91 项、R25.2 110 项全仓既有缺口；R25.3 报发现失败，原因是探针的 `pipefail`/SIGPIPE 缺陷（见下）；日志无任何 `BotPolicy`/`bot_policy` 条目 |
+| 8 | `BCS_BASE_REF=origin/dev bash scripts/ci/arch-check.sh` | 6 | `Total: 15 Pass: 7 Skip: 2 Fail: 6`；失败项 `DEP-1~8 LINT-1 LINT-4 TEST-1 WAIVER-1 R25`，均为全仓既有；无 `bot_policy` 条目 |
+| 9 | `(cd ../frontend-nextgen && npm run check:open-core && npm run ci)` | 0 | 安静环境重跑：open-core、guardrails、typecheck、lint、Jest 1103 suites / 11042 passed、build 全部通过 |
+| 10 | `(cd ../gateway && uv run --locked pytest -q …)` | 0 | 162 passed |
+
+`tests/openapi` 的 4 个既有失败（执行前基线与候选一致，未合并计数）：
+
+- `test_bot_self_internal_contract.py::test_bot_self_is_internal_and_authenticates_bearer_in_bcs`
+- `test_group_v1_contract.py::test_group_detail_uses_human_or_owned_bot_resource_access`
+- `test_group_v1_contract.py::test_update_group_accepts_only_the_current_patch_fields`
+- `test_session_v1_contract.py::test_update_session_participant_accepts_bot_and_human_modes`
+
+`check-r25-conformance.sh` 的 R25.1/R25.2 在全仓报出既有缺口。R25.3 在独立运行和
+`arch-check` 的两轮执行中都报告 `cargo test did not discover conformance_ tests`；直接复现
+显示 `cargo test --workspace --no-fail-fast -- --list` 退出 `0` 且有 218 个
+`conformance_` 匹配，但脚本中的 `if echo "$listed" | rg -q 'conformance_'` 在
+`set -o pipefail` 下得到 141（SIGPIPE：`rg -q` 提前退出使 `echo` 收到 EPIPE）。这是仓库既有
+发现探针的缺陷，不是缺少 conformance 测试；本次没有修改该门禁，也没有把它计为通过。逐行
+检索确认没有 `BotPolicyRepoPort`、`BotPolicyCoreService` 或 `bot_policy` 相关的新失败。
+因此本功能没有新增 R25 失败，但该门禁整体仍是既有失败状态。`arch-check` 同时把
+`DEP-1~8`、`LINT-1`、`LINT-4`、`TEST-1`（委托 R25）、`WAIVER-1` 列为失败，均与本功能文件
+无关；`DEP-8`（cargo-machete）、`PR-1`（非 PR 环境）和 `API-1`（cargo-public-api）为跳过。
+
+### 4.1 首轮失败、修复与重跑
+
+`cargo test` 首轮发现一个此前任务遗漏的测试夹具缺口：
+
+- 失败名：`bcs-group --test authority_cutover::public_group_rejects_non_public_controlled_bot`
+- 现象：`Err(Service(InternalError("public group policy unavailable")))`
+- 原因：T10 把公开群准入改为读取独立策略后，`authority_cutover.rs` 的 Fixture 没有注入
+  `BotPolicyCoreService`；测试意图（公开群拒绝非公开 Bot）仍然有效，缺的是策略事实源。
+- 修复：在该测试内增加显式的 `TestBotPolicy`（按注册可见性初始化，缺少条目即阻断），
+  注入 `GroupManagement`；断言和负向意图未放宽。该修复随 T15 测试提交交付。
+
+修复后重跑退出码：`0`（全矩阵与 doc-tests 通过；`authority_cutover` 5 passed /
+0 failed）。
+
+集成测试结果：退出码 `0`；`directed_friend_interop` 6 passed，`integration_friend_cutover`
+10 passed，`integration_group_visibility` 30 passed（均 0 failed）。
+
+`arch-check`：退出码 `6`，失败项 `DEP-1~8 LINT-1 LINT-4 TEST-1 WAIVER-1 R25`（全仓既有；
+无 `bot_policy` 条目）。
+
+前端 `check:open-core && npm run ci`：退出码 `0`；open-core、guardrails、typecheck、lint、
+Jest（1103 suites / 11042 passed）和 build 均通过。首轮在同机 cargo 编译负载下曾出现与
+本功能无关的 `test/pages/Lab/TodoDetail.test.tsx` 时序失败（该文件不在本功能 diff 内）；
+该用例单独重跑通过，安静环境整门禁重跑通过。
+
+## 5. 15.1 隔离 E2E 故事
+
+### 5.1 命令与退出码
+
+| 命令 | 退出码 | 说明 |
+| --- | --- | --- |
+| `bash scripts/e2e-test/e2e.sh --test stories`（改动前，无栈） | 2 | `BCS not healthy after 30s`；当时没有隔离栈 |
+| `bash scripts/e2e-test/e2e.sh --test stories`（启动独立 BCS 后） | 2 | 聚合套件要求 5 个演示 Bot；独立栈只跑 BCS，未 onboard 演示 Bot，UUID 解析失败 |
+| `python3 scripts/e2e-test/session_management_edges_story.py --base-url http://127.0.0.1:21000` | 0 | 129 HTTP checks passed |
+| `python3 scripts/e2e-test/provider_scope_story.py --base-url … --owner 001` | 0 | 52 live API assertions passed |
+| `python3 scripts/e2e-test/fuse_cards_story.py --binary ./target/debug/bcs` | 0 | 67 HTTP/publication checks passed；持久重启无启动回填 |
+| `test_update_group_visibility`（`group.sh`，独立 BCS） | 0 | 8 个断言通过，含失败清理 |
+
+`e2e.sh --test stories` 作为整套命令**未通过**（预置依赖缺失），但四个被修改的用例在真实
+隔离 BCS 进程上单独执行并通过；没有把单独执行说成整套通过。
+
+### 5.2 用例行为
+
+- `set_usage(base_url, owner, bot_id, value)` 只走 `/openapi/.../bots/{bot_id}/policy`
+  PATCH 后 GET，核对完整 ID 和布尔值；不直改库，不增加旧协议入口。
+- Provider scope：各 Owner 先授权 local/cloud/outsider/third，再断言 `same_owner` 和
+  邀请限制的 403，避免策略拒绝掩盖 Provider 拒绝。
+- Session management：以 `self.manager`（Driver 的注册 Owner）授权 Driver，不以 Manager
+  角色代替 Owner。
+- Fuse cards：用该独立进程的 Owner 和该进程的 Principal 签名密钥授权 target。
+- Group visibility：独立可清理 Owner Bot，验证 `false → 公开失败（400
+  exist_none_public_bots）→ GET 仍为 false → 显式开启 → 公开成功`，共享演示 Bot 未改授权。
+
+## 6. 15.2 端到端证据分级
+
+| 证据层级 | 实际证据 | 结论 |
+| --- | --- | --- |
+| 真实端到端（真实 Gateway + BCS + Backend/Frontend，两个用户，平台与外部入口） | 本环境没有运行的 Gateway/Backend/Frontend 联调栈 | **未验证** |
+| BCS HTTP 真实进程（两个 Human Principal、真实 SQLite 存储） | T11 `integration_friend_cutover/bot_policy.rs`；隔离栈上的四个故事 | 通过（SQLite） |
+| 模拟网关 | Gateway `tests/integration/test_forward_route.py` 的 ASGI 上游 | 通过（模拟，不是真实 Gateway 进程） |
+| Frontend 单元/集成（mock 后端） | Jest `botPolicy`、`useBotPolicy`、组件与 workspace 用例 | 通过（不是浏览器端到端） |
+
+spec §6 的业务链在 BCS HTTP 层有完整证据：拒绝公开 → Owner 授权 → 公开 → 非成员建会话 →
+撤销 → 原群再开会话 → 新增 C 成功 → D 失败只列 D → 另一群无法公开。范围收窄/恢复、转交、
+重连和同 UUID 复活分别由可见性切换用例、authority fixture、`memory_agent_restart` 和
+Provider 复活用例覆盖；这些都不是真实跨服务联调。存量回填、新注册初值、缺策略仅已鉴权
+GET 补齐、普通发布不重算均有 SQLite/BCS HTTP 证据。
+
+## 7. 15.4 回退判断
+
+- 兼容回退需要同时保留策略存储、索引、运行时隔离、注册/注销生命周期和新的准入规则。
+- 本仓库没有此前发布的、认识 `bot_policy` 的兼容构建；`4d102ca01e` 及更早版本不认识该
+  策略，一旦发生任何 Policy 写入（回填、SQLite 启动补齐或注册初始化）就不再是回退候选。
+- 隔离环境的“停写 → 升级 → 回填/复核 → 切换 → 显式关闭 → 兼容回退 → 资料修改/重连 →
+  再升级”没有执行；本记录标记为 **兼容回退未演练**。
+- 没有用关闭前端入口、隐藏开关或暂停准入代替兼容性。当前结论是保持维护并前向修复。
+
+## 8. 15.5 文档门禁与 E2E 选择
+
+| 命令（仓库根） | 退出码 | 结果 |
+| --- | --- | --- |
+| `python3 tests/e2e/cli.py select-cases --base-ref origin/dev --out /tmp/e2e-selection.json` | 0 | 生成选择；因 `origin/dev` 已分叉，选择包含无关的 Backend/BaaS 场景，且没有 BCS bot-policy 场景 |
+| `python3 tests/e2e/cli.py check-map` | 0 | `OK: 3 FEATURE-MAP files are in sync` |
+| `python3 scripts/check_agent_docs.py` | 0 | 通过（含新增链接） |
+| `python3 scripts/check_doc_references.py` | 0 | 通过 |
+| `git diff --check origin/dev` | 0 | 通过 |
+| `git status -sb` | 0 | 仅本任务文件（提交前） |
+
+选择结果中的 Backend/BaaS 场景需要 Simulator/多服务栈，本环境未运行，记为**未验证**；
+本功能的实际验证使用上面的 BCS/Gateway/Frontend 门禁和隔离故事，不把未运行的
+Simulator 场景计为通过。
+
+## 9. 交付状态
+
+| 状态 | 值 |
+| --- | --- |
+| 本地实现 | 是（T1–T15，本地分支） |
+| 本地验收 | 是；MySQL 专项门禁、真实跨服务联调和兼容回退除外 |
+| 合并 | 否 |
+| 宿主集成 | 否 |
+| 部署/发布 | 否 |
+| 推送 | 未授权，未执行 |
+
+## 10. 运行版本与测试后端
+
+| 项目 | 值 |
+| --- | --- |
+| rustc / cargo | 1.94.0 |
+| Node / npm | 22.22.1 / 10.9.4 |
+| Python / uv | 3.11.13 / 0.13.16 |
+| BCS 存储后端 | SQLite 与 Memory |
+| MySQL | 未运行（无隔离 `BCS_TEST_MYSQL_URL`） |
+| Gateway | pytest + ASGI 模拟上游 |
+| Frontend | Jest（node/jsdom），mock 后端 |

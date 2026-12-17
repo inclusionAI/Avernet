@@ -967,3 +967,19 @@ The shared request error formatter translates `Edit lock required` using the
 optional `data.holder_name`: “该 Bot 正由 <花名> 编辑中”. Missing or blank names
 (including older Backend responses) use “该 Bot 正由其他成员编辑中,需要编辑锁”.
 This adds no frontend request or polling.
+
+## Public-group Bot usage policy
+
+The Owner-only “允许在公开群中使用” row targets the complete Bot ID and uses the
+dedicated `GET/PATCH /openapi/v1/collaboration/bots/{bot_id}/policy` resource;
+it never reads or derives the value from visibility, organization scope or
+friend approval, and ordinary Bot PATCH and `mine` stay unchanged. The switch
+renders only after the independent GET resolves; a failed read offers a GET-only
+retry instead of a fabricated `false`, and PATCH failures keep the last
+confirmed value. Group conflicts (`409 non_public_participant`) show only the
+Bot names visible in the current group. Unit coverage lives in
+[`botPolicy.test.ts`](test/services/collaborationPrivacy/botPolicy.test.ts),
+[`useBotPolicy.test.tsx`](test/hooks/useBotPolicy.test.tsx) and the workspace
+group tests. The local acceptance scope and its unverified live cross-service
+and MySQL gaps are recorded in the
+[BCS verification record](../bcs/specs/2026-12-16-public-group-bot-usage/verification.md).

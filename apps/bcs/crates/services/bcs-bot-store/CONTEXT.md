@@ -610,3 +610,8 @@ materialized from its live snapshot without registering an unknown identity.
 PATCH-first, visibility, sibling-preservation, corruption and failure cases;
 `tests/memory_agent_restart.rs` covers true and explicit-revocation values
 across plain, organization-scoped and streaming-reconnect rebuilds.
+
+The memory evidence is local SQLite/Memory acceptance, not a MySQL gate; the
+verification record also marks the live cross-service loop and compatible
+rollback rehearsal as unverified:
+[verification.md](../../../specs/2026-12-16-public-group-bot-usage/verification.md).

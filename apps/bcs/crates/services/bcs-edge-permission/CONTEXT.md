@@ -20,6 +20,10 @@ read path calls `ensure`, so an uninitialized Bot stays uninitialized until an
 authenticated GET, PATCH or the maintenance backfill. `ensure` and `save` are
 delegated unchanged; Owner authority is decided above this layer.
 
+Local acceptance (BCS HTTP, SQLite/Memory, Gateway forwarding, Frontend unit) and
+the remaining MySQL, live cross-service and rollback limits are recorded in
+[the verification record](../../../specs/2026-12-16-public-group-bot-usage/verification.md).
+
 ## Existing capabilities
 
 The crate also implements Connect, admission, the edge-owned legacy Friend facade

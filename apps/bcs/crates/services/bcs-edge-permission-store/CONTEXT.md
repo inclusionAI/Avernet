@@ -69,6 +69,10 @@ SQLite-startup helper that applies every page and then re-scans with a dry-run,
 requiring `missing=0` and `invalid=0`; `bcs-admin bot-policy backfill` exposes
 the same paging with dry-run by default and `--apply --maintenance` for writes.
 
+The local acceptance record distinguishes SQLite/Memory coverage from the
+MySQL-only gates that did not run, and marks the compatible rollback rehearsal
+as unexercised: [verification.md](../../../specs/2026-12-16-public-group-bot-usage/verification.md).
+
 ## Consumes
 
 - `bcs-service-api` port/repository contracts (`port::repo`) and domain
