@@ -32,6 +32,7 @@ import { createSubworkflowObservabilityRouter } from "@avernet/workflow/server/r
 import { createSubworkflowAuthorizer } from "@avernet/workflow/server/routes/subworkflow-authorization";
 import { createPackVersionRouter } from "@avernet/workflow/server/routes/pack-version";
 import { createWorkflowUnifiedSaveRouter, unifiedSaveHostGuard } from "@avernet/workflow/server/routes/workflow-unified-save";
+import { createWorkflowDraftDeleteHandler } from "@avernet/workflow/server/routes/workflow-management-delete";
 import { createWorkflowCloneRouter } from "@avernet/workflow/server/routes/workflow-clone";
 import { WorkflowCloneService } from "@avernet/workflow/server/services/workflow-clone-service";
 import { WorkflowUnifiedSaveService, type WorkflowPackWriteAuthorization } from "@avernet/workflow/server/services/workflow-unified-save-service";
@@ -437,6 +438,14 @@ export function createClawWebBootstrap(options: {
       runRecovery.mountRoutes(app);
       // The public runner has no verified identity for binding management.
       app.use("/api/workflows", createWorkflowBindingManagementRouter(botPermRepo, deployHistoryRepo, null));
+      // Explicit draft discard must never fall through to the legacy catalog DELETE.
+      app.delete("/api/workflows/:workflowId", (req, res, next) => {
+        if (req.query.retainPack === undefined) return next("route");
+        return packWriteGuard(req, res, next);
+      }, createWorkflowDraftDeleteHandler(db, botPermRepo, async request => {
+        const principal = await resolvePackPrincipal(request);
+        return principal ? { ...principal, isAdmin: false } : null;
+      }));
       app.use("/api/workflows", createWorkflowsRouter(
         workflowSpecRepo,
         null,

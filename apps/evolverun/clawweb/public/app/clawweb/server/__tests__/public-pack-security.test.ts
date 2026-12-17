@@ -229,3 +229,41 @@ it('uses edit and an optional host policy for snapshot v2 while preserving non-v
   expect(acl).toHaveBeenCalledWith({ actorId: 'dev_local', workflowId: spec.id, packId: saved.packId, candidateCommit: saved.commit });
   expect(await db.query("SELECT is_active FROM workflow_deploy_history WHERE workflow_id = 'acl-flow'")).toEqual([{ is_active: 1 }]);
 }, 45_000);
+
+it('discards a newly created draft only through the protected path, retaining its Git commit', async () => {
+  const db = new SqliteDatabase(new Database(':memory:')); state.db = db;
+  await runMigrations(db, 'sqlite');
+  gitDir = await mkdtemp(path.join(tmpdir(), 'clawweb-draft-discard-'));
+  execFileSync('git', ['init', '--bare', gitDir], { stdio: 'ignore' });
+  vi.stubEnv('AUTO_HEAL_CLAWFLOWS_REMOTE_URL', gitDir);
+  vi.stubEnv('PORT', '0'); let server: Server | undefined; const listen = express.application.listen;
+  vi.spyOn(express.application, 'listen').mockImplementation(function (...args: Parameters<typeof listen>) {
+    server = listen.apply(this, args); return server;
+  });
+  lifecycle = await createClawWebBootstrap().start({ environment: 'dev', profile: 'public', config: { auth: { admins: [] } }, configSources: [] });
+  if (!server!.listening) await once(server!, 'listening');
+  const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}`;
+  const headers = { 'content-type': 'application/json', 'x-pack-version-csrf': '1', origin: base };
+  const spec = { id: 'pack-draft', version: '1.0.0', title: 'Draft', nodes: [
+    { id: 'start', type: 'start', title: 'Start', config: {}, executor: { type: 'start' }, dependsOn: [] },
+    { id: 'end', type: 'end', title: 'End', config: {}, executor: { type: 'end' }, dependsOn: ['start'] },
+  ] };
+  const create = (requestId: string) => fetch(`${base}/api/auto-heal/save`, { method: 'POST', headers,
+    body: JSON.stringify({ workflowId: spec.id, createOnly: true, requestId, spec }) });
+  const created = await create('discard-test-01');
+  expect(created.status).toBe(200);
+  const saved = await created.json() as { commit: string; packId: string };
+  expect(saved.packId).toBe(spec.id);
+  const url = `${base}/api/workflows/${spec.id}?retainPack=true`;
+  expect((await fetch(url, { method: 'DELETE', headers: { 'X-User-Id': 'dev_local' } })).status).toBe(403);
+  expect((await fetch(url, { method: 'DELETE', headers: { ...headers, origin: 'https://evil.example' } })).status).toBe(403);
+  expect((await fetch(url, { method: 'DELETE', headers: { ...headers, cookie: 'staff_id=another-user', 'X-User-Id': 'dev_local' } })).status).toBe(401);
+  const response = await fetch(url, { method: 'DELETE', headers });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ ok: true, workflowId: spec.id });
+  for (const table of ['workflow_specs', 'bot_workflow_permissions', 'workflow_deploy_history']) {
+    expect(await db.query(`SELECT 1 FROM ${table} WHERE workflow_id = ?`, [spec.id])).toEqual([]);
+  }
+  expect((await create('discard-test-02')).status).toBe(409);
+  expect(execFileSync('git', ['--git-dir', gitDir, 'rev-parse', `refs/heads/wf/${spec.id}`], { encoding: 'utf8' }).trim()).toBe(saved.commit);
+}, 20_000);
