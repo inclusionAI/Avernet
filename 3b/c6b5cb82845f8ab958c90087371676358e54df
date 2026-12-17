@@ -1,0 +1,23 @@
+engine/bootloader/confs/deepseek_harness/settings.yaml
+  s_03f131516ae9e0::t_e3309e422567cd 44,54,84,88
+engine/bootloader/tests/test_openclaw_model_policy.py
+  s_03f131516ae9e0::t_3b5ee4e596c5df 160,167-170
+engine/bootloader/confs/openclaw/openclaw.json
+  s_03f131516ae9e0::t_c116dd99309897 285,334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3bc6b5cb82845f8ab958c90087371676358e54df",
+  "prompts": {},
+  "sessions": {
+    "s_03f131516ae9e0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282e5-e96a-7a53-a974-dff5fcb37bd1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}
