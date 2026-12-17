@@ -56,6 +56,30 @@ async fn chat_gateway_matches_the_whole_bot_segment_and_freezes_the_encoded_url(
 }
 
 #[tokio::test]
+async fn chat_gateway_accepts_http_only_when_the_configured_origin_matches() {
+    use bcs_service_api::types::a2a::{ChatGatewayConfig, ChatRoute, FrozenGateway};
+    let fixture = fixture().await;
+    let id = "plugin:42";
+    let (registry, db) = plugin_gateway(id, &fixture).await;
+    let gateway = ChatGatewayConfig { base_url: "http://gateway.example.org".into(), token_secret: "key".into() };
+    let route = ChatRoute::Gateway { url: gateway.endpoint(id) };
+    let secure = ChatRoute::Gateway { url: "https://gateway.example.org/a2a/agents/plugin%3A42".into() };
+    for (url, tenant) in [(gateway.endpoint(id), None), ("http://gateway.example.org/rpc".into(), Some(id))] {
+        let card = json!({"supportedInterfaces":[{"protocolBinding":"JSONRPC","protocolVersion":"1.0",
+            "url":url,"tenant":tenant}]});
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=?", vec![card.to_string().into()])).await.unwrap();
+        assert!(matches!(registry.resolve_chat_target(id, &secure, "run").await.unwrap(), BotDeliveryTarget::WebSocket { .. }));
+        let target = registry.resolve_chat_target(id, &route, "run").await.unwrap();
+        let BotDeliveryTarget::A2a { interface, card_revision, .. } = target else { panic!("expected gateway delivery") };
+        assert_eq!(interface.url, url);
+        assert!(gateway.accepts_interface(id, &interface));
+        let frozen = ChatRoute::FrozenGateway(FrozenGateway { interface, card_revision, extensions: vec![] });
+        assert!(matches!(registry.resolve_chat_target(id, &frozen, "run").await.unwrap(),
+            BotDeliveryTarget::A2a { interface, .. } if interface.url == url));
+    }
+}
+
+#[tokio::test]
 async fn chat_gateway_rpc_requires_the_configured_origin_and_raw_bot_tenant() {
     use bcs_service_api::types::a2a::{A2aUpdateMode, ChatRoute};
     let fixture = fixture().await;

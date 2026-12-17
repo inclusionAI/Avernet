@@ -58,7 +58,9 @@ existing resolution. Omitting the section retains automatic Card selection.
 
 For an included recipient, [Bot core](../bcs-bot/src/core/bot_delivery.rs)
 selects the first JSONRPC 1.0 interface in Card order that matches the
-configured HTTPS origin (`base_url`) and one of these [destinations](../../contracts/bcs-domain/src/a2a.rs).
+configured HTTP or HTTPS origin (`base_url`) and one of these [destinations](../../contracts/bcs-domain/src/a2a.rs).
+The scheme must match exactly. A Card cannot downgrade an HTTPS origin to HTTP.
+Use HTTP only on a trusted transport that protects the gateway bearer and message contents.
 
 - `/rpc` requires a string `tenant` equal to the complete raw Bot UUID, such as
   `plugin:42`. An encoded tenant such as `plugin%3A42` does not match that Bot.
