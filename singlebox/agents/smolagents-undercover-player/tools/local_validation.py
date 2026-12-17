@@ -1203,11 +1203,12 @@ def write_outputs(drivers: list[GameDriver], validation_dir: Path) -> None:
     for driver in drivers:
         markdown = render_markdown(driver)
         path = validation_dir / f"game-{driver.spec.number:02d}.zh-CN.md"
-        path.write_text(markdown + "\n", encoding="utf-8")
+        path.write_bytes((markdown + "\n").encode("utf-8"))
         raw_path = raw_dir / f"game-{driver.spec.number:02d}.json"
         raw_text = json.dumps(sanitized(driver), ensure_ascii=False, indent=2) + "\n"
-        raw_path.write_text(raw_text, encoding="utf-8")
-        raw_hash = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+        raw_bytes = raw_text.encode("utf-8")
+        raw_path.write_bytes(raw_bytes)
+        raw_hash = hashlib.sha256(raw_bytes).hexdigest()
         summary.append(
             {
                 "game": driver.spec.number,
@@ -1218,8 +1219,8 @@ def write_outputs(drivers: list[GameDriver], validation_dir: Path) -> None:
                 "stats": player_stats(driver),
             }
         )
-    (validation_dir / "summary.json").write_text(
-        json.dumps({"games": summary}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    (validation_dir / "summary.json").write_bytes(
+        (json.dumps({"games": summary}, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
     )
 
 

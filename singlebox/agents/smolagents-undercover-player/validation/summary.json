@@ -4,7 +4,7 @@
       "game": 1,
       "log": "game-01.zh-CN.md",
       "raw": "raw/game-01.json",
-      "raw_sha256": "9e65a92ffc5c9e8837a66c3fb445f31712b3a8213fa950c73e22abc75a3cb7b2",
+      "raw_sha256": "f8cf71e28d68e50d05d78df39ff1e8ebded9099d49b88e0f0a90358b4c44c156",
       "result": {
         "winner": "civilian",
         "reason": "卧底已经全部出局",
@@ -31,7 +31,7 @@
       "game": 2,
       "log": "game-02.zh-CN.md",
       "raw": "raw/game-02.json",
-      "raw_sha256": "ef603252f9500b3813decb34d4ef994366ed1e1d3b19f4b47e3eee649098da5c",
+      "raw_sha256": "4eccac8ffef228d3f801ec0ad0f67b304318741c4d34ce052f7c5422a3d009a7",
       "result": {
         "winner": "undercover",
         "reason": "场上只剩两个人，卧底还在",
@@ -58,7 +58,7 @@
       "game": 3,
       "log": "game-03.zh-CN.md",
       "raw": "raw/game-03.json",
-      "raw_sha256": "ead636965676ee235ca34afc68362771cf300da6fb5237b436b30575440db617",
+      "raw_sha256": "15a526cd2ab7a03e690c496fc8b1fd65dc5a0db90732e0c848d16877a85461ce",
       "result": {
         "winner": "civilian",
         "reason": "卧底已经全部出局",
