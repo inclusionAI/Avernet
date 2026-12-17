@@ -34,6 +34,7 @@
 use bcs_service_api::types::bot_authority::{
     AuthorityMutation, BotOwnershipView, OwnershipInitialization,
 };
+use bcs_service_api::types::bot_policy::initial_usage;
 use bcs_service_api::{BotCapabilities, ServiceError, ServiceResult};
 
 use bcs_config::resolve_env_str as resolve_env;
@@ -168,6 +169,15 @@ impl MemoryBotRepo {
             &bot_id,
             &env,
         )?;
+        // A new registration starts with the policy derived from the
+        // visibility this registration writes; no Owner GET is needed.
+        staged_profiles.stage_policy_seed(
+            &env,
+            &bot_id,
+            initial_usage(&capabilities.visibility),
+            "system",
+        )?;
+        let bot_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned();
 
         // Stage the authority projection: approved owner edge,
         // version 1, the `initialize` audit row.
@@ -255,7 +265,9 @@ impl MemoryBotRepo {
             friend_check_in_strategy: Default::default(),
         };
         let path = self.bot_info_path(&bot_id);
-        let created = super::registration_create::persist_once(self, path, persisted, affiliation, generated).await?;
+        let created = super::registration_create::persist_once(
+            self, path, persisted, bot_policy, affiliation, generated,
+        ).await?;
         if !created {
             return Ok(false);
         }

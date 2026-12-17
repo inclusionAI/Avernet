@@ -8,6 +8,9 @@
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 
+use bcs_domain::edge_permission::PermissionProfile;
+use bcs_service_api::types::bot_policy::initial_usage;
+
 use super::{
     BotCapabilities, Instant, MemoryBotRepo, PersistedCapabilities, RegisteredBotInner,
     ServiceError, ServiceResult, resolve_env, unix_millis,
@@ -53,9 +56,22 @@ impl MemoryBotRepo {
         provider: Option<&bcs_service_api::bot_provider::BotProviderRecord>,
     ) -> ServiceResult<bool> {
         let _write_guard = self.record_write_lock.lock().await;
-        // Existing nested lock order is bots -> tokens -> deleted IDs. Retain
-        // these guards across persistence and publication so another create or
-        // soft-delete cannot pass the absence check before publication finishes.
+        // Existing nested lock order is profiles -> bots -> tokens -> deleted
+        // IDs. Retain these guards across persistence and publication so
+        // another create or soft-delete cannot pass the absence check before
+        // publication finishes.
+        let env = resolve_env();
+        let mut profiles = self.profiles.write().await;
+        let mut staged_profiles = profiles.clone();
+        // A new registration initializes the policy from the visibility it is
+        // actually writing, before any Owner GET.
+        staged_profiles.stage_policy_seed(
+            &env,
+            &bot_id,
+            initial_usage(&capabilities.visibility),
+            "system",
+        )?;
+        let bot_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned();
         let mut bots = self.bots.write().await;
         if bots.contains_key(&bot_id) {
             return Ok(false);
@@ -77,7 +93,7 @@ impl MemoryBotRepo {
         let mut audit = self.control_plane_audit.write().await;
         let now = unix_millis();
         let persisted = PersistedCapabilities {
-            registration_env: Some(resolve_env()),
+            registration_env: Some(env.clone()),
             bot_id: bot_id.clone(),
             name: capabilities.name.clone(),
             summary: capabilities.summary.clone(),
@@ -101,13 +117,15 @@ impl MemoryBotRepo {
             friend_check_in_strategy: Default::default(),
         };
         let path = self.bot_info_path(&bot_id);
-        let created = persist_once(self, path, persisted, provider, None).await?;
+        let created = persist_once(self, path, persisted, bot_policy, provider, None).await?;
         if !created {
             return Ok(false);
         }
 
-        // No awaits after the durable file publication: the complete record and
-        // all indexes are installed while the already-acquired guards are held.
+        // No awaits after the durable file publication: the complete record,
+        // profile state and all indexes are installed while the already-
+        // acquired guards are held.
+        *profiles = staged_profiles;
         if let Some(channels) = &capabilities.binding_channels {
             for (channel, binding) in channels {
                 bindings
@@ -125,7 +143,7 @@ impl MemoryBotRepo {
                 capabilities,
                 ws_connection: None,
                 session_token: Some(token.into()),
-                env: Some(resolve_env()),
+                env: Some(env),
                 status: bcs_service_api::ActorStatus::Online,
                 actor_kind: bcs_service_api::ActorKind::Bot,
                 created_by: Some(created_by.into()),
@@ -159,6 +177,7 @@ fn existing_record(path: &Path, bot_id: &str) -> ServiceResult<bool> {
 
 pub(super) async fn persist_once(
     repo: &MemoryBotRepo, path: std::path::PathBuf, record: PersistedCapabilities,
+    bot_policy: Option<PermissionProfile>,
     provider: Option<&bcs_service_api::bot_provider::BotProviderRecord>,
     generated: Option<serde_json::Value>,
 ) -> ServiceResult<bool> {
@@ -171,7 +190,7 @@ pub(super) async fn persist_once(
         let mut file = tempfile::NamedTempFile::new_in(directory)?;
         let stored = super::profile::StoredBotProfile {
             record, avatar_url: None, agent_card_revision: if generated.is_some() { 1 } else { 0 },
-            agent_card: generated,
+            agent_card: generated, bot_policy,
         };
         serde_json::to_writer_pretty(&mut file, &stored)?;
         file.flush()?;

@@ -128,18 +128,57 @@ impl MemoryBotRepo {
         token: &str,
     ) -> ServiceResult<()> {
         let _write_guard = self.record_write_lock.lock().await;
+        let env = resolve_env();
+        // Lock order: record write -> profiles -> bots. The profile guard is
+        // held from the policy decision through durable publication.
+        let mut profiles = self.profiles.write().await;
         self.deleted_bot_ids.write().await.remove(&bot_id);
 
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        let persisted_created_by = {
+        let (persisted_created_by, live_visibility) = {
             let bots = self.bots.read().await;
-            bots.get(&bot_id)
-                .and_then(|bot| bot.created_by.clone())
-                .unwrap_or_else(|| created_by.to_string())
+            match bots.get(&bot_id) {
+                Some(bot) => (
+                    bot.created_by.clone().unwrap_or_else(|| created_by.to_string()),
+                    Some(bot.capabilities.visibility.clone()),
+                ),
+                None => (created_by.to_string(), None),
+            }
         };
+        let previous_profile = self.read_stored_profile(&bot_id).await?;
+        let mut staged_profiles = profiles.clone();
+        let existing_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned()
+            .or_else(|| previous_profile.as_ref().and_then(|stored| stored.bot_policy.clone()));
+        match existing_policy {
+            // Re-registration and repeated onboarding keep the saved value.
+            Some(policy) => {
+                staged_profiles.stage_policy_load(&env, &bot_id, policy)?;
+            }
+            None => {
+                // A first registration (or a legacy record without one) is
+                // seeded once from the visibility this registration carries,
+                // falling back to the stored/current registration visibility.
+                let visibility = if capabilities.visibility.is_empty() {
+                    previous_profile
+                        .as_ref()
+                        .and_then(|stored| stored.record.visibility.clone())
+                        .or(live_visibility)
+                        .unwrap_or_default()
+                } else {
+                    capabilities.visibility.clone()
+                };
+                staged_profiles.stage_policy_seed(
+                    &env,
+                    &bot_id,
+                    bcs_service_api::types::bot_policy::initial_usage(&visibility),
+                    "system",
+                )?;
+            }
+        }
+        let bot_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned();
         let persisted_attributes = {
             let path = self.bot_info_path(&bot_id);
             if let Ok(content) = fs::read_to_string(&path).await {
@@ -161,7 +200,7 @@ impl MemoryBotRepo {
         };
 
         let persisted = PersistedCapabilities {
-            registration_env: Some(resolve_env()),
+            registration_env: Some(env.clone()),
             bot_id: bot_id.clone(),
             name: capabilities.name.clone(),
             summary: capabilities.summary.clone(),
@@ -185,16 +224,18 @@ impl MemoryBotRepo {
             friend_check_in_strategy: persisted_attributes.2,
         };
         // 普通存储写入保留头像字段 (bot-avatar Task 3): the registration rewrite
-        // carries the record's stored avatar through unchanged.
-        let previous_profile = self.read_stored_profile(&bot_id).await?;
+        // carries the record's stored avatar and policy through unchanged.
         let stored = super::profile::StoredBotProfile {
             record: persisted,
             avatar_url: persisted_attributes.3,
             agent_card: previous_profile.as_ref().and_then(|stored| stored.agent_card.clone()),
             agent_card_revision: previous_profile.as_ref().map_or(0, |stored| stored.agent_card_revision),
+            bot_policy,
         };
 
         self.write_stored_profile(&bot_id, &stored).await?;
+        // Publish the policy state only after the durable registration record.
+        *profiles = staged_profiles;
 
         self.sync_binding_channel_index(&bot_id, &capabilities)
             .await;
@@ -306,7 +347,7 @@ impl MemoryBotRepo {
                                 friend_ext: serde_json::Map::new(),
                                 friend_check_in_strategy: FriendCheckInStrategy::default(),
                             },
-                            avatar_url: None, agent_card: None, agent_card_revision: 0,
+                            avatar_url: None, agent_card: None, agent_card_revision: 0, bot_policy: None,
                         })
                 }
                 Err(_) => super::profile::StoredBotProfile {
@@ -330,7 +371,7 @@ impl MemoryBotRepo {
                         friend_ext: serde_json::Map::new(),
                         friend_check_in_strategy: FriendCheckInStrategy::default(),
                     },
-                    avatar_url: None, agent_card: None, agent_card_revision: 0,
+                    avatar_url: None, agent_card: None, agent_card_revision: 0, bot_policy: None,
                 },
             }
         } else {
@@ -355,7 +396,7 @@ impl MemoryBotRepo {
                     friend_ext: serde_json::Map::new(),
                     friend_check_in_strategy: FriendCheckInStrategy::default(),
                 },
-                avatar_url: None, agent_card: None, agent_card_revision: 0,
+                avatar_url: None, agent_card: None, agent_card_revision: 0, bot_policy: None,
             }
         };
 

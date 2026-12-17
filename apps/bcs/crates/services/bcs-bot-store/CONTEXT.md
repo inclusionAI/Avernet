@@ -560,3 +560,40 @@ binding rows. Cost remains one bounded joined read and one guarded UPDATE per
 successful item, with no transaction held across throttling or Fuse delivery.
 `tests/support/generated_card_binding.rs` supplies the same membership and race
 matrix to SQLite conformance and the existing real-MySQL full-chain gate.
+
+## Dedicated bot_policy profile (memory and durable registration)
+
+`MemoryBotRepo` implements `BotPolicyRepoPort` with the same semantics as the
+SQL `DbBotPolicyStore`. The reserved `bot_policy` profile is stored as a
+`bot_policy` sibling of the durable `bot.json` record; it is never part of
+`BotCapabilities`, the public Agent Card or registration requests. Parsing uses
+`serde_json`'s `raw_value`: only a missing field means "no policy"; explicit
+null, duplicate keys, non-boolean/non-object rules and corrupt text are errors
+and are never rewritten.
+
+`facts` is a pure batch read for live or same-environment positively registered
+cold Bots. It never initializes, never reads visibility/scope and adds no fact
+for a missing policy. `ensure` returns an existing policy untouched; a missing
+one is seeded once from the CURRENT stored registration visibility (`public`
+exactly → true, otherwise false). `save` never calls `ensure`: it writes the
+explicit Owner boolean (including false before any GET), preserves unknown keys
+and keeps the profile id while moving revision/digest/updater. All writes hold
+`record_write_lock` → `profiles.write()` → `bots.read()` → `deleted_bot_ids.read()`
+and publish in-memory state only after the atomic file replacement succeeds.
+`facts` never re-acquires the record gate (admission callers already hold it
+through `policy_write_gate`).
+
+New registrations (strict, owner-token and Provider) initialize the policy from
+the visibility they write; reconnects, repeated onboard/profile saves and
+visibility or organization-scope changes preserve the saved value. Provider
+reactivation starts a fresh policy from the new visibility. Retirement removes
+the policy together with the registration evidence in the same replacement.
+Restart/reconnect restores the matching policy but never restores authority
+edges; evicted Bots keep their loaded policy and cold writes preserve token,
+avatar, Agent Card and other registration siblings. Cross-environment or
+unproven cold files are not targets; a live Bot without a complete record is
+materialized from its live snapshot without registering an unknown identity.
+`tests/conformance_bot_policy.rs` runs the shared port harness plus the
+PATCH-first, visibility, sibling-preservation, corruption and failure cases;
+`tests/memory_agent_restart.rs` covers true and explicit-revocation values
+across plain, organization-scoped and streaming-reconnect rebuilds.

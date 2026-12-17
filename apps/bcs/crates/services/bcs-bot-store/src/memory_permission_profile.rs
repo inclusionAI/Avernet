@@ -20,7 +20,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use async_trait::async_trait;
 use bcs_domain::edge_permission::{PermissionProfile, ProfileStatus};
 use bcs_service_api::port::repo::PermissionProfileRepoPort;
-use bcs_service_api::ServiceResult;
+use bcs_service_api::types::bot_policy::{merge_policy, policy_value, POLICY_NAME};
+use bcs_service_api::{ServiceError, ServiceResult};
 use tokio::sync::RwLock;
 
 use bcs_config::resolve_env_str as resolve_env;
@@ -41,6 +42,10 @@ pub struct MemoryProfileState {
     records: BTreeMap<u64, PermissionProfile>,
     /// `(env, bot_id)` → profile id of the active default.
     active_default: HashMap<(String, String), u64>,
+    /// `(env, bot_id)` → profile id of the active `bot_policy` slot. Kept
+    /// separate from `active_default`: the reserved policy is never a runtime
+    /// template and never counts as the Bot's default.
+    active_policy: HashMap<(String, String), u64>,
     next_id: u64,
 }
 
@@ -49,9 +54,70 @@ impl Default for MemoryProfileState {
         Self {
             records: BTreeMap::new(),
             active_default: HashMap::new(),
+            active_policy: HashMap::new(),
             next_id: 1,
         }
     }
+}
+
+pub(super) fn policy_corrupt() -> ServiceError {
+    ServiceError::InternalError("invalid bot_policy".into())
+}
+
+/// The stored policy boolean. Identity and JSON shape are validated first, so
+/// corrupt state is an error rather than a silent `false`.
+pub(super) fn policy_usage(profile: &PermissionProfile) -> ServiceResult<bool> {
+    let raw = serde_json::to_string(&profile.rules_template).map_err(|_| policy_corrupt())?;
+    policy_value(Some(&raw))?.ok_or_else(policy_corrupt)
+}
+
+fn validate_policy_identity(
+    profile: &PermissionProfile,
+    env: &str,
+    bot_id: &str,
+) -> ServiceResult<()> {
+    if profile.bot_id != bot_id
+        || profile.env != env
+        || profile.name != POLICY_NAME
+        || profile.is_default
+        || profile.status != ProfileStatus::Active
+    {
+        return Err(policy_corrupt());
+    }
+    policy_usage(profile)?;
+    Ok(())
+}
+
+fn sha256_hex(input: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(input.as_bytes()))
+}
+
+/// A fresh policy record in the same canonical text shape the SQL seed uses.
+pub(super) fn policy_record_for_value(
+    env: &str,
+    bot_id: &str,
+    id: u64,
+    value: bool,
+    actor: &str,
+) -> ServiceResult<PermissionProfile> {
+    let Some(raw) = merge_policy(None, value)? else {
+        return Err(policy_corrupt());
+    };
+    Ok(PermissionProfile {
+        permission_profile_id: id,
+        bot_id: bot_id.to_string(),
+        env: env.to_string(),
+        name: POLICY_NAME.to_string(),
+        description: None,
+        rules_template: serde_json::from_str(&raw).map_err(|_| policy_corrupt())?,
+        revision: 1,
+        digest: sha256_hex(&raw),
+        is_default: false,
+        status: ProfileStatus::Active,
+        created_by: actor.to_string(),
+        updated_by: Some(actor.to_string()),
+    })
 }
 
 impl MemoryProfileState {
@@ -70,9 +136,145 @@ impl MemoryProfileState {
 
     /// FIXTURE surface: clear corrupt index entries.
     pub fn repair(&mut self) {
-        self.active_default.retain(|_key, id| {
-            self.records.contains_key(id)
-        });
+        let records = &self.records;
+        self.active_default
+            .retain(|_key, id| records.contains_key(id));
+        self.active_policy
+            .retain(|_key, id| records.contains_key(id));
+    }
+
+    /// The active `bot_policy` record for one `(env, bot_id)`.
+    ///
+    /// A missing index is `None`. A dangling index or a record whose
+    /// identity/kind/status differs from the reserved policy slot is corrupt
+    /// state and stays an error.
+    pub(super) fn policy_record<'a>(
+        &'a self,
+        env: &str,
+        bot_id: &str,
+    ) -> ServiceResult<Option<&'a PermissionProfile>> {
+        let Some(id) = self
+            .active_policy
+            .get(&(env.to_string(), bot_id.to_string()))
+        else {
+            return Ok(None);
+        };
+        let record = self.records.get(id).ok_or_else(policy_corrupt)?;
+        validate_policy_identity(record, env, bot_id)?;
+        Ok(Some(record))
+    }
+
+    /// Restore a durable policy into the shared allocator.
+    ///
+    /// The disk id is not reused: the in-process allocator always hands out a
+    /// new id, and an already-loaded policy keeps its current record.
+    pub(super) fn stage_policy_load(
+        &mut self,
+        env: &str,
+        bot_id: &str,
+        mut profile: PermissionProfile,
+    ) -> ServiceResult<u64> {
+        validate_policy_identity(&profile, env, bot_id)?;
+        let key = (env.to_string(), bot_id.to_string());
+        if let Some(id) = self.active_policy.get(&key) {
+            let record = self.records.get(id).ok_or_else(policy_corrupt)?;
+            validate_policy_identity(record, env, bot_id)?;
+            return Ok(*id);
+        }
+        let id = self.next_id;
+        self.next_id = id
+            .checked_add(1)
+            .ok_or_else(|| ServiceError::InternalError("permission profile id overflow".into()))?;
+        profile.permission_profile_id = id;
+        self.records.insert(id, profile);
+        self.active_policy.insert(key, id);
+        Ok(id)
+    }
+
+    /// Seed a missing policy once; an existing record is returned untouched.
+    pub(super) fn stage_policy_seed(
+        &mut self,
+        env: &str,
+        bot_id: &str,
+        value: bool,
+        actor: &str,
+    ) -> ServiceResult<u64> {
+        let key = (env.to_string(), bot_id.to_string());
+        if let Some(id) = self.active_policy.get(&key) {
+            let record = self.records.get(id).ok_or_else(policy_corrupt)?;
+            validate_policy_identity(record, env, bot_id)?;
+            return Ok(*id);
+        }
+        let id = self.next_id;
+        self.next_id = id
+            .checked_add(1)
+            .ok_or_else(|| ServiceError::InternalError("permission profile id overflow".into()))?;
+        self.records
+            .insert(id, policy_record_for_value(env, bot_id, id, value, actor)?);
+        self.active_policy.insert(key, id);
+        Ok(id)
+    }
+
+    /// A new registration always starts from its own visibility, even when an
+    /// older (tombstoned or reactivated) record for the same key exists.
+    pub(super) fn stage_policy_replace(
+        &mut self,
+        env: &str,
+        bot_id: &str,
+        value: bool,
+        actor: &str,
+    ) -> ServiceResult<u64> {
+        let key = (env.to_string(), bot_id.to_string());
+        let id = self.next_id;
+        self.next_id = id
+            .checked_add(1)
+            .ok_or_else(|| ServiceError::InternalError("permission profile id overflow".into()))?;
+        self.records
+            .insert(id, policy_record_for_value(env, bot_id, id, value, actor)?);
+        self.active_policy.insert(key, id);
+        Ok(id)
+    }
+
+    /// Write the Owner-requested boolean into the shared policy record.
+    ///
+    /// The value is always written explicitly (including `false`); unknown
+    /// keys survive through [`merge_policy`], and an existing id keeps its
+    /// identity while revision, digest and updater move. Returns the stored
+    /// boolean.
+    pub(super) fn stage_policy_write(
+        &mut self,
+        env: &str,
+        bot_id: &str,
+        value: bool,
+        actor: &str,
+    ) -> ServiceResult<bool> {
+        let key = (env.to_string(), bot_id.to_string());
+        let Some(id) = self.active_policy.get(&key).copied() else {
+            let id = self.next_id;
+            self.next_id = id.checked_add(1).ok_or_else(|| {
+                ServiceError::InternalError("permission profile id overflow".into())
+            })?;
+            self.records
+                .insert(id, policy_record_for_value(env, bot_id, id, value, actor)?);
+            self.active_policy.insert(key, id);
+            return Ok(value);
+        };
+        let record = self.records.get(&id).cloned().ok_or_else(policy_corrupt)?;
+        validate_policy_identity(&record, env, bot_id)?;
+        let raw = serde_json::to_string(&record.rules_template).map_err(|_| policy_corrupt())?;
+        let Some(raw) = merge_policy(Some(&raw), value)? else {
+            return policy_usage(&record);
+        };
+        let mut updated = record;
+        updated.rules_template =
+            serde_json::from_str(&raw).map_err(|_| policy_corrupt())?;
+        updated.revision = updated.revision.checked_add(1).ok_or_else(|| {
+            ServiceError::InternalError("bot_policy revision overflow".into())
+        })?;
+        updated.digest = sha256_hex(&raw);
+        updated.updated_by = Some(actor.to_string());
+        self.records.insert(id, updated);
+        Ok(value)
     }
 
     /// FIXTURE surface: number of records for one
@@ -223,7 +425,7 @@ impl PermissionProfileRepoPort for MemoryBotRepo {
             .records
             .get_mut(&profile.permission_profile_id)
         else {
-            return Err(bcs_service_api::ServiceError::InvalidOperation {
+            return Err(ServiceError::InvalidOperation {
                 message: format!(
                     "unknown permission profile id {}",
                     profile.permission_profile_id
@@ -233,8 +435,8 @@ impl PermissionProfileRepoPort for MemoryBotRepo {
         };
         // Guard by the STORED row's name, never the caller-supplied one: the
         // reserved policy is frozen against ordinary template edits.
-        if existing.name == bcs_service_api::types::bot_policy::POLICY_NAME {
-            return Err(bcs_service_api::ServiceError::InternalError(
+        if existing.name == POLICY_NAME {
+            return Err(ServiceError::InternalError(
                 "the reserved bot_policy profile is not a runtime template".into(),
             ));
         }
@@ -255,7 +457,7 @@ impl PermissionProfileRepoPort for MemoryBotRepo {
             .iter()
             .filter(|(id, record)| {
                 ids.contains(*id)
-                    && record.name == bcs_service_api::types::bot_policy::POLICY_NAME
+                    && record.name == POLICY_NAME
             })
             .map(|(id, _)| *id)
             .collect())
