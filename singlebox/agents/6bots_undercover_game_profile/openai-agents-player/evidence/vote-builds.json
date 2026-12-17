@@ -1,0 +1,24 @@
+[
+  {
+    "version": "789bef31dd988d8dd463a4765ef4084693e96a18",
+    "sessions": [
+      "012ddd01",
+      "c11bc05d",
+      "09e8ca6b"
+    ],
+    "sha256": "6d19f13b296af25f6a2078b04e9eafec779855f97183866e59d628dce2feaca7",
+    "format_hints": true,
+    "opening": true
+  },
+  {
+    "version": "3798f8fdb39f9b8060be78e7b983c1412df697f4",
+    "sessions": [
+      "2346772e",
+      "942c8d41",
+      "e2a597bb"
+    ],
+    "sha256": "9369bf7d62a4cc91b1af8fe818a724c9001fd79ce759069a7be48839826be246",
+    "format_hints": true,
+    "opening": true
+  }
+]

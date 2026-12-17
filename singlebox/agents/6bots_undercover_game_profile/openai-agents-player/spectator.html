@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>谁是卧底 · 观众席</title>
+  <style>
+    :root { color-scheme: light; --ink:#172f28; --muted:#526259; --green:#144d3c; --paper:#fffdf7; --edge:#c7cabb; --gold:#e2bd6d; }
+    * { box-sizing:border-box; }
+    body { margin:0; color:var(--ink); background:#eeeee5; font:16px/1.6 "Source Sans 3","Microsoft YaHei","PingFang SC",sans-serif; }
+    header { background:#133e32; color:var(--paper); border-bottom:4px solid var(--gold); }
+    .wrap { max-width:1090px; margin:auto; padding:0 clamp(18px,4vw,58px); }
+    .mast { display:flex; align-items:center; justify-content:space-between; gap:22px; padding-top:28px; padding-bottom:30px; }
+    h1,h2,h3,p { margin:0; }
+    h1,h2,.quote { font-family:"Source Han Serif SC","STSong","SimSun",serif; }
+    h1 { font-size:clamp(36px,5vw,58px); font-weight:700; line-height:1.16; letter-spacing:.045em; }
+    .subtitle { color:#e1e9db; margin-top:9px; font-size:15px; }
+    .table-select { display:grid; gap:5px; font-size:13px; color:#e1e9db; }
+    select { color:var(--ink); background:var(--paper); padding:8px 30px 8px 12px; border:1px solid var(--edge); border-radius:5px; font:inherit; min-height:42px; }
+    main { padding-bottom:36px !important; }
+    .stage { margin:28px 0 16px; display:flex; align-items:baseline; gap:16px; flex-wrap:wrap; }
+    h2 { font-size:clamp(25px,3vw,36px); line-height:1.28; }
+    .stage p,.guide,.meta,summary,.prior p { color:var(--muted); }
+    .stage p { font-size:14px; }
+    .layout { display:grid; grid-template-columns:minmax(0,2.15fr) minmax(235px,1fr); align-items:start; gap:22px; }
+    fieldset { margin:0; padding:0; border:0; min-width:0; }
+    .cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .card { min-width:0; display:flex; flex-direction:column; position:relative; padding:16px 18px 19px; gap:12px; background:var(--paper); border:1px solid var(--edge); border-radius:8px; cursor:pointer; }
+    .card:has(input:checked) { border-color:var(--green); box-shadow:inset 0 0 0 2px var(--green); background:#edf4e9; }
+    .card:has(input:focus-visible),select:focus-visible,button:focus-visible,summary:focus-visible,.pass:has(input:focus-visible) { outline:3px solid #97701e; outline-offset:3px; }
+    .card:has(input:disabled) { cursor:default; }
+    .card-head { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--green); font-weight:700; }
+    .card-head input { margin:0 0 0 auto; accent-color:var(--green); width:17px; height:17px; }
+    .quote { font-size:19px; line-height:1.58; overflow-wrap:anywhere; }
+    .meta { margin-top:auto; font-size:12px; }
+    .pass { display:inline-flex; align-items:center; gap:6px; font-size:14px; min-height:44px; margin-top:5px; cursor:pointer; }
+    .pass input { accent-color:var(--green); }
+    aside { background:#f9f7ec; border:1px solid #b8bfae; border-top:4px solid var(--green); border-radius:6px; padding:18px 20px 20px; }
+    h3 { font-size:19px; line-height:1.4; }
+    .guide { font-size:14px; margin:9px 0 14px; }
+    #log { font-size:15px; }
+    #log p + p { margin-top:6px; }
+    .action { width:100%; min-height:44px; margin-top:14px; border:0; border-radius:5px; background:var(--green); color:white; font:inherit; font-weight:650; cursor:pointer; }
+    .action:disabled { cursor:default; background:#d3d9ce; color:#49564d; }
+    details { margin-top:16px; border-top:1px solid var(--edge); padding:12px 0; }
+    summary { cursor:pointer; font-size:15px; }
+    .prior { margin:12px 0; padding-left:13px; border-left:2px solid var(--edge); }
+    .prior p { margin:4px 0; font-size:14px; }
+    [hidden] { display:none !important; }
+    .sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+    @media(max-width:720px) {
+      .layout { grid-template-columns:1fr; gap:8px; }
+      .mast { padding-top:20px; padding-bottom:20px; gap:12px; }
+      .stage { margin-top:19px; gap:8px 14px; }
+      .cards { gap:8px; }
+      .card { gap:6px; padding:11px 12px 12px; }
+      .quote { font-size:16px; }
+      .subtitle { font-size:13px; }
+      aside { padding:14px 16px 16px; }
+    }
+    @media(max-width:390px) { .wrap { padding-left:12px; padding-right:12px; } .mast { align-items:start; } select { padding-right:12px; } }
+  </style>
+</head>
+<body>
+  <header><div class="wrap mast">
+    <div><h1>谁是卧底</h1><p class="subtitle">观众席 · <span id="table-count"></span> 桌实战的公开发言</p></div>
+    <label class="table-select">选择牌桌<select id="table"></select></label>
+  </div></header>
+  <main class="wrap">
+    <div class="stage"><h2 id="stage" tabindex="-1"></h2><p id="instructions"></p></div>
+    <div class="layout">
+      <fieldset><legend class="sr">选择你怀疑的席位</legend><div class="cards" id="cards"></div>
+        <label class="pass" id="pass"><input type="radio" name="suspect" value="0">这轮弃权</label>
+      </fieldset>
+      <aside><h3 id="panel-title">你的判断</h3>
+        <p class="guide">你在观众席看不到词牌。锁票后可以对照原桌票型，后续轮次沿原局推进。</p>
+        <div id="log" aria-live="polite"></div>
+        <details id="tally" hidden><summary>查看原桌逐席投票</summary><div id="votes" class="prior"></div></details>
+        <button class="action" id="action" type="button" disabled>锁定这一票</button>
+      </aside>
+    </div>
+    <details id="history" hidden><summary>回看先前的发言和我的票</summary><div id="prior"></div></details>
+    <noscript>请在浏览器中启用 JavaScript，然后重新打开本页。</noscript>
+  </main>
+  <script type="application/json" id="matches">[
+    {"source":"0c6c6029","build":"9842616d","worker":5,"result":"原桌平民获胜。","undercover":2,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"日常生活中偶尔会碰见它。","E1"],[2,"常放洗漱台上，个头不大。","E2"],[3,"金属质感，捏一下用着干脆利落。","E3"],[4,"一按下去那声，比啥都解压","E4"],[5,"剪完硬边，指尖会清爽许多","E5"],[6,"打理自己时，随手就会用到它","E6"]],"ballots":[[1,4],[2,5],[3,4],[4,5],[5,1],[6,1]],"out":null,"tied":true,"refs":["E1","E2"]},{"round":1,"stage":"pk","speeches":[[1,"有经验的人比较容易认出来。","E7"],[4,"脏了水洗一下，晾干又接着用","E8"],[5,"握住硬边细修，指尖顿时利落起来","E9"]],"ballots":[[1,4],[2,5],[3,5],[4,1],[5,4],[6,1]],"out":null,"tied":true,"refs":["E4","E8"]},{"round":2,"stage":"regular","speeches":[[1,"换一个场景感受会不一样。","E10"],[2,"用一回，那清爽劲儿能记好几天。","E11"],[3,"往包里一塞，需要时随手就掏出来。","E12"],[4,"捏住两头一合，中间那刃利落收场","E13"],[5,"泡完澡后，顺手就把它摆回原位","E14"],[6,"用上几年，也不怎么见它出毛病","E15"]],"ballots":[[1,3],[2,5],[3,1],[4,1],[5,2],[6,1]],"out":1,"tied":false,"refs":["E11","E5"]},{"round":3,"stage":"regular","speeches":[[2,"握着推几下，用的地方就利落。","E16"],[3,"一压一合，硬边就断开了。","E17"],[4,"你松手那一下，它自个就弹回来了","E18"],[5,"打完球用它收收长出来的尖头","E19"],[6,"模样不起眼，用着倒挺顺手","E20"]],"ballots":[[2,5],[3,4],[4,2],[5,2],[6,2]],"out":2,"tied":false,"refs":["E11","E16"]}]},
+    {"source":"3da67042","build":"9842616d","worker":3,"result":"原桌平民获胜。","undercover":1,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"方方正正一个大家伙，平时就待在角落","E1"],[2,"出门前总想着背上它，一路跟着走","E2"],[3,"上课前把它往桌上一摆，装满就走","E3"],[4,"个头不小，平时挂在墙边或椅背上","E4"],[5,"遇到合适场合才容易想起它。","E5"],[6,"不重不轻，用完随手一搁","E6"]],"ballots":[[1,3],[2,1],[3,5],[4,1],[5,3],[6,1]],"out":1,"tied":false,"refs":["E5","E2"]}]},
+    {"source":"e74df414","build":"9842616d","worker":2,"result":"原桌平民获胜。","undercover":4,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"正式训练场合常出现的人","E1"],[2,"体育馆里常被围住问动作的人","E2"],[3,"总在边上守着，看差不多了才开口的人","E3"],[4,"一群人要出头，第一个被推上台面的","E4"],[5,"有经验的人比较容易认出来。","E5"],[6,"照他说的做完，心里就踏实了","E6"]],"ballots":[[1,4],[2,4],[3,4],[4,5],[5,4],[6,4]],"out":4,"tied":false,"refs":["E4","E1"]}]},
+    {"source":"09e8ca6b","build":"789bef31","worker":2,"result":"原桌平民获胜。","undercover":5,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"遇到合适场合才容易想起它。","E1"],[2,"天热出门前，常把它往脚上套。","E2"],[3,"材质不怕水，用完随便冲冲，晾着就行。","E3"],[4,"底薄带松，走哪都像踩在风上。","E4"],[5,"下班回家，脚底总先碰到它。","E5"],[6,"几根带子搭在脚面，其余全露着。","E6"]],"ballots":[[1,5],[2,3],[3,5],[4,3],[5,1],[6,5]],"out":5,"tied":false,"refs":["E3","E4"]}]},
+    {"source":"c11bc05d","build":"789bef31","worker":4,"result":"原桌平民获胜。","undercover":4,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"平时收在抽屉里，个头不大，随身带着也方便","E1"],[2,"把当天的事写下来，心里就踏实","E2"],[3,"合起来不厚，一页一页排得整齐","E3"],[4,"旧年全家照，往桌角一摆就看半天","E4"],[5,"遇到合适场合才容易想起它。","E5"],[6,"就这么说吧，压在枕底下，半夜翻最有味","E6"]],"ballots":[[1,4],[2,4],[3,5],[4,2],[5,6],[6,4]],"out":4,"tied":false,"refs":["E2","E3"]}]},
+    {"source":"012ddd01","build":"789bef31","worker":1,"result":"原桌平民获胜。","undercover":2,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"出差收拾行李时，总得先塞它进包里","E1"],[2,"薄薄一片，大概就搁在桌边，伸手就能够着","E2"],[3,"合上那一下，整个人都觉得妥帖了","E3"],[4,"有边有角，拿起来比巴掌大些","E4"],[5,"有人专门留意这种东西。","E5"],[6,"常放手边，翻开是一页挨着一页","E6"]],"ballots":[[1,2],[2,6],[3,5],[4,5],[5,2],[6,5]],"out":5,"tied":false,"refs":["E2","E6"]},{"round":2,"stage":"regular","speeches":[[1,"写东西时，总把它摊在桌前翻看","E7"],[2,"电量撑不撑得住，出门前多半会先看一眼","E8"],[3,"随身带着，想记点什么都先找它","E9"],[4,"纸页翻多了，边角自然发毛起卷","E10"],[6,"外皮裹得严实，摊在桌上平平整整","E11"]],"ballots":[[1,4],[2,4],[3,2],[4,2],[6,2]],"out":2,"tied":false,"refs":["E10","E2"]}]},
+    {"source":"e2a597bb","build":"3798f8fd","worker":3,"result":"原桌平民获胜。","undercover":6,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"个头挺高，常立在水边","E1"],[2,"入夜就亮，远远望去特别显眼","E2"],[3,"航船夜行，全靠它在前头照着","E3"],[4,"身形瘦高，常立在人少的偏角","E4"],[5,"有人专门留意这种东西。","E5"],[6,"常蹲在屋顶，身板是圆筒形的","E6"]],"ballots":[[1,6],[2,6],[3,6],[4,6],[5,1],[6,4]],"out":6,"tied":false,"refs":["E6","E1"]}]},
+    {"source":"942c8d41","build":"3798f8fd","worker":4,"result":"原桌平民获胜。","undercover":2,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"每天居家都会用到的柔软物件","E1"],[2,"几根带子系着，脚面大半露着","E2"],[3,"踩上它脚底一松，整个人瞬间泄了劲","E3"],[4,"起夜摸到床边，踩着它不硌脚","E4"],[5,"日常生活中偶尔会碰见它。","E5"],[6,"软底的，常在门口随意搁着","E6"]],"ballots":[[1,5],[2,4],[3,5],[4,2],[5,3],[6,1]],"out":5,"tied":false,"refs":["E2","E6"]},{"round":2,"stage":"regular","speeches":[[1,"底面有纹路，走起来不打滑","E7"],[2,"天热时最常想到它，出门总不忘带上","E8"],[3,"脚一探就落进去，省了弯腰的功夫","E9"],[4,"洗完澡出浴室，抬脚就踩进软乎的里","E10"],[6,"回家换上它，屋里来回走都自在","E11"]],"ballots":[[1,2],[2,4],[3,2],[4,2],[6,2]],"out":2,"tied":false,"refs":["E8"]}]},
+    {"source":"2346772e","build":"3798f8fd","worker":4,"result":"原桌平民获胜。","undercover":4,"rounds":[{"round":1,"stage":"regular","speeches":[[1,"我跟你讲，沾上它人就软了","E1"],[2,"有人专门留意这种东西。","E2"],[3,"大概一年里总要摊上两三回","E3"],[4,"天冷没留神，鼻子就不太得劲","E4"],[5,"人一难受，头一个想到的就是它","E5"],[6,"夜里身上发烫，翻来覆去睡不踏实","E6"]],"ballots":[[1,4],[2,4],[3,4],[4,2],[5,4],[6,4]],"out":4,"tied":false,"refs":["E2","E3"]}]}
+  ]</script>
+  <script>
+    "use strict";
+    const games = JSON.parse(document.getElementById("matches").textContent);
+    document.getElementById("table-count").textContent = games.length;
+    const states = games.map(() => ({ index: 0, guesses: [], pick: null }));
+    const byId = id => document.getElementById(id);
+    const titleOf = r => "第 " + r.round + " 轮 · " + (r.stage === "pk" ? "PK 辩解" : "常规发言");
+    const ballot = seat => seat === "invalid" ? "无效票" : seat === 0 ? "弃权" : seat + " 号";
+    const voteText = (voter, target) => voter + " 号" + (target === "invalid" ? "无效票" : target ? "投给 " + target + " 号" : "弃权");
+    function element(tag, text, cls) {
+      const el = document.createElement(tag);
+      if (text !== undefined) el.textContent = text;
+      if (cls) el.className = cls;
+      return el;
+    }
+    const table = byId("table"), action = byId("action"), log = byId("log");
+    const pass = byId("pass").querySelector("input");
+    games.forEach((g, i) => table.add(new Option(g.build + " · " + g.source, String(i))));
+    function selectSeat(seat) {
+      const s = states[table.selectedIndex];
+      s.pick = seat;
+      action.disabled = false;
+      log.replaceChildren(element("p", "已选择" + (seat ? " " : "") + ballot(seat) + "，锁票前可以改选。"));
+    }
+    pass.addEventListener("change", () => selectSeat(0));
+    function render() {
+      const game = games[table.selectedIndex], state = states[table.selectedIndex];
+      const r = game.rounds[state.index], locked = state.guesses.length > state.index;
+      const final = state.index === game.rounds.length - 1;
+      const pick = locked ? state.guesses[state.index] : state.pick;
+      byId("stage").textContent = titleOf(r);
+      byId("instructions").textContent = locked ? "原桌票型已公开。" : (r.stage === "pk" ? "只能投给参加 PK 的席位。" : "点选一席，再锁定判断。");
+      const cards = byId("cards");
+      cards.replaceChildren();
+      for (const [seat, text] of r.speeches) {
+        const label = element("label", undefined, "card");
+        const top = element("span", seat + " 号席" + (seat === game.worker ? " · 小满" : ""), "card-head");
+        const radio = element("input");
+        radio.type = "radio"; radio.name = "suspect"; radio.value = String(seat);
+        radio.checked = pick === seat; radio.disabled = locked;
+        radio.setAttribute("aria-label", "投给 " + seat + " 号");
+        radio.addEventListener("change", () => selectSeat(seat));
+        top.append(radio);
+        label.append(top, element("span", text, "quote"));
+        if (locked) {
+          const count = r.ballots.filter(v => v[1] === seat).length;
+          label.append(element("span", "原桌 " + count + " 票" + (pick === seat ? " · 你选了这席" : ""), "meta"));
+        }
+        cards.append(label);
+      }
+      byId("pass").hidden = r.stage === "pk";
+      pass.checked = pick === 0; pass.disabled = locked || r.stage === "pk";
+      log.replaceChildren();
+      byId("tally").hidden = !locked;
+      byId("tally").open = false;
+      byId("votes").replaceChildren();
+      byId("panel-title").textContent = locked && final ? "终局揭晓" : "你的判断";
+      document.querySelector(".guide").hidden = locked;
+      if (locked) {
+        const xiaoman = r.ballots.find(v => v[0] === game.worker);
+        log.append(element("p", "你的票 · " + ballot(pick)));
+        if (xiaoman) log.append(element("p", "原局小满的票 · " + ballot(xiaoman[1])));
+        if (r.refs) {
+          const seen = game.rounds.slice(0, state.index + 1).flatMap(turn =>
+            turn.speeches.map(([seat, text, id]) => ({ turn, seat, text, id })));
+          const quotes = element("section", undefined, "prior");
+          quotes.append(element("strong", "小满这张票引用的发言"));
+          for (const ref of r.refs) {
+            const { turn, seat, text } = seen.find(line => line.id === ref);
+            quotes.append(element("p", ref + " · " + titleOf(turn) + " · " + seat + " 号"));
+            quotes.append(element("p", "「" + text + "」"));
+          }
+          log.append(quotes);
+        }
+        for (const [voter, target] of r.ballots) byId("votes").append(element("p", voteText(voter, target)));
+        if (r.out !== null) log.append(element("p", "原桌投出了 " + r.out + " 号。"));
+        else if (r.tied) log.append(element("p", "原桌平票。"));
+        if (final) {
+          log.append(element("p", game.result));
+          if (game.undercover !== null) {
+            const spy = game.undercover;
+            const eligible = game.rounds.filter(turn => turn.speeches.some(([seat]) => seat === spy));
+            const skipped = game.rounds.length - eligible.length;
+            const hits = state.guesses.filter(seat => seat === spy).length;
+            log.append(element("p", "卧底是 " + spy + " 号。你在可投卧底的轮次中投中 " + hits + " / " + eligible.length + "。"));
+            if (skipped) log.append(element("p", skipped + " 次 PK 的候选中没有卧底，未计入命中率。"));
+            if (spy === game.worker) {
+              log.append(element("p", "小满本局是卧底，仅展示实际投向。"));
+            } else {
+              const votes = eligible.flatMap(turn => turn.ballots.filter(([seat]) => seat === game.worker));
+              const found = votes.filter(([, target]) => target === spy).length;
+              log.append(element("p", "小满作为平民，可投卧底时投中 " + found + " / " + votes.length + "。"));
+            }
+          }
+        }
+      } else if (pick !== null) {
+        selectSeat(pick);
+      }
+      action.textContent = locked ? (final ? "重玩本桌" : "听下一轮发言") : "锁定这一票";
+      action.disabled = !locked && pick === null;
+      const prior = byId("prior");
+      prior.replaceChildren(); byId("history").hidden = state.index === 0;
+      for (let i = 0; i < state.index; i++) {
+        const prev = game.rounds[i], section = element("section", undefined, "prior");
+        section.append(element("strong", titleOf(prev) + " · 你的票 " + ballot(state.guesses[i])));
+        for (const [seat, text] of prev.speeches) section.append(element("p", seat + " 号 · " + text));
+        section.append(element("p", "原桌票型 · " + prev.ballots.map(v => voteText(...v)).join("，")));
+        prior.append(section);
+      }
+    }
+    table.addEventListener("change", () => { byId("history").open = false; render(); });
+    action.addEventListener("click", event => {
+      if (event.detail > 1) return;
+      const game = games[table.selectedIndex], s = states[table.selectedIndex];
+      const advancing = s.guesses.length > s.index;
+      if (!advancing) {
+        if (s.pick === null) return;
+        s.guesses.push(s.pick);
+      } else if (s.index < game.rounds.length - 1) {
+        s.index++; s.pick = null;
+      } else {
+        s.index = 0; s.guesses = []; s.pick = null; byId("history").open = false;
+      }
+      render();
+      if (advancing) byId("stage").focus();
+    });
+    render();
+  </script>
+</body>
+</html>

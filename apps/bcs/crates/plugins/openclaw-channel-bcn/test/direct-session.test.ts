@@ -57,6 +57,91 @@ describe('BCS direct-chat sessions', () => {
     });
   }
 
+  it('limits Undercover identity and format hints to verified manager deliveries', async () => {
+    const seen: any[] = [];
+    setBcsRuntime({
+      config: { async loadConfig() { return {}; } },
+      channel: {
+        routing: { resolveAgentRoute() { return { agentId: 'main', sessionKey: 'agent:main:bcs:test:direct:g:s' }; } },
+        session: { resolveStorePath() { return '/tmp/bcn-test.json'; }, async recordInboundSession() { return; } },
+        reply: {
+          finalizeInboundContext(ctx: any) { return ctx; },
+          async dispatchReplyWithBufferedBlockDispatcher({ ctx }: any) { seen.push(ctx); },
+        },
+      },
+    } as any);
+    const client = { botUuid: 'judge', sendResponse() {}, sendEvent() {} };
+    const message = (node: string) => '[State Machine Task]\nnode_id: ' + node + '\ndisplay_name: test\n\n[Input]\n' +
+      '{"game":"谁是卧底"}\n\n[Upstream Outputs]\n' +
+      (node === 'collect' ? '[speak_2]\n说话带回声。' : '[vote_2]\n我投3号') + '\n\n[Instruction]\n' +
+      (node === 'collect' ? '【裁判节点 · 本轮发言汇总】' : '【裁判节点 · 计票】');
+    async function send(node: string, override = {}, text = message(node), body = '[from:BCS]' + text, key = 'g:s') {
+      const id = 'smnode-sm-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa-' + node + '-0';
+      await handleChatSend({
+        type: 'req', method: 'chat.send', id,
+        params: {
+          bcs_group_id: 'g', bcs_session_id: 'g:s', session_key: key, idempotency_key: id,
+          message: { role: 'user', content: [{ type: 'text', text: body }] },
+          session_context: { from_bot_id: 'bcs_state_machine', recipient_role: 'manager', recipient: 'judge',
+            session_id: 'g:s', message: text, ...override },
+        },
+      } as any, client as any, { accountId: 'test', botId: 'judge' } as any);
+    }
+    await Promise.all([ send('collect'), send('tally'), send('speak_1') ]);
+    await send('collect', { from_bot_id: 'human' });
+    await send('collect', { recipient_role: 'worker' });
+    await send('collect', { recipient: 'other' });
+    await send('collect', { session_id: 'g:other' });
+    await send('collect', {}, message('tally'));
+    await send('collect', {}, message('collect'), 'mismatched body');
+    for (const invalid of [ '{}', '{bad}', '{"game":"其他"}' ]) {
+      await send('collect', {}, message('collect').replace('{"game":"谁是卧底"}', invalid));
+    }
+    for (const section of [ 'Input', 'Upstream Outputs', 'Instruction' ]) {
+      await send('collect', {}, message('collect').replace('[Input]', '[Input]\n[' + section + ']'));
+    }
+    assert.equal(seen.length, 15);
+    assert.deepEqual(seen.filter(ctx => ctx.BodyForAgent).map(ctx => ctx.Body).sort(),
+      [ '[from:BCS]' + message('collect'), '[from:BCS]' + message('tally') ]);
+    for (const ctx of seen) {
+      assert.equal(ctx.Body, ctx.RawBody);
+      assert.equal(ctx.CommandBody, ctx.RawBody);
+      if (!ctx.BodyForAgent) continue;
+      assert.ok(ctx.BodyForAgent.endsWith(ctx.Body));
+      const hint = ctx.BodyForAgent.slice(0, -ctx.Body.length);
+      assert.ok(hint.includes(ctx.Body === '[from:BCS]' + message('collect') ? 'speeches-set' : 'votes-set'));
+      assert.ok(hint.includes('字符串'));
+      assert.doesNotMatch(hint, /说话带回声|我投3号/);
+    }
+
+    const system = { from_bot_id: 'bcs-system-message', session_id: 'g' };
+    const opening = '<GroupContext>\n当前你在 bcn 群聊中，群聊相关信息如下\n\n## 群聊信息\n' +
+      '* 群组ID: g\n* 会话ID: g:s\n* 群聊名称: 谁是卧底\n* 目标: 其他群名或身份不是投递依据\n</GroupContext>';
+    seen.length = 0;
+    await send('open', system, opening, '[from:bcs-system-message]' + opening);
+    const ctx = seen.shift();
+    assert.equal(ctx.Body, '[from:bcs-system-message]' + opening);
+    assert.equal(ctx.RawBody, ctx.Body);
+    assert.equal(ctx.CommandBody, ctx.Body);
+    assert.ok(ctx.BodyForAgent.endsWith(ctx.Body));
+    const prefix = ctx.BodyForAgent.slice(0, -ctx.Body.length);
+    assert.ok(prefix.includes('GroupContext.recipient: "judge"'));
+    assert.ok(prefix.includes('GroupContext.session_id: "g:s"'));
+    assert.doesNotMatch(prefix, /其他群名|bcs-system-message/);
+    await send('open', { ...system, from_bot_id: 'human' }, opening);
+    await send('open', { ...system, session_id: 'other' }, opening);
+    await send('open', system, opening, '[from:bcs-system-message]' + opening, 'g:other');
+    await send('collect', { session_id: 'g' });
+    await send('open', { ...system, recipient_role: 'worker' }, opening);
+    await send('open', { ...system, recipient: 'other' }, opening);
+    await send('open', system, opening.replace('g:s', 'g:old'));
+    await send('open', system, opening.replace('谁是卧底', '读书会') + '\n* 群聊名称: 谁是卧底\n');
+    client.botUuid = 'judge\nuntrusted';
+    await send('open', { ...system, recipient: client.botUuid }, opening);
+    assert.equal(seen.length, 9);
+    assert.ok(seen.every(item => !item.BodyForAgent));
+  });
+
   it('dispatches direct turns with unchanged BCS context and distinct session peers', async () => {
     const hostCfg = Object.freeze({
       session: Object.freeze({ dmScope: 'main' }),
@@ -127,6 +212,7 @@ describe('BCS direct-chat sessions', () => {
       const ctx = contexts[index];
       assert.equal(ctx.ChatType, 'direct');
       assert.equal(ctx.Body, body);
+      assert.equal(ctx.BodyForAgent, undefined);
       assert.equal(ctx.RawBody, body);
       assert.equal(ctx.SenderName, 'Alice');
       assert.equal(ctx.To, index === 2 ? 'group-2' : 'group-1');
