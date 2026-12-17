@@ -176,7 +176,17 @@ def _status_from_dict(data: dict[str, Any]) -> CronStatus:
     """
     return CronStatus(
         running=data.get("running", False),
-        job_count=data.get("jobCount", 0),
+        # Gateway reports a numeric total including disabled jobs. Older
+        # bridges use jobCount and the local plugin uses total.
+        job_count=next(
+            (
+                value
+                for key in ("jobs", "jobCount", "total")
+                if isinstance(value := data.get(key), int)
+                and not isinstance(value, bool)
+            ),
+            0,
+        ),
         enabled_count=data.get("enabledCount", 0),
         next_run_at_ms=data.get("nextRunAtMs"),
     )

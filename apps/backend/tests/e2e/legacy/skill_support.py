@@ -5,6 +5,7 @@ import json
 import zipfile
 
 import pytest
+from avernet_e2e.sim_client import ensure_owner_baseline_bot
 
 from tests.e2e.legacy.bot_support import track_personal_baas
 
@@ -18,6 +19,7 @@ def data(response):
 
 @pytest.fixture
 def skill_bot(sim_api, resource_registry, e2e_recorder):
+    ensure_owner_baseline_bot(sim_api, e2e_recorder, fail_mode="fail")
     handles = track_personal_baas(sim_api, resource_registry, e2e_recorder)
     status, _, bot = sim_api.create_bot_with_manifest(name_prefix="p2a")
     handles.add(bot)
@@ -57,8 +59,15 @@ def local_package(skill_bot, sim_api, legacy_api, legacy_binary_api, resource_re
     def remove():
         data(legacy_api("DELETE", "/api/skills/" + sid, query=locator))
         status, missing = legacy_api("GET", "/api/skills/" + sid, query=locator)
-        assert status in (404, 500)
-        assert "not found" in str(missing).lower()
+        if status == 500:
+            # The legacy detail route reports a missing ID/link_name as HTTP 500.
+            assert missing["detail"] == (
+                f"Skill lookup failed: the identifier '{sid}' "
+                "does not match any existing skill ID or link_name"
+            )
+        else:
+            assert status == 404
+            assert "not found" in str(missing).lower()
         remaining = data(legacy_api("GET", "/api/skills/user/my-skills", query=locator))
         assert sid not in [str(row["id"]) for row in remaining]
 

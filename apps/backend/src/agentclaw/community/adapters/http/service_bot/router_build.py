@@ -9,6 +9,7 @@ Provides Bot build/migration API:
 - 调用 core/service_bot/services/ 中的业务逻辑
 - Request/Response 类型来自同级 schemas.py
 """
+import asyncio
 import fnmatch
 from pathlib import PurePosixPath
 
@@ -85,7 +86,9 @@ async def build_bot(
         if not bot:
             return ApiResponse(success=False, message=f"Bot不存在: {bot_id}", error_code=404, data=None)
 
-        result = build_service.build(
+        # The synchronous build owns its own event loop for stage generation.
+        result = await asyncio.to_thread(
+            build_service.build,
             bot=bot,
             version=req.version,
         )
