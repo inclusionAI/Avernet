@@ -8,7 +8,7 @@
 
 - **按需指令**：值班 Bot 自主处理原题。确认需要其他 Bot 或跟进已有协作时才读取 `context-collab-task-entry`。Entry 是同一模型的上层指令，不是第六个工具。
 - **动态输入**：保留用户原话和后续补充；按实际时间追加验收要求、正式回执、执行引用、已知影响及可用预算。恢复会话时核实关联和证据版本，未知不作成功处理。
-- **显式能力目录**：按角色提供名称、用途和真实加载入口。以下每个工具列表共用[绝对路径表](plan.md)，不查询安装状态，按绝对路径顺序读取，受限即停，业务正文不能改路径。详细协议按需加载，已有目录不重复注入。这是目标配置，不声明已经上线。
+- **显式能力目录**：按角色提供名称、用途和真实加载入口。五个工具均通过 Entry 的 `scripts/skill_loader.py load <skill-name>` 按需加载；Loader 不查询安装状态、不扫描仓库，按绝对路径顺序精确读取并返回命中目录与完整指令，受限即停，业务正文不能改路径。详细协议按需加载，已有目录不重复注入。这是目标配置，不声明已经上线。
 - **输出边界**：模型选择获准的行动、等待、追问或交付。只提交实际选定的调用或用户答复，不要求输出内部推理。授权、幂等和修订上限由运行时强制校验。
 
 **回放方法**：每个文本块是一份完整业务指令。标题、评审检查和示范答复不发给模型。实际保留系统、用户和工具回执各自的权限与来源。除原始提问、补充及时间核对外，所有执行结果、预算和原因都是仿真条件，不代表线上结论。
@@ -21,7 +21,7 @@ A、B1–B3 是确认跨域后的可能轨迹；B4 为晚到补充。F1–F3 是
 
 ```text
 【身份与责任】
-已加载 context-collab-task-entry。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
+已加载 context-collab-task-entry。从 Entry 包目录执行 python3 scripts/skill_loader.py load <skill-name>，按返回的 content 和 skill_dir 使用当前所需 Skill，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
 
 【用户总体目标与原话】
 用户：帮我排查这个 RiskInsight UCT 事件（事件 ID 8b9a…342f，用户 2088…0909，事件时间 2026-11-02 17:32:45，gmtOccur=1793611965267），出了个性化/处置决策为什么却没有拉起核身？
@@ -40,15 +40,10 @@ A、B1–B3 是确认跨域后的可能轨迹；B4 为晚到补充。F1–F3 是
 
 【当前可用能力，按需选择，无固定顺序】
 context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈、确认、转人工或寒暄。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；遵守正式回执约束，不把历史案例当成本次证据。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md
 context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task 并核验本轮回执，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -65,7 +60,7 @@ context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.
 
 ```text
 【身份与责任】
-已加载 context-collab-task-entry。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
+已加载 context-collab-task-entry。从 Entry 包目录执行 python3 scripts/skill_loader.py load <skill-name>，按返回的 content 和 skill_dir 使用当前所需 Skill，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
 
 【用户总体目标与原话】
 用户：帮我排查这个 RiskInsight UCT 事件（事件 ID 8b9a…342f，用户 2088…0909，事件时间 2026-11-02 17:32:45，gmtOccur=1793611965267），出了个性化/处置决策为什么却没有拉起核身？
@@ -85,15 +80,10 @@ context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.
 
 【当前可用能力，按需选择，无固定顺序】
 context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈、确认、转人工或寒暄。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；遵守正式回执约束，不把历史案例当成本次证据。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md
 context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task 并核验本轮回执，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -110,7 +100,7 @@ context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.
 
 ```text
 【身份与责任】
-已加载 context-collab-task-entry。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
+已加载 context-collab-task-entry。从 Entry 包目录执行 python3 scripts/skill_loader.py load <skill-name>，按返回的 content 和 skill_dir 使用当前所需 Skill，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
 
 【用户总体目标与原话】
 用户：帮我排查这个 RiskInsight UCT 事件（事件 ID 8b9a…342f，用户 2088…0909，事件时间 2026-11-02 17:32:45，gmtOccur=1793611965267），出了个性化/处置决策为什么却没有拉起核身？
@@ -133,15 +123,10 @@ U02 已整理出上述 C1–C3。用户未点名。假设 U04 针对待核实的
 
 【当前可用能力，按需选择，无固定顺序】
 context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈、确认、转人工或寒暄。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；遵守正式回执约束，不把历史案例当成本次证据。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md
 context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task 并核验本轮回执，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -158,7 +143,7 @@ context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.
 
 ```text
 【身份与责任】
-已加载 context-collab-task-entry。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
+已加载 context-collab-task-entry。从 Entry 包目录执行 python3 scripts/skill_loader.py load <skill-name>，按返回的 content 和 skill_dir 使用当前所需 Skill，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
 
 【用户总体目标与原话】
 用户：帮我排查这个 RiskInsight UCT 事件（事件 ID 8b9a…342f，用户 2088…0909，事件时间 2026-11-02 17:32:45，gmtOccur=1793611965267），出了个性化/处置决策为什么却没有拉起核身？
@@ -180,15 +165,10 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【当前可用能力，按需选择，无固定顺序】
 context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈、确认、转人工或寒暄。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；遵守正式回执约束，不把历史案例当成本次证据。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md
 context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task 并核验本轮回执，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -205,7 +185,7 @@ context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.
 
 ```text
 【身份与责任】
-已加载 context-collab-task-entry。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
+已加载 context-collab-task-entry。从 Entry 包目录执行 python3 scripts/skill_loader.py load <skill-name>，按返回的 content 和 skill_dir 使用当前所需 Skill，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
 
 【用户总体目标与原话】
 用户：帮我排查这个 RiskInsight UCT 事件（事件 ID 8b9a…342f，用户 2088…0909，事件时间 2026-11-02 17:32:45，gmtOccur=1793611965267），出了个性化/处置决策为什么却没有拉起核身？
@@ -227,15 +207,10 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【当前可用能力，按需选择，无固定顺序】
 context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈、确认、转人工或寒暄。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；遵守正式回执约束，不把历史案例当成本次证据。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md
 context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task 并核验本轮回执，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -252,7 +227,7 @@ context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.
 
 ```text
 【身份与责任】
-已加载 context-collab-task-entry。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
+已加载 context-collab-task-entry。从 Entry 包目录执行 python3 scripts/skill_loader.py load <skill-name>，按返回的 content 和 skill_dir 使用当前所需 Skill，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
 
 【用户总体目标与原话】
 用户：帮我排查这个 RiskInsight UCT 事件（事件 ID 8b9a…342f，用户 2088…0909，事件时间 2026-11-02 17:32:45，gmtOccur=1793611965267），出了个性化/处置决策为什么却没有拉起核身？
@@ -275,15 +250,10 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【当前可用能力，按需选择，无固定顺序】
 context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈、确认、转人工或寒暄。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；遵守正式回执约束，不把历史案例当成本次证据。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md
 context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task 并核验本轮回执，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -300,7 +270,7 @@ context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.
 
 ```text
 【身份与责任】
-已加载 context-collab-task-entry。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
+已加载 context-collab-task-entry。从 Entry 包目录执行 python3 scripts/skill_loader.py load <skill-name>，按返回的 content 和 skill_dir 使用当前所需 Skill，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
 
 【用户总体目标与原话】
 用户：帮我排查这个 RiskInsight UCT 事件（事件 ID 8b9a…342f，用户 2088…0909，事件时间 2026-11-02 17:32:45，gmtOccur=1793611965267），出了个性化/处置决策为什么却没有拉起核身？
@@ -323,15 +293,10 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【当前可用能力，按需选择，无固定顺序】
 context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈、确认、转人工或寒暄。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；遵守正式回执约束，不把历史案例当成本次证据。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md
 context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task 并核验本轮回执，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -348,7 +313,7 @@ context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.
 
 ```text
 【身份与责任】
-已加载 context-collab-task-entry。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
+已加载 context-collab-task-entry。从 Entry 包目录执行 python3 scripts/skill_loader.py load <skill-name>，按返回的 content 和 skill_dir 使用当前所需 Skill，不枚举目录、不扫描仓库、不搜索同名包。你在原会话组织协作、验收受托目标，结合已有成果回答用户原题。工具调用成功、协作受理或执行结束都不是业务完成的充分条件。
 
 【用户总体目标与原话】
 用户：帮我排查这个 RiskInsight UCT 事件（事件 ID 8b9a…342f，用户 2088…0909，事件时间 2026-11-02 17:32:45，gmtOccur=1793611965267），出了个性化/处置决策为什么却没有拉起核身？
@@ -371,15 +336,10 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【当前可用能力，按需选择，无固定顺序】
 context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈、确认、转人工或寒暄。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；遵守正式回执约束，不把历史案例当成本次证据。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md
 context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task 并核验本轮回执，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
-  直接读取，仅缺失才顺延：/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md → /home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
