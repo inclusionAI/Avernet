@@ -12,6 +12,11 @@ mod group_notify_contract;
 #[cfg(test)]
 use bcs_db_migrations as migration_chain_migrations;
 
+// 11.6/11.7 bot-policy MySQL contract: mounted here so it runs only inside
+// the ignored full-chain gate against the exclusive disposable database.
+#[path = "bot_policy_mysql.rs"]
+mod bot_policy_mysql;
+
 #[path = "../../../services/bcs-bot-store/tests/support/a2a_mysql_cases.rs"]
 mod a2a_store_contract;
 
@@ -248,6 +253,11 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         ).await;
 
         a2a_store_contract::verify(migrated_db.clone()).await;
+
+        // Task 11.6/11.7: dedicated bot-policy coexistence, uniqueness, TEXT
+        // integrity, the reserved-name pre-check, the T1/T8 contracts and the
+        // real-transaction admission ordering on the migrated schema.
+        bot_policy_mysql::verify(migrated_db.clone(), global).await?;
 
         // The SAME existing-only bot profile/avatar contract the Memory and
         // SQLite conformance runs use, on the fully migrated MySQL schema

@@ -42,7 +42,9 @@ use crate::plugins::{
 use bcs_api_http::v1::gateway_principal::{GatewayPrincipalReSigner, GatewayPrincipalTrust};
 use bcs_api_http::v1::openapi::SessionFileUrlProjector;
 use bcs_api_http::{ApiState, PrincipalVerifier};
-use bcs_app_bot::{BotServiceConfig, BotServiceImpl, InternalBotAttributesServiceImpl};
+use bcs_app_bot::{
+    BotPolicyServiceImpl, BotServiceConfig, BotServiceImpl, InternalBotAttributesServiceImpl,
+};
 use bcs_app_collaboration_definition::CollaborationDefinitionServiceImpl as V1CollaborationDefinitionServiceImpl;
 use bcs_app_collaboration_template::CollaborationTemplateServiceImpl as V1CollaborationTemplateServiceImpl;
 use bcs_app_group::GroupServiceImpl;
@@ -109,6 +111,7 @@ use bcs_security_gateway_api::SecurityGatewayPort;
 use bcs_security_gateway_local::NoopSecurityGateway;
 use bcs_service_api::application::v1::GroupSessionConnectionService;
 use bcs_service_api::core::WorkerProfileCoreService;
+use bcs_service_api::core::bot_policy::BotPolicyCoreService;
 use bcs_service_api::interceptor::InterceptorChain;
 use bcs_service_api::lifecycle::ServiceLifecycle;
 use bcs_service_api::port::{
