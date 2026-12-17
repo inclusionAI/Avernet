@@ -168,14 +168,14 @@ impl Retirement<'_> {
     /// SQLite chain; MySQL stops at the selected 050 target.
     fn tail_applied(&self) -> usize {
         match self {
-            Self::Sqlite => 2,
+            Self::Sqlite => 3,
             Self::Mysql(_) => 1,
         }
     }
 
     fn history_tail(&self) -> usize {
         match self {
-            Self::Sqlite => 1,
+            Self::Sqlite => 2,
             Self::Mysql(_) => 0,
         }
     }
@@ -327,13 +327,12 @@ async fn verify_interrupted_upgrade(db: Arc<dyn DbPlugin>, target: Retirement<'_
         retirement.get_string("name")?.as_deref(),
         Some("retire_legacy_friendship")
     );
-    if target.history_tail() == 1 {
-        let last = after.history.last().expect("post-retirement migration record");
-        assert_eq!(last.get_i64("version")?, Some(version as i64 + 1));
-        assert_eq!(
-            last.get_string("name")?.as_deref(),
-            Some("collaboration_checkpoint_progress_version")
-        );
+    if matches!(target, Retirement::Sqlite) {
+        for (offset, name) in ["collaboration_checkpoint_progress_version", "chat_dist_sessions"].iter().enumerate() {
+            let record = &after.history[version + offset];
+            assert_eq!(record.get_i64("version")?, Some((version + offset + 1) as i64));
+            assert_eq!(record.get_string("name")?.as_deref(), Some(*name));
+        }
     }
     for ((table, old_rows), (_, new_rows)) in before.tables.iter().zip(&after.tables) {
         assert!(old_rows == new_rows, "{table} content must be unchanged by the retirement apply");

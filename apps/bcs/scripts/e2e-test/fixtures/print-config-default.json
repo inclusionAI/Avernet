@@ -118,10 +118,6 @@
     "queue_persistable_headers": []
   },
   "a2a_allow_anonymous": false,
-  "a2a_input": {
-    "wait_timeout_ms": 600000,
-    "total_timeout_ms": 1800000
-  },
   "a2a_card_bcs_interfaces": {
     "active": [],
     "previous": []

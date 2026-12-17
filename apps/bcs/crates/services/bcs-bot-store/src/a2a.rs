@@ -4,7 +4,7 @@ use serde_json::json;
 use async_trait::async_trait;
 use bcs_db_api::{DbPlugin, DbStatement, DbValue, DbSqlFlavor};
 use bcs_service_api::{ServiceError, ServiceResult};
-use bcs_service_api::port::repo::a2a_bot::{A2aBotAvailability, A2aBotRecord, A2aBotRepoPort, A2aCatalogRepoPort, CatalogCardSnapshot};
+use bcs_service_api::port::repo::a2a_bot::{A2aBotRecord, A2aBotRepoPort, A2aCatalogRepoPort, CatalogCardSnapshot};
 use bcs_service_api::types::a2a_card_projection::project_agent_card_capabilities;
 
 mod generated_card;
@@ -96,26 +96,6 @@ impl A2aBotRepoPort for DbA2aBotStore {
             let id = row.get_string("bot_uuid").map_err(error)?.ok_or_else(||error("missing Bot id"))?;
             let raw = row.get_string("agent_card").map_err(error)?.ok_or_else(||error("missing Card"))?;
             Ok((id, parse_card(&raw)?))
-        }).collect()
-    }
-    async fn availability_many(&self, bot_uuids: &[String]) -> ServiceResult<Vec<A2aBotAvailability>> {
-        if bot_uuids.is_empty() {return Ok(vec![]);}
-        if bot_uuids.len()>256 {return Err(error("availability batch exceeds 256"));}
-        let placeholders=vec!["?";bot_uuids.len()].join(",");
-        let mut params=vec![self.env.clone().into()];params.extend(bot_uuids.iter().cloned().map(DbValue::from));
-        let projection="CASE WHEN JSON_VALID(agent_card) THEN JSON_EXTRACT(agent_card,'$.supportedInterfaces') ELSE NULL END";
-        // MySQL CASE over JSON otherwise exposes a binary column to the driver.
-        let projection=if self.flavor==DbSqlFlavor::Mysql {format!("CAST({projection} AS CHAR CHARACTER SET utf8mb4)")} else {projection.to_owned()};
-        let authentication="CASE WHEN JSON_VALID(agent_card) THEN JSON_OBJECT('securitySchemes',JSON_EXTRACT(agent_card,'$.securitySchemes'),'securityRequirements',JSON_EXTRACT(agent_card,'$.securityRequirements')) ELSE NULL END";
-        let authentication=if self.flavor==DbSqlFlavor::Mysql {format!("CAST({authentication} AS CHAR CHARACTER SET utf8mb4)")} else {authentication.to_owned()};
-        let rows=self.db.query(DbStatement::with_params(format!("SELECT bot_uuid,provider_id,provider_bot_ref,{authentication} AS authentication,{projection} AS interfaces FROM bcs_bots WHERE env=? AND is_deleted=0 AND agent_card IS NOT NULL AND bot_uuid IN ({placeholders})"),params)).await.map_err(error)?;
-        rows.iter().map(|row| {
-            let required=|column|row.get_string(column).map_err(error)?.ok_or_else(||error("missing binding"));
-            let interfaces=row.get_string("interfaces").map_err(error)?.and_then(|s|serde_json::from_str::<serde_json::Value>(&s).ok()).unwrap_or(serde_json::Value::Null);
-            let mut authentication=row.get_string("authentication").map_err(error)?.and_then(|value|serde_json::from_str::<serde_json::Value>(&value).ok()).unwrap_or(serde_json::Value::Null);
-            if let Some(object)=authentication.as_object_mut() {object.retain(|_,value|!value.is_null());}
-            Ok(A2aBotAvailability {bot_uuid:required("bot_uuid")?,provider_id:required("provider_id")?,provider_bot_ref:required("provider_bot_ref")?,
-                ready:interfaces.as_array().is_some_and(|v|!v.is_empty()),interfaces,authentication})
         }).collect()
     }
     async fn get(&self, bot_uuid:&str)->ServiceResult<Option<A2aBotRecord>> {

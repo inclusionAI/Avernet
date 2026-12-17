@@ -152,7 +152,7 @@ impl A2aChat {
         mut self,
         policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>,
         gateway: Option<bcs_domain::a2a::ChatGatewayConfig>,
-        runs: Arc<dyn bcs_service_api::port::repo::a2a_run::A2aRunRepoPort>,
+        runs: Arc<dyn bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort>,
     ) -> Self {
         self.routing = gateway.map(|gateway| crate::chat_routing::ChatRouting { policy, gateway, runs });
         self

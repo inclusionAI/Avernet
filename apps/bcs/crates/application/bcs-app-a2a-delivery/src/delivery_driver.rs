@@ -4,7 +4,6 @@ impl A2aTaskDriver {
     pub(super) async fn apply(&self, record: &mut A2aRunRecord, projection: &mut Projection, event: StreamResponse) -> ServiceResult<bool> {
         let (mut next, outputs) = projection.stage(event).map_err(|_|invalid("unsupported or inconsistent remote event"))?;
         let mut finished = false;
-        let mut input_message=None;
         // Consume in order. A later output failure never replays prior accepted
         // deltas: this pending batch is not restarted from its original event.
         for output in outputs {
@@ -34,8 +33,7 @@ impl A2aTaskDriver {
                         self.runtime()?.contexts.mark_provider_transport_terminal(&record.run_id).await;
                         finished = true;
                     }
-                    TaskState::InputRequired if record.interface.update_mode==bcs_service_api::types::a2a::A2aUpdateMode::Poll => return Err(invalid("input recovery is not supported for non-streaming tasks")),
-                    TaskState::InputRequired => self.request_input(record,input_message.take().ok_or_else(||invalid("input schema status message required"))?).await?,
+                    TaskState::InputRequired => return Err(invalid("gateway input is unsupported")),
                     TaskState::AuthRequired => return Err(invalid("dynamic authorization not configured")),
                     TaskState::Submitted | TaskState::Working => {}
                     _ => {
@@ -52,9 +50,7 @@ impl A2aTaskDriver {
                         return Box::pin(self.apply(record,projection,StreamResponse::Task(task))).await;
                     }
                 },
-                // Standard status text is diagnostic, never an Artifact answer.
-                // Negotiated tool/Structured Input decoding is connected separately.
-                Output::StatusMessage(message) => input_message=Some(message),
+                Output::StatusMessage(_) => {}
                 Output::Tool(payload) => {
                     let state = serde_json::from_value(payload["state"].clone())?;
                     self.emit_payload(record, state, payload).await?;
@@ -66,6 +62,7 @@ impl A2aTaskDriver {
     }
 
     pub(super) async fn tracking_failed(&self, record: &mut A2aRunRecord) {
+        if record.state.is_terminal() { return; }
         match self.inner.core.reconcile_tracking(record).await {
             Ok(()) if record.state.is_terminal() => return,
             Ok(()) => {},
@@ -111,7 +108,6 @@ impl A2aTaskDriver {
     }
 
     async fn cancel_remote(&self, record: &A2aRunRecord, timeout_ms: u64) -> ServiceResult<a2a::Task> {
-        self.inner.core.ensure_task_cancelable(record).await?;
         let deadline=tokio::time::Instant::now()+Duration::from_millis(timeout_ms);
         let task = record.remote_task_id.as_ref().ok_or_else(||invalid("cancel cannot infer remote Task ID"))?;
         let request = serde_json::from_value(json!({"id":task}))?;
@@ -141,24 +137,15 @@ impl A2aTaskDriver {
     }
 
     pub(super) async fn drive(&self, record: &mut A2aRunRecord, projection: &mut Projection,
-        stream: BoxStream<'static, Result<StreamResponse, a2a::A2AError>>, mut stop: tokio::sync::watch::Receiver<bool>,
-        mut resolutions:tokio::sync::mpsc::Receiver<interaction::Resolution>) -> ServiceResult<()> {
-        let mut stream=Some(stream);
+        mut stream: BoxStream<'static, Result<StreamResponse, a2a::A2AError>>, mut stop: tokio::sync::watch::Receiver<bool>) -> ServiceResult<()> {
         let mut recoveries = 0;
-        'tracking: loop {
-            if record.state==A2aRunState::InputRequired {
-                drop(stream.take());
-                let Some(task)=self.wait_input(record,&mut stop,&mut resolutions).await? else {return Ok(());};
-                if self.apply(record,projection,StreamResponse::Task(task)).await? {return Ok(());}
-                if record.state==A2aRunState::InputRequired {continue;}
-                recoveries=0;
-            }
+        loop {
             let remaining = record.deadline_ms.saturating_sub(now_ms());
             if remaining == 0 { return Err(invalid("execution budget expired")); }
-            let next = if let Some(stream)=stream.as_mut() {tokio::select! {
+            let next = tokio::select! {
                 _ = stop.changed() => return Ok(()),
                 event = tokio::time::timeout(Duration::from_millis(remaining.min(900_000)), stream.next()) => event,
-            }} else {Ok(None)};
+            };
             if let Ok(Some(Ok(event))) = next {
                     let event = if matches!(&event, StreamResponse::StatusUpdate(update) if update.status.state.is_terminal()) {
                         // Calibrate the authoritative final Artifact snapshot before
@@ -182,11 +169,10 @@ impl A2aTaskDriver {
                     if now_ms() >= record.deadline_ms { return Err(invalid("execution budget expired")); }
                     if let Ok(task) = self.snapshot(record).await {
                         if self.apply(record, projection, StreamResponse::Task(task)).await? { return Ok(()); }
-                        if record.state==A2aRunState::InputRequired {continue 'tracking;}
                         let request = serde_json::from_value(json!({"id":record.remote_task_id}))?;
                         if let Ok(client) = self.client(record).await {
                             if let Ok(Ok(recovered)) = tokio::time::timeout(Duration::from_secs(15), client.subscribe_to_task(&request)).await {
-                                stream = Some(recovered);
+                                stream = recovered;
                                 break;
                             }
                         }
@@ -204,9 +190,9 @@ impl A2aTaskDriver {
             return Err(invalid("incorrect cancel target"));
         };
         let scope = A2aContextScope { bot_id: bot_id.clone(), provider_id: provider_id.clone(), provider_bot_ref: provider_bot_ref.clone(),
-            session_id: cmd.session_id.clone(), interface_url: interface.url.clone(), tenant: interface.tenant.clone(),
-            route_fingerprint:self.route_fingerprint(interface)? };
-        let mut record = self.inner.core.cancel_target(cmd.run_id.as_deref(), &scope, &cmd.group_id).await?;
+            session_id: cmd.session_id.clone(), interface_url: interface.url.clone(), tenant: interface.tenant.clone() };
+        let run_id = cmd.run_id.as_deref().ok_or_else(||invalid("gateway cancellation requires an exact Run ID"))?;
+        let mut record = self.inner.core.cancel_target(run_id, &scope).await?;
         if record.state.is_terminal() {
             return Ok(BotAbortDeliveryResult {target_bot_id:bot_id.clone(),
                 aborted_run_ids:if record.state==A2aRunState::Canceled {vec![record.run_id]} else {vec![]}});
@@ -220,7 +206,7 @@ impl A2aTaskDriver {
             if let Some(stop) = self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.get(&record.run_id) {
                 // No receiver means the stream already ended; remote cancellation
                 // is still confirmed by the response and durable state above.
-                stop.stop.send_replace(true);
+                stop.send_replace(true);
             }
         }
         Ok(BotAbortDeliveryResult { target_bot_id: bot_id.clone(), aborted_run_ids: aborted })

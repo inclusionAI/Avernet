@@ -1,7 +1,8 @@
 //! A2A composition: official SDK/network adapters stay outside Bot core.
 use std::sync::Arc;
-use bcs_app_a2a_delivery::delivery::{A2aTaskDriver, InputRuntime};
+use bcs_app_a2a_delivery::delivery::A2aTaskDriver;
 use bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl;
+use bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort;
 use bcs_a2a_card::card_fetch::HttpA2aCardFetcher;
 use bcs_app_a2a_bot::A2aBotManagement;
 use bcs_bot::core::a2a_bot::A2aBotCore;
@@ -43,13 +44,30 @@ pub(super) fn build_card_management(
     ))
 }
 
+pub(super) fn build_chat_stores(
+    db: Arc<dyn DbPlugin>, flavor: bcs_db_api::DbSqlFlavor,
+    cache: Arc<dyn bcs_cache_api::CachePlugin>, prefix: String, config: &crate::BcsConfig,
+) -> (Arc<bcs_message_flow::a2a_chat::ChatRunStore>, Arc<dyn ChatGatewayRepoPort>) {
+    use bcs_service_api::port::repo::ChatRunRepoPort;
+    let env = crate::env::resolve_env();
+    let (runs, gateway): (Arc<dyn ChatRunRepoPort>, Arc<dyn ChatGatewayRepoPort>) =
+        if config.async_chat_run_store == "persistent" {
+            let repo = Arc::new(bcs_chat_run_store::SqlChatRunRepo::new(
+                db, flavor, cache, prefix, config.async_chat_run_retention_ms, env));
+            (repo.clone(), repo)
+        } else {
+            let repo = Arc::new(bcs_chat_run_store::MemoryChatRunRepo::with_capacity(config.async_chat_run_max_entries));
+            (repo.clone(), repo)
+        };
+    (Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::with_repo(runs)), gateway)
+}
+
 pub(super) fn build_delivery(
-    runs: Arc<dyn bcs_service_api::port::repo::a2a_run::A2aRunRepoPort>,
-    credentials: Arc<dyn bcs_service_api::ProviderCredentialRepoPort>, config: &crate::BcsConfig,
+    runs: Arc<dyn ChatGatewayRepoPort>, config: &crate::BcsConfig,
     access: Arc<dyn bcs_service_api::port::SecretAccessPort>,
     http: Option<Arc<dyn bcs_a2a_binding_api::delivery::HttpDeliveryPeer>>,
 ) -> crate::Result<Arc<A2aTaskDriver>> {
-    let mut core = A2aDeliveryCoreServiceImpl::new(runs, credentials);
+    let mut core = A2aDeliveryCoreServiceImpl::new(runs);
     if let Some(gateway) = &config.chat_a2a_gateway {
         let (mode, _) = config.chat_a2a_gray.settings(bcs_config_api::A2aGrayScene::DirectA2a);
         if mode != bcs_config_api::ChatA2aGrayMode::Disable || gateway != &Default::default() {
@@ -57,27 +75,9 @@ pub(super) fn build_delivery(
             core = core.with_chat_gateway(gateway.clone(), access);
         }
     }
-    let mut transport = A2aTaskDriver::new(Arc::new(core));
+    let transport = A2aTaskDriver::new(Arc::new(core));
     let Some(http) = http else { return Ok(Arc::new(transport)); };
-    if let Some(identity) = &config.a2a_http_identity {
-        let plugin = bcs_app_identity_api::build_outbound_app_identity(identity)
-            .map_err(|error| crate::BcsError::InvalidConfig(error.to_string()))?;
-        transport = transport.with_app_identity(plugin)?;
-    }
     Ok(Arc::new(transport.with_http_peer(http)?))
-}
-
-pub(super) fn bind_input(
-    transport:&A2aTaskDriver,service:Arc<dyn bcs_service_api::InteractionService>,
-    deliveries:Arc<dyn bcs_service_api::ManagedMessageDeliveryService>,contexts:Arc<dyn bcs_service_api::BotRunContextPort>,config:&crate::BcsConfig,
-) -> crate::Result<()> {
-    config.a2a_input.validate().map_err(crate::BcsError::InvalidConfig)?;
-    let budgets=Arc::new(bcs_message_flow::run_budget_management::RunBudgetManagement::new(
-        Arc::new(bcs_message_flow::run_budget::RunBudgetCore),deliveries.clone(),contexts));
-    transport.set_input_runtime(InputRuntime::new(service,deliveries,
-        budgets,bcs_service_api::types::run_budget::RunBudgetLimits {
-            input_wait_ms:config.a2a_input.wait_timeout_ms,total_run_ms:config.a2a_input.total_timeout_ms,
-        }))?;Ok(())
 }
 
 pub(super) struct CardRefreshLoop(tokio::task::JoinHandle<()>);

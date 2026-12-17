@@ -107,5 +107,6 @@ if __name__ == "__main__":
         run_story(str(args.binary.resolve()), Path(directory))
     # The Linux TLS verifier accepts the fixture's process-local CA.
     if sys.platform.startswith("linux"):
-        with tempfile.TemporaryDirectory(prefix="bcs-a2a-chat-gateway-") as directory:
-            run_gateway_story(str(args.binary.resolve()), Path(directory))
+        for storage in ("persistent", "memory"):
+            with tempfile.TemporaryDirectory(prefix="bcs-a2a-chat-gateway-") as directory:
+                run_gateway_story(str(args.binary.resolve()), Path(directory), storage)

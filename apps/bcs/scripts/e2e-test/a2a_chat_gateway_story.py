@@ -47,6 +47,10 @@ class DeliveryPeer(BaseHTTPRequestHandler):
         if request.get("jsonrpc") != "2.0" or self.headers.get("A2A-Version") != "1.0":
             return self.send_error(400)
         method, params = request["method"], request["params"]
+        if self.path == "/rpc":
+            if params.get("tenant") != self.server.tenant:
+                return self.send_error(400)
+            return self.stream(request)
         task = {"id": "active-task", "contextId": "active-context",
                 "status": {"state": "TASK_STATE_WORKING"}}
         if method == "SendMessage":
@@ -67,6 +71,29 @@ class DeliveryPeer(BaseHTTPRequestHandler):
         else:
             return self.send_error(400)
         self.reply("application/json", json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}))
+
+    def stream(self, request):
+        method, params = request["method"], request["params"]
+        self.server.calls.append((method, params))
+        task = {"contextId": "reused", "status": {"state": "TASK_STATE_WORKING"}}
+        if method == "SendStreamingMessage":
+            message = params["message"]
+            if len(self.server.calls) == 1:
+                return self.reply("text/event-stream", "")
+            task["id"] = "task-" + message["messageId"]
+            result = {"task": task}
+        elif method == "GetTask":
+            task["id"] = params["id"]
+            return self.reply("application/json", json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": task}))
+        elif method == "SubscribeToTask":
+            task["id"] = params["id"]
+            task["status"]["state"] = "TASK_STATE_COMPLETED"
+            task["artifacts"] = [{"artifactId": "answer", "parts": [{"text": "recovered"}]}]
+            result = {"task": task}
+        else:
+            return self.send_error(400)
+        envelope = {"jsonrpc": "2.0", "id": request["id"], "result": result}
+        self.reply("text/event-stream", "data: " + json.dumps(envelope) + "\n\n")
 
 
 def exercise_routes(story, peer, origin, database):
@@ -163,6 +190,28 @@ def exercise_routes(story, peer, origin, database):
     assert peer.messages[-1][1]["metadata"]["tags"] == ["first", "second"]
     assert len(peer.webhooks) == 3
 
+    peer.gateway_path = "/rpc"
+    peer.tenant = target
+    peer.calls = []
+    updated_card["supportedInterfaces"][-1].update(url=origin + "/rpc", tenant=target)
+    dedup = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md"
+    updated_card["capabilities"] = {"streaming": True, "extensions": [{"uri": dedup, "required": False}]}
+    story.request("PUT", f"/a2a/agents/{target}/agent-card", {"agent_card": updated_card}, token=admin)
+    allow(target)
+    for turn in range(2):
+        run = submit(chat, f"recover {turn}", session_id="bcs-cli:rounds")
+        completed(run, "recovered")
+        send, query, subscribe = peer.calls[-3:]
+        assert [send[0], query[0], subscribe[0]] == ["SendStreamingMessage", "GetTask", "SubscribeToTask"]
+        message = send[1]["message"]
+        assert message["messageId"] == run.rsplit("/", 1)[1]
+        assert query[1]["id"] == subscribe[1]["id"] == "task-" + message["messageId"]
+        if turn == 0:
+            assert "contextId" not in message
+        else:
+            assert message["contextId"] == "reused"
+    assert len(peer.calls) == 7 and peer.calls[0] == peer.calls[1]
+
     registration = register("plugin")
     target = registration["bot_id"]
     peer.gateway_path = f"/a2a/agents/{target}"
@@ -223,8 +272,9 @@ def exercise_routes(story, peer, origin, database):
     assert len(peer.webhooks) == 3
 
 
-def run_gateway_story(binary, root):
+def run_gateway_story(binary, root, storage="persistent"):
     story, config, env = fixture_config(binary, root, "gatewayowner")
+    config["async_chat_run_store"] = storage
     with ThreadingHTTPServer(("127.0.0.1", 0), DeliveryPeer) as peer:
         peer.socket = peer_tls(root).wrap_socket(peer.socket, server_side=True)
         peer.messages = []
@@ -235,13 +285,24 @@ def run_gateway_story(binary, root):
         origin = f"https://127.0.0.1:{peer.server_port}"
         config["chat_a2a_gateway"] = {"base_url": origin, "token_secret": "chat-gateway"}
         config["chat_a2a_gray"] = {"mode": "gray", "operator_staff_nos": [story.owner]}
-        config["a2a_http_identity"] = {"plugin": "e2e-loopback-identity"}
         env.update(SSL_CERT_FILE=str(root / "ca.pem"), A2A_E2E_CHAT_GATEWAY=peer.gateway_token)
         thread = threading.Thread(target=peer.serve_forever, daemon=True)
         thread.start()
         try:
             with bcs_server(binary, story, root, config, env):
+                with sqlite3.connect(root / "bcs.db") as fixture:
+                    for table in ("bcs_a2a_contexts", "bcs_a2a_run_bindings", "bcs_a2a_tasks"):
+                        fixture.execute(f"ALTER TABLE {table} RENAME TO unavailable_{table}")
                 exercise_routes(story, peer, origin, root / "bcs.db")
+                if storage == "persistent":
+                    with sqlite3.connect(root / "bcs.db") as fixture:
+                        assert fixture.execute("SELECT count(*) FROM bcs_chat_dist_sessions").fetchone() == (2,)
+                        assert fixture.execute(
+                            "SELECT count(DISTINCT dist_task_id) FROM bcs_chat_runs WHERE session_key='bcs-cli:rounds'"
+                        ).fetchone() == (2,)
+                        assert fixture.execute(
+                            "SELECT dist_task_id FROM bcs_chat_runs WHERE state='cancelled'"
+                        ).fetchall() == [("active-task",)]
         finally:
             peer.shutdown()
             thread.join()

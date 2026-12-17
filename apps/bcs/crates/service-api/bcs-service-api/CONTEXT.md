@@ -1,5 +1,16 @@
 # bcs-service-api Context
 
+## Version 13.0.0 — monolithic Chat Gateway delivery
+
+This breaking release removes the general A2A Run repository, shared Task
+revisions and Card availability projection. Embedding hosts must rebuild
+against [ChatGatewayRepoPort](src/port/repo/chat_run.rs) and the revised
+[delivery core](src/core/a2a_delivery.rs). ChatRun storage reserves the route,
+binds a remote Task and first context atomically and confirms cancellation.
+Only [eligible Direct Chat](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+can use the configured gateway. Card administration, HTTP endpoints and
+explicit distributed Connector routing retain their contracts.
+
 ## Version 12.0.0 — generated profile Cards
 
 [AgentCardTemplate](src/types/generated_agent_card.rs) takes a runtime URL template
@@ -42,7 +53,7 @@ original resolver. Consumers rebuild together without a storage migration.
 
 ## Version 10.2.0 — outbound A2A delivery correlation
 
-[A2aDeliveryCoreService](src/core/a2a_delivery.rs) provides submission admission, current credential selection, Run and Task state transitions, and scoped cancellation to the monolithic delivery application. The [shared correlation types](src/types/a2a_delivery.rs) remain available at `port::repo::a2a_run` for existing stores and callers. The [message-flow implementation](../../services/bcs-message-flow/src/a2a_delivery.rs) uses the existing repository methods and version fences. The public and embedding workspaces rebuild their bootstrap composition with this additive core API.
+Version 13.0.0 supersedes this earlier Run and shared Task repository contract.
 
 ## Version 10.1.0 — directed relationship contracts
 
@@ -1085,12 +1096,6 @@ Shared caller runtime envelopes are domain-owned and reexported here for compati
 
 ## A2A Bot configuration
 
-The frozen A2A context scope may carry a credential-free deployment route
-fingerprint. Changed remote routing identities partition contexts and must not
-retarget an existing Task. Absent fingerprints are omitted on HTTP scopes so
-existing serialized context keys remain compatible. This adds no SDK dependency
-or database migration; consumers persist the same correlation JSON atomically.
-
 `A2aBotManagementService` authorizes Provider-admin configuration and explicit
 refresh. `A2aCardPort` returns a validated, credential-free declaration; SDK and
 HTTP types do not enter this contract. `A2aBotCoreService` checks the active
@@ -1101,12 +1106,6 @@ incrementing revision. Inline and URL
 sources share validation. Routes and fixed-kind Provider credentials derive from
 trusted current configuration; refresh failure does not overwrite the snapshot.
 No tool execution proves compatibility; in-flight tasks keep frozen interfaces.
-
-A2A association contract: explicit-column run bindings can share one remote Task
-within a trusted scope. Repository CAS returns the committed projection and
-fences both run and shared Task revisions. Pending input is Task-owned; budgets
-and local states remain run-owned. Run-scoped cancellation rejects a shared Task
-with another active binding. See docs/specs/a2a/task-bindings-v1.md.
 
 ## Strict atomic auth session repository
 

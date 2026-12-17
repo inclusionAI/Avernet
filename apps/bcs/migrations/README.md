@@ -296,6 +296,23 @@ view. Actual `mysqldump` acceptance is separate from those catalog assertions:
 reproduce success before 050, error 1356 after 050, then success after 051 on a
 new disposable database. MySQL evidence does not certify OceanBase behavior.
 
+## Chat gateway storage
+
+[MySQL 053](mysql/053_chat_dist_sessions.sql) and [SQLite 050](sqlite/050_chat_dist_sessions.sql)
+add the `bcs_chat_dist_sessions` mapping and two nullable columns on `bcs_chat_runs`.
+The unique `(env, session_id, bot_uuid)` key preserves the first remote context
+across ChatRun cleanup. Each turn stores its own `dist_task_id`. `dist_route`
+holds the frozen destination, Provider binding, negotiated extensions, request
+digest and cancellation confirmation. It contains no bearer token or Task body.
+The active index serializes inline submissions. Queued runs use the scheduler.
+
+Drain active and uncertain A2A executions before upgrading. Apply the migration
+before starting the new [gateway delivery](../crates/services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+code. Migration 039 and its physical tables remain historical. No business
+path reads or writes those tables. There is no backfill or dual write.
+To pause new sends, disable the direct rollout and keep the gateway configured
+until the outstanding Tasks settle.
+
 ## Collaboration checkpoint progress version (MySQL 052 / SQLite 049)
 
 | Version | File | Purpose |

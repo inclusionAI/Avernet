@@ -334,12 +334,9 @@ impl A2aChat {
     pub(super) async fn cancel_gateway_chat(&self, chat: &ChatRunRecord, from_stream: bool) -> ServiceResult<bool> {
         use bcs_domain::{a2a::{ChatRoute, FrozenGateway}, a2a_auth::CHAT_GATEWAY};
         let Some(routing) = &self.routing else { return Ok(false); };
-        let Some(record) = routing.runs.get(&chat.run_id).await? else { return Ok(false); };
-        if record.credential_kind != CHAT_GATEWAY {
-            return Ok(false);
-        }
+        let Some(record) = routing.runs.gateway_run(&chat.run_id).await? else { return Ok(false); };
         if record.scope.bot_id != chat.bot_uuid || record.scope.session_id != chat.session_key
-            || !record.group_id.is_empty() || !routing.gateway.accepts_interface(&chat.bot_uuid, &record.interface)
+            || !routing.gateway.accepts_interface(&chat.bot_uuid, &record.interface)
             || record.scope.interface_url != record.interface.url || record.scope.tenant != record.interface.tenant
         {
             return Err(ServiceError::Conflict("chat gateway cancellation scope changed".into()));
