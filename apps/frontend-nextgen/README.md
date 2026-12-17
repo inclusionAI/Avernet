@@ -632,6 +632,16 @@ Regression coverage: [sidebar filters](test/pages/Workspace/Chat/components/Conv
 [request lifecycle](test/pages/Workspace/Chat/hooks/useConversationSessionFilters.test.tsx)
 and [conversation service](test/services/workspace/conversationService.test.ts).
 
+## Coding Bot archive shortcut
+
+An expanded managed Coding Bot shows a sticky archive shortcut below its
+`all` list once archive support is confirmed. Expanding a Bot leaves the
+open conversation in place. The active Bot reuses the first archive page.
+Other Bots can use the host's optional read-only summary. Counts reflect
+the current origin and use a `+` suffix for a nonzero lower bound when more
+pages exist. The shortcut and return action reuse the existing scope selector.
+Regression coverage: [archive shortcuts](test/pages/Workspace/Chat/components/ConversationSidebarItems.collabCodingArchives.test.tsx).
+
 ## Conversation Bot type badges
 
 Conversation sidebar Bots identified by `isAgentCodingBot` always display
