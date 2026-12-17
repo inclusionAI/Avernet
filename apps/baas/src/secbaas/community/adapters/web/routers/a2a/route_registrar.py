@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
+
 from secbaas.community.api.a2a import A2aGatewayConfig
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.a2a import (

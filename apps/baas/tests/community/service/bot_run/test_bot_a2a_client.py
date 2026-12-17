@@ -2841,7 +2841,9 @@ def make_trace_recording_send_app() -> tuple[FastAPI, dict]:
     return app, state
 
 
-_TRACER_PATH = "secbaas.community.core.service.bot_run._bot_a2a_client.get_tracer_plugin"
+_TRACER_PATH = (
+    "secbaas.community.core.service.bot_run._bot_a2a_client.get_tracer_plugin"
+)
 
 
 def test_chat_send_uses_active_trace_id_when_span_exists():

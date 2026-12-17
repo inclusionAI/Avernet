@@ -85,7 +85,9 @@ async def test_valid_bearer_token_is_accepted() -> None:
 
 
 @pytest.mark.asyncio
-async def test_env_token_overrides_secret_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_env_token_overrides_secret_plugin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     registrar, secret_plugin = _registrar()
     monkeypatch.setenv("BCS_BAAS_DOWNLINK_TOKEN", "env-token")
 

@@ -501,7 +501,11 @@ async def test_request_executor_router_selects_a2a_executor() -> None:
     record = type(
         "Record",
         (),
-        {"run_id": "run-123", "bot_id": "bot-123", "meta": {"request_type": "a2a_task"}},
+        {
+            "run_id": "run-123",
+            "bot_id": "bot-123",
+            "meta": {"request_type": "a2a_task"},
+        },
     )()
     await router.execute(record)
 

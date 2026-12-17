@@ -174,7 +174,9 @@ async def test_target_resolver_reads_tenant_from_metadata_only(
         )
     )
     resolver = BotHttpA2aTargetResolver(
-        binding_resolver=_BindingResolver(_binding(device_props={"tenant": "device-tenant"})),
+        binding_resolver=_BindingResolver(
+            _binding(device_props={"tenant": "device-tenant"})
+        ),
         http_resolver=http_resolver,
         config=BaasBotServiceConfig(),
     )
