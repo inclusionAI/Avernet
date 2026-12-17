@@ -343,6 +343,13 @@ it('添加 MCP 前校验权限，无权限时阻止绑定', async () => {
   expect(controller.setSkillSetMcp).not.toHaveBeenCalled();
 });
 
+it('协作者添加 MCP 时由后端校验 Bot 所有者，不用协作者的个人权限拦截', async () => {
+  controller.setSkillSetMcp.mockResolvedValueOnce({ data: { changed: true } });
+  await botEditorService.setSkillSetMcp('bot-1', 'set-1', 'mcp.private', true, 'owner-1', false);
+  expect(controller.getMcpPermission).not.toHaveBeenCalled();
+  expect(controller.setSkillSetMcp).toHaveBeenCalledWith('bot-1', 'set-1', 'mcp.private', true, 'owner-1');
+});
+
 it('MCP 权限通过后再绑定能力集', async () => {
   controller.getMcpPermission.mockResolvedValue({ data: { has_access: true, tool_permissions: {} } });
   controller.setSkillSetMcp.mockResolvedValue({ data: { changed: true } });
