@@ -67,7 +67,7 @@ class OpenApiServerError(OpenApiError):
 
 
 class OpenApiTimeoutError(OpenApiError):
-    retryable = True
+    pass
 
 
 def parse_bot_id(bot_id: str) -> tuple[str, str]:
@@ -75,18 +75,22 @@ def parse_bot_id(bot_id: str) -> tuple[str, str]:
     return real, entity
 
 
-def _map_status(resp: httpx.Response, *, redact: bool = False) -> None:
-    if resp.status_code < 400:
-        return
-    body = "<redacted>" if redact else resp.text
+def _map_status(resp: httpx.Response) -> None:
     if resp.status_code in (401, 403):
-        raise OpenApiAuthError(f"{resp.status_code} {body}")
+        raise OpenApiAuthError(f"{resp.status_code} {resp.text}")
     if resp.status_code == 429:
-        raise OpenApiRateLimitError(f"429 {body}")
+        raise OpenApiRateLimitError(f"429 {resp.text}")
     if 400 <= resp.status_code < 500:
-        raise OpenApiBadRequestError(f"{resp.status_code} {body}")
+        raise OpenApiBadRequestError(f"{resp.status_code} {resp.text}")
     if resp.status_code >= 500:
-        raise OpenApiServerError(f"{resp.status_code} {body}")
+        raise OpenApiServerError(f"{resp.status_code} {resp.text}")
+
+
+def _map_message_status(resp: httpx.Response, *, redact: bool) -> None:
+    # Reuse the original exception mapping without passing a signed URL to it.
+    if redact and resp.status_code >= 400:
+        resp = httpx.Response(resp.status_code, text="<redacted>")
+    _map_status(resp)
 
 
 class OpenApiBotAdapter(
@@ -312,7 +316,7 @@ class OpenApiBotAdapter(
             r.status_code,
             "<redacted>" if attachments else _resp_summary(r),
         )
-        _map_status(r, redact=bool(attachments))
+        _map_message_status(r, redact=bool(attachments))
         try:
             payload = r.json()
         except ValueError as exc:
@@ -343,7 +347,7 @@ class OpenApiBotAdapter(
         )
         return BotSendResult(run_id=message_id, session_id=data.get("session_id"))
 
-    async def get_run(self, run_id: str) -> dict[str, Any]:
+    async def get_run(self, run_id: str, *, redact: bool = False) -> dict[str, Any]:
         logger.info(
             "[task][openapi_bot] >>> get_run GET /openapi/v1/messages/%s base_url=%s",
             run_id,
@@ -353,13 +357,18 @@ class OpenApiBotAdapter(
             r = await client.get(
                 f"/openapi/v1/messages/{run_id}", headers=self._headers()
             )
-        # Results can echo private file contents or signed attachment URLs.
-        logger.info("[task][openapi_bot] <<< get_run status=%s", r.status_code)
-        _map_status(r, redact=True)
+        logger.info(
+            "[task][openapi_bot] <<< get_run status=%s body=%s",
+            r.status_code,
+            "<redacted>" if redact else _resp_summary(r),
+        )
+        _map_message_status(r, redact=redact)
         payload = r.json()
         code = payload.get("code")
         if code is not None and code != 0:
-            raise OpenApiError(f"get_run 业务失败 code={code}")
+            if redact:
+                raise OpenApiError("get_run failed (response redacted)")
+            raise OpenApiError(f"get_run 业务失败 code={code} payload={payload}")
         return payload.get("data") or {}
 
     async def get_session_runtime_status(

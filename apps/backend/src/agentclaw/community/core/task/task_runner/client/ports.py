@@ -96,6 +96,8 @@ class OpenApiBotError(RuntimeError):
     depend on this transport-neutral error rather than an adapter exception.
     """
 
+    # Classifies a transient delivery failure only. Callers own idempotency,
+    # deadlines and retry policy. The adapter never retries on this flag.
     retryable = False
 
 
@@ -121,7 +123,9 @@ class OpenApiBotPort(Protocol):
         """Read activity through BaaS; no Engine URL or recovery ticket is exposed."""
         ...
 
-    async def get_run(self, run_id: str) -> dict[str, Any]: ...
+    async def get_run(self, run_id: str, *, redact: bool = False) -> dict[str, Any]:
+        """Use redact=True when results may echo attachments or private inputs."""
+        ...
     async def cancel_run(self, run_id: str) -> None:
         """Best-effort abort an in-flight BaaS run in its existing session."""
         ...
