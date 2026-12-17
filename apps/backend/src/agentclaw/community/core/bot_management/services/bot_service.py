@@ -32,6 +32,7 @@ from agentclaw.community.core.caller_identity.scheduled_refresh import Scheduled
 from agentclaw.community.core.common_config.bot_config_protocol import BotStoragePolicyProtocol
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
 from agentclaw.community.core.bot_management.bcn_identity import bcn_bot_reference, provider_address_kwargs
+from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2a_supported
 from agentclaw.community.core.bot_management.capabilities import (
     is_template_factory_config,
 )
@@ -1766,6 +1767,7 @@ class BotService(BotServiceProtocol):
                     bot_name=resolved_bot_name or bot_id,
                     bot_summary=bot_desc or "",
                     connection_mode=connection_mode,
+                    a2a_supported=resolve_bcn_a2a_supported(resolved_active_engine),
                     avatar_url=outbound_avatar_from_record(
                         bot_record, log_context="[bot_service.create_bot]"
                     ),
@@ -3920,6 +3922,7 @@ class BotService(BotServiceProtocol):
                 "bot_id": bcn_bot_id,
                 "name": final_name or bot_id,
                 "summary": final_summary or "",
+                "a2a_supported": resolve_bcn_a2a_supported(bot.get("active_engine")),
             }
             if request_headers:
                 onboard_kwargs["request_headers"] = request_headers
@@ -3985,6 +3988,7 @@ class BotService(BotServiceProtocol):
         respect_drm: bool = True,
         provider_bot_ref: str | None = None,
         avatar_url: str | None = None,
+        a2a_supported: bool | None = None,
     ) -> None:
         """Register with BCN best effort.
 
@@ -3996,6 +4000,10 @@ class BotService(BotServiceProtocol):
         旧值），``""`` 显式清空远端头像。实际 Backend 调用方必须始终传调用点
         已持有记录的当前投影（``outbound_avatar_from_record``）—— 投影读不
         出来时以 ``None`` 省略，而不是伪造空串。
+
+        ``a2a_supported`` 同为可省略边界参数（``None`` 不发送）。实际调用方
+        必须传 ``resolve_bcn_a2a_supported(active_engine)``，不要在调用点
+        自行比较引擎名。
         """
         if respect_drm and not self._is_claude_code_bcn_register_enabled():
             logger.info(
@@ -4019,6 +4027,8 @@ class BotService(BotServiceProtocol):
                 register_kwargs["connection_mode"] = connection_mode
             if avatar_url is not None:
                 register_kwargs["avatar_url"] = avatar_url
+            if a2a_supported is not None:
+                register_kwargs["a2a_supported"] = a2a_supported
             result = self._bcn_service.register_provider_bot(
                 **register_kwargs,
             )
@@ -4040,7 +4050,8 @@ class BotService(BotServiceProtocol):
                 f"[bot_service._register_bot_to_bcn_as_provider] registered "
                 f"bot_id={bot_id} owner={owner_workno} "
                 f"bot_uuid={bot_uuid} idempotent={idempotent} "
-                f"runtime_token_present={has_token} connection_mode={connection_mode}"
+                f"runtime_token_present={has_token} connection_mode={connection_mode} "
+                f"a2a_supported={a2a_supported}"
             )
 
             try:
@@ -5177,6 +5188,7 @@ class BotService(BotServiceProtocol):
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            a2a_supported=resolve_bcn_a2a_supported(active_engine),
             avatar_url=outbound_avatar_from_record(
                 bot, log_context="[bot_service.start_bot]"
             ),
@@ -5791,6 +5803,7 @@ class BotService(BotServiceProtocol):
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            a2a_supported=resolve_bcn_a2a_supported(active_engine),
             avatar_url=outbound_avatar_from_record(
                 bot, log_context="[bot_service._restart_bot_baas]"
             ),

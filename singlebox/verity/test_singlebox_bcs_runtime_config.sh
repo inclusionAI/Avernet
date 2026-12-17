@@ -193,8 +193,43 @@ test_e2e_mock_takes_precedence_over_env_config() {
     assert_contains "${BCS_CONFIG_DIR}/bcs-config-local.toml" 'enabled = true'
 }
 
+test_agent_card_template_is_configured() {
+    reset_case "agent-card-template-default"
+    unset SINGLEBOX_AGENT_CARD_RPC_URL
+    prepare_bcs_runtime_config
+
+    local config_file
+    for config_file in "${BCS_CONFIG_DIR}/bcs-config.toml" "${BCS_CONFIG_DIR}/bcs-config-local.toml"; do
+        assert_contains "$config_file" '[agent_card_template]'
+        assert_contains "$config_file" 'pre_rpc_url = "http://127.0.0.1:21000/a2a/rpc"'
+        assert_contains "$config_file" 'production_rpc_url = "http://127.0.0.1:21000/a2a/rpc"'
+        [ "$(grep -c '^\[agent_card_template\]' "$config_file")" = "1" ] || \
+            fail "${config_file} must carry exactly one [agent_card_template]"
+    done
+
+    reset_case "agent-card-template-override"
+    export SINGLEBOX_AGENT_CARD_RPC_URL="https://card.example.test/a2a/rpc"
+    prepare_bcs_runtime_config
+    assert_contains "${BCS_CONFIG_DIR}/bcs-config.toml" 'production_rpc_url = "https://card.example.test/a2a/rpc"'
+    assert_contains "${BCS_CONFIG_DIR}/bcs-config-local.toml" 'pre_rpc_url = "https://card.example.test/a2a/rpc"'
+    unset SINGLEBOX_AGENT_CARD_RPC_URL
+
+    # A template that already configures the section keeps its own values.
+    reset_case "agent-card-template-kept"
+    printf '\n[agent_card_template]\npre_rpc_url = "https://pre.example.test/rpc"\nproduction_rpc_url = "https://prod.example.test/rpc"\n' \
+        >> "${BCS_DIR}/configs/bcs-config-local.toml"
+    prepare_bcs_runtime_config
+    for config_file in "${BCS_CONFIG_DIR}/bcs-config.toml" "${BCS_CONFIG_DIR}/bcs-config-local.toml"; do
+        assert_contains "$config_file" 'production_rpc_url = "https://prod.example.test/rpc"'
+        assert_not_contains "$config_file" '/a2a/rpc'
+        [ "$(grep -c '^\[agent_card_template\]' "$config_file")" = "1" ] || \
+            fail "${config_file} must not duplicate [agent_card_template]"
+    done
+}
+
 test_local_llm_stays_disabled_without_env_config
 test_botchat_url_can_be_overridden
+test_agent_card_template_is_configured
 test_complete_env_config_enables_local_llm
 test_local_llm_resolves_openai_api_key_reference
 test_local_llm_rejects_unresolved_openai_api_key_reference
