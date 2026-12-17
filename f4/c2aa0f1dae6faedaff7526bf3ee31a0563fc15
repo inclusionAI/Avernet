@@ -1,9 +1,9 @@
 apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_metadata.py
-  s_e9bde12d0c469c::t_284148919382f4 66,75,79,91,94-95
+  s_e9bde12d0c469c::t_940edf5a103343 66,75,79,91,94-95
 apps/bcsfuse/tests/alipay/test_bcn_metadata.py
-  s_31439a3c596ed1::t_e0992279abfe8b 9,12-14,532-667
+  s_31439a3c596ed1::t_36d73cfb254f28 9,12-14,532-667
 submodules/avernet
-  s_86020bb2dbe435::t_759e6e2fefe48f 1
+  s_86020bb2dbe435::t_d5c43d6d12cf9d 1
 ---
 {
   "schema_version": "authorship/3.0.0",
