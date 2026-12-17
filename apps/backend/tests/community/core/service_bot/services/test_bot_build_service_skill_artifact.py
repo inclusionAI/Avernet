@@ -65,7 +65,15 @@ def _install_passthrough_sudo(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     sudo = bin_dir / "sudo"
-    sudo.write_text("#!/bin/sh\nexec \"$@\"\n", encoding="utf-8")
+    sudo.write_text(
+        "#!/bin/sh\n"
+        "for arg in \"$@\"; do\n"
+        "  case \"$arg\" in --chown=*) ;; *) set -- \"$@\" \"$arg\" ;; esac\n"
+        "  shift\n"
+        "done\n"
+        "exec \"$@\"\n",
+        encoding="utf-8",
+    )
     sudo.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
 
@@ -141,10 +149,20 @@ def test_pool_build_uses_the_versioned_filesystem_snapshot_when_runtime_cannot_w
     local_target = pool_root / "skills-local" / "local-skill"
     center_uuid = "00000000-0000-4000-8000-000000000001"
     center_target = pool_root / "skill-center" / center_uuid / "1.0.0"
+    runtime = (
+        ".pool-ready", ".pool-active", ".migration-quarantine/g/archive",
+        ".cutover-baseline-g.json", ".post-sync-g",
+    )
+    for root in (pool_root, artifact_pool_root):
+        for name in runtime:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text("draft")
+    retired = Path("workspace/skills/.skills-local.pool-rollback-g")
+    (engine_root / retired).mkdir(parents=True, exist_ok=True)
     _write_skill(repo_target)
     _write_skill(local_target)
     _write_skill(center_target)
-    active_root.mkdir(parents=True)
+    active_root.mkdir(parents=True, exist_ok=True)
     runtime_repo_target = runtime_pool_root / "skills-repo" / "repo-skill"
     runtime_local_target = runtime_pool_root / "skills-local" / "local-skill"
     runtime_center_target = runtime_pool_root / "skill-center" / center_uuid / "1.0.0"
@@ -221,6 +239,9 @@ def test_pool_build_uses_the_versioned_filesystem_snapshot_when_runtime_cannot_w
     assert (artifact_active_root / "center-skill").is_symlink()
     assert (artifact_active_root / "center-skill").readlink() == runtime_center_target
     assert (artifact_pool_root / "skills-local" / "local-skill" / "SKILL.md").is_file()
+    assert not (artifact_engine_root / retired).exists()
+    for name in runtime:
+        assert not (artifact_pool_root / name).exists()
     assert not stale_active_corpus.exists()
     assert not stale_pool_corpus.exists()
     assert not stale_active_center.exists()
@@ -229,3 +250,32 @@ def test_pool_build_uses_the_versioned_filesystem_snapshot_when_runtime_cannot_w
         not call.kwargs["shell_cmd"].startswith("rsync ")
         for call in device_service.exec_shell_new.call_args_list
     )
+
+    # Restore an older artifact carrying foreign runtime state. Also check
+    # that a missing entry in that snapshot cannot delete a live mount.
+    if engine == "openclaw":
+        import agentclaw.community.core.service_bot.services.bot_build_service as build_module
+
+        monkeypatch.setattr(build_module, "get_bot_dir", lambda *_: artifact_root)
+        for name in runtime[:-1]:
+            (artifact_pool_root / name).parent.mkdir(parents=True, exist_ok=True)
+            (artifact_pool_root / name).write_text("historical")
+        _write_skill(stale_pool_corpus / "foreign")
+        (artifact_engine_root / retired).mkdir(parents=True)
+        (engine_root / retired).rmdir()
+        legacy_repo = active_root / "skills-repo"
+        legacy_repo.mkdir()
+        mounts = (legacy_repo, repo_target.parent, pool_root / "skill-center")
+        inodes = [mount.stat().st_ino for mount in mounts]
+        (artifact_engine_root / "restored").touch()
+        result = service.restore_draft(
+            bot={"bot_id": "pool-bot", "entity_id": "owner-1", "active_engine": engine},
+            source_version=7, artifact_ext={"migration_path": str(artifact_engine_root)},
+        )
+        assert result["restore_type"] == "migration_path"
+        assert (engine_root / "restored").exists()
+        assert [mount.stat().st_ino for mount in mounts] == inodes
+        assert not (repo_target.parent / "foreign").exists()
+        assert not (engine_root / retired).exists()
+        for name in runtime:
+            assert (pool_root / name).read_text() == "draft"

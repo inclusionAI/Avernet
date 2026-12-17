@@ -2,6 +2,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+from agentclaw.community.core.workspace.skill_sync import FILESYSTEM_SKILL_SYNC, SkillSyncPaths
+
 
 @dataclass(frozen=True)
 class ReadOnlyRule:
@@ -42,6 +44,7 @@ class EngineBuildPlan:
     # Extra individual files to copy after the primary rsync. Useful for
     # preserving a small allowlist inside an otherwise excluded runtime dir.
     extra_include_files: list[str] = field(default_factory=list)
+    skill_sync: SkillSyncPaths = FILESYSTEM_SKILL_SYNC
 
 
 @runtime_checkable

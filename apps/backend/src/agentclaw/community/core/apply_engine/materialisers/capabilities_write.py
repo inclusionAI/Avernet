@@ -122,6 +122,14 @@ async def write_capabilities(owner, ctx, plan):
                     )
                 prepared[skill.key] = ready.skill_id
             elif skill.from_bot is not None:
+                if (
+                    skill.from_bot.source_bot_id,
+                    skill.from_bot.source_owner_id,
+                ) in ctx.capability_state.failed_bot_file_syncs:
+                    raise CapabilityWriteError(
+                        "bot workspace sync failed; local skill locator was not updated",
+                        confirmed_partial=confirmed,
+                    )
                 # The dst ``ac_skill`` row ``resolve`` deferred for a
                 # ``from: from_bot`` local skill — file-sync owns the bytes,
                 # so no package is uploaded. Register the row now

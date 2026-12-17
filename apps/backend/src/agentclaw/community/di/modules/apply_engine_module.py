@@ -141,6 +141,7 @@ from agentclaw.community.api.resource_service import ResourceServiceFactoryProto
 from agentclaw.community.core.ports.resource_file_port import ResourceFilePort
 from agentclaw.community.core.ports.bot_file_sync_port import BotFileSyncPort
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.skills_pool import SkillsPoolLayoutRepositoryProtocol
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from agentclaw.community.core.repository.protocols.skill_center import SkillRepository
@@ -522,6 +523,7 @@ class ApplyEngineModule(Module):
     def bot_file_sync_registry(
         self,
         bot_repo: BotRepository,
+        layouts: SkillsPoolLayoutRepositoryProtocol,
         sandbox_registry: EngineSandboxRegistry,
         path_factory: WorkspacePathFactory,
         run_command: Callable[..., "subprocess.CompletedProcess"],
@@ -538,6 +540,7 @@ class ApplyEngineModule(Module):
         from agentclaw.community.utils.env_utils import get_current_env
 
         nas = NasBotFileSyncPort(
+            layouts=layouts,
             bot_repo=bot_repo,
             sandbox_registry=sandbox_registry,
             path_factory=path_factory,
