@@ -64,6 +64,8 @@ class HttpFileCountRuntime:
         metadata = policy.metadata() if policy is not None else {}
         result.update(metadata)
         method = "POST" if policy is not None else "GET"
+        if query.count_mode == "defaults":
+            result["count_mode"] = "defaults"
         fields = {**asdict(query), **result, "engine_request_id": query.request_id,
                   "operator_id": operator_id, "method": method, "route": ENDPOINT,
                   "system": "engine", "operation": "file_count", "direction": "outbound", "elapsed_ms": 0,
@@ -80,12 +82,14 @@ class HttpFileCountRuntime:
                     device_uuid=target if binding.device_provider == "baas" else None,
                 )
                 params = {"path": query.path, "request_id": query.request_id, "timeout_seconds": query.timeout_seconds}
-                if query.count_mode == "effective" and policy is None:
+                if query.count_mode != "raw" and policy is None:
                     raise FileCountError("invalid_ignore_config")
                 payload = {"params": params} if policy is None else {"body" if binding.device_provider == "baas" else "json": {
-                    **params, "count_mode": "effective", "paths": list(policy.paths),
+                    **params, "count_mode": query.count_mode, "paths": list(policy.paths),
                     "ignore_revision": policy.ignore_revision, "exclude_local_skills": False,
                 }}
+                if policy is not None and policy.build_policy is not None:
+                    payload["body" if binding.device_provider == "baas" else "json"]["build_policy"] = policy.build_policy.payload()
                 if binding.device_provider == "baas":
                     response = await self.transport.invoke(
                         ctx.conn_info, method, ENDPOINT, **payload,
@@ -105,6 +109,15 @@ class HttpFileCountRuntime:
                 if not isinstance(response, dict) or response.get("success") is not True:
                     raise FileCountError("invalid_engine_response")
                 data = response.get("data")
+                if query.count_mode == "defaults":
+                    rules = data.get("default_excludes") if isinstance(data, dict) else None
+                    if (policy is None or policy.build_policy is None or not isinstance(rules, list)
+                            or data.get("build_policy_revision") != policy.build_policy.revision
+                            or any(not isinstance(rule, str) or not rule or len(rule) > 4096 for rule in rules)
+                            or not set(policy.build_policy.additional_excludes).issubset(rules)):
+                        raise FileCountError("invalid_engine_response")
+                    # No user paths, counts, or filesystem metadata are returned by this mode.
+                    return {"status": "success", "default_excludes": rules}
                 if (not isinstance(data, dict) or not isinstance(data.get("path"), str)
                     or not data["path"] or type(data.get("file_count")) is not int
                     or data["file_count"] < 0 or type(data.get("skills_local_file_count")) is not int
@@ -126,6 +139,11 @@ class HttpFileCountRuntime:
                     or data.get("exclude_local_skills") is not False
                 ):
                     raise FileCountError("invalid_engine_response")
+                if policy is not None and policy.build_policy is not None:
+                    if (data.get("build_policy_revision") != policy.build_policy.revision
+                            or data.get("default_excludes_applied") is not True):
+                        raise FileCountError("invalid_engine_response")
+                    result["default_excludes_applied"] = True
                 result.update(status="success", path=data["path"], file_count=data["file_count"],
                               skills_local_file_count=data["skills_local_file_count"],
                               complete=data["complete"], timed_out=data["timed_out"])

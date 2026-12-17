@@ -147,8 +147,21 @@ requests for additional allowed roots that lack this build namespace return
 `unsupported` in effective mode; raw retains its previous access boundaries.
 
 This count is a live filtered source count, **not the final artifact count**.
-Default build exclusions, additional source roots, generated configuration and
-build-time copies are not simulated. Runtime installation publish-ignore rules
+For `aicoding` and `claude_code`, effective counts exclude system build patterns
+as well as literal user paths. The Backend sends the versioned build plan to
+each instance. A successful instance must acknowledge `build_policy_revision`
+and `default_excludes_applied=true`. On fast disk the installed publisher supplies
+its defaults, combined with Bot-specific additions. A missing policy capability or
+invalid receipt never yields a raw fallback.
+The build-ignore response optionally includes `default_excludes` for
+read-only display; do not add these patterns to the user's `paths` or POST them.
+The editor may request `include_runtime_defaults=true` on the internal build-ignore
+GET. For a single Coding draft it asks the installed publisher for display rules
+without scanning. Older or unavailable runtimes, ambiguous targets and timeouts
+fall back to the Backend plan for display only. Normal reads and all writes still
+work offline. Effective count failures do not use this display fallback.
+Other engines do not simulate default exclusions. Additional source roots,
+generated configuration and build-time copies are not simulated. Runtime installation publish-ignore rules
 are a separate configuration and do not participate. Multiple instances remain
 separate; never sum replica counts. Failed instances keep both `file_count=null` and `skills_local_file_count=null`.
 

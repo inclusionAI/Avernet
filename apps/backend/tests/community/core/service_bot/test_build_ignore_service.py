@@ -37,7 +37,7 @@ def service():
     )
     rules.get.return_value = None
     rules.change.return_value = (BuildIgnoreConfig(("workspace/bin",), 1), True)
-    return BuildIgnoreService(bots, permissions, rules, registry, "dev")
+    return BuildIgnoreService(bots, permissions, rules, registry, "dev", Mock(return_value=None), Mock())
 
 
 @pytest.mark.asyncio
@@ -99,6 +99,7 @@ async def test_rejected_access_never_reads_rules(service, case, error):
             "anonymous" if case == "anonymous" else "user",
             is_admin=False,
         )
+    service.load_template.assert_not_called()
     service.rules.get.assert_not_called()
 
 
@@ -140,3 +141,42 @@ async def test_invalid_path_is_not_echoed_in_boundary_logs(service, caplog):
     assert {event["status"] for event in events} == {"received", "failed"}
     assert all(event["path_valid"] is False for event in events)
     service.rules.change.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["aicoding", "claude_code"])
+async def test_coding_defaults_include_extra_build_rules_without_saving_them(service, engine):
+    from agentclaw.community.core.workspace.engines.aicoding import AICodingSandboxProvider
+    from agentclaw.community.core.workspace.engines.claude_code import ClaudeCodeSandboxProvider
+
+    provider = (AICodingSandboxProvider if engine == "aicoding" else ClaudeCodeSandboxProvider)(Mock())
+    service.sandbox_registry.resolve.return_value = provider
+    service.bots.get_by_id_and_entity.return_value.update(
+        active_engine=engine, ext={"build_rsync_excludes": ["workspace/generated/"]}
+    )
+    result = await service.query(BuildIgnoreQuery("b", "e", "q"), "owner", is_admin=True)
+    assert "workspace/generated/" in result["default_excludes"]
+    assert result["paths"] == []
+    assert result["revision"] == 0
+    service.rules.change.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_openclaw_never_probes_runtime_or_template_even_with_editor_flag(service):
+    result = await service.query(
+        BuildIgnoreQuery("b", "e", "r", include_runtime_defaults=True), "owner", is_admin=True
+    )
+    assert "default_excludes" not in result
+    service.load_template.assert_not_called()
+    service.draft_defaults.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_template_error_never_writes_under_an_assumed_engine(service):
+    service.bots.get_by_id_and_entity.return_value.update(active_engine="claude_code")
+    service.load_template.side_effect = RuntimeError("template unavailable")
+    with pytest.raises(RuntimeError, match="template unavailable"):
+        await service.change(BuildIgnoreCommand("b", "e", "r", "add", "workspace/private"),
+                             "owner", is_admin=True)
+    service.rules.change.assert_not_called()
+    service.draft_defaults.assert_not_called()

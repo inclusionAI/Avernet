@@ -1,6 +1,7 @@
-"""Manage next-build rules without contacting runtime containers."""
+"""Offline next-build rules with optional read-only draft display metadata."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from time import monotonic
 from typing import Any
 
@@ -8,12 +9,10 @@ from agentclaw.community.core.bot_collaborator.collaborator_service_protocol imp
     CollaboratorServiceProtocol,
 )
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
-from agentclaw.community.core.bot_management.engines.registry import resolve_bot_engine
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.build_ignore import (
     BuildIgnoreRepositoryProtocol,
 )
-from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 from agentclaw.community.kernel.build_ignore import (
     BuildIgnoreCommand,
@@ -22,7 +21,10 @@ from agentclaw.community.kernel.build_ignore import (
     BuildIgnoreError,
     normalize_build_ignore_path,
 )
+from agentclaw.community.kernel.file_count import FileCountBuildPolicy, FileCountQuery
 from agentclaw.community.log import get_logger
+
+from .build_ignore_rules import TemplateLoader, preview_plan, validate_required_paths
 
 logger = get_logger()
 
@@ -35,7 +37,11 @@ class BuildIgnoreService:
         rules: BuildIgnoreRepositoryProtocol,
         sandbox_registry: EngineSandboxRegistry,
         env: str,
+        load_template: TemplateLoader,
+        draft_defaults: Callable[[FileCountQuery, str, str, FileCountBuildPolicy], Awaitable[list[str] | None]],
     ):
+        self.load_template = load_template
+        self.draft_defaults = draft_defaults
         self.bots, self.permissions, self.rules = bots, permissions, rules
         self.sandbox_registry, self.env = sandbox_registry, env
 
@@ -50,8 +56,6 @@ class BuildIgnoreService:
         return await self._execute(command, operator_id, is_admin)
 
     async def _execute(self, command, operator_id, is_admin):
-        from .build_ignore_rules import validate_required_paths
-
         started = monotonic()
         changing = isinstance(command, BuildIgnoreCommand)
         fields = dict(
@@ -94,10 +98,7 @@ class BuildIgnoreService:
                     raise BuildIgnoreError("permission_denied")
             if bot.get("bot_type") != "service":
                 raise BuildIgnoreError("not_service_bot")
-            provider = self.sandbox_registry.resolve(
-                resolve_bot_engine(bot) or DEFAULT_ENGINE_TYPE
-            )
-            plan = provider.get_build_plan(bot=bot)
+            plan, build_policy = await preview_plan(bot, command.bot_id, self.sandbox_registry, self.load_template)
             fields["engine_type"] = plan.engine_type
             key = dict(
                 env=self.env,
@@ -137,7 +138,23 @@ class BuildIgnoreService:
                 changed=changed,
                 request_id=command.request_id,
             )
+            if build_policy is not None:
+                defaults = None
+                if not changing and command.include_runtime_defaults:
+                    # Display metadata is optional. An offline draft must not block rule management.
+                    try:
+                        async with asyncio.timeout(2):
+                            defaults = await self.draft_defaults(
+                                FileCountQuery(command.bot_id, command.entity_id, "draft", "workspace",
+                                               command.request_id, "defaults", 1.5),
+                                operator_id, bot["owner_id"], build_policy,
+                            )
+                    except Exception as exc:
+                        logger.info("backend.build_ignore.defaults_unavailable request_id=%s error_type=%s",
+                                    command.request_id, type(exc).__name__)
+                result["default_excludes"] = list(build_policy.default_excludes) if defaults is None else defaults
             log_result = dict(result)
+            log_result.pop("default_excludes", None)
             if sum(len(p.encode()) for p in config.paths) > 4096:
                 log_result.pop("paths")
                 log_result["path_count"] = len(config.paths)

@@ -1,6 +1,6 @@
 """Transport-neutral build exclusion values and literal path validation."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 MAX_RULE_BYTES = 1024 * 1024
@@ -23,6 +23,7 @@ class BuildIgnoreQuery:
     bot_id: str
     entity_id: str
     request_id: str
+    include_runtime_defaults: bool = field(default=False, kw_only=True)
 
 
 @dataclass(frozen=True)

@@ -78,7 +78,7 @@ async def test_snapshot_read_once_and_failure_never_scans(failure):
     registry = Mock()
     registry.resolve.return_value.get_build_plan.return_value.engine_type = "openclaw"
     service = FileCountService(bots, Mock(resolve=Mock(return_value=SimpleNamespace(binding_id=2))),
-        bindings, Mock(), runtime, "dev", rules, registry)
+        bindings, Mock(), runtime, "dev", rules, registry, Mock(return_value=None))
     if failure:
         rules.get.side_effect = RuntimeError("private-value")
         with pytest.raises(RuntimeError):
@@ -114,7 +114,7 @@ async def test_effective_requires_policy_and_rejects_missing_metadata():
 @pytest.mark.asyncio
 async def test_empty_snapshot_uses_default_policy():
     from agentclaw.community.core.service_bot.services.file_count_service import FileCountService
-    service = FileCountService(Mock(), Mock(), Mock(), Mock(), Mock(), "dev", Mock(get=Mock(return_value=None)), Mock())
+    service = FileCountService(Mock(), Mock(), Mock(), Mock(), Mock(), "dev", Mock(get=Mock(return_value=None)), Mock(), Mock(return_value=None))
     bot = {"active_engine": "openclaw"}
     query = FileCountQuery("bot", "entity", "draft", ".", "r", "effective")
     policy = await service._policy(query, bot)

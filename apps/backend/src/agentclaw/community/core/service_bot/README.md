@@ -628,9 +628,15 @@ including on budget expiry. Backend validates the nonnegative subset range and n
 constructs engine-specific filesystem paths. Invalid or unreadable configuration
 fails before scanning, and an old Engine cannot silently supply a raw count.
 
-Filtered counts describe a live source tree, not the completed artifact: default
-build exclusions, extra source roots, generated files and build-time copies are
-not simulated. Each replica remains a separate result and failures retain null
+After authorization, Coding previews and rule edits use the same template snapshot
+source as builds. The resolved runtime determines the rule key. Rules are never copied
+or read across engine identities.
+
+For Coding engines (`aicoding`, `claude_code`), effective counts also apply
+system build patterns. The rule editor reads those patterns separately as
+`default_excludes`; only user `paths` are persisted. Other engines retain their
+existing counting mode. Counts preview the live source tree, not extra source
+roots, generated files or the completed artifact. Each replica remains a separate result and failures retain null
 counts. See the [file-count interface](../../../../../specs/service-bot-file-count/004-frontend-api.md#effective-counts)
 for modes, revision metadata and compatibility.
 

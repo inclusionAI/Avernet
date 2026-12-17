@@ -229,7 +229,8 @@ class ServiceBotModule(Module):
 
         return BuildIgnoreService(injector.get(BotRepository), injector.get(CollaboratorServiceProtocol),
                                   injector.get(BuildIgnoreRepositoryProtocol), injector.get(EngineSandboxRegistry),
-                                  env_utils.get_current_env())
+                                  env_utils.get_current_env(), injector.get(TemplateService).get_template_config_strict,
+                                  injector.get(FileCountServiceProtocol).draft_defaults)
 
     @singleton
     @provider
@@ -278,6 +279,7 @@ class ServiceBotModule(Module):
             injector.get(DeviceBindingRepository), injector.get(CollaboratorServiceProtocol),
             injector.get(FileCountRuntime), env_utils.get_current_env(),
             injector.get(BuildIgnoreRepositoryProtocol), injector.get(EngineSandboxRegistry),
+            injector.get(TemplateService).get_template_config_strict,
         )
 
     def configure(self, binder: Binder) -> None:

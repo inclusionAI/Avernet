@@ -1,5 +1,8 @@
 """Neutral values for current-runtime file counting."""
+
 from dataclasses import dataclass
+import hashlib
+import json
 from typing import Literal
 
 
@@ -10,8 +13,37 @@ class FileCountQuery:
     stage: Literal["draft", "verify", "online"]
     path: str
     request_id: str
-    count_mode: Literal["raw", "effective"] = "raw"
+    count_mode: Literal["raw", "effective", "defaults"] = "raw"
     timeout_seconds: float = 2.0
+
+
+@dataclass(frozen=True)
+class FileCountBuildPolicy:
+    """Versioned system patterns, separate from literal user exclusions."""
+
+    engine_type: str
+    default_excludes: tuple[str, ...]
+    additional_excludes: tuple[str, ...] = ()
+
+    @property
+    def revision(self) -> str:
+        value = {
+            "engine_type": self.engine_type,
+            "default_excludes": self.default_excludes,
+            "additional_excludes": self.additional_excludes,
+        }
+        return hashlib.sha256(
+            json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    def payload(self) -> dict:
+        return {
+            "schema_version": 1,
+            "engine_type": self.engine_type,
+            "default_excludes": list(self.default_excludes),
+            "additional_excludes": list(self.additional_excludes),
+            "revision": self.revision,
+        }
 
 
 @dataclass(frozen=True)
@@ -20,10 +52,18 @@ class FileCountPolicy:
 
     paths: tuple[str, ...]
     ignore_revision: int
+    build_policy: FileCountBuildPolicy | None = None
 
     def metadata(self) -> dict:
-        return {"count_mode": "effective", "rule_source": "build_ignore",
-                "ignore_revision": self.ignore_revision, "exclude_local_skills": False}
+        result = {
+            "count_mode": "effective",
+            "rule_source": "build_ignore",
+            "ignore_revision": self.ignore_revision,
+            "exclude_local_skills": False,
+        }
+        if self.build_policy is not None:
+            result["build_policy_revision"] = self.build_policy.revision
+        return result
 
 
 @dataclass(frozen=True)

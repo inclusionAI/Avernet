@@ -102,9 +102,10 @@ async def query_build_ignore(
     entity_id: str = Query(..., min_length=1, max_length=1024),
     user: AuthenticatedUser = Depends(get_current_user),
     service: BuildIgnoreServiceProtocol = Injected(BuildIgnoreServiceProtocol),
+    include_runtime_defaults: bool = False,
 ) -> ApiResponse:
-    return await _build_ignore_response(BuildIgnoreQuery(bot_id, entity_id, str(uuid4())),
-                                        user, service, change=False)
+    query = BuildIgnoreQuery(bot_id, entity_id, str(uuid4()), include_runtime_defaults=include_runtime_defaults)
+    return await _build_ignore_response(query, user, service, change=False)
 
 
 @router.post("/ops/build-ignore", response_model=ApiResponse)

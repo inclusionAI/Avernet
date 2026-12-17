@@ -152,3 +152,57 @@ def test_size_limit_is_atomic(repo, monkeypatch):
     with pytest.raises(BuildIgnoreError, match="ignore_rules_too_large"):
         repo.change(**KEY, operation="add", path="large", modifier="a")
     assert repo.get(**KEY) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("active_engine", ["aicoding", "claude_code"])
+async def test_coding_editor_count_and_build_share_template_and_rules(repo, active_engine):
+    """Start from a repository projection, not a pre-enriched BotService result."""
+    from unittest.mock import Mock
+
+    from agentclaw.community.core.repository.implementations.bot.bot import BotRepository
+    from agentclaw.community.core.service_bot.services.build_ignore_service import BuildIgnoreService
+    from agentclaw.community.core.service_bot.services.file_count_service import FileCountService
+    from agentclaw.community.core.workspace.engines import create_engine_sandbox_registry
+    from agentclaw.community.kernel.build_ignore import BuildIgnoreCommand, BuildIgnoreQuery
+    from agentclaw.community.kernel.file_count import FileCountQuery
+    from agentclaw.community.plugin_api.models import BotModel
+
+    row = BotModel(bot_id="bot", entity_id="entity", active_engine=active_engine,
+                   template_type="normalCC", bot_type="service", owner_id="owner")
+    bot = BotRepository._to_caller_identity_dict(row)
+    assert "template_config" not in bot
+    bots = Mock(get_by_id_and_entity=Mock(return_value=bot))
+    registry = create_engine_sandbox_registry(Mock())
+    template = Mock(return_value={
+        "engine_form": "aicoding",
+        "backend_repo": [{"repo_url": "https://example.test/team/source.git"}],
+    })
+    editor = BuildIgnoreService(bots, Mock(), repo, registry, "dev", template, Mock())
+    counter = FileCountService(bots, Mock(), Mock(), Mock(), Mock(), "dev", repo, registry, template)
+    key = {**KEY, "engine_type": "aicoding"}
+    legacy = {**KEY, "engine_type": "claude_code"}
+    repo.change(**legacy, operation="add", path="workspace/old", modifier="owner")
+    # An unrelated engine record must never seed this engine's first edit.
+    expected = []
+    ui = await editor.query(BuildIgnoreQuery("bot", "entity", "r"), "owner", is_admin=True)
+    assert ui["engine_type"] == "aicoding"
+    assert ui["paths"] == expected
+    assert "workspace/source" in ui["default_excludes"]
+    query = FileCountQuery("bot", "entity", "draft", "workspace", "r", "effective")
+    before = await counter._policy(query, bot)
+    assert list(before.paths) == expected
+    assert "workspace/source" in before.build_policy.additional_excludes
+    for operation, path in [("add", "workspace/new"), ("remove", "workspace/new")]:
+        updated = await editor.change(BuildIgnoreCommand("bot", "entity", "r", operation, path),
+                                      "owner", is_admin=True)
+        if operation == "add":
+            expected.append(path)
+        else:
+            expected.remove(path)
+        assert updated["paths"] == expected
+        policy = await counter._policy(query, bot)
+        assert policy.build_policy.engine_type == "aicoding"
+        assert list(policy.paths) == expected == list(repo.get(**key).paths)
+    assert repo.get(**legacy).paths == ("workspace/old",)
+    assert "template_config" not in bot
