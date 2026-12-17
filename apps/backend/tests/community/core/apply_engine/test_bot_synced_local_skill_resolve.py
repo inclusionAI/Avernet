@@ -310,3 +310,43 @@ def test_write_phase_registers_deferred_from_bot_skill_and_claims_returned_id():
         entry for entry in result.entries if entry.identity == "skills/quality-check"
     )
     assert written.outcome is EntryOutcome.CREATED
+
+
+def test_write_phase_refuses_from_bot_locator_update_when_file_sync_failed():
+    import pytest
+    from agentclaw.community.core.apply_engine.registry import CapabilityWriteError
+
+    uploads = _EnsurePort()
+    activation = _Activation()
+    owner = _WriteOwner(uploads, activation)
+    ctx = _ctx()
+    ctx.capability_state.failed_bot_file_syncs.add(("src-bot", "src-owner"))
+    skill = Skill(
+        "quality-check",
+        "id:4242",
+        "4242",
+        frozenset(),
+        package=None,
+        from_bot=FromBotSource("src-bot", "src-owner"),
+    )
+    resolved = Resolved(
+        target=DesiredCapabilities(),
+        snapshot=_empty_snapshot(),
+        direct=(skill,),
+    )
+    plan = CapabilityPlan(
+        entries=(
+            PlannedEntry(
+                Intent("skills/quality-check", skill, None),
+                "updated",
+                requires_write=True,
+            ),
+        ),
+        resolved=resolved,
+    )
+
+    with pytest.raises(CapabilityWriteError, match="bot workspace sync failed"):
+        _run(write_capabilities(owner, ctx, plan))
+
+    assert uploads.calls == []
+    assert activation.claims == []

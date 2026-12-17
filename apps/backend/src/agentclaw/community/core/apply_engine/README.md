@@ -123,6 +123,12 @@ personal configuration. Delivery still reads Bot overrides by stable
 `entity_id`. The actor remains the caller for Bot authorization and audit.
 Personal Manifest report notes retain their separately verified subject.
 
+NAS file sync reads both Bots’ layout states before writing. Only steady
+layouts and a Pool-native initializing destination are eligible. Mounts and
+migration state belong to the receiving runtime. Across layouts the workspace
+pass leaves both Skills trees alone and a separate pass mirrors only local
+packages into the destination store. Activation owns the links.
+
 ## Context Boundary
 
 ```yaml
@@ -232,6 +238,7 @@ internal_dependencies:
   - agentclaw.community.core.resources
   - agentclaw.community.core.services
   - agentclaw.community.core.skill_center
+  - agentclaw.community.core.skills_pool.types
   - agentclaw.community.core.task_queue
   - agentclaw.community.core.workspace
   - agentclaw.community.kernel  # OwnershipCategory (bot_config) for the managed-files reader; lifecycle for the apply task handler

@@ -393,3 +393,19 @@ def test_schema5_container_is_rejected_before_upload(monkeypatch, tmp_path):
     with pytest.raises(FastdiskPublishError, match='incompatible'):
         p._invoke('device', 'upload', {'schema_version': 6}, None)
     assert p.executor.exec_shell_new.call_count == 1
+
+
+@pytest.mark.parametrize("engine", ["aicoding", "claude_code"])
+def test_provider_adds_skill_runtime_rules_without_changing_schema6_defaults(engine):
+    from agentclaw.community.core.bot_management.engines.aicoding.artifact_transfer import additional_excludes
+    from agentclaw.community.core.workspace.engines.aicoding import AICodingSandboxProvider
+    from agentclaw.community.core.workspace.engines.claude_code import ClaudeCodeSandboxProvider
+
+    provider = AICodingSandboxProvider if engine == "aicoding" else ClaudeCodeSandboxProvider
+    plan = provider(workspace=Mock()).get_build_plan()
+    rules = additional_excludes(plan)
+    assert "workspace/skills-pool/.pool-ready" in rules
+    assert "workspace/skills-pool/.pool-active" in rules
+    assert "workspace/skills-pool/.migration-quarantine" in rules
+    assert "workspace/skills-pool/skill-center" in plan.rsync_excludes
+    assert "workspace/skills-pool" not in rules

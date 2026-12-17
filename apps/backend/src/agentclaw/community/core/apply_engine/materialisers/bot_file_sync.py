@@ -123,6 +123,9 @@ class BotFileSyncMaterialiser(Materialiser):
                 )
                 outcome = EntryOutcome.FAILED
                 reason = "bot file sync failed"
+                ctx.capability_state.failed_bot_file_syncs.add(
+                    (entry.source_bot_id, entry.source_owner_id)
+                )
             else:
                 if result.ok:
                     outcome = EntryOutcome.CREATED
@@ -130,6 +133,9 @@ class BotFileSyncMaterialiser(Materialiser):
                 else:
                     outcome = EntryOutcome.FAILED
                     reason = result.reason or "bot file sync failed"
+                    ctx.capability_state.failed_bot_file_syncs.add(
+                        (entry.source_bot_id, entry.source_owner_id)
+                    )
             results.append(
                 EntryResult(
                     self.construct, planned.intent.identity, outcome, reason=reason
