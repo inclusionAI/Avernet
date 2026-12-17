@@ -33,11 +33,17 @@ struct Runtime {
     deliveries: Weak<dyn ManagedMessageDeliveryService>,
 }
 
+struct ActiveRun {
+    scope: A2aContextScope,
+    digest: String,
+    stop: tokio::sync::watch::Sender<bool>,
+}
+
 struct Inner {
     http: Option<Arc<dyn HttpDeliveryPeer>>,
     core: Arc<dyn A2aDeliveryCoreService>,
     runtime: RwLock<Option<Runtime>>,
-    active: Mutex<HashMap<String, tokio::sync::watch::Sender<bool>>>,
+    active: Mutex<HashMap<String, ActiveRun>>,
     slots: Arc<tokio::sync::Semaphore>,
 }
 
@@ -220,33 +226,62 @@ impl BotDeliveryPort for A2aTaskDriver {
         } else {
             serde_json::to_vec(&(&parts, &tags))?
         }));
-        if let SubmissionStatus::ExistingTask = self.inner.core.check_submission(&cmd.run_id, &scope, &digest).await? {
-            if self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.contains_key(&cmd.run_id) {
-                return Ok(BotDeliveryResult { target_bot_id: bot_id.clone(), delivered: true, error: None });
-            }
-            return Err(invalid("submission already exists; query outcome before retry"));
-        }
-        let slot = self.inner.slots.clone().try_acquire_owned().map_err(|_|ServiceError::DeliveryNotSent { code: "a2a_capacity", retryable: true })?;
         let negotiated = extensions.iter().filter(|declaration| declaration.uri == DEDUP_EXTENSION)
             .map(|declaration| declaration.uri.clone()).collect();
         let mut record = self.inner.core.prepare(A2aSubmission {
             run_id: cmd.run_id.clone(), scope, group_id: context.group_id, interface: interface.clone(),
-            credential_kind: credential_kind.clone(), extensions: negotiated, request_digest: digest,
+            credential_kind: credential_kind.clone(), extensions: negotiated,
             deadline_ms: context.deadline_ms,
-        }).await?;
+        })?;
         let client = self.client(&record).await
             .map_err(|error| ServiceError::DeliveryNotSent {
                 code: "a2a_chat_gateway_preflight",
                 retryable: matches!(error, ServiceError::InternalError(_)),
             })?;
-        self.inner.core.reserve(&record).await?;
+        if let SubmissionStatus::ExistingTask = self.inner.core.reserve(&mut record).await? {
+            let active = self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?;
+            let owner = active.get(&cmd.run_id).ok_or_else(||invalid("submission already exists; query outcome before retry"))?;
+            if owner.scope != record.scope || owner.digest != digest {
+                return Err(invalid("Run identity conflict"));
+            }
+            return Ok(BotDeliveryResult { target_bot_id: bot_id.clone(), delivered: true, error: None });
+        }
+        let first = record.context_id.is_none().then(|| record.clone());
+        let outcome = self.submit(record, client, parts, tags, digest).await;
+        if let Some(first) = first {
+            if self.inner.core.release_first_session(&first).await.is_err() {
+                tracing::warn!(run_id = %first.run_id, "first gateway session claim will expire");
+            }
+        }
+        outcome
+    }
+
+    async fn abort(&self, cmd: BotAbortDeliveryCommand) -> ServiceResult<BotAbortDeliveryResult> {
+        if !cmd.group_id.is_empty() || !matches!(&cmd.target, BotDeliveryTarget::A2a { credential_kind, interface, .. }
+            if credential_kind == CHAT_GATEWAY && interface.binding == A2aBinding::JsonRpc && interface.protocol_version == "1.0") {
+            return Err(invalid("only direct chat gateway cancellation is enabled"));
+        }
+        if self.inner.http.is_none() { return Err(http_unconfigured()); }
+        self.cancel(cmd).await
+    }
+}
+
+impl A2aTaskDriver {
+    async fn submit(
+        &self, mut record: A2aRunRecord, client: BindingClient, parts: Vec<Value>, tags: Vec<&str>, digest: String,
+    ) -> ServiceResult<BotDeliveryResult> {
+        let runtime = self.runtime()?;
+        let bot_id = record.scope.bot_id.clone();
+        let slot = self.inner.slots.clone().try_acquire_owned()
+            .map_err(|_|ServiceError::DeliveryNotSent { code: "a2a_capacity", retryable: true })?;
         if !runtime.contexts.begin_provider_transport(&record.run_id, record.deadline_ms).await
             || !runtime.contexts.bind_provider_transport(&record.run_id, ProviderRunTransport::A2a { binding: record.interface.binding, update_mode: record.interface.update_mode }).await {
             self.inner.core.transition(&mut record, A2aRunChange::Failed).await?;
             return Err(invalid("Run event source conflict"));
         }
         let (stop, receiver) = tokio::sync::watch::channel(false);
-        self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.insert(record.run_id.clone(), stop);
+        self.inner.active.lock().map_err(|_|invalid("active map lock failed"))?.insert(
+            record.run_id.clone(), ActiveRun { scope: record.scope.clone(), digest, stop });
         let lease = Lease { inner: self.inner.clone(), run_id: record.run_id.clone(), _slot: slot };
         let mut message = json!({"messageId":record.run_id,"role":"ROLE_USER","parts":parts});
         if !tags.is_empty() { message["metadata"] = json!({"tags":tags}); }
@@ -316,15 +351,6 @@ impl BotDeliveryPort for A2aTaskDriver {
                 }
             })));
         }
-        Ok(BotDeliveryResult { target_bot_id: bot_id.clone(), delivered: true, error: None })
-    }
-
-    async fn abort(&self, cmd: BotAbortDeliveryCommand) -> ServiceResult<BotAbortDeliveryResult> {
-        if !cmd.group_id.is_empty() || !matches!(&cmd.target, BotDeliveryTarget::A2a { credential_kind, interface, .. }
-            if credential_kind == CHAT_GATEWAY && interface.binding == A2aBinding::JsonRpc && interface.protocol_version == "1.0") {
-            return Err(invalid("only direct chat gateway cancellation is enabled"));
-        }
-        if self.inner.http.is_none() { return Err(http_unconfigured()); }
-        self.cancel(cmd).await
+        Ok(BotDeliveryResult { target_bot_id: bot_id, delivered: true, error: None })
     }
 }

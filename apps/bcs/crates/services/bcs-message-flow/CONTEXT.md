@@ -80,8 +80,9 @@ operation. A failed send or uncertain outcome stays on the A2A path.
 
 [Version 2 queue projections](src/chat_routing.rs) require `chat_route` and
 pin the transport owner. Gateway sends also pin the interface, Card revision
-and any declared deduplication support. Send, callback and cancellation
-recheck the transport owner and destination without consulting a changed allowlist.
+and any declared deduplication support. Send and callback recheck the transport
+owner and destination. Cancellation validates the saved owner and interface,
+then resolves the current gateway for the same Bot without consulting the allowlist.
 Provider callbacks cannot complete a pinned gateway run. Version 1 rows
 use WebSocket or Provider webhooks. Drain pinned rows before removing the
 gateway configuration.
@@ -92,11 +93,23 @@ gateway configuration for outstanding Tasks.
 
 [A2aDeliveryCoreServiceImpl](src/a2a_delivery.rs) uses the same
 [ChatRun storage](../bcs-chat-run-store/src/gateway_sql.rs)
-between submission and cancellation. A fresh submission uses two indexed reads
-for replay detection and session lookup, then a guarded route update before
-network I/O. The first Task binds its context and task ID in one transaction.
-Later turns update only their task ID after checking the saved context. A
-conflicting binding rolls back and is read once to check for an identical retry.
+between submission and cancellation. A joined lookup verifies the Run and
+loads the remote session. Only an unmapped session needs a short claim keyed
+by environment, Bot and local session. Persistent hosts share the cache and
+must support atomic insert with expiry. The claim expires after 60 seconds
+if the sender exits. The sender checks the mapping again before network I/O.
+A competing first send without a context gets a retryable `a2a_session_establishing`.
+The first Task binds its context and Task ID in one transaction. Conflicting
+mappings cannot overwrite the first binding. Later inline sends can overlap
+and update only their own Task ID. Managed sends retain queue scheduling.
+
+For cancellation the Run supplies the Bot, session and exact Task ID. The
+current matching interface on the configured gateway handles `CancelTask`.
+If the Card or matching interface is gone, the configured per-Bot endpoint
+handles cancellation. A missing gateway, mismatched identity or unusable
+credential prevents cancellation. Cancellation never switches to a webhook
+or WebSocket. The response must match both the Task and the remote context.
+
 ChatRun and managed delivery own terminal state. After first-response attempts
 are exhausted, inline chat fails with the remote result unconfirmed and can be
 resubmitted as a new Run. Queued chat retains the `unknown` delivery outcome.

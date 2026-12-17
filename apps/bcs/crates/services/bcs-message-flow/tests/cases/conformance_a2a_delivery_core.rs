@@ -21,17 +21,17 @@ async fn chat_gateway_secret_is_bound_to_the_frozen_bot_and_origin() {
     let config = ChatGatewayConfig { base_url: "https://gateway.example.org".into(), token_secret: "chat-secret".into() };
     let url = config.endpoint("recipient");
     assert_eq!(url, "https://gateway.example.org/a2a/agents/recipient");
-    let core = A2aDeliveryCoreServiceImpl::new(runs)
+    let core = A2aDeliveryCoreServiceImpl::new(runs.clone(), Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::with_repo(runs)))
         .with_chat_gateway(config, Arc::new(Secrets));
     let mut record = core.prepare(A2aSubmission {
-        run_id: "run".into(), group_id: String::new(), deadline_ms: 1000, request_digest: "digest".into(),
+        run_id: "run".into(), group_id: String::new(), deadline_ms: 1000,
         credential_kind: CHAT_GATEWAY.into(), extensions: Vec::new(),
         scope: A2aContextScope {
             bot_id: "recipient".into(), provider_id: "provider".into(), provider_bot_ref: "agent".into(),
             session_id: "session".into(), tenant: None, interface_url: url.clone(),
         },
         interface: A2aInterface { binding: A2aBinding::JsonRpc, url, protocol_version: "1.0".into(), tenant: None, update_mode: A2aUpdateMode::Poll },
-    }).await.unwrap();
+    }).unwrap();
     assert_eq!(core.bearer(&record).await.unwrap().expose_secret(), "gateway-token");
     record.scope.bot_id = "wrong".into();
     assert!(core.bearer(&record).await.is_err());
@@ -63,7 +63,7 @@ async fn conformance_a2a_delivery_core() {
     let runs = Arc::new(MemoryChatRunRepo::new());
     runs.create(ChatRunRecord::new("first".into(), "bot".into(), "sender".into(), "session".into(),
         1000, 121000, None, bcs_service_api::ChatResponseMode::Full, ChatRunCompletionPolicy::WaitForFinal)).await.unwrap();
-    let core = A2aDeliveryCoreServiceImpl::new(runs);
+    let core = A2aDeliveryCoreServiceImpl::new(runs.clone(), Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::with_repo(runs)));
     bcs_test_support::contract::core::a2a_delivery::a2a_delivery_core_service_contract_tests(&core)
         .await;
 }

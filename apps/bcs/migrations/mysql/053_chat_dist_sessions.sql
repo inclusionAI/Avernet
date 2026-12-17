@@ -11,11 +11,4 @@ CREATE TABLE bcs_chat_dist_sessions (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
 ALTER TABLE bcs_chat_runs
-  ADD COLUMN dist_task_id VARCHAR(256) COLLATE utf8mb4_0900_bin NULL,
-  ADD COLUMN dist_route TEXT COLLATE utf8mb4_0900_bin NULL,
-  ADD UNIQUE KEY uk_chat_dist_active (
-    (env COLLATE utf8mb4_0900_bin),
-    (bot_uuid COLLATE utf8mb4_0900_bin),
-    (CASE WHEN dist_route IS NOT NULL AND delivery_id IS NULL AND state IN ('pending','submitted','running')
-      THEN session_key COLLATE utf8mb4_0900_bin END)
-  );
+  ADD COLUMN dist_task_id VARCHAR(256) COLLATE utf8mb4_0900_bin NULL;

@@ -299,12 +299,16 @@ new disposable database. MySQL evidence does not certify OceanBase behavior.
 ## Chat gateway storage
 
 [MySQL 053](mysql/053_chat_dist_sessions.sql) and [SQLite 050](sqlite/050_chat_dist_sessions.sql)
-add the `bcs_chat_dist_sessions` mapping and two nullable columns on `bcs_chat_runs`.
+add `bcs_chat_dist_sessions` and one nullable `dist_task_id` on `bcs_chat_runs`.
 The unique `(env, session_id, bot_uuid)` key preserves the first remote context
-across ChatRun cleanup. Each turn stores its own `dist_task_id`. `dist_route`
-holds the frozen destination, Provider binding, negotiated extensions, request
-digest and cancellation confirmation. It contains no bearer token or Task body.
-The active index serializes inline submissions. Queued runs use the scheduler.
+across ChatRun cleanup. Each turn has its own Task ID. Established sessions
+can have multiple active Runs. Cancellation resolves the configured gateway
+for the Bot and verifies the returned Task and context.
+
+These versions replace an unreleased draft on the feature branch. If a disposable
+fixture used the earlier checksums, recreate it from the complete chain. For a
+retained database with an earlier checksum, stop the upgrade, preserve its
+migration history and reconcile the schema through a separate versioned upgrade.
 
 Drain active and uncertain A2A executions before upgrading. Apply the migration
 before starting the new [gateway delivery](../crates/services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)

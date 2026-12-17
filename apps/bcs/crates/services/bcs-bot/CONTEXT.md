@@ -10,7 +10,9 @@
   A missing Card or interface
   logs `agent_card_missing` or `bcn_http_interface_missing` with the Run, Bot,
   scene and fallback transport. Store, affiliation and security errors propagate.
-  Frozen gateway requests retain the selected interface across Card changes.
+  Queued sends retain the selected interface across Card changes.
+  `GatewayCancel` uses the same interface matching rules and uses the configured
+  per-Bot path when the Card no longer offers a match.
   Default delivery and abort always select `Legacy`. A Card alone does
   not establish ordinary transport availability.
   Explicit Connector selection remains independent.
@@ -212,8 +214,8 @@ Cards are read from persistence, so refresh needs no duplicated query cache.
 Query/discovery orchestration is in application/bot_query.rs and bot_cards.rs.
 Refresh failure preserves the last validated Card. Only the distributed
 Connector selects business interfaces. Ordinary Direct Chat can match the
-configured gateway. Cancellation uses the original gateway interface and Task
-after checking current ownership. Default delivery skips Card lookup.
+configured gateway. Cancellation resolves that Bot on the configured gateway
+and uses the saved Task ID. Default delivery skips Card lookup.
 Delivery targets project typed extension declarations with their required flag
 and full params. Core does not select an experimental draft/business profile;
 that interpretation belongs to the outbound protocol adapter. Invalid stored

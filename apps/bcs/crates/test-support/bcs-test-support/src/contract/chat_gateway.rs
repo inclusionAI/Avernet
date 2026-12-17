@@ -10,7 +10,7 @@ pub fn initial() -> A2aRunRecord {
         interface_url: "https://example.org/agent".into(), tenant: None },
         interface: A2aInterface { url: "https://example.org/agent".into(), tenant: None, protocol_version: "1.0".into(),
             binding: A2aBinding::JsonRpc, update_mode: A2aUpdateMode::Stream },
-        extensions: vec![], request_digest: "test-digest".into(), remote_task_id: None, context_id: None,
+        extensions: vec![], remote_task_id: None, context_id: None,
         state: A2aRunState::Submitting, deadline_ms: 121000 }
 }
 
@@ -36,17 +36,17 @@ pub async fn chat_gateway_repo_port_contract_tests(repo: &(impl ChatGatewayRepoP
     for turn in 0..100 {
         let mut run = direct(initial.clone(), &format!("gateway-{turn}"));
         repo.create(chat(&run)).await.unwrap();
-        assert!(repo.gateway_run(&run.run_id).await.unwrap().is_none());
+        assert!(repo.gateway_run(&run.run_id).await.unwrap().unwrap().remote_task_id.is_none());
         run.context_id = repo.dist_session(&run.scope.session_id, &run.scope.bot_id).await.unwrap();
         assert_eq!(run.context_id.as_deref(), (turn > 0).then_some("S1"));
-        repo.reserve_gateway(&run).await.unwrap();
         run.context_id = Some("S1".into());
         run.remote_task_id = Some(format!("task-{turn}"));
         repo.bind_gateway(&run, turn == 0).await.unwrap();
         let saved = repo.gateway_run(&run.run_id).await.unwrap().unwrap();
         assert_eq!(saved.remote_task_id, run.remote_task_id);
         assert_eq!(saved.context_id, run.context_id);
-        assert_eq!(saved.scope, run.scope);
+        assert_eq!(saved.bot_id, run.scope.bot_id);
+        assert_eq!(saved.session_id, run.scope.session_id);
         assert_eq!(saved.state, A2aRunState::Running);
         finish(repo, &run, ChatRunState::Completed).await;
     }
@@ -61,10 +61,13 @@ pub async fn conflicts(repo: &(impl ChatGatewayRepoPort + ChatRunRepoPort), init
         run.scope.bot_id = "second-bot".into();
         repo.create(chat(run)).await.unwrap();
     }
-    repo.reserve_gateway(&first).await.unwrap();
-    assert!(repo.reserve_gateway(&second).await.is_err());
+    assert!(repo.claim_first_session(&first).await.unwrap());
+    assert!(!repo.claim_first_session(&second).await.unwrap());
+    repo.release_first_session(&first).await.unwrap();
     finish(repo, &first, ChatRunState::Failed).await;
-    repo.reserve_gateway(&second).await.unwrap();
+    assert!(repo.claim_first_session(&second).await.unwrap());
+    repo.release_first_session(&first).await.unwrap();
+    assert!(!repo.claim_first_session(&first).await.unwrap());
     second.context_id = Some("S".repeat(256));
     second.remote_task_id = Some("T".repeat(257));
     assert!(repo.bind_gateway(&second, true).await.is_err());
@@ -78,18 +81,24 @@ pub async fn conflicts(repo: &(impl ChatGatewayRepoPort + ChatRunRepoPort), init
     changed = second.clone();
     changed.remote_task_id = Some("other".into());
     assert!(repo.bind_gateway(&changed, false).await.is_err());
-    assert!(repo.confirm_gateway_cancel(&changed).await.is_err());
-    repo.confirm_gateway_cancel(&second).await.unwrap();
+    repo.release_first_session(&second).await.unwrap();
+    let mut overlap = second.clone();
+    overlap.run_id = "gateway-overlap".into();
+    overlap.remote_task_id = Some("overlapping-task".into());
+    repo.create(chat(&overlap)).await.unwrap();
+    repo.bind_gateway(&overlap, false).await.unwrap();
+    assert_eq!(repo.gateway_run(&overlap.run_id).await.unwrap().unwrap().remote_task_id, overlap.remote_task_id);
+    finish(repo, &second, ChatRunState::Cancelled).await;
     let saved = repo.gateway_run(&second.run_id).await.unwrap().unwrap();
     assert_eq!(saved.state, A2aRunState::Canceled);
     assert_eq!(saved.remote_task_id, second.remote_task_id);
     assert_eq!(saved.context_id, second.context_id);
-    finish(repo, &second, ChatRunState::Cancelled).await;
+    assert_eq!(repo.gateway_run(&overlap.run_id).await.unwrap().unwrap().state, A2aRunState::Running);
+    finish(repo, &overlap, ChatRunState::Completed).await;
 
     let mut message = direct(initial, "gateway-message");
     message.scope.session_id = "message-only".into();
     repo.create(chat(&message)).await.unwrap();
-    repo.reserve_gateway(&message).await.unwrap();
     message.context_id = Some("message-context".into());
     repo.bind_gateway(&message, true).await.unwrap();
     let saved = repo.gateway_run(&message.run_id).await.unwrap().unwrap();

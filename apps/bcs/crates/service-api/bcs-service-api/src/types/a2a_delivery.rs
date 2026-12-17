@@ -1,4 +1,4 @@
-//! Durable remote correlation, independent of Redis's expiring local run cache.
+//! Live gateway delivery state.
 use serde::{Deserialize, Serialize};
 use crate::types::a2a_bot::A2aInterface;
 
@@ -28,7 +28,6 @@ pub struct A2aRunRecord {
     /// Negotiation frozen at submission; later Card refresh cannot change it.
     #[serde(default)]
     pub extensions: Vec<String>,
-    pub request_digest: String,
     pub remote_task_id: Option<String>,
     pub context_id: Option<String>,
     pub state: A2aRunState,

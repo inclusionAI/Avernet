@@ -11,9 +11,8 @@ async fn standalone_message_establishes_context_without_inventing_a_task() {
             let row=f.runs.gateway_run(run).await.unwrap().unwrap();
             assert_eq!(row.context_id.as_deref(),Some("message-context"));
             assert!(row.remote_task_id.is_none());
-            assert_eq!(f.runs.dist_session(&row.scope.session_id, &row.scope.bot_id).await.unwrap(),row.context_id);
-            let mut other=row.scope.clone();other.session_id="other-session".into();
-            assert!(f.runs.dist_session(&other.session_id, &other.bot_id).await.unwrap().is_none());
+            assert_eq!(f.runs.dist_session(&row.session_id, &row.bot_id).await.unwrap(),row.context_id);
+            assert!(f.runs.dist_session("other-session", &row.bot_id).await.unwrap().is_none());
         }
         let requests=f.agent.requests.lock().unwrap();
         assert!(requests[0]["message"]["contextId"].is_null());
@@ -33,7 +32,7 @@ async fn empty_or_changed_message_context_is_rejected_before_text_publication() 
         assert!(f.transport.deliver(command(&f,"invalid-context").await).await.is_err());
         let row=f.runs.gateway_run("invalid-context").await.unwrap().unwrap();
         assert_ne!(row.state,A2aRunState::Completed);assert!(row.remote_task_id.is_none());
-        assert_eq!(f.runs.dist_session(&row.scope.session_id, &row.scope.bot_id).await.unwrap().as_deref(),
+        assert_eq!(f.runs.dist_session(&row.session_id, &row.bot_id).await.unwrap().as_deref(),
             if first.is_empty() {None} else {Some(first)});
         assert!(!f.ingest.events.lock().unwrap().iter().any(|event|
             event.run_id=="invalid-context" && matches!(event.state,ChatEventState::Delta | ChatEventState::Final)));

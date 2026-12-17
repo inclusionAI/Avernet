@@ -23,6 +23,7 @@ impl SecretAccessPort for GatewaySecrets {
 #[derive(Default)]
 struct Gateway {
     requests: Mutex<Vec<Value>>,
+    poll_targets: Mutex<Vec<A2aInterface>>,
     subscribed: tokio::sync::Notify,
 }
 
@@ -48,6 +49,7 @@ impl HttpDeliveryPeer for Gateway {
     async fn send_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
         check_target(target);
         self.requests.lock().unwrap().push(json!(request));
+        self.poll_targets.lock().unwrap().push(target.interface.clone());
         Ok(a2a::SendMessageResponse::Task(task("TASK_STATE_COMPLETED")))
     }
     async fn send_streaming_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
@@ -81,7 +83,8 @@ async fn gateway_fixture(mode: A2aUpdateMode) -> (Fixture, Arc<Gateway>) {
 async fn gateway_with_secrets(mode: A2aUpdateMode, available: bool) -> (Fixture, Arc<Gateway>) {
     let mut fixture = fixture(Mode::Wait).await;
     let peer = Arc::new(Gateway::default());
-    let core = A2aDeliveryCoreServiceImpl::new(fixture.runs.clone())
+    let core = A2aDeliveryCoreServiceImpl::new(fixture.runs.clone(),
+        Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::with_repo(fixture.runs.clone())))
         .with_chat_gateway(ChatGatewayConfig {
             base_url: "https://gateway.example.test".into(), token_secret: "gateway-key".into(),
         }, Arc::new(GatewaySecrets { available }));
@@ -119,7 +122,7 @@ async fn gateway_only_requires_direct_chat_and_correlates_replay_and_cancel_by_r
     let BotDeliveryTarget::A2a { credential_kind, .. } = &mut card.target else { unreachable!() };
     *credential_kind = bcs_service_api::types::a2a_auth::PROVIDER_BEARER.into();
     assert!(driver.deliver(card).await.is_err());
-    assert!(repo.gateway_run("direct").await.unwrap().is_none());
+    assert!(repo.gateway_run("direct").await.unwrap().unwrap().remote_task_id.is_none());
     assert!(peer.requests.lock().unwrap().is_empty());
     assert!(driver.deliver(submission.clone()).await.unwrap().delivered);
     tokio::time::timeout(Duration::from_secs(3), peer.subscribed.notified()).await.unwrap();
@@ -166,15 +169,17 @@ async fn stream_retry_recovery_and_cancel_keep_gateway_credentials_and_tag_ident
 }
 
 #[tokio::test]
-async fn rpc_gateway_carries_the_bot_tenant_to_storage_and_the_http_peer() {
+async fn rpc_gateway_carries_the_bot_tenant_to_the_http_peer() {
     let (mut fixture, peer) = gateway_fixture(A2aUpdateMode::Poll).await;
     let BotDeliveryTarget::A2a { interface, .. } = &mut fixture.target else { unreachable!() };
     interface.url = "https://gateway.example.test/rpc".into();
     interface.tenant = Some("bot".into());
     assert!(fixture.transport.deliver(command(&fixture, "rpc").await).await.unwrap().delivered);
     let record = fixture.runs.gateway_run("rpc").await.unwrap().unwrap();
-    assert_eq!(record.scope.interface_url, "https://gateway.example.test/rpc");
-    assert_eq!(record.scope.tenant.as_deref(), Some("bot"));
+    assert_eq!(record.remote_task_id.as_deref(), Some("remote"));
+    let targets = peer.poll_targets.lock().unwrap();
+    assert_eq!(targets[0].url, "https://gateway.example.test/rpc");
+    assert_eq!(targets[0].tenant.as_deref(), Some("bot"));
     assert_eq!(peer.requests.lock().unwrap().len(), 1);
 }
 
@@ -203,7 +208,7 @@ async fn gateway_secret_failure_is_definitely_not_sent() {
     let (fixture, peer) = gateway_with_secrets(A2aUpdateMode::Stream, false).await;
     let result = fixture.transport.deliver(command(&fixture, "unavailable").await).await;
     assert!(matches!(result, Err(ServiceError::DeliveryNotSent { retryable: true, .. })));
-    assert!(fixture.runs.gateway_run("unavailable").await.unwrap().is_none());
+    assert!(fixture.runs.gateway_run("unavailable").await.unwrap().unwrap().remote_task_id.is_none());
     assert!(peer.requests.lock().unwrap().is_empty());
 }
 
@@ -215,7 +220,7 @@ async fn malformed_gateway_tags_are_rejected_before_reservation() {
         let result = fixture.transport.deliver(submission).await.unwrap();
         assert!(!result.delivered);
         assert!(result.error.is_some());
-        assert!(fixture.runs.gateway_run("invalid-tags").await.unwrap().is_none());
+        assert!(fixture.runs.gateway_run("invalid-tags").await.unwrap().unwrap().remote_task_id.is_none());
     }
     assert!(peer.requests.lock().unwrap().is_empty());
 }
@@ -228,6 +233,6 @@ async fn direct_agent_card_credentials_are_rejected_before_reservation() {
     *credential_kind = bcs_service_api::types::a2a_auth::ANONYMOUS.into();
     assert!(!fixture.transport.is_available(&submission.target).await);
     assert!(fixture.transport.deliver(submission).await.is_err());
-    assert!(fixture.runs.gateway_run("legacy").await.unwrap().is_none());
+    assert!(fixture.runs.gateway_run("legacy").await.unwrap().unwrap().remote_task_id.is_none());
     assert!(fixture.agent.requests.lock().unwrap().is_empty());
 }

@@ -18,8 +18,8 @@ use bcs_service_api::port::repo::{
     ChatRunState,
 };
 use bcs_service_api::{ChatRunMetricCount, DirectChatClientKind, DirectChatRunState};
-use crate::gateway::{GatewayRoute, check_identity, conflict};
-use bcs_service_api::{ServiceResult, port::repo::chat_run::ChatGatewayRepoPort, types::a2a_delivery::A2aRunRecord};
+use crate::gateway::{FIRST_SESSION_TTL, check_identity, conflict, gateway_run};
+use bcs_service_api::{ServiceResult, port::repo::chat_run::{ChatGatewayRepoPort, ChatGatewayRun}, types::a2a_delivery::A2aRunRecord};
 
 /// In-process direct chat run repository.
 #[derive(Debug, Default, Clone)]
@@ -30,7 +30,8 @@ pub struct MemoryChatRunRepo {
 #[derive(Debug, Default)]
 struct Inner {
     runs: HashMap<String, ChatRunRecord>,
-    gateway: HashMap<String, (GatewayRoute, Option<String>)>,
+    tasks: HashMap<String, String>,
+    establishing: HashMap<(String, String), (String, std::time::Instant)>,
     sessions: HashMap<(String, String), String>,
     cap: usize,
 }
@@ -227,7 +228,7 @@ impl ChatRunRepoPort for MemoryChatRunRepo {
             .collect();
         let mut dropped = Vec::with_capacity(drop_ids.len());
         for key in &drop_ids {
-            guard.gateway.remove(key);
+            guard.tasks.remove(key);
             if let Some(record) = guard.runs.remove(key) {
                 dropped.push(record);
             }
@@ -255,7 +256,7 @@ impl ChatRunRepoPort for MemoryChatRunRepo {
             .collect();
         let mut dropped = Vec::with_capacity(drop_ids.len());
         for key in &drop_ids {
-            guard.gateway.remove(key);
+            guard.tasks.remove(key);
             if let Some(record) = guard.runs.remove(key) {
                 dropped.push(record);
             }
@@ -300,32 +301,33 @@ impl Inner {
 
 #[async_trait]
 impl ChatGatewayRepoPort for MemoryChatRunRepo {
-    async fn gateway_run(&self, run_id: &str) -> ServiceResult<Option<A2aRunRecord>> {
+    async fn gateway_run(&self, run_id: &str) -> ServiceResult<Option<ChatGatewayRun>> {
         let guard = self.inner.read().await;
-        let Some((route, task)) = guard.gateway.get(run_id) else { return Ok(None); };
-        let chat = guard.runs.get(run_id).ok_or_else(conflict)?;
+        let Some(chat) = guard.runs.get(run_id) else { return Ok(None); };
         let context = guard.sessions.get(&(chat.session_key.clone(), chat.bot_uuid.clone())).cloned();
-        route.clone().restore(run_id, chat.bot_uuid.clone(), chat.session_key.clone(), chat.state,
-            chat.expires_at_ms, context, task.clone()).map(Some)
+        gateway_run(run_id, chat.bot_uuid.clone(), chat.session_key.clone(), chat.state,
+            chat.expires_at_ms, chat.delivery_id.is_some(), context, guard.tasks.get(run_id).cloned()).map(Some)
     }
 
     async fn dist_session(&self, session: &str, bot: &str) -> ServiceResult<Option<String>> {
         Ok(self.inner.read().await.sessions.get(&(session.into(), bot.into())).cloned())
     }
 
-    async fn reserve_gateway(&self, run: &A2aRunRecord) -> ServiceResult<()> {
+    async fn claim_first_session(&self, run: &A2aRunRecord) -> ServiceResult<bool> {
         let mut guard = self.inner.write().await;
-        let chat = guard.open_run(run)?;
-        if guard.sessions.get(&(chat.session_key.clone(), chat.bot_uuid.clone())) != run.context_id.as_ref() {
-            return Err(conflict());
+        let key = (run.scope.session_id.clone(), run.scope.bot_id.clone());
+        guard.establishing.retain(|_, (_, started)| started.elapsed() < FIRST_SESSION_TTL);
+        if guard.establishing.contains_key(&key) { return Ok(false); }
+        guard.establishing.insert(key, (run.run_id.clone(), std::time::Instant::now()));
+        Ok(true)
+    }
+
+    async fn release_first_session(&self, run: &A2aRunRecord) -> ServiceResult<()> {
+        let mut guard = self.inner.write().await;
+        let key = (run.scope.session_id.clone(), run.scope.bot_id.clone());
+        if guard.establishing.get(&key).is_some_and(|(owner, _)| owner == &run.run_id) {
+            guard.establishing.remove(&key);
         }
-        if guard.gateway.contains_key(&run.run_id) || (chat.delivery_id.is_none()
-            && guard.gateway.keys().filter_map(|id| guard.runs.get(id)).any(|other|
-                other.delivery_id.is_none() && !other.state.is_terminal()
-                    && other.bot_uuid == chat.bot_uuid && other.session_key == chat.session_key)) {
-            return Err(conflict());
-        }
-        guard.gateway.insert(run.run_id.clone(), (GatewayRoute::capture(run)?, None));
         Ok(())
     }
 
@@ -333,8 +335,7 @@ impl ChatGatewayRepoPort for MemoryChatRunRepo {
         let context = check_identity(run)?;
         let mut guard = self.inner.write().await;
         guard.open_run(run)?;
-        let (route, task) = guard.gateway.get(&run.run_id).ok_or_else(conflict)?;
-        if route != &GatewayRoute::capture(run)? || (task.is_some() && task != &run.remote_task_id) {
+        if guard.tasks.get(&run.run_id).is_some_and(|task| Some(task) != run.remote_task_id.as_ref()) {
             return Err(conflict());
         }
         let key = (run.scope.session_id.clone(), run.scope.bot_id.clone());
@@ -343,18 +344,9 @@ impl ChatGatewayRepoPort for MemoryChatRunRepo {
             None if first_session => { guard.sessions.insert(key, context.into()); }
             _ => return Err(conflict()),
         }
-        guard.gateway.get_mut(&run.run_id).ok_or_else(conflict)?.1 = run.remote_task_id.clone();
-        Ok(())
-    }
-
-    async fn confirm_gateway_cancel(&self, run: &A2aRunRecord) -> ServiceResult<()> {
-        let mut guard = self.inner.write().await;
-        guard.open_run(run)?;
-        let (route, task) = guard.gateway.get_mut(&run.run_id).ok_or_else(conflict)?;
-        if task.is_none() || task != &run.remote_task_id || route != &GatewayRoute::capture(run)? {
-            return Err(conflict());
+        if let Some(task) = &run.remote_task_id {
+            guard.tasks.insert(run.run_id.clone(), task.clone());
         }
-        route.cancelled = true;
         Ok(())
     }
 }

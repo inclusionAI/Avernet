@@ -22,6 +22,7 @@ pub enum ChatRoute {
     Legacy,
     /// Canonical per-Bot URL generated from the trusted gateway configuration.
     Gateway { url: String },
+    GatewayCancel { url: String },
     FrozenGateway(FrozenGateway),
 }
 

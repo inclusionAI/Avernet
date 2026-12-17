@@ -210,7 +210,8 @@ async fn fixture_with_auth(mode: Mode, bearer: &str) -> Fixture {
     };
     let base = config.endpoint("bot");
     let runs = Arc::new(MemoryChatRunRepo::new());
-    let core = bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl::new(runs.clone())
+    let core = bcs_message_flow::a2a_delivery::A2aDeliveryCoreServiceImpl::new(
+        runs.clone(), Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::with_repo(runs.clone())))
         .with_chat_gateway(config, Arc::new(Secrets(bearer.into())));
     let transport = A2aTaskDriver::new(Arc::new(core)).with_http_peer(agent.clone()).unwrap();
     let contexts = Arc::new(MemoryBotRunContextStore::new());
@@ -252,7 +253,7 @@ async fn invalid_gateway_secret_fails_before_run_reservation() {
     let f = fixture_with_auth(Mode::Complete, "test-private\ninvalid").await;
     let error = f.transport.deliver(command(&f, "invalid-header").await).await.unwrap_err();
     assert!(!error.to_string().contains("test-private"));
-    assert!(f.runs.gateway_run("invalid-header").await.unwrap().is_none());
+    assert!(f.runs.gateway_run("invalid-header").await.unwrap().unwrap().remote_task_id.is_none());
     assert!(f.ingest.events.lock().unwrap().is_empty());
     assert!(f.agent.requests.lock().unwrap().is_empty());
 }
@@ -270,7 +271,7 @@ async fn unsupported_input_is_a_definite_rejection_before_submission() {
         for (key,value) in patch.as_object().unwrap() {frame.params.as_mut().unwrap()[key]=value.clone();}
         let result=f.transport.deliver(cmd).await.unwrap();
         assert!(!result.delivered);assert!(result.error.is_some());
-        assert!(f.runs.gateway_run(&run).await.unwrap().is_none());
+        assert!(f.runs.gateway_run(&run).await.unwrap().unwrap().remote_task_id.is_none());
     }
     assert_eq!(f.agent.sequence.load(Ordering::SeqCst),0);
     assert!(f.ingest.events.lock().unwrap().is_empty());

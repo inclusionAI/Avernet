@@ -349,7 +349,7 @@ impl BcsServer {
         );
         let (a2a_run_store, gateway_runs) = super::a2a_wiring::build_chat_stores(
             db_plugin.clone(), db_flavor, cache_plugin.clone(), cache_key_prefix.clone(), &config);
-        let a2a_transport = super::a2a_wiring::build_delivery(gateway_runs.clone(),
+        let a2a_transport = super::a2a_wiring::build_delivery(gateway_runs.clone(), a2a_run_store.clone(),
             &config, group_session_secret_access.clone(), extensions.a2a_http.clone())?;
         let provider_stream_gray_list = create_provider_stream_gray_list(&config);
         let raw_bot_delivery: Arc<dyn BotDeliveryPort> = Arc::new(

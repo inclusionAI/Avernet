@@ -111,5 +111,5 @@ async fn polling_does_not_negotiate_optional_tool_observations() {
     }
     f.transport.deliver(command(&f,"poll-no-tools").await).await.unwrap();
     completed(&f,"poll-no-tools").await;
-    assert!(f.runs.gateway_run("poll-no-tools").await.unwrap().unwrap().extensions.is_empty());
+    assert_eq!(f.agent.requests.lock().unwrap().len(), 1);
 }
