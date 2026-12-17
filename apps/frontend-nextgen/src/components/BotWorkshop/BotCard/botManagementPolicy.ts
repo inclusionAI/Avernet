@@ -34,14 +34,11 @@ export function failedServiceDeleteReason(bot: BotDomain) {
     : undefined;
 }
 
-/**
- * 试运行发布文件数预检的引擎白名单（需求拍板 2026-12-10 调整：仅 openclaw
- * 引擎做预检）：其余引擎（teclaw / aicoding / claude_code / deepseek_harness
- * 等）直接走既有提交通道；引擎信息缺失按白名单外处理（跳过预检，不挡发布）。
- */
+/** OpenClaw 和两种 Coding 引擎复用同一预检流程；其他引擎保持原行为。 */
+const FILE_CHECK_ENGINES = new Set(['openclaw', 'aicoding', 'claude_code']);
 export function shouldSkipTrialPublishFileCheck(bot: BotDomain): boolean {
   const engine = bot.runtime.engine?.trim().toLowerCase();
-  return engine !== 'openclaw';
+  return !FILE_CHECK_ENGINES.has(engine ?? '');
 }
 
 export function botDeleteDisabledReason(bot: BotDomain, lockedByOther: boolean) {
