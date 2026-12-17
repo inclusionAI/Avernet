@@ -31,5 +31,8 @@ apps/bcs-internal/Cargo.lock
       },
       "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
     }
+  },
+  "trace_turns": {
+    "t_3ad1f0706bd835": 30
   }
 }
