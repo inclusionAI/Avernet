@@ -51,6 +51,17 @@ class RetryLimitTest(unittest.TestCase):
         payload = self.run_command(lambda: uc.prepare_vote_run(self.session, True))
         self.assertEqual(payload["error"], "RETRY_LIMIT")
 
+    def test_speak_retry_reopens_same_stage_twice_before_limit(self):
+        self.state.update(phase="SPEAK_RUNNING", pending_ping=None)
+        self.state["rounds"][-1].setdefault("renders", {})["speak"] = 1
+        uc.save_state(self.state)
+        first = uc.prepare_speak_run(self.session, True)
+        second = uc.prepare_speak_run(self.session, True)
+        self.assertEqual((first["round"], first["attempt"], first["phase"]), (self.state["round"], 2, "SPEAK_RUNNING"))
+        self.assertEqual((second["round"], second["attempt"], second["phase"]), (self.state["round"], 3, "SPEAK_RUNNING"))
+        payload = self.run_command(lambda: uc.prepare_speak_run(self.session, True))
+        self.assertEqual(payload["error"], "RETRY_LIMIT")
+
 
 if __name__ == "__main__":
     unittest.main()

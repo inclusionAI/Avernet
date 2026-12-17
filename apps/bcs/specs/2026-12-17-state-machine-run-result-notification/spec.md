@@ -243,7 +243,8 @@ run 进入 Failed/Aborted 后，迟到 Bot 回调、超时扫描、人类回复�
 
 ## 8. 已知限制与遗留
 
-- 真实 singlebox 本地进程部署、连续 10 次随机故障注入与演示视频仍需在可运行 singlebox 的环境
-  完成；本轮故障路径由 runtime/store/message-flow 自动化测试覆盖。
+- 真实 singlebox 多 Bot 图形界面部署仍需在可运行 singlebox 的环境人工演示；本轮连续 10 次故障注入
+  与主持人自动恢复由自动化测试覆盖，并附自动化 headless 演示视频
+  `demo/issue-2610-fault-recovery-demo.mp4`（77 秒）。
 - 事件契约 Python 测试依赖 `pytest/pyyaml/jsonschema`；Linux CI 会运行原始门禁。
 - 无 schema 迁移；复用 `bcs_collaboration_delivery_checkpoints`。

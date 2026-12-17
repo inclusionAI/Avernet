@@ -415,3 +415,48 @@ async fn startup_failure_convergence_delivers_startup_failed_result_and_fact() {
         .any(|event| event.event_type == "state_machine.run.failed"
             && event.data["reason"] == "startup_failed"));
 }
+
+
+#[tokio::test]
+async fn ten_fault_injections_deliver_manager_result_once_each() {
+    for round in 0..10 {
+        let (mut h, _) = harness(&[]).await;
+        let events = Arc::new(PersistingRunEventFactory::default());
+        let publisher = Arc::new(RecordingResultPublisher::default());
+        h.runtime = h
+            .runtime
+            .with_result_publisher(publisher.clone())
+            .with_event_record_factory(events.clone());
+        let (_session_id, run) = start_chat_run(&h, two_node_yaml()).await;
+        terminal_state(&h, 0, &run, ChatEventState::Final, "first")
+            .await
+            .unwrap();
+        let _ = terminal_state(
+            &h,
+            1,
+            &run,
+            ChatEventState::Error,
+            &format!("injected player bot failure #{round}"),
+        )
+        .await;
+        assert_eq!(
+            h.store.get_run(&run.run_id).await.unwrap().unwrap().status,
+            StateMachineRunStatus::Failed,
+            "round {round}"
+        );
+        let commands = publisher.run_result_commands.lock().await.clone();
+        assert_eq!(commands.len(), 1, "round {round}");
+        assert!(commands[0].content.contains("reason=node_failed"));
+        assert_eq!(
+            h.store.get_run_result(&run.run_id).await.unwrap().unwrap().status,
+            CheckpointStatus::Delivered,
+            "round {round}"
+        );
+        assert!(events
+            .events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|event| event.event_type == "state_machine.run.failed"));
+    }
+}
