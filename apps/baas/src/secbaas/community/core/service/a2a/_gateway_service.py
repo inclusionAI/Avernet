@@ -29,12 +29,12 @@ class A2aGatewayService:
         )
         logger.info(
             "a2a target resolved tenant=%s task_id=%s context_id=%s base_url=%s "
-            "target=%s",
+            "device_id=%s",
             request.tenant,
             request.task_id,
             request.context_id,
             target.base_url,
-            (target.metadata or {}).get("target"),
+            (target.metadata or {}).get("device_id"),
         )
         client = self._plugin.create_remote_client(target)
         try:
