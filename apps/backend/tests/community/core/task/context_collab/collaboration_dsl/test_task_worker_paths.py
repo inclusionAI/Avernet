@@ -104,7 +104,7 @@ async def test_uninstalled_standard_operations_create_recruit_dispatch(task_host
 
 
 @pytest.mark.asyncio
-async def test_scope_does_not_leak_to_ordinary_or_historical_work(task_host):
+async def test_only_current_snapshot_with_explicit_worker_grant_allows_lookup(task_host):
     from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker_skills import (
         worker_skill_scope,
     )
@@ -112,9 +112,14 @@ async def test_scope_does_not_leak_to_ordinary_or_historical_work(task_host):
     h = task_host
     await create(h)
     bindings = h.dsl.settings.skills.for_task(True)
-    for old in (None, {"scenario": "task", "version": 1, "policy_version": "v1"}):
+    for snapshot in (
+        None,
+        {"version": 2},
+        {"version": 1, "scenario": "task", "worker_skills": "openclaw-repo@1"},
+        {"version": 3, "worker_skills": "openclaw-repo@1"},
+    ):
         with (
-            worker_skill_scope(old),
+            worker_skill_scope(snapshot),
             pytest.raises(Invalid, match="unambiguous active"),
         ):
             h.candidates.check_skills("bot-a", bindings)

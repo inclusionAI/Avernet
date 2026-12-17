@@ -28,10 +28,7 @@ def standard_operations(bindings):
 def worker_skill_scope(recruitment):
     enabled = (
         isinstance(recruitment, dict)
-        and (
-            recruitment.get("version") == 2
-            or (recruitment.get("version") == 1 and recruitment.get("scenario") == "task")
-        )
+        and recruitment.get("version") == 2
         and recruitment.get("worker_skills") == "openclaw-repo@1"
     )
     token = _ENABLED.set(enabled)

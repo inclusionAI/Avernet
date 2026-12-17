@@ -406,7 +406,7 @@ class DslProductRuntime:
         admission = task_creation(binding, options, profile_id, _pending)
         fingerprint = digest(
             [profile_id, content, asdict(options) if options else None]
-            + (["task", admission.caller, admission.selector] if admission else [])
+            + ([admission.caller, admission.selector] if admission else [])
             + (
                 [binding.to_dict(), candidate_scope.to_dict()]
                 if candidate_scope is not None
