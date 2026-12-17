@@ -42,7 +42,7 @@ export function PublishExcludeModal({ open, bot, onRulesSaved, onClose }: Publis
   /** 引擎解析口径：规则首包的 engine_type 优先（后端按当前构建引擎解析），页面态兜底；
    *  partial cast 的 Bot 对象可能缺 runtime，取 engine 时防御性可选链 */
   const effectiveEngineType = rules.snapshot?.engineType ?? bot.runtime?.engine;
-  const tree = usePublishExcludeTree(open ? bot.id : undefined, open ? bot.ownerId : undefined, effectiveEngineType, rules.snapshot?.defaultExcludes);
+  const tree = usePublishExcludeTree(open ? bot.id : undefined, open ? bot.ownerId : undefined, effectiveEngineType);
 
   const interactionDisabled = rules.isUpdating;
 
@@ -83,8 +83,8 @@ export function PublishExcludeModal({ open, bot, onRulesSaved, onClose }: Publis
   /** 额外排除路径：saved ∪ draft 中未在当前树渲染的项（用户没展开到也能管理，不丢失） */
   const extraRulePaths = useMemo(() => {
     const union = new Set<string>([...tree.savedPaths, ...tree.draftPaths]);
-    return [...union].filter((ruleKey) => !renderedRuleKeys.has(ruleKey) && !tree.isDefaultExcluded(ruleKey, 'folder')).sort();
-  }, [tree.savedPaths, tree.draftPaths, renderedRuleKeys, tree.isDefaultExcluded]);
+    return [...union].filter((ruleKey) => !renderedRuleKeys.has(ruleKey)).sort();
+  }, [tree.savedPaths, tree.draftPaths, renderedRuleKeys]);
 
   const savedPaths = useMemo(() => rules.snapshot?.paths ?? [], [rules.snapshot]);
   const isDirty = useMemo(
@@ -167,7 +167,6 @@ export function PublishExcludeModal({ open, bot, onRulesSaved, onClose }: Publis
               savedPaths={tree.savedPaths}
               checkState={tree.checkState}
               isProtected={tree.isProtected}
-              isDefaultExcluded={tree.isDefaultExcluded}
               counts={counts.counts}
               onExpand={(ruleKey) => void tree.expand(ruleKey)}
               onCollapse={tree.collapse}

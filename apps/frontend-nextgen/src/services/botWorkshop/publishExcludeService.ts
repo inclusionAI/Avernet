@@ -43,7 +43,6 @@ export interface BuildIgnoreSnapshot {
   revision: number;
   /** 后端按 Bot 当前引擎解析的引擎类型（首包返回，优先于页面态） */
   engineType?: string;
-  defaultExcludes?: string[];
 }
 
 /** 把后端返回的 build-ignore data 归一为规则键空间快照。 */
@@ -55,9 +54,6 @@ function toSnapshot(data: BotBuildIgnoreData): BuildIgnoreSnapshot {
     paths,
     revision: typeof data.revision === 'number' ? data.revision : 0,
     engineType: typeof data.engine_type === 'string' ? data.engine_type : undefined,
-    ...(Array.isArray(data.default_excludes)
-      ? { defaultExcludes: data.default_excludes.filter((rule): rule is string => typeof rule === 'string') }
-      : {}),
   };
 }
 

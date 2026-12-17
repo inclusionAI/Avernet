@@ -312,14 +312,3 @@ describe('fetchDirectoryRawFileCount（raw 口径计数）', () => {
     expect(result).toMatchObject({ kind: 'failed', httpStatus: 504 });
   });
 });
-
-
-it('默认构建模式原样保留但与用户 paths 分开', async () => {
-  serviceBotOpsController.getBuildIgnoreRules.mockResolvedValue({
-    success: true, data: { paths: ['workspace/private'], revision: 1,
-      engine_type: 'claude_code', default_excludes: ['workspace/*/.git/', '/skills-repo'] },
-  });
-  const snapshot = await fetchBuildIgnoreRules('bot-1', 'entity-1');
-  expect(snapshot.paths).toEqual(['workspace/private']);
-  expect(snapshot.defaultExcludes).toEqual(['workspace/*/.git/', '/skills-repo']);
-});

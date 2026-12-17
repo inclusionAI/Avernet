@@ -38,7 +38,6 @@ interface PublishExcludeTreeProps {
   savedPaths: ReadonlySet<string>;
   checkState: (ruleKey: string, type: 'file' | 'folder') => ExcludeCheckState;
   isProtected: (ruleKey: string) => boolean;
-  isDefaultExcluded: (ruleKey: string, type: 'file' | 'folder') => boolean;
   counts: Record<string, DirectoryCountState>;
   onExpand: (ruleKey: string) => void;
   onCollapse: (ruleKey: string) => void;
@@ -181,7 +180,6 @@ export const PublishExcludeTree: React.FC<PublishExcludeTreeProps> = ({
   savedPaths,
   checkState,
   isProtected,
-  isDefaultExcluded,
   counts,
   onExpand,
   onCollapse,
@@ -207,11 +205,9 @@ export const PublishExcludeTree: React.FC<PublishExcludeTreeProps> = ({
         const isOpen = expandedRuleKeys.includes(item.path);
         const pending = pendingRuleDirs.has(item.path);
         const state = checkState(item.path, item.type);
-        const defaultExcluded = isDefaultExcluded(item.path, item.type);
-        const checked = defaultExcluded || state === 'checked';
-        const indeterminate = !defaultExcluded && state === 'indeterminate';
-        const protectedPath = isProtected(item.path);
-        const locked = protectedPath || defaultExcluded;
+        const checked = state === 'checked';
+        const indeterminate = state === 'indeterminate';
+        const locked = isProtected(item.path);
         const drafted = draftPaths.has(item.path);
         const saved = savedPaths.has(item.path);
         const sizeText = formatSize(item.size);
@@ -258,9 +254,7 @@ export const PublishExcludeTree: React.FC<PublishExcludeTreeProps> = ({
                     : () => onToggle(item.path, item.type)
                 }
                 aria-label={
-                  defaultExcluded
-                    ? `默认排除 ${item.name}`
-                    : locked
+                  locked
                     ? `系统必需，不可排除 ${item.name}`
                     : `${checked ? '取消排除' : '排除'} ${item.name}`
                 }
@@ -275,7 +269,7 @@ export const PublishExcludeTree: React.FC<PublishExcludeTreeProps> = ({
                 <File className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
               )}
               {locked ? (
-                <HintTooltip label={defaultExcluded ? '构建默认不发布，不写入用户排除规则' : PROTECTED_HINT}>
+                <HintTooltip label={PROTECTED_HINT}>
                   <span className="min-w-0 truncate text-muted-foreground">{item.name}</span>
                 </HintTooltip>
               ) : (
@@ -284,13 +278,13 @@ export const PublishExcludeTree: React.FC<PublishExcludeTreeProps> = ({
                 </HintTooltip>
               )}
               {locked ? (
-                <HintTooltip label={defaultExcluded ? '构建默认不发布，不写入用户排除规则' : PROTECTED_HINT}>
+                <HintTooltip label={PROTECTED_HINT}>
                   <span className="shrink-0 whitespace-nowrap rounded-full border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    {defaultExcluded ? '默认排除' : isFolder ? '系统目录' : '系统文件'}
+                    {isFolder ? '系统目录' : '系统文件'}
                   </span>
                 </HintTooltip>
               ) : null}
-              {saved && !defaultExcluded ? (
+              {saved ? (
                 <HintTooltip label="该路径已落库为排除规则">
                   <span className="shrink-0 whitespace-nowrap rounded-full border border-amber-200 bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
                     已排除

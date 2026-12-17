@@ -63,7 +63,6 @@ const mockTree = {
   checkState: (path: string) =>
     (mockTree.draftPaths.has(path) ? 'checked' : 'unchecked') as 'checked' | 'unchecked',
   isProtected: (path: string) => path === 'workspace/config',
-  isDefaultExcluded: (path: string) => mockRules.snapshot?.defaultExcludes?.includes(path) ?? false,
 };
 
 jest.mock('@/hooks/usePublishIgnoreRules', () => ({
@@ -294,15 +293,4 @@ describe('PublishExcludeModal — 保存流', () => {
     setup();
     expect(screen.getByText('保存').closest('button')).toBeDisabled();
   });
-});
-
-
-it('后端默认排除固定勾选且不进入保存草稿', () => {
-  mockRules.snapshot = { paths: [], revision: 0, defaultExcludes: ['workspace/logs'] };
-  const { container } = setup();
-  const target = [...container.querySelectorAll('li[role="treeitem"]')].find((item) => item.textContent?.includes('logs'))!;
-  expect(within(target as HTMLElement).getByText('默认排除')).toBeInTheDocument();
-  expect(within(target as HTMLElement).getByRole('checkbox')).toBeChecked();
-  expect(within(target as HTMLElement).getByRole('checkbox')).toBeDisabled();
-  expect(mockTree.draftPaths.has('workspace/logs')).toBe(false);
 });

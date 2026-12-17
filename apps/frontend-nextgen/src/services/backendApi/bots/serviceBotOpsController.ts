@@ -33,7 +33,7 @@ export const serviceBotOpsController = {
       `${SERVICE_BOT_OPS_BASE}/publish/ops/build-ignore`,
       {
         method: 'GET',
-        params: { bot_id: botId, entity_id: entityId, include_runtime_defaults: true },
+        params: { bot_id: botId, entity_id: entityId },
         suppressErrorNotification: true,
       },
     ),
