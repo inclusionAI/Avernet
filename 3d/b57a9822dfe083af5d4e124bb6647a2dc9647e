@@ -7,7 +7,7 @@ apps/agentclawscs/docker/bcnruntime/tests/test_lifecycle.py
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "3db57a9822dfe083af5d4e124bb6647a2dc9647e",
   "prompts": {},
   "humans": {
