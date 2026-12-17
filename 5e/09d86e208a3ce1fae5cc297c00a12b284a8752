@@ -1,0 +1,90 @@
+apps/baas/configs/application.yaml
+  h_a129abc57ede46 18,39-43
+apps/baas/docs/adr/0020-a2a-gateway-http-server.md
+  h_a129abc57ede46 1-77
+apps/baas/docs/adr/README.md
+  h_a129abc57ede46 42,53
+apps/baas/docs/flows/README.md
+  h_a129abc57ede46 5
+apps/baas/docs/flows/a2a-gateway.md
+  h_a129abc57ede46 1-59
+apps/baas/singlebox-configs/application.yaml
+  h_a129abc57ede46 18,40-44
+apps/baas/src/secbaas/community/adapters/web/app.py
+  h_a129abc57ede46 11,112-115,125-140,215
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/__init__.py
+  h_a129abc57ede46 1-5
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/_router.py
+  h_a129abc57ede46 1-29
+apps/baas/src/secbaas/community/api/a2a/__init__.py
+  h_a129abc57ede46 1-15
+apps/baas/src/secbaas/community/api/a2a/_models.py
+  h_a129abc57ede46 1-42
+apps/baas/src/secbaas/community/bootstrap/_a2a_services.py
+  h_a129abc57ede46 1-107
+apps/baas/src/secbaas/community/bootstrap/_container.py
+  h_a129abc57ede46 135
+apps/baas/src/secbaas/community/bootstrap/_core_services.py
+  h_a129abc57ede46 99,247,781-793,814
+apps/baas/src/secbaas/community/bootstrap/plugins/_plugin_core.py
+  h_a129abc57ede46 23,207-211
+apps/baas/src/secbaas/community/core/service/a2a/__init__.py
+  h_a129abc57ede46 1-26
+apps/baas/src/secbaas/community/core/service/a2a/_dispatch.py
+  h_a129abc57ede46 1-70
+apps/baas/src/secbaas/community/core/service/a2a/_event_store.py
+  h_a129abc57ede46 1-85
+apps/baas/src/secbaas/community/core/service/a2a/_gateway_service.py
+  h_a129abc57ede46 1-31
+apps/baas/src/secbaas/community/core/service/a2a/_request_executor_router.py
+  h_a129abc57ede46 1-28
+apps/baas/src/secbaas/community/core/service/a2a/_run_executor.py
+  h_a129abc57ede46 1-71
+apps/baas/src/secbaas/community/core/service/a2a/_target_resolver.py
+  h_a129abc57ede46 1-17
+apps/baas/src/secbaas/community/core/service/a2a/_task_engine.py
+  h_a129abc57ede46 1-73
+apps/baas/src/secbaas/community/core/service/a2a/_wss_target_resolver.py
+  h_a129abc57ede46 1-119
+apps/baas/src/secbaas/community/core/service/bot_run/__init__.py
+  h_a129abc57ede46 25,34,62,106
+apps/baas/src/secbaas/community/plugins/a2a/__init__.py
+  h_a129abc57ede46 1-8
+apps/baas/src/secbaas/community/plugins/a2a/stub.py
+  h_a129abc57ede46 1-49
+apps/baas/src/secbaas/community/spi/a2a/__init__.py
+  h_a129abc57ede46 1-15
+apps/baas/src/secbaas/community/spi/a2a/_protocols.py
+  h_a129abc57ede46 1-68
+apps/baas/tests/architecture/architecture-baseline.json
+  h_a129abc57ede46 56
+apps/baas/tests/unit/adapters/web/routers/a2a/test_router.py
+  h_a129abc57ede46 1-48
+apps/baas/tests/unit/bootstrap/test_a2a_assembly.py
+  h_a129abc57ede46 1-93
+apps/baas/tests/unit/core/service/a2a/test_a2a_domain.py
+  h_a129abc57ede46 1-201
+apps/baas/tests/unit/core/service/a2a/test_a2a_run_executor.py
+  h_a129abc57ede46 1-69
+apps/baas/tests/unit/core/service/a2a/test_gateway_service.py
+  h_a129abc57ede46 1-81
+apps/baas/tests/unit/core/service/a2a/test_remote_client.py
+  h_a129abc57ede46 1-29
+apps/baas/tests/unit/core/service/a2a/test_wss_target_resolver.py
+  h_a129abc57ede46 1-74
+apps/baas/tests/unit/plugins/a2a/test_stub_plugin.py
+  h_a129abc57ede46 1-37
+apps/baas/tests/unit/spi/a2a/test_protocols.py
+  h_a129abc57ede46 1-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5e09d86e208a3ce1fae5cc297c00a12b284a8752",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

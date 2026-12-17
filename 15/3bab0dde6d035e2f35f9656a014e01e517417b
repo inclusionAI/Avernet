@@ -1,0 +1,24 @@
+apps/evolverun/clawweb/scripts/ci/mcp-schema-command.integration.mjs
+  s_d53263993a86f6::t_7dd144a361aab4 1-35
+apps/evolverun/clawweb/scripts/ci/README.md
+  s_d53263993a86f6::t_7dd144a361aab4 309-325
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "153bab0dde6d035e2f35f9656a014e01e517417b",
+  "prompts": {},
+  "sessions": {
+    "s_d53263993a86f6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26466-147f-7d90-92a2-8a48d2890e95",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_7dd144a361aab4": 23
+  }
+}

@@ -1,0 +1,62 @@
+simulator/modules/bcs-distributed/README.md
+  h_f4a73db4ad12be 148-151,221-227
+simulator/modules/bcs-distributed/acceptance.py
+  h_f4a73db4ad12be 206-211,231
+simulator/modules/bcs-distributed/acceptance_agent.py
+  h_f4a73db4ad12be 4,15,32-51,57-58,242-253,317,328,358,372
+simulator/modules/bcs-distributed/acceptance_inflight.py
+  h_f4a73db4ad12be 194-202,204-205,378-382
+simulator/modules/bcs-distributed/test_acceptance_agent.py
+  h_f4a73db4ad12be 1-2,4-5,18-79
+simulator/modules/bcs-distributed/test_acceptance_inflight.py
+  h_f4a73db4ad12be 4,38-63
+simulator/reliability/chaoslab/src/chaoslab/plugins/instruments/_bcs_agent_probe.py
+  h_f4a73db4ad12be 33
+simulator/reliability/chaoslab/src/chaoslab/plugins/verdicts/_bcs_agent_outage.py
+  h_f4a73db4ad12be 41-63,91,113,188,286-289
+simulator/reliability/chaoslab/tests/unit/contracts/test_active_probe_contract.py
+  h_f4a73db4ad12be 285
+simulator/reliability/chaoslab/tests/unit/contracts/test_bcs_agent_probe.py
+  h_f4a73db4ad12be 18,125-181
+simulator/reliability/chaoslab/tests/unit/contracts/test_bcs_dist_probe.py
+  h_f4a73db4ad12be 80-91,211,224,235,269
+simulator/reliability/chaoslab/tests/unit/contracts/test_bcs_tbase_egress_probe.py
+  h_f4a73db4ad12be 84
+simulator/reliability/chaoslab/tests/unit/contracts/test_bcs_verdicts.py
+  h_f4a73db4ad12be 324,353-356,358-362,385-399
+simulator/reliability/docs/bcn-inflight-recovery.md
+  h_f4a73db4ad12be 82-85
+simulator/reliability/docs/bcs-distributed-validation.md
+  h_f4a73db4ad12be 43-46,270,275-286
+simulator/reliability/docs/experiment-definition.md
+  h_f4a73db4ad12be 118
+simulator/reliability/manifests/bcs-dist-probe-agent-outage-config.yaml
+  h_f4a73db4ad12be 7-8,50,223,246,270,307-310,318-319,330,341
+simulator/reliability/manifests/bcs-dist-probe-dispatch.yaml
+  h_f4a73db4ad12be 427-432
+simulator/reliability/manifests/bcs-dist-probe-hold.yaml
+  h_f4a73db4ad12be 427-432
+simulator/reliability/manifests/bcs-dist-probe-starvation.yaml
+  h_f4a73db4ad12be 430-435
+simulator/reliability/manifests/bcs-dist-probe-tbase-partition.yaml
+  h_f4a73db4ad12be 430-435
+simulator/reliability/manifests/bcs-dist-probe-tbase.yaml
+  h_f4a73db4ad12be 430-435
+simulator/reliability/manifests/bcs-dist-probe-traffic.yaml
+  h_f4a73db4ad12be 427-432
+simulator/reliability/resources/instruments_defs/bcs-dist-probe-agent-outage.yaml
+  h_f4a73db4ad12be 26
+simulator/scripts/tests/test_bcs_tbase_secret.py
+  h_f4a73db4ad12be 17-19,32,36-40,53-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8d1e3c5b3bb3a6640125a87505792415bffeeddc",
+  "prompts": {},
+  "humans": {
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}
