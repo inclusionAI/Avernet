@@ -515,12 +515,11 @@ def test_bot_experience_exporter_and_mount_driver_staging(tmp_path: Path) -> Non
     class _FakeGenomeRegistry:
         def get_revision(self, bot, rev: str):
             return SimpleNamespace(
-                id="sha256:" + "c" * 64,
-                seq=3,
+                revision=SimpleNamespace(id="sha256:" + "c" * 64, seq=3),
                 spec=SimpleNamespace(
                     persona=[SimpleNamespace(type="soul", digest="sha256:soul")],
                     skills=[SimpleNamespace(origin="local", name="helper", digest="sha256:skill")],
-                    model_dump=lambda **kw: {"persona": ["soul"]},
+                    to_json=lambda: {"persona": ["soul"]},
                 ),
             )
 

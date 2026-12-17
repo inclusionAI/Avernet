@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -13,6 +13,19 @@ if TYPE_CHECKING:
         BcsCreateGroupRequest as BcsCreateGroupRequest,
         BcsCreateGroupResult as BcsCreateGroupResult,
     )
+
+
+@dataclass(frozen=True)
+class BotFileAttachment:
+    """Short-lived download capability. Only pass to the message transport."""
+
+    attachment_id: str
+    file_name: str
+    url: str = field(repr=False)
+    size: int
+    sha256: str
+    expires_at: int  # Unix milliseconds
+    type: Literal["file"] = field(default="file", init=False)
 
 
 @dataclass(frozen=True)
@@ -83,6 +96,8 @@ class OpenApiBotError(RuntimeError):
     depend on this transport-neutral error rather than an adapter exception.
     """
 
+    retryable = False
+
 
 @runtime_checkable
 class OpenApiBotPort(Protocol):
@@ -95,6 +110,7 @@ class OpenApiBotPort(Protocol):
     async def send_message(
         self, *, bot_id: str, message: str, metadata: dict[str, Any],
         message_id: str | None = None,
+        attachments: list[BotFileAttachment] | None = None,
     ) -> BotSendResult:
         """Start a Bot run or raise ``OpenApiBotError`` on delivery failure."""
         ...

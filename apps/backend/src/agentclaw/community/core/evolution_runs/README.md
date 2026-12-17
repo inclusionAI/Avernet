@@ -6,6 +6,15 @@ The shared Genome read checks Bot-scoped provenance, not receipt size. After rea
 
 After completion the current human Bot owner can bind one irreversible approve/reject decision to the exact run, candidate, parent and reason. SQL CAS records it independently of the sandbox deadline. Approval requires improvement and the still-admitted image pair; it reuses the persisted authorization ID on retries. Only Genome starts and settles the Apply. A saved approval alone is not proof of delivery; rejection never starts delivery.
 
+## Mounted Bot evaluation
+
+For mounted submissions with host-held `bot_eval_cases`, the driver skips
+repository freezing and hands the verified Genome patch digest to the host
+at `eval_queued`. Cases stay out of the strategy job. The host supplies the
+paired comparison through the usual evaluation output directory. The loop
+checks the result and gate without applying the candidate. Follow-up Bot runs
+only receive evaluation feedback from their own lineage.
+
 ## Context Boundary
 
 ```yaml

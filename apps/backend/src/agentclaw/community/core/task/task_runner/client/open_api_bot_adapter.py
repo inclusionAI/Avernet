@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from dataclasses import asdict
 from typing import Any
 from urllib.parse import quote
 
@@ -21,6 +22,7 @@ import httpx
 
 from agentclaw.community.core.task.task_runner.client.ports import (
     ApiKeyProvider,
+    BotFileAttachment,
     BotSendResult,
     BotSessionRuntimeStatus,
     OpenApiBotError,
@@ -57,15 +59,15 @@ class OpenApiBadRequestError(OpenApiError):
 
 
 class OpenApiRateLimitError(OpenApiError):
-    pass  # 429 可重试
+    retryable = True
 
 
 class OpenApiServerError(OpenApiError):
-    pass  # 5xx 可重试
+    retryable = True
 
 
 class OpenApiTimeoutError(OpenApiError):
-    pass
+    retryable = True
 
 
 def parse_bot_id(bot_id: str) -> tuple[str, str]:
@@ -73,15 +75,18 @@ def parse_bot_id(bot_id: str) -> tuple[str, str]:
     return real, entity
 
 
-def _map_status(resp: httpx.Response) -> None:
+def _map_status(resp: httpx.Response, *, redact: bool = False) -> None:
+    if resp.status_code < 400:
+        return
+    body = "<redacted>" if redact else resp.text
     if resp.status_code in (401, 403):
-        raise OpenApiAuthError(f"{resp.status_code} {resp.text}")
+        raise OpenApiAuthError(f"{resp.status_code} {body}")
     if resp.status_code == 429:
-        raise OpenApiRateLimitError(f"429 {resp.text}")
+        raise OpenApiRateLimitError(f"429 {body}")
     if 400 <= resp.status_code < 500:
-        raise OpenApiBadRequestError(f"{resp.status_code} {resp.text}")
+        raise OpenApiBadRequestError(f"{resp.status_code} {body}")
     if resp.status_code >= 500:
-        raise OpenApiServerError(f"{resp.status_code} {resp.text}")
+        raise OpenApiServerError(f"{resp.status_code} {body}")
 
 
 class OpenApiBotAdapter(
@@ -279,6 +284,7 @@ class OpenApiBotAdapter(
     async def send_message(
         self, *, bot_id: str, message: str, metadata: dict[str, Any],
         message_id: str | None = None,
+        attachments: list[BotFileAttachment] | None = None,
     ) -> BotSendResult:
         logger.info(
             "[task][openapi_bot] >>> send_message POST /openapi/v1/messages bot_id=%s base_url=%s msg_len=%s",
@@ -295,6 +301,7 @@ class OpenApiBotAdapter(
                         "message": message,
                         "metadata": metadata,
                         **({"message_id": message_id} if message_id else {}),
+                        **({"attachments": [asdict(item) for item in attachments]} if attachments else {}),
                     },
                     headers=self._headers(),
                 )
@@ -303,9 +310,9 @@ class OpenApiBotAdapter(
         logger.info(
             "[task][openapi_bot] <<< send_message status=%s body=%s",
             r.status_code,
-            _resp_summary(r),
+            "<redacted>" if attachments else _resp_summary(r),
         )
-        _map_status(r)
+        _map_status(r, redact=bool(attachments))
         try:
             payload = r.json()
         except ValueError as exc:
@@ -324,6 +331,8 @@ class OpenApiBotAdapter(
         # 业务信封校验:HTTP 200 但 code!=0 或无 message_id(如 ACE 登录门/未授权),若不拦截会 run_id=None,
         # 后续 get_run(None) 报误导 404 "Message not found: None"。校验后直抛,带 code/payload 便于定位。
         if (code is not None and code != 0) or not message_id:
+            if attachments:
+                raise OpenApiError("send_message attachment request rejected (response redacted)")
             raise OpenApiError(
                 f"send_message 业务失败 code={code} message_id={message_id!r} payload={payload}"
             )
@@ -344,16 +353,13 @@ class OpenApiBotAdapter(
             r = await client.get(
                 f"/openapi/v1/messages/{run_id}", headers=self._headers()
             )
-        logger.info(
-            "[task][openapi_bot] <<< get_run status=%s body=%s",
-            r.status_code,
-            _resp_summary(r),
-        )
-        _map_status(r)
+        # Results can echo private file contents or signed attachment URLs.
+        logger.info("[task][openapi_bot] <<< get_run status=%s", r.status_code)
+        _map_status(r, redact=True)
         payload = r.json()
         code = payload.get("code")
         if code is not None and code != 0:
-            raise OpenApiError(f"get_run 业务失败 code={code} payload={payload}")
+            raise OpenApiError(f"get_run 业务失败 code={code}")
         return payload.get("data") or {}
 
     async def get_session_runtime_status(
