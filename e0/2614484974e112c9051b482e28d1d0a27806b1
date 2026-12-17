@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/bootstrap-context.test.ts
+  s_32226ebb21e66b::t_1db049693e42e3 24,31-34
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/agent-service.test.ts
+  s_32226ebb21e66b::t_1db049693e42e3 90-92,101-105,112-113
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/bootstrap-context.ts
+  s_32226ebb21e66b::t_1db049693e42e3 3,15-18,41
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e02614484974e112c9051b482e28d1d0a27806b1",
+  "prompts": {},
+  "sessions": {
+    "s_32226ebb21e66b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278dc-a638-7b40-b3a6-d419f8c92a79",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1db049693e42e3": 20
+  }
+}

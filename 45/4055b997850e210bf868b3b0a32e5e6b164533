@@ -1,0 +1,20 @@
+apps/baas/configs/application-prod.yaml
+  h_a129abc57ede46 75-78
+apps/baas/configs/application-prepub.yaml
+  h_a129abc57ede46 76-80
+apps/baas/configs/application.yaml
+  h_a129abc57ede46 59,132-135
+submodules/avernet
+  h_a129abc57ede46 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "454055b997850e210bf868b3b0a32e5e6b164533",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

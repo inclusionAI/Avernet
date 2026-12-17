@@ -1,0 +1,19 @@
+apps/backend/tests/e2e/test_manifest_golden.py
+  s_332b2ec4cb0a26::t_38a94cc91e36fa 92,95
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "23cfd8b20b8763a67f2fb202819866294de4b433",
+  "prompts": {},
+  "sessions": {
+    "s_332b2ec4cb0a26": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274ea-8909-7502-bdd2-e86cd7ece4d8",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

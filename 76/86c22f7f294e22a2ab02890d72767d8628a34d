@@ -1,0 +1,40 @@
+apps/evolverun/clawweb/README.md
+  h_bb3ca6fb13c5df 19-20
+apps/evolverun/clawweb/public/modules/workflow/docs/workflow-access.md
+  h_bb3ca6fb13c5df 57-74
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/__tests__/node-stats-run-scope.test.ts
+  h_bb3ca6fb13c5df 1-279
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/node-stats-repository.ts
+  h_bb3ca6fb13c5df 10-13,51-56,63-76,87-88,90-91,94-133,139,156,161,168-169,173,176,179,219,226,229,261,267,269,296,324,328,350,374,378,385,391,432,441,446,466-468,471,473,476-477,479-480,486-500,562
+apps/evolverun/clawweb/public/modules/workflow/server/repositories/run-view-grants-sql.ts
+  h_bb3ca6fb13c5df 1-45
+apps/evolverun/clawweb/public/modules/workflow/web/components/HealthScoreCard.tsx
+  h_bb3ca6fb13c5df 3-4,10-14,34-35,46,52,55,57,60-61,72-73,75,89,102,106
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/HealthScoreCard.test.tsx
+  h_bb3ca6fb13c5df 1-44
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/OverviewTab.tsx
+  h_bb3ca6fb13c5df 354-355,511-513,555
+apps/evolverun/clawweb/public/modules/workflow/web/components/workflow-workspace/__tests__/OverviewTabLayout.test.tsx
+  h_bb3ca6fb13c5df 277-298
+apps/evolverun/clawweb/public/shared/web/types-workflow-support.ts
+  h_bb3ca6fb13c5df 700-704
+apps/frontend-nextgen/src/pages/TaskEscort/parity/overview/OverviewMetrics.tsx
+  h_bb3ca6fb13c5df 25,27-28,116
+apps/frontend-nextgen/src/services/taskEscortParity/overviewAnalytics.ts
+  h_bb3ca6fb13c5df 9-10
+apps/frontend-nextgen/test/taskEscortParity/overviewService.test.ts
+  h_bb3ca6fb13c5df 87-99
+apps/frontend-nextgen/test/taskEscortParity/overviewView.test.tsx
+  h_bb3ca6fb13c5df 146-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7686c22f7f294e22a2ab02890d72767d8628a34d",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

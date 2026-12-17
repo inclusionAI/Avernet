@@ -1,0 +1,40 @@
+apps/baas/tests/unit/core/service/bot_run/test_executor_abort_binding_race.py
+  s_cf3f5bb13a87fb::t_f88742023cc3ba 1-24,28-86,90-102
+  s_cf3f5bb13a87fb::t_6ff64c2b956ad1 25-27,87-89
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  s_cf3f5bb13a87fb::t_8f7950d36970da 76,91-92
+  s_cf3f5bb13a87fb::t_6ff64c2b956ad1 80-89
+apps/baas/tests/architecture/architecture-baseline.json
+  s_cf3f5bb13a87fb::t_765ecceb6663aa 242
+apps/baas/src/secbaas/community/core/repository/bot_run/_protocol.py
+  s_cf3f5bb13a87fb::t_8f7950d36970da 52-57
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  s_cf3f5bb13a87fb::t_8f7950d36970da 342-344
+  s_cf3f5bb13a87fb::t_c32dbc97af841a 316
+apps/baas/tests/unit/core/repository/bot_run/test_orm_bot_run_repository.py
+  s_cf3f5bb13a87fb::t_25578903fdc17f 155-156,167-168,177-178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "573c7058f586e5c73bb1b3db485529c5062d91be",
+  "prompts": {},
+  "sessions": {
+    "s_cf3f5bb13a87fb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277af-01db-76d0-895b-de0e08f22d99",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_25578903fdc17f": 1,
+    "t_6ff64c2b956ad1": 1,
+    "t_765ecceb6663aa": 1,
+    "t_8f7950d36970da": 1,
+    "t_c32dbc97af841a": 1,
+    "t_f88742023cc3ba": 1
+  }
+}

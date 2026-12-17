@@ -1,0 +1,18 @@
+docs/specs/2026-12-13-context-collab-scoped-interaction/plan.md
+  h_059e888e5e4e82 1-141
+docs/specs/2026-12-13-context-collab-scoped-interaction/research.md
+  h_059e888e5e4e82 1-65
+docs/specs/2026-12-13-context-collab-scoped-interaction/spec.md
+  h_059e888e5e4e82 1-428
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "beb2ca2d1c335a917ae54a564137a56e32587c1a",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

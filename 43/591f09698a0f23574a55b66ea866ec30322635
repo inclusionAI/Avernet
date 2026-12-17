@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_driver.py
+  h_d4c664c87f7cc5 87-89,276-296
+apps/backend/tests/community/contracts/test_mount_v1_e2e_driver.py
+  h_d4c664c87f7cc5 12,423-424,429-494
+apps/evolution/scripts/publish_runtime_bundle.py
+  h_d4c664c87f7cc5 1-113
+apps/evolution/src/avernet_evolution/plugins/arca_agent.py
+  h_d4c664c87f7cc5 27-42,53-55,165-243,465-474,488-489,515-520,531
+apps/evolution/src/avernet_evolution/plugins/plugin_bundle.py
+  h_d4c664c87f7cc5 11,131-191
+apps/evolution/tests/contracts/test_plugin_bundle_and_mount_llm.py
+  h_d4c664c87f7cc5 265-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "43591f09698a0f23574a55b66ea866ec30322635",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
