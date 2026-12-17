@@ -83,8 +83,8 @@ do not consume it.
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
 published revision, expands its stages, and stores the responsible Human as the
 `todo_owner` participant in the existing `participant_bindings_json`. Publishing a
-BotTeam revision first creates and brings ONLINE the deterministic Profile
-`todo_team:{bot_team_id}:v{revision_no}`; creating a Todo does not synchronously
+BotTeam revision first creates and brings ONLINE the config-addressed Profile
+`todo_team:{bot_team_id}:v{revision_no}:{config_hash}`; creating a Todo does not synchronously
 create its Collet. A direct-Bot Todo likewise starts as `not_started`; runtime
 preparation creates the name-idempotent one-stage Profile
 `todo_single_bot:{todo_id}` and binds its Collet before the state transition.

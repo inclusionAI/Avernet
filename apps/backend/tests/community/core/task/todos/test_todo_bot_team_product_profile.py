@@ -103,24 +103,28 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
     first = build_bot_team_product_profile_spec(
         _definition(),
         _COMPOSITION,
-        name=build_bot_team_product_profile_name(
-            template_id="todo_tpl_1",
-            version_no=1,
-        ),
+        name="todo_team:todo_tpl_1:v1",
         bot_owners=_BOT_OWNERS,
     )
-    second = build_bot_team_product_profile_spec(
-        _definition(),
-        _COMPOSITION,
-        name=build_bot_team_product_profile_name(
-            template_id="todo_tpl_1",
-            version_no=1,
+    first_name = build_bot_team_product_profile_name(
+        template_id="todo_tpl_1",
+        version_no=1,
+        stages=first.stages,
+    )
+    first = replace(first, name=first_name)
+    second = replace(
+        build_bot_team_product_profile_spec(
+            _definition(),
+            _COMPOSITION,
+            name="todo_team:todo_tpl_1:v1",
+            bot_owners=_BOT_OWNERS,
         ),
-        bot_owners=_BOT_OWNERS,
+        name=first_name,
     )
 
     assert first == second
-    assert first.name == "todo_team:todo_tpl_1:v1"
+    assert first.name.startswith("todo_team:todo_tpl_1:v1:")
+    assert len(first.name.rsplit(":", 1)[1]) == 16
     assert first.composition == _COMPOSITION
     compiled = compile_stages(first.stages)
     assert [stage.name for stage in compiled] == [
@@ -148,6 +152,51 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
     assert compiled[0].review_required is False
     assert compiled[1].review_required is False
     assert "__approval" not in first.stages
+
+
+def test_product_profile_name_changes_when_same_revision_config_changes() -> None:
+    definition = _definition()
+    changed = replace(
+        definition,
+        nodes=(
+            replace(
+                definition.nodes[0],
+                stage_instruction="新的附加指令。",
+            ),
+            definition.nodes[1],
+        ),
+    )
+    stages = build_bot_team_product_profile_spec(
+        definition,
+        _COMPOSITION,
+        name="todo_team:todo_tpl_1:v1",
+        bot_owners=_BOT_OWNERS,
+    ).stages
+    changed_stages = build_bot_team_product_profile_spec(
+        changed,
+        _COMPOSITION,
+        name="todo_team:todo_tpl_1:v1",
+        bot_owners=_BOT_OWNERS,
+    ).stages
+
+    original_name = build_bot_team_product_profile_name(
+        template_id="todo_tpl_1",
+        version_no=1,
+        stages=stages,
+    )
+    changed_name = build_bot_team_product_profile_name(
+        template_id="todo_tpl_1",
+        version_no=1,
+        stages=changed_stages,
+    )
+    retried_name = build_bot_team_product_profile_name(
+        template_id="todo_tpl_1",
+        version_no=1,
+        stages=stages,
+    )
+
+    assert original_name != changed_name
+    assert original_name == retried_name
 
 
 class _CompositionFactory:
@@ -292,7 +341,16 @@ async def test_create_publishes_profile_before_revision(monkeypatch) -> None:
 
     assert profiles.calls == [
         {
-            "name": "todo_team:todo_tpl_1:v1",
+            "name": build_bot_team_product_profile_name(
+                template_id="todo_tpl_1",
+                version_no=1,
+                stages=build_bot_team_product_profile_spec(
+                    _definition(),
+                    _COMPOSITION,
+                    name="todo_team:todo_tpl_1:v1",
+                    bot_owners=_BOT_OWNERS,
+                ).stages,
+            ),
             "stages": build_bot_team_product_profile_spec(
                 _definition(),
                 _COMPOSITION,

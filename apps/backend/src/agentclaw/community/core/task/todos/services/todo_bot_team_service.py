@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from hashlib import sha256
 
 from injector import inject
 import yaml
@@ -137,10 +138,18 @@ def build_bot_team_product_profile_name(
     *,
     template_id: str,
     version_no: int,
+    stages: str,
 ) -> str:
-    """The durable name key for one immutable BotTeam revision."""
+    """Bind Profile reuse to the exact revision config.
 
-    return f"todo_team:{template_id}:v{version_no}"
+    Version identity alone is unsafe: a draft retry can publish with the same
+    version number after its Profile was already created for an earlier config.
+    The config hash lets unchanged retries remain idempotent while changed
+    instructions, gates, candidates or review settings get a fresh Profile.
+    """
+
+    config_hash = sha256(stages.encode("utf-8")).hexdigest()[:16]
+    return f"todo_team:{template_id}:v{version_no}:{config_hash}"
 
 
 def build_bot_team_product_profile_spec(
@@ -435,16 +444,18 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         bot_owners: Mapping[str, str] | None = None,
     ) -> TodoTemplateVersionRecord:
         composition = self._composition_factory.build()
-        profile_name = build_bot_team_product_profile_name(
-            template_id=template_id,
-            version_no=version.version_no,
-        )
         spec = build_bot_team_product_profile_spec(
             definition,
             composition,
-            name=profile_name,
+            name=f"todo_team:{template_id}:v{version.version_no}",
             bot_owners=bot_owners or {},
         )
+        profile_name = build_bot_team_product_profile_name(
+            template_id=template_id,
+            version_no=version.version_no,
+            stages=spec.stages,
+        )
+        spec = replace(spec, name=profile_name)
         with actor_context_scope(
             ActorContext(
                 PrincipalRef("human", actor_id),
