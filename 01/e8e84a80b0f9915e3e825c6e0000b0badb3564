@@ -1,0 +1,32 @@
+apps/baas/docs/adr/README.md
+  s_7e3fe1bb58f358::t_9aacf38051cc1c 60-76
+scripts/check_agent_docs.py
+  s_7e3fe1bb58f358::t_73d09d3305a562 135-172
+  s_7e3fe1bb58f358::t_10baaca9e387e2 45-50
+  s_7e3fe1bb58f358::t_f13fed0ce25e99 428-435,443-445
+scripts/test_check_agent_docs.py
+  s_7e3fe1bb58f358::t_d558d53ebe63ba 321-355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "01e8e84a80b0f9915e3e825c6e0000b0badb3564",
+  "prompts": {},
+  "sessions": {
+    "s_7e3fe1bb58f358": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "896c1fe2-ef81-487a-8f34-48872ced41e8",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_10baaca9e387e2": 1,
+    "t_73d09d3305a562": 1,
+    "t_9aacf38051cc1c": 1,
+    "t_d558d53ebe63ba": 1,
+    "t_f13fed0ce25e99": 1
+  }
+}

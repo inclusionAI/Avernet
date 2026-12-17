@@ -1,0 +1,33 @@
+apps/bcs/api-contracts/README.md
+  s_447b7b53283788::t_03d88d7cd19690 95
+apps/bcs/api-contracts/edges/directed/v1/README.md
+  s_447b7b53283788::t_ad7b3d0432d71f 41-43,53,57,60
+apps/bcs/api-contracts/v1/internal/directed-edges.yaml
+  s_447b7b53283788::t_057b888a9c2c80 15,17,41,71
+apps/bcs/crates/bootstrap/bcs/tests/directed_friend_interop.rs
+  s_447b7b53283788::t_5e0fa047477fa3 225,230-231
+apps/bcs/crates/services/bcs-edge-permission-store/CONTEXT.md
+  s_447b7b53283788::t_0560e1b70c117a 266-267,281
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_447b7b53283788::t_c42e3cc90d5c8a 78-79,86
+apps/bcs/crates/services/bcs-edge-permission-store/src/tests/mapping_branches.rs
+  s_447b7b53283788::t_11d7d408a1e293 208
+apps/bcs/crates/services/bcs-edge-permission-store/tests/support/directed_management_cases.rs
+  s_447b7b53283788::t_2b7f939f6a9c22 62,73,92,99
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d377425223c1c5a81466f6dc65e0b13c2aac9139",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}
