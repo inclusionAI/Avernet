@@ -17,12 +17,17 @@
 )]
 
 use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
 
 use bcs_bot::BotCore;
 use bcs_bot_store::MemoryBotRepo;
 use bcs_group::{GroupConfig, GroupManagement, GroupStore};
+use bcs_service_api::core::bot_policy::BotPolicyCoreService;
 use bcs_service_api::port::repo::BotRepoPort;
+use bcs_service_api::types::bot_policy::{
+    initial_usage, BotPolicyFact, PolicyChange, PolicyWrite,
+};
 use bcs_service_api::{
     BotCapabilities, GroupCreateCommand, GroupCreateParticipantCommand,
     GroupManagementService, GroupRemoveMemberCommand, GroupUseCaseError,
@@ -33,12 +38,60 @@ use bcs_service_api::port::bot_authority::BotAuthorityPort;
 use bcs_service_api::ServiceError;
 use bcs_test_support::{grant_manager_edge, grant_owner_edge, NoopSystemMessageService};
 
+/// Explicit public-Group policy source for these cutover tests.
+///
+/// A missing entry blocks like a missing persisted row, so a public
+/// transition cannot silently pass just because visibility is ignored.
+#[derive(Default)]
+struct TestBotPolicy {
+    values: RwLock<HashMap<String, bool>>,
+}
+
+impl TestBotPolicy {
+    fn seed(&self, bot_id: &str, visibility: &str) {
+        self.values
+            .write()
+            .expect("policy map lock")
+            .insert(bot_id.to_string(), initial_usage(visibility));
+    }
+}
+
+#[async_trait::async_trait]
+impl BotPolicyCoreService for TestBotPolicy {
+    async fn facts(&self, ids: &[String]) -> Result<Vec<BotPolicyFact>, ServiceError> {
+        let values = self.values.read().expect("policy map lock");
+        Ok(ids
+            .iter()
+            .filter_map(|id| {
+                values.get(id).map(|granted| BotPolicyFact {
+                    id: id.clone(),
+                    granted: *granted,
+                })
+            })
+            .collect())
+    }
+
+    async fn blocking(&self, ids: &[String]) -> Result<Vec<String>, ServiceError> {
+        let facts = self.facts(ids).await?;
+        Ok(bcs_service_api::types::bot_policy::blocking_ids(ids, &facts))
+    }
+
+    async fn ensure(&self, _id: &str) -> Result<PolicyWrite, ServiceError> {
+        Ok(PolicyWrite::Missing)
+    }
+
+    async fn save(&self, _change: &PolicyChange) -> Result<PolicyWrite, ServiceError> {
+        Ok(PolicyWrite::Missing)
+    }
+}
+
 struct Fixture {
     group: Arc<GroupStore>,
     registry: Arc<BotCore>,
     bots: Arc<MemoryBotRepo>,
     relation: Arc<bcs_relation::RelationCore>,
     authority: Arc<dyn BotAuthorityPort>,
+    policy: Arc<TestBotPolicy>,
 }
 
 impl Fixture {
@@ -49,6 +102,7 @@ impl Fixture {
             registry: Arc::new(BotCore::with_repo(bots.clone())),
             relation: Arc::new(bcs_relation::RelationCore::memory()),
             authority: bcs_test_support::authority_hook_for(bots.clone()),
+            policy: Arc::new(TestBotPolicy::default()),
             bots,
         }
     }
@@ -67,6 +121,7 @@ impl Fixture {
         )
         .await
         .expect("register fixture bot");
+        self.policy.seed(bot_id, visibility);
         grant_owner_edge(&self.bots, bot_id, owner).await;
     }
 
@@ -84,6 +139,7 @@ impl Fixture {
             Arc::new(NoopSystemMessageService),
         )
         .with_bot_authority(self.authority.clone())
+        .with_bot_policy(self.policy.clone())
     }
 }
 
