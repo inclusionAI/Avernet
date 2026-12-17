@@ -3,9 +3,10 @@ import {
   toBotPublicRiskVisibility,
 } from '@/domain/collaborationPrivacy/botPublicRisk';
 import {
-  matchesBotIdentity,
   resolveFixedBotLoadScope,
   resolvePrivacyLoadScope,
+  selectBotCandidate,
+  type CollaborationPrivacyLoadScope,
 } from '@/domain/collaborationPrivacy/loadScope';
 import type { CollaborationBot, PublicAudience, PublicConfig } from '@/domain/collaborationPrivacy/types';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
@@ -43,6 +44,11 @@ export function useCollaborationPrivacy({
     () => identityViews.find((item) => item.id === activeIdentityId) ?? null,
     [activeIdentityId, identityViews],
   );
+  // 加载范围与 visibleBots 共用同一份完整 ID/消歧配置，避免两处对短 ID 的判断漂移。
+  const loadScope = useMemo<CollaborationPrivacyLoadScope>(
+    () => (fixedBotId ? resolveFixedBotLoadScope(fixedBotId, isExternalBot) : resolvePrivacyLoadScope(activeIdentity)),
+    [activeIdentity, fixedBotId, isExternalBot],
+  );
   const load = useCallback(
     async (signal?: AbortSignal, options?: { silent?: boolean }) => {
       const loadId = ++latestLoadId.current;
@@ -57,9 +63,6 @@ export function useCollaborationPrivacy({
       if (!silent) store.setLoading(true);
       store.setError(null);
       try {
-        const loadScope = fixedBotId
-          ? resolveFixedBotLoadScope(fixedBotId, isExternalBot)
-          : resolvePrivacyLoadScope(activeIdentity);
         const overview = await collaborationPrivacyService.loadOverview(userId, signal, loadScope);
         if (loadId === latestLoadId.current && !signal?.aborted) store.setOverview(overview);
       } catch (error) {
@@ -70,10 +73,8 @@ export function useCollaborationPrivacy({
       }
     },
     [
-      activeIdentity,
-      fixedBotId,
       identityError,
-      isExternalBot,
+      loadScope,
       store.setError,
       store.setLoading,
       store.setOverview,
@@ -123,11 +124,15 @@ export function useCollaborationPrivacy({
     setScopeViewer(null);
   }, [activeIdentityId, resetDialogStates]);
   const visibleBots = useMemo(() => {
-    if (!store.overview) return [];
-    if (fixedBotId) return store.overview.bots.filter((bot) => matchesBotIdentity(bot.id, fixedBotId));
-    if (activeIdentity?.kind !== 'bot') return [];
-    return store.overview.bots.filter((bot) => matchesBotIdentity(bot.id, activeIdentity.id));
-  }, [activeIdentity, fixedBotId, store.overview]);
+    if (!store.overview || loadScope.target !== 'activeBot') return [];
+    // 与 runtime 相同的消歧规则：完整 ID 精确优先，短 ID 只接受唯一的无锚点旧平台行。
+    const selected = selectBotCandidate(
+      store.overview.bots.map((bot) => ({ bot_id: bot.id, bot })),
+      loadScope.botId,
+      loadScope.exactOnly === true,
+    );
+    return selected ? [selected.bot] : [];
+  }, [loadScope, store.overview]);
 
   // Bot 公开风险前置检测接线收敛在子 Hook(TC-G005 拆分)：仅「对用户」维度启用，
   // 外部 Bot 不参与；进入审批边沿经 silentReload 回调走本 Hook 的静默 load。
