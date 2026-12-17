@@ -39,13 +39,13 @@ OPENCLAW_ENABLE_THINKING=false
 
 OPENCLAW_OPENAI_PROVIDER_ID=openai-compatible
 OPENCLAW_OPENAI_BASE_URL=https://your-openai-compatible-endpoint/v1
-通过安全的运行时环境注入 OPENCLAW_OPENAI_API_KEY。
+# 通过安全的运行时环境注入 OPENCLAW_OPENAI_API_KEY。
 OPENCLAW_OPENAI_MODEL_ID=your-openclaw-model
 OPENCLAW_OPENAI_MODEL_NAME=your-openclaw-model
 OPENCLAW_OPENAI_MODEL_API=openai-completions
 
 ANTHROPIC_BASE_URL=https://your-anthropic-compatible-endpoint
-通过安全的运行时环境注入 ANTHROPIC_AUTH_TOKEN。
+# 通过安全的运行时环境注入 ANTHROPIC_AUTH_TOKEN。
 ANTHROPIC_MODEL=your-claude-model
 ```
 
