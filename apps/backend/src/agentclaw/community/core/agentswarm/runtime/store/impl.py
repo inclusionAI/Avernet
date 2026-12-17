@@ -7,7 +7,10 @@ from typing import Any, Callable
 
 from agentclaw.community.core.agentswarm.config.settings import AgentSwarmConfig
 from agentclaw.community.core.agentswarm.domain.models import (
-    Agent, AgentId, AgentKind, AgentStatus, BotState, DecisionKind, EpochMillis, Message, MessageId, MessageRole, AgentResult, Round, RoundId, Run, RunId, ResultId, TenantId, EventId, GuardEvent, GuardKind, EpochMillis,
+    Agent, AgentId, AgentKind, AgentStatus, BotState, DecisionKind,
+    EpochMillis, INVALID_DECISION_KIND, Message, MessageId, MessageRole,
+    AgentResult, Round, RoundId, Run, RunId, ResultId, TenantId, EventId,
+    GuardEvent, GuardKind,
 )
 from agentclaw.community.core.agentswarm.orchestration.state import RunState
 from agentclaw.community.core.agentswarm.repository.agent import AgentRepository
@@ -28,9 +31,28 @@ logger = get_logger("agentswarm")
 # (a reclaimed slice). Not a dead branch: rehydrate respawns it.
 _SLICE_LOST_ERROR = "slice_lost"
 
+# A reply that failed to parse is diagnostic evidence, not a transcript: keep
+# enough to tell a truncated/empty answer from a format miss, and drop the
+# rest so one runaway completion cannot bloat the message row.
+_RAW_REPLY_MAX_CHARS = 4000
+
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _clip_reply(text: Any) -> str:
+    """Bound a stored raw orchestrator reply, keeping head and tail.
+
+    Both ends matter: a truncated answer loses its closing braces, while a
+    preamble that swallowed the decision loses its opening — so an
+    over-long reply keeps the first half of the budget and the last half.
+    """
+    raw = "" if text is None else str(text)
+    if len(raw) <= _RAW_REPLY_MAX_CHARS:
+        return raw
+    half = _RAW_REPLY_MAX_CHARS // 2
+    return f"{raw[:half]}\n…[{len(raw) - _RAW_REPLY_MAX_CHARS} chars dropped]…\n{raw[-half:]}"
 
 
 def agent_output(payload: Any, artifact_key: Any) -> dict[str, Any]:
@@ -412,14 +434,19 @@ class SliceStore:
 
     def record_llm_exchange(self, run_id: RunId, tenant: TenantId,
                             user_prompt: str, decision_dict: dict[str, Any],
-                            token_usage: Any) -> None:
+                            token_usage: Any, raw_text: str | None = None) -> None:
         if self._lost_probe():
             return
         orchestrator_id = AgentId(run_id)
         self.create_message(run_id, tenant, orchestrator_id, MessageRole.USER,
                             user_prompt)
+        payload = decision_dict
+        if raw_text is not None and decision_dict.get("kind") == INVALID_DECISION_KIND:
+            # Only the failure path carries the raw reply: a decoded decision
+            # is reproducible from itself, an undecodable one is not.
+            payload = {**decision_dict, "raw_text": _clip_reply(raw_text)}
         self.create_message(run_id, tenant, orchestrator_id, MessageRole.DECISION,
-                            decision_dict, token_usage=token_usage)
+                            payload, token_usage=token_usage)
 
     def apply_run_retention_blocking(self, run_id: RunId, tenant: TenantId) -> None:
         # D13: on terminal, keep the per-agent tail plus result-referenced rows.

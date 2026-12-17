@@ -8,7 +8,8 @@ from typing import Any
 
 from agentclaw.community.core.agentswarm.domain.models import (
     CompletionRequest, Decision, DecisionParse,
-    FinishDecision, GuardEvent, HandoffDecision, LlmCallKind, Run,
+    FinishDecision, GuardEvent, HandoffDecision, INVALID_DECISION_KIND,
+    LlmCallKind, Run,
     SpawnDecision, TerminationReason, WaitDecision, EpochMillis, EventId, GuardKind,
     ModelId, WaitMode,
 )
@@ -142,6 +143,9 @@ class Orchestrator:
 
         decision = parse.decision
         state.recent_decision = decision
+        # A parsed turn breaks the consecutive-failure streak the handler
+        # counts before it lets NO_DECISION end the run.
+        state.no_decision_retries = 0
         # Observation tick for the no-progress window: every decided turn,
         # regardless of the turn-budget exemption below.
         state.decision_count += 1
@@ -283,6 +287,19 @@ class Orchestrator:
                     "[agentswarm][orchestrator] decision parse failed attempt=%d error=%s",
                     attempt + 1, parse.error,
                 )
+                if on_llm_exchange is not None:
+                    # Persist the failure too: a NO_DECISION run is
+                    # undiagnosable without the text the model actually
+                    # returned (the decision itself never decoded, so the
+                    # success-shaped record cannot carry it).
+                    on_llm_exchange(
+                        request.system_prompt, request.user_prompt,
+                        response.text, response.token_usage,
+                        {
+                            "kind": INVALID_DECISION_KIND,
+                            "error": parse.error or "unparseable decision",
+                        },
+                    )
                 last_parse = parse
                 prompt = self._repair_prompt(run, state, result_getter, parse.error)
                 continue
