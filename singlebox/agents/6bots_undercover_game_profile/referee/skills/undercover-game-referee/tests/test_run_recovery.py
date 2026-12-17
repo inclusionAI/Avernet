@@ -19,6 +19,7 @@ class RunRecoveryTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.base = json.loads((Path(__file__).parent / "fixtures/flow_baseline.json").read_text())[0]["state"]
+        self.base["pending_ping"] = None
         self.session = self.base["session_id"]
         self.facts = {}
         self.submissions = []
@@ -64,6 +65,11 @@ class RunRecoveryTest(unittest.TestCase):
              patch.object(uc, "emit") as emit:
             command(argparse.Namespace(session=self.session, retry=retry, failed_run=run_id))
         return emit.call_args.args[0]
+
+    def status(self, failed_run=None):
+        with patch.object(uc, "bcs_cli", side_effect=self.cli) as cli, patch.object(uc, "emit") as emit:
+            uc.cmd_status(argparse.Namespace(session=self.session, full=False, failed_run=failed_run))
+        return emit.call_args.args[0], cli.call_count
 
     def test_two_retries_per_round_and_stage_duplicate_and_third_failure_stop(self):
         for kind in ("speak", "vote"):
@@ -118,6 +124,30 @@ class RunRecoveryTest(unittest.TestCase):
         result = self.invoke("vote", "old-run", retry=False)
         self.assertTrue(result["submitted"])
         self.assertEqual(uc.load_state(self.session)["recovery"].get("retries", {}), {})
+
+    def test_wrong_open_command_does_not_reserve_an_uncertain_submission(self):
+        state = copy.deepcopy(self.base)
+        state["phase"] = "AWAIT_START"
+        uc.save_state(state)
+        before = uc.state_path(self.session).read_bytes()
+        with patch.object(uc, "emit"), self.assertRaises(SystemExit):
+            uc.cmd_open_vote(argparse.Namespace(session=self.session, retry=False, failed_run=None))
+        self.assertEqual(uc.state_path(self.session).read_bytes(), before)
+        self.assertNotIn("recovery", uc.load_state(self.session))
+
+    def test_ordinary_status_keeps_current_pk_guidance_after_old_vote_failure(self):
+        self.prepare("vote")
+        state = uc.load_state(self.session)
+        state["phase"] = "AWAIT_PK_SPEAK_START"
+        uc.save_state(state)
+
+        ordinary, calls = self.status()
+        self.assertEqual(calls, 1)
+        self.assertIsNone(ordinary["run_result_action"])
+        self.assertEqual(ordinary["next_action"], uc.NEXT_ACTION["AWAIT_PK_SPEAK_START"])
+
+        explicit, _ = self.status("old-run")
+        self.assertEqual(explicit["run_result_action"]["action"], "stale")
 
     def test_stale_collect_and_tally_cannot_overwrite_current_attempt(self):
         for kind, command in (("speak", uc.cmd_speeches_set), ("vote", uc.cmd_votes_set)):

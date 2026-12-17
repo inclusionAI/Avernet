@@ -69,7 +69,7 @@ class Recovery:
             self.api.die("RUN_FACTS_UNAVAILABLE", "无法核实本局主持人提交的运行，停止恢复；请维护者核对服务端事实。")
         return run, run.get("terminal_result")
 
-    def check(self, session, failed_run, *, read_only=False):
+    def check(self, session, failed_run, *, read_only=False, ordinary=False):
         state = self.api.load_state(session)
         recovery = state.get("recovery", {})
         current = recovery.get("current")
@@ -122,6 +122,14 @@ class Recovery:
         phase = state["phase"]
         current_scope = scope(state, current["kind"])
         if current["scope"] != current_scope:
+            # An ordinary status check may observe the failed run after the
+            # game has already moved to a different stage. Keep the explicit
+            # failed-run result stale so it cannot be replayed, while letting
+            # ordinary status expose the current phase guidance. In
+            # particular, a failed regular ballot must not hide the PK speech
+            # prompt after the tie has been recorded.
+            if ordinary:
+                return None
             return {"action": "stale", "failed_run_id": run_id, "phase": phase}
         if RUNNING.get(phase) == current["kind"]:
             count = recovery.get("retries", {}).get(current["scope"], 0)
@@ -147,7 +155,7 @@ class Recovery:
                 # Normal handoff after an already handled run needs no query.
                 if current.get("run_id") in state.get("recovery", {}).get("processed", {}):
                     return None
-            return self.check(session, failed_run, read_only=True)
+            return self.check(session, failed_run, read_only=True, ordinary=not failed_run)
 
     def open(self, args, kind):
         api = self.api
@@ -174,6 +182,14 @@ class Recovery:
                 api.die("SUBMISSION_UNCERTAIN", "上次提交尚未确认，不能再次提交。请维护者核对服务端运行 ID。")
             if state.get("recovery", {}).get("stopped"):
                 api.die("RECOVERY_STOPPED", "本局自动恢复已停止，请维护者排障或新建会话。")
+            if not args.retry and not failed_run:
+                # Validate the local phase before recording an uncertain
+                # submission. A wrong open-* command must leave the previous
+                # recovery state untouched so the operator can correct the
+                # command immediately.
+                allowed = (("AWAIT_START", "AWAIT_NEXT_ROUND") if kind == "speak"
+                           else ("AWAIT_VOTE_START", "AWAIT_PK_VOTE_START"))
+                api.require_phase(state, *allowed)
             busy = None if args.retry else api.self_lock_hint(session, "AWAIT_NEXT_ROUND" if kind == "speak" else "AWAIT_VOTE_START")
             api.require_run_slot(session, busy)
             # Reserve before rendering too: a crash between phase mutation and
