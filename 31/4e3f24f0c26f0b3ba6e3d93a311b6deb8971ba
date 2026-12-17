@@ -1,0 +1,37 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/binding-exact-membership.test.ts
+  s_e4ed4d5228b23c::t_39cd57b5e87190 1-86
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-binding-management-mount.test.ts
+  s_e4ed4d5228b23c::t_39cd57b5e87190 1-2,5-8,10-49,51-71,74-132,173-229
+  s_e4ed4d5228b23c::t_51fa976c02ebbc 3-4,9,50,72-73,133-139,142-172
+  s_e4ed4d5228b23c::t_38283064d24e2b 140-141
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/executable-workflows-host.ts
+  s_e4ed4d5228b23c::t_39cd57b5e87190 2,26,124,127-130,144,147,158,166,169
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  s_e4ed4d5228b23c::t_39cd57b5e87190 18-20,299-300,494,515,565
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-binding-management-mount.ts
+  s_e4ed4d5228b23c::t_39cd57b5e87190 1-17
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-binding-management-origin.ts
+  s_e4ed4d5228b23c::t_51fa976c02ebbc 12-14,16,18-19
+  s_e4ed4d5228b23c::t_39cd57b5e87190 1-11,15,17,20-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "314e3f24f0c26f0b3ba6e3d93a311b6deb8971ba",
+  "prompts": {},
+  "sessions": {
+    "s_e4ed4d5228b23c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fc-70d4-79d1-836e-42b1d845510f",
+        "model": "GPT-6.2-SOL"
+      },
+      "human_author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_39cd57b5e87190": 2,
+    "t_51fa976c02ebbc": 2,
+    "t_7f46322c268ccf": 3
+  }
+}

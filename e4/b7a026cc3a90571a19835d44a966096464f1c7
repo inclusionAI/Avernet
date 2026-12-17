@@ -1,0 +1,14 @@
+apps/evolution/src/avernet_evolution/plugins/plugin_bundle.py
+  h_d4c664c87f7cc5 130-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e4b7a026cc3a90571a19835d44a966096464f1c7",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
