@@ -1,0 +1,56 @@
+apps/baas/AGENTS.md
+  h_5b2ec9c12c4d18 12,40
+apps/baas/docs/adr/0008-a2a-enterprise-transport-plugin.md
+  h_5b2ec9c12c4d18 7-9
+apps/baas/docs/adr/0009-bcn-a2a-python-sdk.md
+  h_5b2ec9c12c4d18 1-63
+apps/baas/docs/adr/README.md
+  h_5b2ec9c12c4d18 32,36,48
+apps/baas/docs/arch/README.md
+  h_5b2ec9c12c4d18 7,14
+apps/baas/docs/flows/README.md
+  h_5b2ec9c12c4d18 6
+apps/baas/pyproject.toml
+  h_5b2ec9c12c4d18 13,138
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  h_5b2ec9c12c4d18 3,7,13-29,33,40-46,48-73,76-115,117,120,126-132,134-145,147-153,155-156,159-160
+apps/baas/src/secbaas/enterprise/plugins/a2a/sdk_server.py
+  h_5b2ec9c12c4d18 3-8,11,14-28,30,32-46,49-50,53,58-101,103-115,119-122,124-125,127-131,133-134,136-214,216-217,219-220,222-251,253-257,266-268,270-278,281-285,287,291-292
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  h_5b2ec9c12c4d18 3-4,8-10,12,17-29,32-40,45-51,53,57-72,74-76,79-88,91-116,120-124,126-156,159-199,202-216,218-243,245-246,248-249,252-255,258-264,267-269,271-278,281-283,286-290,293,296-299,301-306,310-316,318-343,345-351,353-362
+apps/baas/uv.lock
+  h_5b2ec9c12c4d18 173-190,807,814,816-825,1516,1518,1520-1526,2110,2138
+apps/backend/src/agentclaw/corp/configs/application-sim.yaml
+  h_5b2ec9c12c4d18 1
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_5b2ec9c12c4d18 300-301
+apps/backend/tests/corp/singlebox/test_cron_adapter_contract.py
+  h_5b2ec9c12c4d18 139
+apps/frontend-nextgen/src/internal/market/components/CliDetailPage.tsx
+  h_5b2ec9c12c4d18 290
+apps/frontend-nextgen/src/internal/market/components/MarketHero.tsx
+  h_5b2ec9c12c4d18 36
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  h_5b2ec9c12c4d18 3,162
+apps/frontend-nextgen/src/internal/market/controllers/MarketCliController.ts
+  h_5b2ec9c12c4d18 2
+apps/frontend-nextgen/test/internal/market/components/CliMarket.test.tsx
+  h_5b2ec9c12c4d18 134,136-138
+apps/gateway/configs/schemas/bots.openapi.json
+  h_5b2ec9c12c4d18 24562,24565,52078-52079
+apps/gateway/tests/test_managed_cli_schema.py
+  h_5b2ec9c12c4d18 13
+submodules/avernet
+  h_5b2ec9c12c4d18 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ff7d88522b0b93d667beceb73837e1370c516683",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
