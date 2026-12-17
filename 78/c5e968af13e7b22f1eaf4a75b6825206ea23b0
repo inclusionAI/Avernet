@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  h_d4c664c87f7cc5 31-32
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  h_d4c664c87f7cc5 1-403
+apps/backend/tests/community/contracts/test_mount_v1_e2e_driver.py
+  h_d4c664c87f7cc5 584-811
+apps/evolution/examples/image-strategies/aicoding-rsi/aicoding_strategy.py
+  h_d4c664c87f7cc5 132-137,200-236,238-240,251-254,275,349-353,371-375
+apps/evolution/examples/image-strategies/bot-goal-rsi/bot_goal_strategy.py
+  h_d4c664c87f7cc5 1-174
+apps/evolution/examples/image-strategies/bot-goal-rsi/strategy.json
+  h_d4c664c87f7cc5 1-24
+apps/evolution/tests/unit/evolution_strategy/test_bot_goal_rsi_strategy.py
+  h_d4c664c87f7cc5 1-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "78c5e968af13e7b22f1eaf4a75b6825206ea23b0",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

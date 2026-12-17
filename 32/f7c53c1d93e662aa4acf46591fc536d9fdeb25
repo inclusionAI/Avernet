@@ -1,0 +1,25 @@
+apps/bcs-internal/configs/agent-card-template-gray.toml
+  s_1f855e42b9a323::t_d4458a92484e49 2-3
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/agentcard_profile_config.rs
+  s_1f855e42b9a323::t_720073bb7b411b 60-61
+apps/bcs-internal/docs/flows/agentcard-profile-generation.md
+  s_1f855e42b9a323::t_59aecf27cb9b12 16,20-21
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  s_1f855e42b9a323::t_735f440309e5c3 346,348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "32f7c53c1d93e662aa4acf46591fc536d9fdeb25",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "仰望 <lifang.shen@antgroup.com>"
+    }
+  }
+}

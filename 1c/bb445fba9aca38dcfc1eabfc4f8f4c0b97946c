@@ -1,0 +1,26 @@
+apps/evolution/src/avernet_evolution/plugins/verifiers/__init__.py
+  s_0705537f96b990::t_bc66fd2b454c02 1-5
+apps/evolution/src/avernet_evolution/plugins/verifiers/rules.py
+  s_0705537f96b990::t_bc66fd2b454c02 1-152
+apps/evolution/tests/unit/plugins/test_rule_verifier.py
+  s_0705537f96b990::t_3c9ad03fefeb1c 1-102
+apps/evolution/tests/test_verification_wiring.py
+  s_0705537f96b990::t_e90892ffb2cb34 15
+  s_0705537f96b990::t_59102c7fdb4a08 3-4,13,34,151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1cbb445fba9aca38dcfc1eabfc4f8f4c0b97946c",
+  "prompts": {},
+  "sessions": {
+    "s_0705537f96b990": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e42f-4ec8-7b32-ac55-18065c374bb6",
+        "model": "Kimi-K3:glink_domestic"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

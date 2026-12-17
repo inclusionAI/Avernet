@@ -1,0 +1,22 @@
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  h_d4c664c87f7cc5 2,44,167-170,184-187,291-296
+apps/frontend-nextgen/src/components/rsi/RsiParamsForm.tsx
+  h_d4c664c87f7cc5 1-142
+apps/frontend-nextgen/src/components/rsi/RsiRunDetails.tsx
+  h_d4c664c87f7cc5 5,7-15,17,35-45,54
+apps/frontend-nextgen/src/components/rsi/RsiStrategyOutputPanel.tsx
+  h_d4c664c87f7cc5 1-90
+apps/frontend-nextgen/src/services/rsi/service.ts
+  h_d4c664c87f7cc5 101-106,110,126-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7ff14dd071a1a10ccf832e89e45a63ac67cc9cbe",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}
