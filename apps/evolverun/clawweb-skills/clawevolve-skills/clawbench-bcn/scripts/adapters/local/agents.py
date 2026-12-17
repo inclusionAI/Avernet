@@ -54,18 +54,6 @@ class LocalTeam:
         elif shared.exists():
             raise ValueError('Solo Profile must contain business skills only' if self.strategy == 'solo'
                              else 'A2A Profile must contain business skills only')
-        if self.strategy == 'peer-to-peer':
-            instructions = (
-                "\n## 本次评测运行方式\n"
-                "当前为普通结构化群，群成员可以使用 bcs_route 自主选择下一位响应者。"
-                "路由调用后须输出对方需要的公开正文；等待真实回复再继续。"
-                "不创建 OpenClaw subagents，不使用主从派工工具。"
-                "只有本次群 driver 可以提交最终结果："
-                "使用 bcs-cli session complete <当前BCS Session ID> --output '<JSON>'。"
-                "JSON 至少包含 summary 字段和实际交付内容。"
-                "其他成员把结果交回 driver；driver 在满足任务要求后自行收卷。\n")
-            with (workspace / 'AGENTS.md').open('a', encoding='utf-8') as handle:
-                handle.write(instructions)
         profile.mkdir(parents=True)
         model = self.config['model_data']
         # Only model fields are imported; never inherit user's personal tools/channels/workspace.
@@ -115,26 +103,20 @@ class LocalTeam:
             data['agents']['list'][0]['skills'] = skill_names
         if self.strategy == 'a2a':
             # Dynamic Cases explicitly grant capabilities for their existing local business tools.
-            entry = alias == self.manifest['entry_member']
             business = self.config.get('a2a_business_tools', ())
             if set(business) - {'write', 'edit', 'exec'}:
                 raise ValueError('Unsupported A2A business tool capability')
-            consultations = ['bench_consult'] if entry else []
-            data['tools'] = {'allow': ['read', *business, *consultations],
+            data['tools'] = {'allow': ['read', *business, 'bench_consult'],
                              'fs': {'workspaceOnly': True}}
-            if entry:
-                extension = Path(__file__).with_name('direct-tool')
-                data['plugins']['load']['paths'].append(str(extension))
-                data['plugins']['entries']['bench-direct'] = {'enabled': True, 'config': {
-                    'directory': str(self.run_dir.resolve() / 'direct'), 'python': sys.executable,
-                    'helper': str(extension.with_name('direct_chat.py').resolve()),
-                    'profile': str(profile.resolve()),
-                }}
-            members = ', '.join(b['profile'] + ' (' + b['name'] + ')' for b in self.manifest['bots'] if b['profile'] != alias)
-            instruction = ('You may consult a teammate with bench_consult using their alias. '
-                           'Available peers: ' + members if entry else 'Answer the direct request using your own materials.')
-            with (workspace / 'AGENTS.md').open('a', encoding='utf-8') as handle:
-                handle.write('\nBCS Direct: ' + instruction + ' Return the final answer as your reply.\n')
+            extension = Path(__file__).with_name('direct-tool')
+            data['plugins']['load']['paths'].append(str(extension))
+            data['plugins']['entries']['bench-direct'] = {'enabled': True, 'config': {
+                'directory': str(self.run_dir.resolve() / 'direct'), 'python': sys.executable,
+                'helper': str(extension.with_name('direct_chat.py').resolve()),
+                'profile': str(profile.resolve()),
+                'peers': [{'alias': b['profile'], 'name': b['name'], 'summary': b.get('summary', '')}
+                          for b in self.manifest['bots'] if b['profile'] != alias],
+            }}
         path = profile / 'openclaw.json'
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2))
         path.chmod(0o600)
@@ -183,8 +165,8 @@ class LocalTeam:
             raise ValueError('Duplicate BCN identities')
         return members
 
-    def bcn_env(self):
-        return self.env | {'BOT_DATA_DIR': str(self.root / 'profiles' / self.mapping[self.config['entry_member']])}
+    def bcn_env(self, alias=None):
+        return self.env | {'BOT_DATA_DIR': str(self.root / 'profiles' / self.mapping[alias or self.config['entry_member']])}
 
     def verify_stopped(self):
         if any(listening(port) for port in self.ports):
