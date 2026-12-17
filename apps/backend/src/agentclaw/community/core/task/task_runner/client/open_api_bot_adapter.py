@@ -14,7 +14,6 @@ import asyncio
 import contextlib
 import logging
 import time
-from dataclasses import asdict
 from typing import Any
 from urllib.parse import quote
 
@@ -22,7 +21,6 @@ import httpx
 
 from agentclaw.community.core.task.task_runner.client.ports import (
     ApiKeyProvider,
-    BotFileAttachment,
     BotSendResult,
     BotSessionRuntimeStatus,
     OpenApiBotError,
@@ -59,11 +57,11 @@ class OpenApiBadRequestError(OpenApiError):
 
 
 class OpenApiRateLimitError(OpenApiError):
-    retryable = True
+    pass  # 429 可重试
 
 
 class OpenApiServerError(OpenApiError):
-    retryable = True
+    pass  # 5xx 可重试
 
 
 class OpenApiTimeoutError(OpenApiError):
@@ -84,13 +82,6 @@ def _map_status(resp: httpx.Response) -> None:
         raise OpenApiBadRequestError(f"{resp.status_code} {resp.text}")
     if resp.status_code >= 500:
         raise OpenApiServerError(f"{resp.status_code} {resp.text}")
-
-
-def _map_message_status(resp: httpx.Response, *, redact: bool) -> None:
-    # Reuse the original exception mapping without passing a signed URL to it.
-    if redact and resp.status_code >= 400:
-        resp = httpx.Response(resp.status_code, text="<redacted>")
-    _map_status(resp)
 
 
 class OpenApiBotAdapter(
@@ -288,7 +279,6 @@ class OpenApiBotAdapter(
     async def send_message(
         self, *, bot_id: str, message: str, metadata: dict[str, Any],
         message_id: str | None = None,
-        attachments: list[BotFileAttachment] | None = None,
     ) -> BotSendResult:
         logger.info(
             "[task][openapi_bot] >>> send_message POST /openapi/v1/messages bot_id=%s base_url=%s msg_len=%s",
@@ -305,7 +295,6 @@ class OpenApiBotAdapter(
                         "message": message,
                         "metadata": metadata,
                         **({"message_id": message_id} if message_id else {}),
-                        **({"attachments": [asdict(item) for item in attachments]} if attachments else {}),
                     },
                     headers=self._headers(),
                 )
@@ -314,9 +303,9 @@ class OpenApiBotAdapter(
         logger.info(
             "[task][openapi_bot] <<< send_message status=%s body=%s",
             r.status_code,
-            "<redacted>" if attachments else _resp_summary(r),
+            _resp_summary(r),
         )
-        _map_message_status(r, redact=bool(attachments))
+        _map_status(r)
         try:
             payload = r.json()
         except ValueError as exc:
@@ -335,8 +324,6 @@ class OpenApiBotAdapter(
         # 业务信封校验:HTTP 200 但 code!=0 或无 message_id(如 ACE 登录门/未授权),若不拦截会 run_id=None,
         # 后续 get_run(None) 报误导 404 "Message not found: None"。校验后直抛,带 code/payload 便于定位。
         if (code is not None and code != 0) or not message_id:
-            if attachments:
-                raise OpenApiError("send_message attachment request rejected (response redacted)")
             raise OpenApiError(
                 f"send_message 业务失败 code={code} message_id={message_id!r} payload={payload}"
             )
@@ -347,7 +334,7 @@ class OpenApiBotAdapter(
         )
         return BotSendResult(run_id=message_id, session_id=data.get("session_id"))
 
-    async def get_run(self, run_id: str, *, redact: bool = False) -> dict[str, Any]:
+    async def get_run(self, run_id: str) -> dict[str, Any]:
         logger.info(
             "[task][openapi_bot] >>> get_run GET /openapi/v1/messages/%s base_url=%s",
             run_id,
@@ -360,14 +347,12 @@ class OpenApiBotAdapter(
         logger.info(
             "[task][openapi_bot] <<< get_run status=%s body=%s",
             r.status_code,
-            "<redacted>" if redact else _resp_summary(r),
+            _resp_summary(r),
         )
-        _map_message_status(r, redact=redact)
+        _map_status(r)
         payload = r.json()
         code = payload.get("code")
         if code is not None and code != 0:
-            if redact:
-                raise OpenApiError("get_run failed (response redacted)")
             raise OpenApiError(f"get_run 业务失败 code={code} payload={payload}")
         return payload.get("data") or {}
 

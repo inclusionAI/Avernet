@@ -6,10 +6,10 @@ import httpx
 import pytest
 
 from agentclaw.community.core.task.task_runner.client.open_api_bot_adapter import (
-    OpenApiAuthError, OpenApiBadRequestError, OpenApiBotAdapter, OpenApiError, OpenApiRateLimitError, OpenApiServerError, OpenApiTimeoutError, parse_bot_id,
+    OpenApiAuthError, OpenApiBadRequestError, OpenApiBotAdapter, OpenApiError, OpenApiServerError, OpenApiTimeoutError, parse_bot_id,
 )
 from agentclaw.community.core.task.task_harness.runtime_probe import TaskRuntimeLivenessProbe
-from agentclaw.community.core.task.task_runner.client.ports import BotFileAttachment, OpenApiBotError
+from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotError
 
 
 class _Key:
@@ -28,26 +28,6 @@ def _adapter(handler):
 
 def _run(coro):
     return asyncio.new_event_loop().run_until_complete(coro)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("status", [400, 200])
-async def test_attachment_rejection_does_not_echo_download_url(status, caplog):
-    caplog.set_level("INFO")
-    attachment = BotFileAttachment(
-        attachment_id="id", file_name="test.txt", size=1, sha256="a" * 64,
-        url="https://files.example/test?signature=private", expires_at=1900000000000,
-    )
-
-    def reject(request):
-        assert json.loads(request.content)["attachments"][0]["url"] == attachment.url
-        return httpx.Response(status, json={"code": 1, "msg": attachment.url})
-
-    with pytest.raises(OpenApiBotError) as exc:
-        await _adapter(reject).send_message(
-            bot_id="bot9:ent1", message="review", metadata={}, attachments=[attachment]
-        )
-    assert attachment.url not in str(exc.value) + caplog.text + repr(attachment)
 
 
 @pytest.mark.asyncio
@@ -268,45 +248,6 @@ def test_server_error_raises():
 
     with pytest.raises(OpenApiServerError):
         _run(_adapter(h).get_run("mid_77"))
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("status,error", [(403, OpenApiAuthError), (429, OpenApiRateLimitError), (503, OpenApiServerError)])
-async def test_legacy_requests_keep_diagnostics_and_do_not_retry(status, error, caplog):
-    caplog.set_level("INFO")
-    requests = []
-
-    def reply(req):
-        requests.append(req.method)
-        if req.method == "POST":
-            assert json.loads(req.content) == {"bot_id": "b:1", "message": "hi", "metadata": {}}
-        return httpx.Response(status, text="original-detail")
-
-    bot = _adapter(reply)
-    with pytest.raises(error, match=f"{status} original-detail"):
-        await bot.send_message(bot_id="b:1", message="hi", metadata={})
-    caplog.clear()
-    with pytest.raises(error, match=f"{status} original-detail"):
-        await bot.get_run("mid_77")
-    assert requests == ["POST", "GET"]
-    assert "original-detail" in caplog.text
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("status", [200, 403, 429, 503])
-async def test_sensitive_poll_redacts_only_the_requested_call(status, caplog):
-    caplog.set_level("INFO")
-    bot = _adapter(lambda req: httpx.Response(status, json={"code": "private-attachment-url"}))
-    with pytest.raises(OpenApiBotError) as caught:
-        await bot.get_run("mid_77", redact=True)
-    assert "private-attachment-url" not in str(caught.value) + caplog.text
-    assert caught.value.retryable == (status in (429, 503))
-    with pytest.raises(OpenApiBotError, match="private-attachment-url"):
-        await bot.get_run("different-run")
-
-
-def test_wait_timeout_is_not_a_delivery_retry_signal():
-    assert not OpenApiTimeoutError("wait expired").retryable
 
 
 def test_send_and_wait_returns_completed_run():
