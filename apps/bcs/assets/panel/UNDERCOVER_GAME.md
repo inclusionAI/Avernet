@@ -315,3 +315,64 @@ two from the same notebook. The referee then published the civilian victory.
 Across six runs, all 39 displayed node states checked against the server
 matched. The six first-round ballot nodes overlapped in time, and the tally
 started after the last ballot completed.
+
+## 夜航电台 / Night Radio
+
+“夜航电台” is a second view-layer theme for the same panel, available from the
+existing toolbar next to **夹页手记**. It reuses `api.ts`, `viewModel.ts`,
+`actionContext.ts` and the shared `WorkflowTrack` component without changing
+the data layer, referee scripts, or BCS interfaces. The six seats are shown as
+tunable radio channels; the selected channel is the receiver, and the action
+dock keeps all speech/vote validation and HumanInput submissions unchanged.
+
+- **Keyboard:** focus a channel and press `1`–`6` to jump to a seat, `←`/`→`
+  or `↑`/`↓` to step through channels, `Enter` to activate a channel button,
+  and `Esc` to close the shared detail/game-over dialogs.
+- **Five states:** speech (word hidden in the dock until revealed), voting
+  (including explicit abstain with its secondary confirmation), tie-break PK
+  speech and ballot (no abstain), elimination, and the final verdict.
+- **Real workflow:** every state renders the current run's `StateMachineRunGraph`
+  through the shared `WorkflowTrack` (`data-region="radio-workflow"`). Speech
+  nodes appear in serial columns and voting nodes fan out under one parallel
+  column before the host tally, using the statuses reported by the server.
+- **Privacy:** private words are rendered only by the existing action dock.
+  During voting the receiver shows only host-published public history and
+  `已投票`/state labels — no raw speech, vote targets, or unmasked artifacts.
+- **Narrow screens:** at ≤360px wide the channel list stacks into one column
+  above the receiver; controls remain native buttons/radios/checkboxes.
+
+### Try the five states locally
+
+From the repository root, with Node.js 22.12+ and npm installed:
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open <http://127.0.0.1:4178/test/undercover-game/visual-preview.html> and
+choose **夜航电台** in the panel toolbar, or open the dedicated
+<http://127.0.0.1:4178/test/undercover-game/night-radio-preview.html> and use
+the scene selector for **发言 / 投票 / 平票加赛 / 出局 / 终局**. Append
+`?width=360&height=920` (or `320`) to preview the stacked narrow layout. Run
+`npm run verify` in `apps/bcs/assets/panel` to run typecheck, build, focused
+lifecycle tests (including `test/undercover-game/night-radio.mjs`), integration,
+visual and public scans.
+
+[Speech](test/undercover-game/screenshots/night-radio/speech.png) ·
+[Voting](test/undercover-game/screenshots/night-radio/vote.png) ·
+[Tie-break](test/undercover-game/screenshots/night-radio/pk.png) ·
+[Elimination](test/undercover-game/screenshots/night-radio/out.png) ·
+[Final verdict](test/undercover-game/screenshots/night-radio/finished.png) ·
+[Narrow speech](test/undercover-game/screenshots/night-radio/narrow-speech.png)
+
+### Recorded demo
+
+The [30-second Night Radio recording](test/undercover-game/recordings/night-radio.mp4)
+is an automated preview recording (synthetic fixture) that switches channels
+by keyboard, reveals the private word only in the dock, types a speech, opens
+voting with abstain confirmation, and walks through PK, elimination and the
+finale while showing the graph-derived workflow statuses. Run `npm run verify`
+to verify the same five states, privacy boundaries, workflow ordering and
+keyboard behavior against the built UMD bundle.
