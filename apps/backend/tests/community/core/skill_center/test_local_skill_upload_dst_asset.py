@@ -59,7 +59,7 @@ class _Repo:
     """Skill repository stub: only the calls ``ensure_dst_local_skill_asset`` makes.
 
     ``list_bot_local_by_name`` returns the configured ``src_rows`` (the reverse
-    lookup against the source bot). ``create`` and ``replace_bot_local_skill``
+    lookup against the source bot). ``create`` and ``reconcile_synced_local_skill``
     record their calls and return either a canned row or, for ``replace``, the
     sentinel ``None`` when the caller asked for the storage-failure branch.
     """
@@ -95,7 +95,7 @@ class _Repo:
         self.created.append(out)
         return dict(out)
 
-    def replace_bot_local_skill(self, **kwargs):
+    def reconcile_synced_local_skill(self, **kwargs):
         self.replaced.append(kwargs)
         if self._replace_result == "_DEFAULT":
             return {
@@ -219,28 +219,24 @@ async def test_updates_dst_row_when_same_name_owned_match_exists():
         source_bot_id="src-bot", source_owner_id="src-owner", name="qc",
     )
 
-    # The replace stays at the historical locator: ``operation="updated"``, the
-    # row keeps its existing id and git_path, the description is refreshed.
+    # Preserve row identity while moving the locator to the current store.
     assert result["operation"] == "updated"
     assert result["actor_id"] == "dst-owner"
     assert result["skill"]["id"] == "9"
-    assert result["skill"]["git_path"] == existing["git_path"]
+    assert result["skill"]["git_path"] == "local://skills-local/qc"
     assert result["skill"]["description"] == "fresh"
     assert result["skill"]["user_id"] == "dst-entity"
     # No create path entered.
     assert repo.created == []
-    # replace ran with old==new locator, preserving the recorded git_path.
+    # The old locator remains the CAS predicate.
     assert len(repo.replaced) == 1
     call = repo.replaced[0]
     assert call["skill_id"] == "9"
     assert call["owner_id"] == "dst-entity"
     assert call["bot_id"] == "dst-bot"
     assert call["old_locator"] == "/private/skills-local/qc"
-    assert call["new_locator"] == "/private/skills-local/qc"
+    assert call["new_locator"] == "skills-local/qc"
     assert call["description"] == "fresh"
-    # The factory is consulted for ``dst_git_path`` (the create branch's
-    # locator) on every path — the location is computed up front, before the
-    # ``matches`` branch decides which locator the row keeps.
     factory.local_skill_package_location.assert_called_once()
 
 

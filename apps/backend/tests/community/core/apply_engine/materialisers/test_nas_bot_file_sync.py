@@ -7,19 +7,24 @@ from the build plan, the caller excludes anchored to the root, ``--delete
 right paths (the source and target NAS dirs joined to the engine root name),
 and that every refusal is a composed reason rather than a raise or raw stderr.
 The repository, the sandbox registry, the path factory and the command runner
-are all fakes: no real subprocess, no real NAS.
+are fakes except for local rsync integration cases.
 """
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import MagicMock
+
+import pytest
 
 from agentclaw.community.core.apply_engine.materialisers.nas_bot_file_sync import (
     NasBotFileSyncPort,
 )
 from agentclaw.community.core.ports.bot_file_sync_port import BotFileSyncTarget
+from agentclaw.community.core.skills_pool.types import (
+    BotSkillLayoutState, RolloutEvidence, SkillLayout, SkillLayoutPhase as Phase,
+)
+from agentclaw.community.core.workspace.engines.openclaw import OpenClawSandboxProvider
 from agentclaw.community.core.workspace.engine_sandbox import (
     EngineBuildPlan,
     EngineSandboxProvider,
@@ -129,6 +134,7 @@ def _port(nas_root, run_command, *, source=_MISSING, plan=None):
     bot_repo.get_by_id_and_owner.return_value = source
     bot_repo.get_by_id.return_value = source
     return NasBotFileSyncPort(
+        layouts=MagicMock(get=BotSkillLayoutState.legacy_default),
         bot_repo=bot_repo,
         sandbox_registry=_Registry(plan),
         path_factory=_factory(nas_root),
@@ -138,11 +144,13 @@ def _port(nas_root, run_command, *, source=_MISSING, plan=None):
 
 
 def _recording_runner(argv_seen=None, *, raises=None, returncode=0):
-    def runner(*, cmd, command_name, error_message, timeout_seconds=None):
+    def runner(*, cmd, command_name, error_message, timeout_seconds=None, allowed_returncodes=(0,)):
         if argv_seen is not None:
             argv_seen.append(cmd)
         if raises is not None:
             raise raises
+        if returncode not in allowed_returncodes:
+            raise RuntimeError(error_message)
         return subprocess.CompletedProcess(cmd, returncode, "", "")
 
     return runner
@@ -169,18 +177,22 @@ def test_a_sync_builds_the_rsync_argv_at_the_engine_root(tmp_path):
     assert result.ok is True
     (argv,) = seen
     assert argv[:3] == ["sudo", "rsync", "-av"]
-    assert "--delete" in argv and "--delete-excluded" in argv
+    assert "--delete" in argv and "--delete-excluded" not in argv
     assert "--chown=1000:1000" in argv
     assert "--no-devices" in argv and "--no-specials" in argv
     # System baseline excludes, un-anchored (rsync's choice for build_ignore).
-    assert "--exclude=workspace/sessions/" in argv
-    assert "--exclude=.git/" in argv
+    assert "--filter=H workspace/sessions/" in argv
+    assert "--filter=R workspace/sessions/" in argv
+    assert "--filter=H .git/" in argv
+    assert "--filter=R .git/" in argv
     # Caller excludes, anchored under the workspace subdir — the excludes are
     # authored workspace-namespace relative (e.g. ``1124.pdf`` lives at
     # ``<root>/workspace/1124.pdf``), not engine-root relative, so anchoring at
     # the transfer root would never match. See nas_bot_file_sync.sync.
-    assert "--exclude=/workspace/secrets" in argv
-    assert "--exclude=/workspace/large/tmp" in argv
+    assert "--filter=H /workspace/secrets" in argv
+    assert "--filter=R /workspace/secrets" in argv
+    assert "--filter=H /workspace/large/tmp" in argv
+    assert "--filter=R /workspace/large/tmp" in argv
     # Source→target at the engine root, trailing slashes (tree scope).
     assert argv[-2] == f"{storage_id_dir / '.openclaw'}/"
     assert argv[-1].endswith("/.openclaw/")
@@ -201,10 +213,10 @@ def test_a_sync_excludes_bcs_dir_copy_only(tmp_path):
     _ok(port, excludes=())
 
     (argv,) = seen
-    assert "--exclude=.bcs/" in argv
+    assert "--filter=H .bcs/" in argv and "--filter=R .bcs/" in argv
     # Un-anchored (no leading ``/``) so it matches ``.bcs/`` at the engine root,
     # not only deeper — same shape as the build-plan ``.git/`` / ``memory/`` rules.
-    assert "--exclude=/.bcs/" not in argv
+    assert "--filter=H /.bcs/" not in argv
 
 
 def test_the_bcs_dir_at_engine_root_is_actually_excluded_in_copy(tmp_path):
@@ -248,7 +260,12 @@ def test_a_sync_with_no_caller_excludes_omits_the_anchored_excludes(tmp_path):
 
     _ok(port, excludes=())
     (argv,) = seen
-    assert not any(a.startswith("--exclude=/") for a in argv)
+    assert not any(
+        a.startswith("--filter=H /workspace/") and a not in {
+            f"--filter=H /{r}" for r in (*_build_plan().skill_sync.runtime_excludes, _build_plan().skill_sync.pool_root)
+        }
+        for a in argv
+    )
 
 
 # ── refusals ────────────────────────────────────────────────────────────────
@@ -266,6 +283,7 @@ def test_an_engine_the_sandbox_registry_cannot_resolve_is_refused(tmp_path):
             raise KeyError(engine_type)
 
     port = NasBotFileSyncPort(
+        layouts=MagicMock(get=BotSkillLayoutState.legacy_default),
         bot_repo=MagicMock(get_by_id_and_owner=MagicMock(return_value={
             "bot_id": "src_1", "active_engine": "openclaw", "entity_id": "owner",
             "owner_id": "owner", "entity_type": "staff", "env": "dev",
@@ -431,6 +449,7 @@ def test_a_raising_build_plan_resolution_is_a_composed_reason(tmp_path):
                     raise RuntimeError("sandbox missing")
             return _P()
     port = NasBotFileSyncPort(
+        layouts=MagicMock(get=BotSkillLayoutState.legacy_default),
         bot_repo=MagicMock(get_by_id_and_owner=MagicMock(return_value={
             "bot_id": "src_1", "active_engine": "openclaw", "entity_id": "owner",
             "owner_id": "owner", "entity_type": "staff", "env": "dev",
@@ -487,12 +506,18 @@ def test_caller_exclude_anchored_under_workspace_actually_excludes(tmp_path):
     # entries are absent. The port's other flags (``--no-devices`` etc.) are
     # GNU-rsync-only and unsupported by the BSD rsync in CI runners, so only the
     # exclude rules and the ``--delete-excluded`` semantic are replayed here.
-    caller_rules = [a for a in argv if a.startswith("--exclude=/workspace/")]
-    assert {a for a in argv if a.startswith("--exclude=/workspace/")} >= {
-        "--exclude=/workspace/1124.pdf",
-        "--exclude=/workspace/subdir",
+    caller_rules = [
+        a for a in argv
+        if a.startswith(("--filter=H /workspace/", "--filter=R /workspace/"))
+        and "skills" not in a
+    ]
+    assert set(caller_rules) >= {
+        "--filter=H /workspace/1124.pdf",
+        "--filter=R /workspace/1124.pdf",
+        "--filter=H /workspace/subdir",
+        "--filter=R /workspace/subdir",
     }
-    rsync_argv = ["rsync", "-a", "--delete", "--delete-excluded", *caller_rules,
+    rsync_argv = ["rsync", "-a", "--delete", *caller_rules,
                   f"{src_root}/", f"{dst_root}/"]
     cp = subprocess.run(rsync_argv, capture_output=True, text=True)
     assert cp.returncode == 0, cp.stderr
@@ -502,3 +527,182 @@ def test_caller_exclude_anchored_under_workspace_actually_excludes(tmp_path):
     assert not (dst_root / "workspace" / "subdir").exists()
     # …while the sibling keep-file is copied.
     assert (dst_root / "workspace" / "keep.pdf").read_bytes() == b"keep"
+
+
+def _layout(scope, phase):
+    pool = phase in (Phase.POOL_ACTIVE, Phase.POOL_INITIALIZING)
+    return BotSkillLayoutState(
+        scope=scope, active_layout=SkillLayout.POOL if pool else SkillLayout.LEGACY,
+        target_layout=None, phase=phase, migration_generation=None, persisted=True,
+        layout_contract_version="skills-pool-p3-v1",
+        rollout_evidence=RolloutEvidence("dev", 1, "1", None, "openclaw", "native"),
+    )
+
+
+@pytest.mark.parametrize("side", ["src_1", "b_dst"])
+@pytest.mark.parametrize("phase", list(Phase))
+def test_only_steady_or_native_target_layouts_can_run(tmp_path, side, phase):
+    seen = []
+    port = _port(tmp_path, _recording_runner(seen))
+    port._layouts.get = lambda scope: _layout(
+        scope, phase if scope.bot_id == side else Phase.LEGACY_ACTIVE
+    )
+    result = _ok(port)
+    if phase in (Phase.LEGACY_ACTIVE, Phase.POOL_ACTIVE) or (
+        side == "b_dst" and phase == Phase.POOL_INITIALIZING
+    ):
+        assert result.ok and seen
+    else:
+        assert not result.ok and phase.value in result.reason
+        assert not seen
+
+
+def test_layout_read_failure_does_not_default_to_legacy(tmp_path):
+    seen = []
+    port = _port(tmp_path, _recording_runner(seen))
+    port._layouts.get = MagicMock(side_effect=RuntimeError("private error"))
+    assert _ok(port).reason == "skill layout unavailable"
+    assert not seen
+
+
+def test_local_store_filters_rebase_only_applicable_engine_rules(tmp_path):
+    plan = _build_plan()
+    plan.rsync_excludes.extend([
+        "/workspace/skills/skills-local/example/src",
+        "workspace/skills-pool/skills-local/example/dst",
+        "skills/*/.git/", "identity/device.json", "workspace/*/.git/",
+        "/skills-local/example/keep", "/cron/", "skills-local/",
+        "workspace/skills-pool/.pool-ready",
+    ])
+    seen = []
+    port = _port(tmp_path, _recording_runner(seen), plan=plan)
+    port._layouts.get = lambda scope: _layout(
+        scope, Phase.LEGACY_ACTIVE if scope.bot_id == "src_1" else Phase.POOL_ACTIVE
+    )
+    assert _ok(port).ok
+    argv = seen[-1]
+    expected = {
+        "/skills-local/example/src", "/skills-local/example/dst", "/*/.git/",
+        "identity/device.json", ".git/", ".bcs/",
+    }
+    start = argv.index("--exclude=/*") + 1
+    end = argv.index("--include=/skills-local/***")
+    assert set(argv[start:end]) == {
+        f"--filter={side} {rule}" for rule in expected for side in ("H", "R")
+    }
+
+
+def _local_runner(*, cmd, **kwargs):
+    from agentclaw.community.di.modules.apply_engine_module import ApplyEngineModule
+
+    assert cmd[0] == "sudo"
+    argv = [arg for arg in cmd[1:] if not arg.startswith("--chown=")]
+    return ApplyEngineModule().bot_file_sync_runner()(cmd=argv, **kwargs)
+
+
+@pytest.mark.parametrize("source", [Phase.LEGACY_ACTIVE, Phase.POOL_ACTIVE])
+@pytest.mark.parametrize("target", [Phase.LEGACY_ACTIVE, Phase.POOL_ACTIVE, Phase.POOL_INITIALIZING])
+def test_real_workspace_and_local_store_convergence(tmp_path, source, target):
+    plan = OpenClawSandboxProvider(workspace=MagicMock()).get_build_plan()
+    src = tmp_path / "src_1" / plan.source_root_name / "workspace"
+    dst = tmp_path / "b_dst" / plan.source_root_name / "workspace"
+    src_root = "skills" if source == Phase.LEGACY_ACTIVE else "skills-pool"
+    dst_root = "skills" if target == Phase.LEGACY_ACTIVE else "skills-pool"
+    local = src / src_root / "skills-local"
+    package = local / "example"
+    package.mkdir(parents=True)
+    (package / "SKILL.md").write_text("canonical")
+    (package / "secret").touch()
+    (src / "ordinary").touch()
+    (src / "skills").mkdir(exist_ok=True)
+    (src / "skills" / "example").symlink_to(package)
+    stale = dst / dst_root / "skills-local" / "stale"
+    stale.mkdir(parents=True)
+    (dst / "obsolete").touch()
+
+    mounts = ("skills/skills-repo", "skills-pool/skills-repo", "skills-pool/skill-center")
+    for name in mounts:
+        (src / name).mkdir(parents=True)
+        (src / name / "foreign").touch()
+        (dst / name).mkdir(parents=True)
+    (dst / mounts[2] / "owned").touch()
+    inodes = {name: (dst / name).stat().st_ino for name in mounts}
+    runtime = (
+        "skills-pool/.pool-ready", "skills-pool/.pool-active",
+        "skills-pool/.migration-quarantine/g/archive", "skills-pool/.cutover-baseline-g.json",
+        "skills-pool/.post-sync-g", "skills/.skills-local.pool-cutover-g/file",
+        "skills-pool/.pool-active.tmp-g",
+    )
+    for name in runtime:
+        (src / name).parent.mkdir(parents=True, exist_ok=True)
+        (src / name).write_text("foreign")
+        if target != Phase.LEGACY_ACTIVE:
+            (dst / name).parent.mkdir(parents=True, exist_ok=True)
+            (dst / name).write_text("owned")
+
+    received = dst / dst_root / "skills-local" / "example"
+    for directory in (package, received):
+        (directory / ".bcs").mkdir(parents=True)
+        (directory / ".bcs/session.json").write_text("instance")
+        (directory / "enterprise_device_key.pem").write_text("private")
+    marker = dst / "skills-pool/.pool-ready"
+    marker.write_text("owned")
+
+    port = _port(tmp_path, _local_runner, plan=plan)
+    port._path_factory.get_bot_nas_dir = lambda entity, bot, *_: tmp_path / bot
+    port._layouts.get = lambda scope: _layout(scope, source if scope.bot_id == "src_1" else target)
+    result = _ok(port, excludes=(f"{src_root}/skills-local/example/secret",))
+    assert result.ok, result.reason
+    assert (dst / "ordinary").exists() and not (dst / "obsolete").exists()
+    assert not (received / "enterprise_device_key.pem").exists()
+    assert not (received / ".bcs").exists()
+    assert marker.read_text() == "owned"
+    assert (received / "SKILL.md").read_text() == "canonical"
+    assert not stale.exists() and not (received / "secret").exists()
+    if src_root != dst_root:
+        assert not (dst / "skills/example").is_symlink()
+    retired = dst / ("skills" if dst_root == "skills-pool" else "skills-pool") / "skills-local"
+    assert not retired.exists() and not retired.is_symlink()
+    for name in mounts:
+        assert (dst / name).stat().st_ino == inodes[name]
+        assert not (dst / name / "foreign").exists()
+    assert (dst / mounts[2] / "owned").exists()
+    for name in runtime:
+        if target == Phase.LEGACY_ACTIVE and dst / name != marker:
+            assert not (dst / name).exists()
+        else:
+            assert (dst / name).read_text() == "owned"
+
+
+@pytest.mark.parametrize("kind", ["redirect", "file", "empty", "absent", "probe_error"])
+def test_legacy_without_local_store_preserves_empty_pool_store(tmp_path, kind):
+    src = tmp_path / "src_1/.openclaw/workspace/skills"
+    dst = tmp_path / "b_dst/.openclaw/workspace/skills-pool"
+    (dst / "skills-local" / "stale").mkdir(parents=True)
+    (dst / "skills-local" / "stale" / "SKILL.md").write_text("stale")
+    inode = (dst / "skills-local").stat().st_ino
+    src.parent.mkdir(parents=True)
+    if kind == "redirect":
+        src.symlink_to(dst, target_is_directory=True)
+    elif kind == "file":
+        src.touch()
+    elif kind == "empty":
+        src.mkdir()
+    (src.parent / "ordinary").touch()
+
+    def run(*, cmd, **kwargs):
+        if kind == "probe_error" and cmd[:3] == ["sudo", "test", "-d"]:
+            cmd = ["sudo", "sh", "-c", "exit 2"]
+        return _local_runner(cmd=cmd, **kwargs)
+
+    port = _port(tmp_path, run, plan=OpenClawSandboxProvider(workspace=MagicMock()).get_build_plan())
+    port._path_factory.get_bot_nas_dir = lambda entity, bot, *_: tmp_path / bot
+    port._layouts.get = lambda scope: _layout(
+        scope, Phase.LEGACY_ACTIVE if scope.bot_id == "src_1" else Phase.POOL_INITIALIZING
+    )
+    result = _ok(port)
+    failed = kind in ("redirect", "file", "probe_error")
+    assert result.ok is not failed
+    assert (dst.parent / "ordinary").exists() is not failed
+    assert (dst / "skills-local").stat().st_ino == inode
+    assert (dst / "skills-local" / "stale").exists() is failed
