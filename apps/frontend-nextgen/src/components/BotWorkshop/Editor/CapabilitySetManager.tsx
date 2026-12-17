@@ -32,7 +32,11 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
   const cliStates = useMemo(() => new Map(cli.states.map((item) => [item.code, item])), [cli.states]);
   const listedClis = new Set(sets.flatMap((set) => (cli.members[set.id] ?? set.clis).map((item) => item.code)));
   const ungroupedDeliveries = cli.states.filter(
-    (item) => !item.legacyRuntime && item.status && !listedClis.has(item.code),
+    (item) =>
+      !item.legacyRuntime &&
+      item.status &&
+      !listedClis.has(item.code) &&
+      (item.desired !== false || item.status === 'failed' || item.status === 'cancelled'),
   );
   const [updatingCliIdentity, setUpdatingCliIdentity] = useState<string>();
   const retryCli = (code: string) => void cli.retry(code).catch(safeReportError);

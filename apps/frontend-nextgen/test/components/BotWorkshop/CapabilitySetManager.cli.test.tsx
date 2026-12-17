@@ -32,7 +32,7 @@ function setup(
     defaults?: SetCliDto[];
     states?: BotCliStateDto[];
     conflict?: number;
-    deliveryReads?: BotCliStateDto[][];
+    deliveryReads?: Array<BotCliStateDto[] | Promise<BotCliStateDto[]>>;
     props?: Partial<CapabilitySetManagerProps>;
   } = {},
 ) {
@@ -51,7 +51,7 @@ function setup(
     if (url.pathname === memberPath && method === 'GET') return response(members);
     if (url.pathname === defaultPath && method === 'GET') return response(defaults);
     if (url.pathname === statusPath && method === 'GET') {
-      states = deliveryReads.shift() ?? states;
+      states = (await deliveryReads.shift()) ?? states;
       return response(states);
     }
     if (url.pathname === `${memberPath}/${member.cli_code}` && method === 'PUT') {
@@ -218,6 +218,44 @@ test('面板轮询进行中的交付，直至读取到终态', async () => {
   expect(await screen.findByText('安装中', {}, { timeout: 4_000 })).toBeInTheDocument();
   expect(await screen.findByText('已安装', {}, { timeout: 4_000 })).toBeInTheDocument();
   expect(requests.filter(({ url }) => url.pathname === statusPath)).toHaveLength(3);
+});
+
+test('成员先刷新时不闪现旧安装状态，迟到的卸载失败仍可重试', async () => {
+  let finish!: (states: BotCliStateDto[]) => void;
+  const pending = new Promise<BotCliStateDto[]>((resolve) => { finish = resolve; });
+  setup({ members: [member], deliveryReads: [[managedState({ delivery_status: 'succeeded' })], pending] });
+  await screen.findByText('已安装');
+  fireEvent.click(screen.getByRole('button', { name: '移除Example CLI' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认移除' }));
+  await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
+  expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument();
+  finish([managedState({ desired: false, delivery_status: 'failed' })]);
+  expect(await screen.findByRole('button', { name: '重试Example CLI' })).toBeEnabled();
+});
+
+test.each(['pending', 'running', 'succeeded'] as const)('移除 CLI 后不为 %s 卸载显示其他交付卡片', async (status) => {
+  setup({
+    members: [member],
+    deliveryReads: [
+      [managedState({ delivery_status: 'succeeded' })],
+      [managedState({ desired: false, delivery_status: status })],
+    ],
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '移除Example CLI' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认移除' }));
+  await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
+  expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument();
+});
+
+test.each([
+  ['failed', '卸载失败'],
+  ['cancelled', '卸载已取消'],
+] as const)('卸载 %s 可重试，重试后隐藏其他交付卡片', async (status, label) => {
+  const requests = setup({ states: [managedState({ desired: false, delivery_status: status })] });
+  expect(await screen.findByText(label)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重试Example CLI' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument());
+  expect(requests.find(({ method }) => method === 'POST')?.url.pathname).toBe(`${statusPath}/example-cli/retry`);
 });
 
 test('legacy_runtime 不显示在工坊或其他 CLI 交付中', async () => {
