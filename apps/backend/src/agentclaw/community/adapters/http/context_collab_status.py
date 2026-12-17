@@ -7,12 +7,15 @@ with the same statuses (``openapi_v1/responses.py``). This table covers the
 app-level backstop, including L6 incomplete-instantiation failures if an internal
 caller exposes them; it does not introduce a product-creation HTTP route.
 """
+
 from __future__ import annotations
 
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabNotFoundError,
     ContextCollabParentEventError,
     ContextCollabValidationError,
+    ContextCollabTaskValidationError,
+    ContextCollabTaskConflict,
     ContextCollabVersionConflict,
     ProductInstantiationIncompleteError,
 )
@@ -22,6 +25,8 @@ CONTEXT_COLLAB_ERROR_STATUS: dict[type[DomainError], int] = {
     ContextCollabNotFoundError: 404,
     ContextCollabVersionConflict: 409,
     ContextCollabValidationError: 422,
+    ContextCollabTaskValidationError: 422,
+    ContextCollabTaskConflict: 409,
     ContextCollabParentEventError: 422,
     ProductInstantiationIncompleteError: 500,
 }
