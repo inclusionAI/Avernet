@@ -7,7 +7,7 @@ credentials, or Git remotes:
 2. Per-task blank-context Judge subagent (``read_only=True``).
 3. Guaranteed progress persistence to ``ctx.state`` even with zero candidates or
    early stop on cancellation / budget exhaustion.
-4. Main-model synthesis across judgments.
+4. Synthesis across judgments using a model or independent agent.
 5. Isolated Optimizer subagent on checked-out ``ctx.repos`` workspaces producing
    scope-validated ``RepoPatch`` objects.
 6. Per-task independent blank-context Reviewer subagent (``read_only=True``)
@@ -16,7 +16,12 @@ credentials, or Git remotes:
 
 from __future__ import annotations
 
+import asyncio
+import gzip
 import json
+import re
+import subprocess
+from pathlib import Path
 from typing import Any
 
 from avernet_evolution.strategy_sdk import (
@@ -91,6 +96,75 @@ def _needs_judge(task: TaskSummary, index: dict[str, dict[str, Any]]) -> bool:
     return last_completed.get("evidence_fingerprint") != task.evidence_fingerprint
 
 
+# Select evidence here, never in the transport. Use the same latest session
+# snapshot as the incremental task fingerprint.
+_TASK_FILES = {
+    "task.json",
+    "dima.json",
+    "pr.json",
+    "reviews.json",
+    "review-comments.json",
+    "comments.json",
+    "issue-comments.json",
+    "commits.json",
+    "diff.json",
+    "diff.txt",
+    "documents.json",
+    "evidence.json",
+    "issue.json",
+    "rollout.jsonl.gz",
+    "rollout.jsonl",
+    "rollout.txt",
+    "assistant-messages.json",
+    "events.json",
+    "skill.md",
+}
+
+
+def _task_sources(root: Path) -> list[Path]:
+    sources = []
+    for path in sorted(root.rglob("*")):
+        rel = path.relative_to(root)
+        if path.name.lower() not in _TASK_FILES:
+            continue
+        if len(rel.parts) > 1 and rel.parts[0] not in {"prs", "sessions", "contexts", "evidence", "skills"}:
+            continue
+        if path.resolve() != path or not path.is_file():
+            raise ValueError("unsafe task evidence path")
+        if rel.parts[0] == "sessions" and len(rel.parts) >= 4:
+            session = root / "sessions" / rel.parts[1]
+            latest = max(p.name for p in session.iterdir() if p.is_dir() and not p.is_symlink())
+            if rel.parts[2] != latest:
+                continue
+        sources.append(path)
+    return sources
+
+
+async def _task_files(ctx: StrategyContext, task_key: str, index: int) -> dict[str, str]:
+    root = ctx.experience.task_dir(task_key).resolve()
+    files = {}
+    remaining = 96 * 1024 * 1024
+    for i, path in enumerate(_task_sources(root)):
+        rel = path.relative_to(root).as_posix()
+        name = re.sub(r"[^a-zA-Z0-9_.-]", "_", rel)
+        if "/" in rel:
+            name = f"{i}-" + name[-152:]
+        opener = gzip.open if path.suffix == ".gz" else open
+        with opener(path, "rb") as stream:
+            data = stream.read(remaining + 1)
+        remaining -= len(data)
+        if remaining < 0:
+            raise ValueError("task evidence exceeds 96 MiB after decompression")
+        if path.suffix == ".gz":
+            name = name.removesuffix(".gz")
+        if name in files:
+            name = f"{i}-{name}"
+        files[name] = await ctx.storage.write(f"output/evidence/{index}/{name}", data)
+    if not files:
+        raise ValueError("no readable evidence for task")
+    return files
+
+
 class Strategy:
     async def run(self, ctx: StrategyContext) -> RunSummary:
         for capability in REQUIRED_CAPABILITIES:
@@ -109,22 +183,34 @@ class Strategy:
 
         dima_ids = ctx.params.get("dima_ids")
         tasks = await ctx.experience.list_tasks(ids=dima_ids)
-        todo = [task for task in tasks if _needs_judge(task, index)]
+        if "max_tasks" in ctx.params:
+            tasks = [task for task in tasks if task.terminal_eligible][: ctx.params["max_tasks"]]
+        # A targeted replay must not erase the shared, incremental task index.
+        judge_index = {} if ctx.params.get("force_rejudge") else index
+        todo = [task for task in tasks if _needs_judge(task, judge_index)]
         skipped = len(tasks) - len(todo)
 
+        host = ctx.params.get("agent_backend") == "host"
+        # Leave room for synthesis, selection/edit and independent review. Unprocessed
+        # tasks keep their old fingerprint and remain eligible in the next run.
+        analysis_only = (
+            bool(ctx.params.get("analysis_only")) or ctx.params.get("benchmark_mode") == "analysis_only"
+        )
+        deferred = 0
+        if host:
+            calls = ctx.params.get("max_agent_calls", 32)
+            batch = calls if analysis_only else (calls - 3) // 2
+            if batch < 1:
+                raise ValueError("a candidate run requires at least 5 agent calls")
+            deferred = max(0, len(todo) - batch)
+            todo = todo[:batch]
+        evidence_keys: dict[str, dict[str, str]] = {}
         judgments: list[dict[str, Any]] = []
         interrupted = False
         for task in todo:
             if ctx.cancelled.is_set() or _budget_exhausted(ctx):
                 interrupted = True
                 break
-
-            dima_snippet = ""
-            try:
-                raw_dima = await ctx.experience.read_file(task.task_key, "dima.json")
-                dima_snippet = raw_dima.decode("utf-8", errors="replace")[:8000]
-            except FileNotFoundError:
-                dima_snippet = ""
 
             judge_prompt = (
                 f"Role: Independent blank-context Judge.\n"
@@ -133,18 +219,33 @@ class Strategy:
                 f"Signals: Prioritize engineer feedback and final PR review/adoption outcome.\n"
                 f"Rules:\n"
                 f"- Do NOT hunt for friction in session traces; intermediate exploration/retries are not final errors.\n"
-                f"- Only read session rollout.jsonl.gz in workdir if a concrete outcome deviation needs mechanism explanation.\n"
                 f"- Record final delivery, engineer feedback, verified deviation, and evidence locations; "
                 f"if no deviation exists, state why and do NOT force a candidate.\n"
-                f"Dima JSON:\n{dima_snippet}\n"
             )
-            result = await ctx.subagents.run(
-                role="judge",
-                prompt=judge_prompt,
-                workdir=ctx.experience.task_dir(task.task_key),
-                read_only=True,
-                max_turns=24,
-            )
+            if host:
+                evidence_keys[task.task_key] = await _task_files(ctx, task.task_key, len(evidence_keys))
+                result = await ctx.subagents.run(
+                    prompt=judge_prompt
+                    + "Read the task and final feedback first. Consult attached rollout traces only to explain concrete deviations. Mark unsupported conclusions as unknown. Keep the report under 600 characters.",
+                    files=evidence_keys[task.task_key],
+                )
+            else:
+                dima_snippet = ""
+                try:
+                    raw_dima = await ctx.experience.read_file(task.task_key, "dima.json")
+                    dima_snippet = raw_dima.decode("utf-8", errors="replace")[:8000]
+                except FileNotFoundError:
+                    dima_snippet = ""
+
+                result = await ctx.subagents.run(
+                    role="judge",
+                    prompt=judge_prompt
+                    + "- Only read session rollout.jsonl.gz in workdir if a concrete outcome deviation needs mechanism explanation.\n"
+                    + f"Dima JSON:\n{dima_snippet}\n",
+                    workdir=ctx.experience.task_dir(task.task_key),
+                    read_only=True,
+                    max_turns=24,
+                )
             if result.exit_status is not ExitStatus.COMPLETED:
                 index[task.task_key] = {
                     "last_completed": (index.get(task.task_key) or {}).get("last_completed"),
@@ -184,6 +285,7 @@ class Strategy:
         await ctx.state.put(STATE_KEY, updated_state)
 
         metrics: dict[str, float] = {
+            "tasks_deferred": float(deferred),
             "tasks_scanned": float(len(tasks)),
             "tasks_skipped": float(skipped),
             "tasks_judged": float(len(judgments)),
@@ -195,10 +297,13 @@ class Strategy:
                 metrics=metrics,
             )
 
-        analysis_only = (
-            bool(ctx.params.get("analysis_only")) or ctx.params.get("benchmark_mode") == "analysis_only"
-        )
         available_repos = await ctx.repos.list_repos()
+        if host and ctx.repo_mutation_scope:
+            allowed = {rule.split(":", 1)[0] for rule in ctx.repo_mutation_scope.allowlist if ":" in rule}
+            if "*" not in allowed:
+                available_repos = {k: v for k, v in available_repos.items() if k in allowed}
+        if ctx.params.get("target_repos"):
+            available_repos = {k: v for k, v in available_repos.items() if k in ctx.params["target_repos"]}
         failed_count = sum(
             1
             for rec in index.values()
@@ -220,6 +325,7 @@ class Strategy:
                 "",
                 "## Coverage & Frozen Revisions",
                 f"- Tasks scanned: {len(tasks)} | judged: {len(judgments)} | skipped (cached): {skipped} | failed: {failed_count}",
+                f"- Deferred to a later run: {deferred}",
                 f"- Frozen repos: `{json.dumps(available_repos, sort_keys=True)}`",
                 "",
                 "## Outcome",
@@ -247,17 +353,25 @@ class Strategy:
             # evaluation; carry cached task keys + eval feedback into synthesis so
             # the evolution loop continues instead of stalling.
             for task in tasks:
+                if host and len(synthesis_judgments) >= batch:
+                    break
+                if not task.terminal_eligible or _needs_judge(task, index):
+                    continue
                 rec = index.get(task.task_key)
                 if isinstance(rec, dict) and isinstance(rec.get("last_completed"), dict):
+                    text = (
+                        f"Cached judgment artifact: {rec['last_completed'].get('artifact', '')} "
+                        f"(re-synthesizing after prior evaluation feedback)"
+                    )
+                    if host:
+                        # A new run cannot open the prior run's private artifact by name.
+                        files = await _task_files(ctx, task.task_key, len(evidence_keys))
+                        evidence_keys[task.task_key] = files
+                        key = files.get("dima.json") or files.get("task.json")
+                        if key:
+                            text = (await ctx.storage.read(key)).decode()
                     synthesis_judgments.append(
-                        {
-                            "task_key": task.task_key,
-                            "fingerprint": task.evidence_fingerprint,
-                            "text": (
-                                f"Cached judgment artifact: {rec['last_completed'].get('artifact', '')} "
-                                f"(re-synthesizing after prior evaluation feedback)"
-                            ),
-                        }
+                        {"task_key": task.task_key, "fingerprint": task.evidence_fingerprint, "text": text}
                     )
 
         if not synthesis_judgments or analysis_only:
@@ -269,36 +383,44 @@ class Strategy:
                 metrics=metrics,
             )
 
-        synth_reply = await ctx.models.complete(
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "Merge task judgments, filter reasonable product HITL, preserve disagreements and "
-                        "counter-examples, and classify themes into implement/needs_evidence/no_change. "
-                        "Method/workflow improvements belong in skills; domain knowledge belongs in knowledge docs. "
-                        "If prior_evaluation is present with a non-PASS verdict, do NOT repeat the same patch; "
-                        "incorporate the evaluation feedback to propose a revised minimal fix. "
-                        "Do NOT force a candidate when evidence is insufficient. Return JSON: "
-                        '{"selected": null | {"title": str, "rationale": str, "repos": [str], '
-                        '"task_keys": [str], "scope_mode": "repo_scoped"|"full", "instructions": str}}'
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {
-                            "available_repos": available_repos,
-                            "max_themes": int(ctx.params.get("max_themes", 1)),
-                            "prior_evaluation": last_eval if retry_after_eval_feedback else None,
-                            "judgments": synthesis_judgments,
-                        },
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
-            max_tokens=1024,
-        )
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Merge task judgments, filter reasonable product HITL, preserve disagreements and "
+                    "counter-examples, and classify themes into implement/needs_evidence/no_change. "
+                    "Method/workflow improvements belong in skills; domain knowledge belongs in knowledge docs. "
+                    "If prior_evaluation is present with a non-PASS verdict, do NOT repeat the same patch; "
+                    "incorporate the evaluation feedback to propose a revised minimal fix. "
+                    "Do NOT force a candidate when evidence is insufficient. Return JSON: "
+                    '{"selected": null | {"title": str, "rationale": str, "repos": [str], '
+                    '"task_keys": [str], "scope_mode": "repo_scoped"|"full", "instructions": str}}'
+                ),
+            },
+            {
+                "role": "user",
+                "content": json.dumps(
+                    {
+                        "available_repos": available_repos,
+                        "max_themes": int(ctx.params.get("max_themes", 1)),
+                        "prior_evaluation": last_eval if retry_after_eval_feedback else None,
+                        "judgments": synthesis_judgments,
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        ]
+        if host:
+            key = await ctx.storage.write("output/synthesis.json", messages[1]["content"].encode())
+            synth_reply = await ctx.subagents.run(
+                prompt=messages[0]["content"]
+                + " Select at most one repository. Cite only supplied task keys.",
+                files={"synthesis.json": key},
+            )
+            if synth_reply.exit_status is not ExitStatus.COMPLETED:
+                raise RuntimeError("synthesis failed")
+        else:
+            synth_reply = await ctx.models.complete(messages=messages, max_tokens=1024)
         plan = _extract_json(synth_reply.text).get("selected")
         if not plan:
             await _write_report(outcome="synthesis found no actionable candidate")
@@ -314,6 +436,10 @@ class Strategy:
         cited_tasks = tuple(str(k) for k in plan.get("task_keys", []) if k) or tuple(
             item["task_key"] for item in synthesis_judgments
         )
+        if host:
+            if len(target_repos) != 1 or not set(cited_tasks) <= {x["task_key"] for x in synthesis_judgments}:
+                raise ValueError("invalid repository or evidence selection")
+            cited_tasks = tuple(dict.fromkeys(cited_tasks))
         evidence = tuple(f"task:{key}" for key in cited_tasks)
         rationale = str(plan["rationale"]).strip()
 
@@ -332,25 +458,32 @@ class Strategy:
         repo_patches: list[RepoPatch] = []
         for repo_name in target_repos:
             workspace = await ctx.repos.checkout(repo_name, key=f"opt_{ctx.run_id}")
-            opt_result = await ctx.subagents.run(
-                role="optimizer",
-                prompt=(
-                    f"Role: Holistic Optimizer.\n"
-                    f"Repository: {repo_name} @ {workspace.base_sha}\n"
-                    f"{allowlist_hint}"
-                    f"{prior_eval_hint}"
-                    f"Theme: {plan.get('title', '')}\n"
-                    f"Instructions: {plan.get('instructions', '')}\n"
-                ),
-                workdir=workspace.root,
-                read_only=False,
-                max_turns=25,
+            prompt = (
+                f"Role: Holistic Optimizer.\n"
+                f"Repository: {repo_name} @ {workspace.base_sha}\n"
+                f"{allowlist_hint}"
+                f"{prior_eval_hint}"
+                f"Theme: {plan.get('title', '')}\n"
+                f"Instructions: {plan.get('instructions', '')}\n"
             )
-            if opt_result.exit_status is not ExitStatus.COMPLETED:
-                return RunSummary(
-                    summary=f"Optimizer failed on {repo_name} ({opt_result.exit_status.value}).",
-                    metrics=metrics,
+            if ctx.params.get("agent_backend") == "host":
+                changed = await _optimize_markdown(ctx, workspace.root, repo_name, prompt)
+                if not changed:
+                    await _write_report(outcome=f"Optimizer found no justified change for {repo_name}")
+                    return RunSummary(summary="Optimizer found no justified change.", metrics=metrics)
+            else:
+                opt_result = await ctx.subagents.run(
+                    role="optimizer",
+                    prompt=prompt,
+                    workdir=workspace.root,
+                    read_only=False,
+                    max_turns=25,
                 )
+                if opt_result.exit_status is not ExitStatus.COMPLETED:
+                    return RunSummary(
+                        summary=f"Optimizer failed on {repo_name} ({opt_result.exit_status.value}).",
+                        metrics=metrics,
+                    )
             repo_patches.append(await workspace.to_patch(rationale=rationale, evidence=evidence))
 
         # Independent blank-context Reviewer per cited task: only raw evidence + diff, never Judge/Optimizer chat.
@@ -359,21 +492,35 @@ class Strategy:
         )
         review_lines: list[str] = []
         approved = True
+        if host:
+            diff_key = await ctx.storage.write("output/review.diff", diff_bundle.encode())
         for task_key in cited_tasks:
-            review_result = await ctx.subagents.run(
-                role="reviewer",
-                prompt=(
-                    f"Role: Independent blank-context Reviewer (Standards + Spec).\n"
-                    f"Task: {task_key}\n"
-                    f"Candidate Diff:\n{diff_bundle}\n"
-                    f'Return JSON: {{"approved": true|false, "notes": str}}'
-                ),
-                workdir=ctx.experience.task_dir(task_key),
-                read_only=True,
-                max_turns=20,
-            )
+            if host:
+                review_result = await ctx.subagents.run(
+                    prompt="Independently review the diff against the raw task. The candidate improves reusable "
+                    "instructions for future tasks. It must not implement the original ticket. "
+                    "Check that the evidence supports the improvement. Reject unsupported edits. "
+                    'Return JSON: {"approved": true|false, "notes": str}',
+                    inputs={"task": task_key},
+                    files={"candidate.diff": diff_key, **evidence_keys[task_key]},
+                )
+            else:
+                review_result = await ctx.subagents.run(
+                    role="reviewer",
+                    prompt=(
+                        f"Role: Independent blank-context Reviewer (Standards + Spec).\n"
+                        f"Task: {task_key}\n"
+                        f"Candidate Diff:\n{diff_bundle}\n"
+                        f'Return JSON: {{"approved": true|false, "notes": str}}'
+                    ),
+                    workdir=ctx.experience.task_dir(task_key),
+                    read_only=True,
+                    max_turns=20,
+                )
+            if review_result.exit_status is not ExitStatus.COMPLETED:
+                raise RuntimeError("independent review failed")
             verdict = _extract_json(review_result.text)
-            task_ok = bool(verdict.get("approved")) and review_result.exit_status is ExitStatus.COMPLETED
+            task_ok = verdict.get("approved") is True
             review_lines.append(
                 f"- {task_key}: {'APPROVED' if task_ok else 'REJECTED'} — {verdict.get('notes', '')}"
             )
@@ -414,3 +561,54 @@ class Strategy:
             summary=f"Submitted candidate {candidate_id} ({scope_mode}) from {len(judgments)} judged task(s).",
             metrics=metrics,
         )
+
+
+async def _optimize_markdown(ctx: StrategyContext, root: Path, repo: str, task: str) -> bool:
+    """The strategy owns file selection, mutation and the repository boundary."""
+    scope = ctx.repo_mutation_scope
+    if not scope:
+        raise ValueError("repository allowlist required for remote optimization")
+
+    async def ask(*, files: dict[str, str] | None = None, **fields: Any) -> dict[str, Any]:
+        response = await ctx.subagents.run(skill="optimizer", inputs={"task": task, **fields}, files=files)
+        if response.exit_status is not ExitStatus.COMPLETED:
+            raise RuntimeError("remote optimizer failed")
+        return _extract_json(response.text)
+
+    root = root.resolve()
+    listing = await asyncio.to_thread(
+        subprocess.check_output, ["git", "ls-files", "-z", "--", "*.md"], cwd=root
+    )
+    paths = listing.decode().split("\0")
+    allowed = [
+        p
+        for p in paths
+        if p and scope.permits(repo, p) and (root / p).resolve() == root / p and (root / p).is_file()
+    ]
+    if not allowed:
+        raise ValueError("no tracked Markdown files in optimizer scope")
+    if len(allowed) == 1:
+        path = allowed[0]
+    else:
+        paths_key = await ctx.storage.write(
+            "output/optimizer/paths.json", json.dumps(allowed, ensure_ascii=False).encode()
+        )
+        selection = await ask(phase="select", files={"paths.json": paths_key})
+        if selection.get("no_change"):
+            return False
+        path = selection.get("path")
+        if path not in allowed:
+            raise ValueError("optimizer selected a file outside the supplied list")
+    target = root / path
+    original = target.read_bytes()
+    source = await ctx.storage.write("output/optimizer/source.md", original)
+    result = await ask(phase="edit", path=path, files={"source.md": source})
+    if result.get("no_change"):
+        return False
+    old, new = result.get("old"), result.get("new")
+    if not isinstance(old, str) or not old or not isinstance(new, str) or old == new:
+        raise ValueError("optimizer did not return a distinct replacement")
+    if target.resolve() != target or target.read_bytes() != original or original.count(old.encode()) != 1:
+        raise ValueError("stale or ambiguous optimizer edit")
+    target.write_bytes(original.replace(old.encode(), new.encode(), 1))
+    return True

@@ -46,6 +46,7 @@ from .models import (
     Verdict,
     VerdictStatus,
 )
+from .storage import RunStorage
 
 PERSONA_PREFIX = "persona/"
 SKILL_PREFIX = "skills/"
@@ -476,6 +477,7 @@ class LocalContext:
     repo_mutation_scope: RepoMutationScope | None = None
     state: Any = None
     repos: Any = None
+    storage: Any = None
     subagents: Any = None
 
     def requires(self, capability: str) -> None:
@@ -504,6 +506,7 @@ def build_context(
     repo_mutation_scope: RepoMutationScope | None = None,
     state: Any | None = None,
     repos: Any | None = None,
+    storage: Any | None = None,
     subagents: Any | None = None,
 ) -> LocalContext:
     """Assemble a local context; undeclared capabilities refuse on use."""
@@ -530,6 +533,9 @@ def build_context(
         evaluation=evaluation or _evaluation(granted),
         state=state or _state(granted),
         repos=repos or _repos(granted),
+        storage=storage
+        if storage is not None and "storage@1" in granted
+        else RunStorage(granted="storage@1" in granted),
         subagents=subagents or _subagents(granted),
     )
 

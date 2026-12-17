@@ -68,6 +68,7 @@ class MountRunSubmission:
     max_wall_clock_s: int = 3600
     eval_timeout_s: int = 21600
     auto_bootstrap: bool = True
+    bot_eval_cases: tuple[dict[str, Any], ...] = ()
     max_rounds: int = 1
     max_no_improve_rounds: int = 2
 
@@ -104,6 +105,7 @@ class MountRunSubmission:
             "max_wall_clock_s": self.max_wall_clock_s,
             "eval_timeout_s": self.eval_timeout_s,
             "auto_bootstrap": self.auto_bootstrap,
+            **({"bot_eval_cases": list(self.bot_eval_cases)} if self.bot_eval_cases else {}),
             "max_rounds": self.max_rounds,
             "max_no_improve_rounds": self.max_no_improve_rounds,
         }
@@ -151,6 +153,7 @@ def _spec_from_payload(
         runtime_overlay_sha256=spec_data.get("runtime_overlay_sha256"),
         env_vars=dict(spec_data.get("env_vars") or {}),
         bot_experience=bot_exp,
+        paired_bot_eval=bool(spec_data.get("bot_eval_cases")),
         max_wall_clock_s=int(spec_data.get("max_wall_clock_s") or 3600),
         eval_timeout_s=int(spec_data.get("eval_timeout_s") or 21600),
         auto_bootstrap=bool(spec_data.get("auto_bootstrap", True)),
@@ -280,6 +283,10 @@ class MountRunLoopService:
                 claimed = self._journal.claim(scope)
                 if claimed is None or claimed["payload"].get("io_mode") != "mount_v1":
                     return None
+                if claimed["payload"]["spec"].get("bot_experience"):
+                    # Never pass a different target's judgments to the strategy.
+                    parent = claimed["payload"].get("parent_run_id")
+                    prior_eval = self._latest_evaluation_feedback([r for r in rows if r["id"] == parent])
                 return self._start_claimed(
                     claimed,
                     driver=driver,

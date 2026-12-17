@@ -107,6 +107,28 @@ class SubagentRunner(Protocol):
     ) -> SubagentResult: ...
 
 
+class StrategyStorage(Protocol):
+    async def read(self, key: str, *, offset: int = 0, limit: int | None = None) -> bytes: ...
+    async def write(self, key: str, data: bytes) -> str: ...
+
+
+class StrategySubagents(Protocol):
+    """Explicit Skill/structured calls and legacy local workspace calls."""
+
+    async def run(
+        self,
+        *,
+        prompt: str = "",
+        skill: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        files: dict[str, str] | None = None,
+        role: str = "agent",
+        workdir: Path | None = None,
+        read_only: bool = True,
+        max_turns: int = 20,
+    ) -> SubagentResult: ...
+
+
 class AgentRunner(Protocol):
     async def start(
         self,
@@ -170,4 +192,5 @@ class StrategyContext(Protocol):
     evaluation: TrainEvaluator
     state: RunStateStore
     repos: RepoFactory
-    subagents: SubagentRunner
+    subagents: StrategySubagents
+    storage: StrategyStorage

@@ -45,6 +45,9 @@ class BotExperienceSnapshotSpec:
     include_feedback: bool = True
     include_genome: bool = True
     revision_ref: str = "active"
+    entity_type: str = "staff"
+    actor_id: str = ""
+    persona_only: str = ""
 
 
 @runtime_checkable
@@ -167,6 +170,7 @@ class DefaultBotExperienceExporter:
             owner_id=spec.owner_id,
             engine_type=spec.engine_type,
             bot_type=spec.bot_type,
+            entity_type=spec.entity_type,
         )
         rev = self._genome_registry.get_revision(bot, spec.revision_ref)
         genome_dir = input_dir / "parent_genome"
@@ -176,6 +180,8 @@ class DefaultBotExperienceExporter:
         written = 0
         for persona in getattr(rev.spec, "persona", ()) or ():
             rel = _safe_rel_posix(persona_path(persona.type))
+            if spec.persona_only and rel != spec.persona_only:
+                continue
             data = self._genome_registry.read_content(bot, persona.digest)
             if len(data) <= _MAX_GENOME_FILE_BYTES:
                 target = files_dir / rel
@@ -183,7 +189,8 @@ class DefaultBotExperienceExporter:
                 target.write_bytes(data)
                 written += 1
 
-        for skill in getattr(rev.spec, "skills", ()) or ():
+        skills = () if spec.persona_only else getattr(rev.spec, "skills", ())
+        for skill in skills or ():
             if getattr(skill, "origin", None) != "local" or not getattr(
                 skill, "digest", None
             ):
@@ -199,12 +206,11 @@ class DefaultBotExperienceExporter:
                 written += 1
 
         manifest = {
-            "id": str(rev.id),
-            "seq": str(rev.seq),
-            "spec": rev.spec.model_dump(mode="json", exclude_none=True)
-            if hasattr(rev.spec, "model_dump")
-            else {},
+            "id": str(rev.revision.id),
+            "seq": str(rev.revision.seq),
         }
+        if not spec.persona_only:
+            manifest["spec"] = rev.spec.to_json()
         (genome_dir / "manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",

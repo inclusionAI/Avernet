@@ -11,6 +11,7 @@ import hashlib
 import importlib
 import json
 import os
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -132,6 +133,7 @@ async def execute_mounted(
 ) -> dict[str, Any]:
     """Execute one ``mount_v1`` strategy or evaluate step and persist outputs to ``output_dir``."""
 
+    started = time.monotonic()
     job = MountJob.model_validate(raw_job)
     shared_dir = Path(job.paths.shared_dir).resolve()
     run_input_dir = Path(job.paths.run_input_dir).resolve()
@@ -169,7 +171,10 @@ async def execute_mounted(
             if problems:
                 raise ValueError("invalid strategy params: " + "; ".join(problems))
 
-        llm_client = open_mount_llm_from_env() if (models is None or subagents is None) else None
+        use_host = job.params.get("agent_backend") == "host"
+        llm_client = None
+        if not use_host and (models is None or subagents is None):
+            llm_client = open_mount_llm_from_env()
         resolved_models = models if models is not None else llm_client
         resolved_subagents = subagents if subagents is not None else llm_client
 
@@ -181,6 +186,26 @@ async def execute_mounted(
             if job.mutation_scope.repo_allowlist
             else None
         )
+        from avernet_evolution.core.evolution_strategy.storage import RunStorage
+
+        storage = RunStorage(
+            input_dir=run_input_dir / "storage",
+            output_dir=output_dir / "storage",
+            granted="storage@1" in manifest.needs,
+        )
+        if use_host:
+            from .mount_subagents import MountedSubagents
+
+            if not job.paths.plugin_dir or "agents.isolated@1" not in manifest.needs:
+                raise ValueError("host agents require a pinned plugin with agents.isolated@1")
+            resolved_subagents = MountedSubagents(
+                resolved_subagents,
+                storage=storage,
+                max_calls=job.params.get("max_agent_calls", 32),
+                output=output_dir,
+                plugin=Path(job.paths.plugin_dir),
+                deadline=started + job.max_wall_clock_s - 15,
+            )
         repo_sources: dict[str, tuple[str, Path]] = {}
         for repo_name, spec in job.frozen.repos.items():
             bundle_path = (shared_dir / spec.bundle).resolve()
@@ -223,6 +248,7 @@ async def execute_mounted(
             state=state if "state.kv@1" in granted else None,
             experience=experience,
             repos=repos,
+            storage=storage,
             subagents=resolved_subagents,
             models=resolved_models,
             artifacts=artifacts,
@@ -242,6 +268,8 @@ async def execute_mounted(
             output_dir / "summary.json",
             {"summary": summary.summary, "metrics": summary.metrics},
         )
+        for key in sorted(storage.written):
+            files["storage/" + key.removeprefix("output/")] = _sha256_bytes(await storage.read(key))
         for state_key in sorted(state.written):
             rel = f"state/{state_key}.json"
             files[rel] = _sha256_bytes((output_dir / rel).read_bytes())
