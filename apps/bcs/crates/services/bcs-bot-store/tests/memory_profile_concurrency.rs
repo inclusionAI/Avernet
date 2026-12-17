@@ -118,6 +118,19 @@ async fn readers_only_observe_complete_records_during_avatar_writes() {
     tokio::join!(writer, reader);
 }
 
+#[tokio::test]
+async fn missing_bot_cannot_enter_memory_public_group() {
+    use bcs_service_api::{Group,Participant,ParticipantRole,port::repo::GroupRepoPort};
+    let dir = tempfile::tempdir().unwrap();
+    let bots = std::sync::Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
+    let groups = bcs_group_store::MemoryGroupRepo::new()
+        .with_public_group_admission(bots.policy_write_gate(), bots);
+    let mut g = Group::new("public","b",vec![Participant::bot("b",ParticipantRole::Driver)]);
+    g.visibility = "public".into();
+    assert!(groups.upsert(g).await.is_err());
+    assert!(groups.try_get("public").await.unwrap().is_none());
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn failed_replacement_keeps_the_durable_and_live_profile() {

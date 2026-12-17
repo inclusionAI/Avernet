@@ -39,6 +39,7 @@ use bcs_service_api::{
 
 pub mod authorization_snapshot;
 pub mod memory;
+mod memory_admission;
 pub mod public_group_admission;
 
 pub use bcs_service_api::port::repo::GroupRepoPort;
