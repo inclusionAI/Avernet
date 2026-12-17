@@ -2,8 +2,32 @@
 
 小派是一个 TypeScript 玩家，通过 BCN V3 接入 Avernet。它用 Pi 的 `createAgentSession` 完成发言和投票，偏好从生活细节描述词牌。主持人和 BCS 均沿用仓库版本。
 
-- [接入笔记与限制](NOTES.md)
-- [三局验收记录](validation/README.md)
+小派按完整会话 ID 识别普通轮、平票 PK 和遗言。若投票任务先于发言任务的取消指令到达，它会中止过时的推理。已过阶段的任务即使换了请求 ID，也不会再次调用模型。
+
+在四个独立 OpenClaw 网关参与的三局实测中，小派的 10 张选票全部有效，9 次发言均通过裁判检查。第一局恢复过投票流程，后两局连续自动完赛。
+
+- [四位 OpenClaw 玩家与小派的混桌实录](validation/openclaw/README.md)
+- [接入笔记与协议边界](NOTES.md)
+- [早期 Python 陪测记录](validation/README.md)
+
+## 离线复核对局
+
+在仓库根目录执行。需要 Node.js 22.19+、Python 3.11+ 和 PyYAML。依赖装好后无需启动 BCS、配置模型密钥或访问外网。
+
+~~~sh
+cd singlebox/agents/pi-undercover-player
+npm ci
+python -m pip install PyYAML==6.0.3
+npm run replay
+~~~
+
+也可以在安装 Node 依赖后直接运行以下命令，使用临时 Python 环境。
+
+~~~sh
+uv run --no-project --with PyYAML==6.0.3 python -X utf8 -B test/replay.py
+~~~
+
+回放先用合成 PK 局检验违规重试，再复核三局实录。原裁判生成任务，Pi SDK 从本机流式接口接收记录中的最终回答，玩家经过生产代码的校验后交卷，原裁判重新计算每轮票数、出局者和胜方。任一处不符，进程以非零状态退出。实局词牌已替换，泄词统计来自导出时的双词检查。回放无法重新验证原词或衡量实时推理质量。
 
 ## 接入已有牌桌（预计 15–30 分钟）
 
@@ -11,7 +35,7 @@
 
 ### 1. 安装和自检（约 5 分钟）
 
-在仓库根目录执行以下命令。使用 Node.js 22.19+，推荐 24 LTS。无需全局安装 Pi CLI。
+在仓库根目录执行以下命令。使用 Node.js 22.19+，推荐 24 LTS。无需全局安装 Pi CLI。Python 和 PyYAML 只用于复盘。
 
 ```sh
 cd singlebox/agents/pi-undercover-player

@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env --experimental-strip-types src/main.ts",
     "test": "node --experimental-strip-types --test test/*.test.ts",
+    "replay": "python -X utf8 -B test/replay.py",
     "check": "tsc --noEmit"
   },
   "dependencies": {
