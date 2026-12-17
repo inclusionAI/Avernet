@@ -1,11 +1,16 @@
 from __future__ import annotations
 
+import time
+
 from secbaas.community.api.a2a import A2aGatewayRequest, A2aGatewayResult
 from secbaas.community.core.repository.bot_run import BotRunRepository
 from secbaas.community.core.repository.bot_run_queue import BotRunQueueRecord
+from secbaas.community.logger import get_logger
 
 from ._event_store import A2aEventStore
 from ._gateway_service import A2aGatewayService
+
+logger = get_logger("core-a2a")
 
 
 class A2aRunExecutor:
@@ -24,6 +29,11 @@ class A2aRunExecutor:
     async def execute(self, record: BotRunQueueRecord) -> None:
         run = self._run_repository.get_by_run_id(record.run_id)
         if run is None:
+            logger.warning(
+                "a2a run skipped run_id=%s tenant=%s reason=run_not_found",
+                record.run_id,
+                record.bot_id,
+            )
             return
 
         request = A2aGatewayRequest(
@@ -34,6 +44,13 @@ class A2aRunExecutor:
             metadata=run.metadata or {},
         )
 
+        logger.info(
+            "a2a run executing run_id=%s tenant=%s context_id=%s msg_len=%d",
+            record.run_id,
+            request.tenant,
+            request.context_id,
+            len(request.message),
+        )
         self._event_store.append(
             record.run_id,
             chunk_type="A2A_STATUS",
@@ -44,8 +61,28 @@ class A2aRunExecutor:
                 "tenant": request.tenant,
             },
         )
-        result: A2aGatewayResult = await self._gateway_service.execute(request)
+        started = time.monotonic()
+        try:
+            result: A2aGatewayResult = await self._gateway_service.execute(request)
+        except Exception:
+            logger.exception(
+                "a2a run failed run_id=%s tenant=%s context_id=%s cost_ms=%d",
+                record.run_id,
+                request.tenant,
+                request.context_id,
+                _cost_ms(started),
+            )
+            raise
 
+        logger.info(
+            "a2a run succeeded run_id=%s tenant=%s context_id=%s text_len=%d "
+            "cost_ms=%d",
+            record.run_id,
+            request.tenant,
+            request.context_id,
+            len(result.text),
+            _cost_ms(started),
+        )
         self._run_repository.update_result(
             run_id=record.run_id,
             content_long=result.text,
@@ -69,3 +106,7 @@ class A2aRunExecutor:
                 "text": result.text,
             },
         )
+
+
+def _cost_ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)

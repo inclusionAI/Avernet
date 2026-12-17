@@ -4,6 +4,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from secbaas.community.api.a2a import A2aGatewayRequest, A2aRunReceipt
+from secbaas.community.logger import get_logger
 
 from ._event_store import A2aEventStore
 
@@ -12,6 +13,8 @@ if TYPE_CHECKING:
     from secbaas.community.core.repository.bot_run_queue import (
         BotRunQueueRepository,
     )
+
+logger = get_logger("core-a2a")
 
 
 class A2aRunDispatcher:
@@ -63,6 +66,13 @@ class A2aRunDispatcher:
             },
         )
 
+        logger.info(
+            "a2a run dispatched run_id=%s tenant=%s context_id=%s msg_len=%d",
+            run_id,
+            request.tenant,
+            request.context_id,
+            len(request.message),
+        )
         return A2aRunReceipt(
             run_id=run_id,
             task_id=run_id,

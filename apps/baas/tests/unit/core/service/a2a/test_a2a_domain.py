@@ -443,7 +443,11 @@ async def test_request_executor_router_selects_a2a_executor() -> None:
     a2a_executor = Router("a2a")
     router = RequestExecutorRouter(message_executor, a2a_executor)
 
-    record = type("Record", (), {"meta": {"request_type": "a2a_task"}})()
+    record = type(
+        "Record",
+        (),
+        {"run_id": "run-123", "bot_id": "bot-123", "meta": {"request_type": "a2a_task"}},
+    )()
     await router.execute(record)
 
     assert a2a_executor.executed is True
