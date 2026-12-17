@@ -18,6 +18,11 @@ from ...l2_agent_network.network_refs import PrincipalRef
 from ...l4_context_primitives.product_values import positive_id
 from ..collaboration_runtime.program import ENGINE, canonical, digest
 from ..collaboration_runtime.commands import _active
+from ..collaboration_runtime.task_validation import (
+    validate_artifact_id,
+    validate_task_transition,
+)
+from ...errors import ContextCollabTaskValidationError, TaskRejectionReason as Reason
 from ..persistence.product_relational_models import EventRow, ColletRow
 from agentclaw.community.core.task.repository.models import TaskArtifactModel
 from agentclaw.community.core.task.task_context.task_artifact.models import (
@@ -88,7 +93,9 @@ class HostArtifacts:
                 return {"artifact_id": artifact_id, "content_hash": fingerprint}
             actor = ActorContext(PrincipalRef("bot", bot), "dsl_bot_bridge")
             state = self.storage._load(session, root)
-            task, dispatch, _, active = _active(state, task_id, attempt_id, actor)
+            task, dispatch, stage, active = _active(state, task_id, attempt_id, actor)
+            if active:
+                validate_task_transition(state, task, stage, "artifact")
             if (
                 not active
                 or task["status"] != "RUNNING"
@@ -156,7 +163,7 @@ class HostArtifacts:
     def _get(self, session, root, artifact_id):
         event = self._event(session, root, artifact_id)
         if event is None:
-            raise Invalid("missing task artifact provenance in this scope")
+            raise ContextCollabTaskValidationError(Reason.ARTIFACT_NOT_FOUND)
         body = json.loads(event.payload)
         if (
             body["collet_id"] != root.id
@@ -213,8 +220,7 @@ class HostArtifacts:
 
     @runtime_logged
     def get(self, artifact_id, collet_id):
-        if type(artifact_id) is not str or len(artifact_id) != 32:
-            raise Invalid("invalid task artifact identity")
+        validate_artifact_id(artifact_id)
         with self.storage.transaction() as session:
             root = self._root(session, collet_id)
             return self._get(session, root, artifact_id)

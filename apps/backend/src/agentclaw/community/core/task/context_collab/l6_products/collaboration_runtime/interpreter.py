@@ -53,6 +53,10 @@ def completed(record, result):
     record["status"], record["result"] = "SUCCEEDED", deepcopy(result)
 
 
+def failed(record, reason):
+    record["status"], record["error_msg"] = "FAILED", reason
+
+
 def tick(state: RuntimeState):
     limits = state.snapshot["limits"]
     if state.collet["stopped"]:
@@ -62,6 +66,18 @@ def tick(state: RuntimeState):
         for rollout in state.heads():
             if rollout["status"] not in FINAL:
                 rollout["status"] = "FAILED"
+                rollout["error_msg"] = "deadline_exhausted"
+                failed(
+                    state.invocations.setdefault(f"{rollout['id']}:root", {}),
+                    "deadline_exhausted",
+                )
+                state.journal.append(
+                    {
+                        "kind": "rollout_failed",
+                        "rollout_id": rollout["id"],
+                        "reason": "deadline_exhausted",
+                    }
+                )
         for task in state.tasks.values():
             if task["status"] not in FINAL:
                 task["status"] = "CANCELLED"
@@ -108,7 +124,17 @@ def tick(state: RuntimeState):
             state, f"{rollout['id']}:root", state.snapshot["body"], frame
         )
         evaluate(state, f"{rollout['id']}:root", record)
+        if record["status"] == "FAILED" and rollout["status"] != "FAILED":
+            reason = record.setdefault("error_msg", "execution_failed")
+            state.journal.append(
+                {
+                    "kind": "rollout_failed",
+                    "rollout_id": rollout["id"],
+                    "reason": reason,
+                }
+            )
         rollout["status"] = record["status"]
+        rollout["error_msg"] = record.get("error_msg", "")
     statuses = {r["status"] for r in state.heads()}
     if statuses <= FINAL:
         state.collet["status"] = "SUCCEEDED" if statuses == {"SUCCEEDED"} else "FAILED"
@@ -133,6 +159,7 @@ def evaluate(state, key, record):
     if record["status"] in FINAL:
         return
     record["status"] = "RUNNING"
+    record.pop("error_msg", None)
     EXECUTORS.execute(state, key, record)
 
 
@@ -163,7 +190,7 @@ def composite(state, key, record):
         current = invocation(state, child_key, child, child_frame)
         evaluate(state, child_key, current)
         if current["status"] == "FAILED":
-            record["status"] = "FAILED"
+            failed(record, current.get("error_msg", "child_execution_failed"))
             return
         if current["status"] != "SUCCEEDED":
             terminal = False
@@ -294,7 +321,7 @@ def stage_method(state, key, record):
             ],
         )
     elif any(t["status"] == "FAILED" for t in tasks):
-        record["status"] = "FAILED"
+        failed(record, "task_execution_failed")
 
 
 def new_task(state, stage, spec, predecessor=None):
@@ -456,7 +483,7 @@ def swarm(state, key, record):
             ]
             if any(v is None or v["status"] != "SUCCEEDED" for v in dependencies):
                 if any(v and v["status"] == "FAILED" for v in dependencies):
-                    record["status"] = "FAILED"
+                    failed(record, "dependency_execution_failed")
                     return
                 pending = True
                 continue
@@ -486,7 +513,7 @@ def swarm(state, key, record):
             )
             evaluate(state, stage_key, child)
             if child["status"] == "FAILED":
-                record["status"] = "FAILED"
+                failed(record, child.get("error_msg", "child_execution_failed"))
                 return
             pending |= child["status"] != "SUCCEEDED"
             results.extend(child["result"])
@@ -500,7 +527,7 @@ def swarm(state, key, record):
         child = invocation(state, plan_key, plan["node"], plan["frame"])
         evaluate(state, plan_key, child)
         if child["status"] == "FAILED":
-            record["status"] = "FAILED"
+            failed(record, child.get("error_msg", "child_execution_failed"))
             return
         if child["status"] != "SUCCEEDED":
             return
@@ -522,7 +549,7 @@ def swarm(state, key, record):
         return
     stage_budget_exhausted = len(plans) >= p["max_stages"]
     if stage_budget_exhausted and planner == "agent":
-        record["status"] = "FAILED"
+        failed(record, "swarm_stage_budget_exhausted")
         return
     if planner == "agent":
         enqueue(
@@ -558,12 +585,12 @@ def swarm(state, key, record):
             if proposal["kind"] == "finish":
                 record["finished"] = True
             elif stage_budget_exhausted:
-                record["status"] = "FAILED"
+                failed(record, "relay_stage_budget_exhausted")
                 return
             else:
                 append_plan(record, proposal, key, True, results)
         elif stage_budget_exhausted:
-            record["status"] = "FAILED"
+            failed(record, "relay_finish_missing_at_stage_limit")
             return
 
 

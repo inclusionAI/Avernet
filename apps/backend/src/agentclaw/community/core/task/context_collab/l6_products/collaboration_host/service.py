@@ -516,6 +516,14 @@ class ProductionCollaborationHost:
             relay_instruction += "\n"
         else:
             relay_instruction = ""
+        if type(grant) is dict:
+            relay_instruction += (
+                "接力收尾顺序：先登记本 Task/attempt 的真实产物，"
+                "再提交 propose_next 或 propose_finish 并确认 accepted=true，"
+                "最后提交 report_final；不得颠倒顺序。"
+                "propose_finish.evidence_refs 只能使用本棒服务端返回的裸 artifact_id，"
+                "不得添加 artifact: 前缀、自由文本或前棒产物 ID。\n"
+            )
         return (
             f"\n任务总体背景信息：{canonical(overall_objective)}\n"
             "只按宿主激活的 operation/skill_name 调用技能。任务命令和产物登记由技能协议"
