@@ -14,6 +14,7 @@ import { rm } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { BcsWsClient } from './bcs-ws-client.js';
 import { resolveGatewayPort, scopesForGatewayMethod } from './gateway-security.js';
+import { undercoverManagerHint } from './undercover-hint.js';
 import { getBcsRuntime } from './runtime.js';
 import type {
   RequestFrame,
@@ -1474,8 +1475,11 @@ export async function handleChatSend(
     // Use bcsGroupId for To/OriginatingTo so agent's outbound messages route correctly
     // BCS v2+ prepends GroupContext header to message content, so pass text as-is
     const inboundMediaFields = await buildInboundMediaFields(preparedAttachments);
+    // Keep the provider text, command input and stored wire body unchanged.
+    const hint = undercoverManagerHint(params, runId, client.botUuid, text);
     const msgCtx = rt.channel.reply.finalizeInboundContext({
       Body: text,
+      ...(hint ? { BodyForAgent: hint + '\n\n' + text } : {}),
       RawBody: text,
       CommandBody: text,
       From: `bcs:${fromDisplayName}`,
