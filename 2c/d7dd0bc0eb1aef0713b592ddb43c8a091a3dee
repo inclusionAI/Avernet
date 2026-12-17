@@ -95,6 +95,8 @@ apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliMarketPicker.tsx
   s_357868d1445d7c::t_b37d39593b9d43 37
   s_357868d1445d7c::t_0c605157fcdf2f 38
   s_357868d1445d7c::t_f72256f185c1de 147-154,157
+  s_357868d1445d7c::t_1015e6b84a7a00 206
+  s_357868d1445d7c::t_25f9cea46c7fd4 201
 apps/frontend-nextgen/src/services/backendApi/bots/botWorkshopCliController.ts
   s_357868d1445d7c::t_aeb3a5ea1ed491 11
 apps/frontend-nextgen/src/components/BotWorkshop/Editor/capabilitySetManagerTypes.ts
@@ -148,14 +150,18 @@ apps/frontend-nextgen/test/hooks/useBotEditorCandidates.test.tsx
     "t_0992f15989a763": 9,
     "t_0c605157fcdf2f": 12,
     "t_0eba36495cc027": 9,
+    "t_1015e6b84a7a00": 18,
     "t_106e5c46e69cea": 11,
     "t_12ae1481e123cc": 12,
     "t_12e90759d0a64b": 9,
     "t_150c8b0dcd0421": 9,
     "t_15bb9b57881e68": 2,
     "t_16069958800000": 9,
+    "t_16b3f1fbd9a092": 18,
+    "t_25f9cea46c7fd4": 18,
     "t_2e3e610fad93e0": 2,
     "t_34fd49847c4a4c": 9,
+    "t_354937d489cc98": 18,
     "t_3b55350b5a4604": 9,
     "t_3c50a8f8e9df0d": 9,
     "t_3d291bf9c0f627": 11,
@@ -181,6 +187,7 @@ apps/frontend-nextgen/test/hooks/useBotEditorCandidates.test.tsx
     "t_7d1fb766d77c80": 10,
     "t_7d562e1b40a3c5": 11,
     "t_828d348d26a8b9": 9,
+    "t_83e15b3b903bb9": 18,
     "t_86bee1cbe7c152": 9,
     "t_89b4cf6f566e91": 2,
     "t_8b0f23d9ef756e": 9,
@@ -189,6 +196,7 @@ apps/frontend-nextgen/test/hooks/useBotEditorCandidates.test.tsx
     "t_a11058f7d6afb5": 9,
     "t_a39d95f04adf02": 2,
     "t_a5dc30aba18422": 2,
+    "t_a6ccccffd2a0bd": 18,
     "t_aa47aadc982bb3": 2,
     "t_aab8a8597a5e9c": 2,
     "t_aeb3a5ea1ed491": 9,
@@ -205,6 +213,7 @@ apps/frontend-nextgen/test/hooks/useBotEditorCandidates.test.tsx
     "t_be2433ff99f518": 9,
     "t_c472dbc9733799": 12,
     "t_c65316a90d5f62": 9,
+    "t_c68c28fa8c8cb8": 18,
     "t_ca175ce8df1a6b": 9,
     "t_d33c51048fd180": 9,
     "t_d4c03e496db9d0": 9,
