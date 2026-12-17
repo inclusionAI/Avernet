@@ -66,11 +66,6 @@ class RunRecoveryTest(unittest.TestCase):
             command(argparse.Namespace(session=self.session, retry=retry, failed_run=run_id))
         return emit.call_args.args[0]
 
-    def status(self, failed_run=None):
-        with patch.object(uc, "bcs_cli", side_effect=self.cli) as cli, patch.object(uc, "emit") as emit:
-            uc.cmd_status(argparse.Namespace(session=self.session, full=False, failed_run=failed_run))
-        return emit.call_args.args[0], cli.call_count
-
     def test_two_retries_per_round_and_stage_duplicate_and_third_failure_stop(self):
         for kind in ("speak", "vote"):
             for pk in (False, True):
