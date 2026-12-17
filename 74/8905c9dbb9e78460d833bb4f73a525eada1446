@@ -1,0 +1,21 @@
+apps/bcs/crates/services/bcs-bot/src/core/a2a_bot.rs
+  s_574509ea4d8883::t_094f66ea730578 92
+apps/bcs/specs/2026-11-13-agentcard-fuse-sync/spec.md
+  s_574509ea4d8883::t_6b76c6a2e292db 128-132
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "748905c9dbb9e78460d833bb4f73a525eada1446",
+  "prompts": {},
+  "sessions": {
+    "s_574509ea4d8883": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22f9f-0cfa-79e2-9df1-ef405fdc0b1a",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+engine/bootloader/bootstrapping/start_service.sh
+  h_28d507ee1bd82a 22-25,81-82,116-132,1905
+engine/bootloader/tests/test_dws_llm_task_bootstrap.py
+  h_28d507ee1bd82a 51
+engine/bootloader/tests/test_service_bot_consumer_startup_order.py
+  h_28d507ee1bd82a 127-131,154-162,378-382,400-401,417-418
+engine/bootloader/tests/test_start_service_model_policy_integration.py
+  h_28d507ee1bd82a 63,281,290,293-297,300,324,326,328-335,338,349-353
+engine/plugins/packages/workflow-engine-plugin/PACKAGING.md
+  h_28d507ee1bd82a 337
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "239e7197b795912a3ff127f8e2dbbacc4d8def7b",
+  "prompts": {},
+  "humans": {
+    "h_28d507ee1bd82a": {
+      "author": "荔枝 <angzuo.za@digital-engine.com>"
+    }
+  }
+}

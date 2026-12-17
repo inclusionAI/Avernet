@@ -1,0 +1,32 @@
+apps/backend/tests/corp/di/test_corp_binding_parity.py
+  s_e23b1aff6b7ee5::t_b5359054deaabb 224-232,242-243
+  s_e23b1aff6b7ee5::t_1a95f8d996589b 221-223
+  s_e23b1aff6b7ee5::t_1b09bd9b20edb0 233-235,239-241
+  s_e23b1aff6b7ee5::t_ccd531d9f8a05a 244-246
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/admin_bot_service_module.py
+  s_e23b1aff6b7ee5::t_2965ee85a9435a 30-32
+  s_e23b1aff6b7ee5::t_17e0f455281e4c 146
+  s_e23b1aff6b7ee5::t_5c2b58753e8b6c 183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d0d68b65331e83eec2a6db21e9ea8025dc375b01",
+  "prompts": {},
+  "sessions": {
+    "s_e23b1aff6b7ee5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4fa07d13-6143-4f98-aaab-310acd482634",
+        "model": "glink/Kimi-K3.1-Pro:glink_domestic"
+      },
+      "human_author": "chunk.cj <chunk.cj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_17e0f455281e4c": 166,
+    "t_2965ee85a9435a": 166,
+    "t_5c2b58753e8b6c": 166,
+    "t_b5359054deaabb": 166
+  }
+}

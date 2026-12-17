@@ -1,0 +1,68 @@
+apps/backend/tests/e2e/conftest.py
+  s_12e8ea1a88f18a::t_e13513105bfdd7 85-100,151-153,338-340,344-346
+  s_12e8ea1a88f18a::t_a265903bc15e0c 84
+apps/baas/tests/e2e/contracts/test_simulator.py
+  s_12e8ea1a88f18a::t_dec3ce54df91ae 20-34,39,41-43,62-65,67-78,80,199-208,224-228,237-248,251-269,271,274-314,316-317
+  s_12e8ea1a88f18a::t_4f1c46114f47a2 79
+apps/backend/tests/e2e/test_capability_golden.py
+  s_12e8ea1a88f18a::t_dec3ce54df91ae 1-31,33,35-39,41-47,49-55,57-77,79-85,87-96,98-101,103-110,112-132,134-152,154-155,157-159
+  s_12e8ea1a88f18a::t_e13513105bfdd7 32,34
+  s_12e8ea1a88f18a::t_68abe86881b67d 40,153
+  s_12e8ea1a88f18a::t_9e5690d54489e2 48,56,78,86,97,102,111,133,156
+tests/e2e/avernet_e2e/golden.py
+  s_12e8ea1a88f18a::t_c14f96398e3221 1-37,39-78,80-85,87-128,130-136
+  s_12e8ea1a88f18a::t_bf71f3b8f31cf4 38,79,86,129
+tests/e2e/avernet_e2e/matrix.py
+  s_12e8ea1a88f18a::t_4fd36bd6ff2288 1-182,199-220,228-278
+  s_12e8ea1a88f18a::t_e13513105bfdd7 183-198
+  s_12e8ea1a88f18a::t_9a5a3822e0041b 221-227
+tests/e2e/test_golden_support.py
+  s_12e8ea1a88f18a::t_4fd36bd6ff2288 1-78,96,118,122,131
+  s_12e8ea1a88f18a::t_6f8065a4e8bbfe 79-95,97-117,119-121,123-130,132-143
+apps/baas/tests/e2e/contracts/test_runtime_policy_golden.py
+  s_12e8ea1a88f18a::t_4fd36bd6ff2288 214-217,219,223-226
+  s_12e8ea1a88f18a::t_68abe86881b67d 21
+  s_12e8ea1a88f18a::t_0688163de537fe 7,9-14
+  s_12e8ea1a88f18a::t_3a0d5aac9b6c10 8
+  s_12e8ea1a88f18a::t_0be0e55f3e2434 53-213,218,220-222,227
+  s_12e8ea1a88f18a::t_0b10c957b623e8 1-6,15-20,22-52,228-232
+apps/backend/tests/e2e/test_conversation_golden.py
+  s_12e8ea1a88f18a::t_c14f96398e3221 1-23,25,27-39,41-46,48-61,63-79,81-85,87-94,96-99,101-103,105-118,120-129,131-137,139-150,152-154
+  s_12e8ea1a88f18a::t_e13513105bfdd7 24,26
+  s_12e8ea1a88f18a::t_3c97700bf55e3a 40,47,62,80,86,95,100,104,119,130,138,151
+apps/backend/tests/e2e/test_manifest_golden.py
+  s_12e8ea1a88f18a::t_c14f96398e3221 1-24,26,28-53,55-61,63-77,79-85,87-101,103-106,108-122,124-132,134-136
+  s_12e8ea1a88f18a::t_e13513105bfdd7 25,27
+  s_12e8ea1a88f18a::t_22324fa7208b47 54,62,78,86,102,107,123,133
+apps/baas/tests/e2e/FEATURE-MAP.md
+  s_12e8ea1a88f18a::t_6437f32a56640c 14,17
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_12e8ea1a88f18a::t_504f3c765a5e25 20,28,62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "337a32c41ea0678375a540fe7dedd4cb5d7a00b1",
+  "prompts": {},
+  "sessions": {
+    "s_12e8ea1a88f18a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2703c-37b2-7131-a3c0-155eec5cbd2f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0688163de537fe": 1,
+    "t_0be0e55f3e2434": 1,
+    "t_3a0d5aac9b6c10": 1,
+    "t_4fd36bd6ff2288": 1,
+    "t_68abe86881b67d": 1,
+    "t_9a5a3822e0041b": 1,
+    "t_c14f96398e3221": 1,
+    "t_dec3ce54df91ae": 1,
+    "t_e13513105bfdd7": 1
+  }
+}

@@ -1,0 +1,24 @@
+apps/backend/conf/docker/Dockerfile
+  s_29f022152960f0::t_b9d41659ee7241 12
+apps/backend/docker/Dockerfile.backend
+  s_29f022152960f0::t_b9d41659ee7241 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.6",
+  "base_commit_sha": "ef49abad26a584abb52e4cb233df609f4a6d26ba",
+  "prompts": {},
+  "sessions": {
+    "s_29f022152960f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23fc5-2d69-7731-af78-d96e8e7d8934",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b9d41659ee7241": 5
+  }
+}

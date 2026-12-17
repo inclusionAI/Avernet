@@ -1,0 +1,52 @@
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests.rs
+  s_9dac9fbdf9fc56::t_f87565aa1039f3 9
+  s_9dac9fbdf9fc56::t_3cb8d8d1242ac6 8
+apps/bcs-internal/specs/README.md
+  s_9dac9fbdf9fc56::t_c99955194b5921 11
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lease.rs
+  s_9dac9fbdf9fc56::t_db8d785070d700 44
+  s_9dac9fbdf9fc56::t_b9d047a6c3a2fa 21-23,30-33,38-42,45-50,54-56,62-69,74-79,83-98,100-110,113-115,119-121,131-136,145-154,169-175,177-179,181-190
+  s_9dac9fbdf9fc56::t_ceb83f16688938 1-20,24-29,34-37,43,51-53,57-61,70-73,80-82,99,111-112,116-118,122-130,137-144,155-168,176,180,191-203
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/unsupported.rs
+  s_9dac9fbdf9fc56::t_ceb83f16688938 3
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/document_dev.rs
+  s_9dac9fbdf9fc56::t_570da8a5f748b8 16-17,27-30
+apps/bcs-internal/specs/2026-11-19-worker-runtime-phase1/verification.md
+  s_9dac9fbdf9fc56::t_c99955194b5921 1-81
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/document.rs
+  s_9dac9fbdf9fc56::t_22a0f356924f64 2,10
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_9dac9fbdf9fc56::t_f783af98d38e8e 29,37,68-100,103-112,298-299
+  s_9dac9fbdf9fc56::t_c99955194b5921 101-102,125-126
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/lease_proxy.rs
+  s_9dac9fbdf9fc56::t_f87565aa1039f3 1-28,52-57,73-75,89-91,96-97,106-109
+  s_9dac9fbdf9fc56::t_036bc8210b7396 29-51,58-72,76-88,92-95,98-105
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_9dac9fbdf9fc56::t_ceb83f16688938 5,117
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lease.lua
+  s_9dac9fbdf9fc56::t_ceb83f16688938 1-86
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/lease.rs
+  s_9dac9fbdf9fc56::t_b9d047a6c3a2fa 5-10,18-20,22-24,35-43,45-56,59-69,75-91,93-97,103-109,111-114,120-127
+  s_9dac9fbdf9fc56::t_3cb8d8d1242ac6 1-4,11-17,21,25-34,44,57-58,70-74,92,98-102,110,115-119,128-129
+apps/bcs-internal/crates/plugins/bcs-tbase-store/tests/lease_dev.rs
+  s_9dac9fbdf9fc56::t_b9d047a6c3a2fa 6-8,12-23,25,27-31,68-76,78-82,91-97,99-104,107-122,131-135,138-150,152-158,160-174,176-190,203-208,211-215,218-230,233-240
+  s_9dac9fbdf9fc56::t_e13123e255bbaf 34-40,42-53,57-60,62-66
+  s_9dac9fbdf9fc56::t_5161882f334133 24,41,54-56,61
+  s_9dac9fbdf9fc56::t_7e84f3d602e9a5 1-5,9-11,26,32-33,67,77,83-90,98,105-106,123-130,136-137,151,159,175,191-202,209-210,216-217,231-232,241-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "558db5d4786f6aeb9873010cce0914b7cebd2f00",
+  "prompts": {},
+  "sessions": {
+    "s_9dac9fbdf9fc56": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ef8f-99fd-7003-aabd-a16850889d4d",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

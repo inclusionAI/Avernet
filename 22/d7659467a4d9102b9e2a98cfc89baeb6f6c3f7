@@ -1,0 +1,68 @@
+simulator/modules/mock-services/tests/unit/test_agentpass.py
+  s_1c4105f0a46b51::t_34611b38c5cbb3 471-476
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_1c4105f0a46b51::t_dddfd1804a05d7 50,61,195-203
+simulator/modules/mock-services/mock_services/services/agentpass.py
+  s_1c4105f0a46b51::t_34611b38c5cbb3 35,254-255
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  s_1c4105f0a46b51::t_34611b38c5cbb3 54-57
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  s_1c4105f0a46b51::t_34611b38c5cbb3 109-112
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  s_1c4105f0a46b51::t_34611b38c5cbb3 106-109
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  s_1c4105f0a46b51::t_dddfd1804a05d7 8,11,18,30,31-34
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/cli_center.py
+  s_1c4105f0a46b51::t_34611b38c5cbb3 1-2,4-11
+  s_1c4105f0a46b51::t_0bed2237b65293 3
+apps/backend/src/agentclaw/corp/di/config_corp.py
+  s_1c4105f0a46b51::t_34611b38c5cbb3 426-437
+  s_1c4105f0a46b51::t_160cbfe195c0c7 425
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/cli_center.py
+  s_1c4105f0a46b51::t_34611b38c5cbb3 1-7,10-11,13-37
+  s_1c4105f0a46b51::t_0bed2237b65293 8-9,12
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_1c4105f0a46b51::t_34611b38c5cbb3 137-140
+apps/backend/src/agentclaw/corp/plugins/prod/cli_center.py
+  s_1c4105f0a46b51::t_08414f9ac452b2 1-10,13-14,16-194
+  s_1c4105f0a46b51::t_0bed2237b65293 11-12,15
+apps/backend/tests/corp/plugins/test_cli_center.py
+  s_1c4105f0a46b51::t_dddfd1804a05d7 1-2,4,8-11,14-24,26-216
+  s_1c4105f0a46b51::t_b538748e6ff19c 3,5-7,217-249
+  s_1c4105f0a46b51::t_0bed2237b65293 12-13,25
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/config.py
+  s_1c4105f0a46b51::t_34611b38c5cbb3 410-422
+  s_1c4105f0a46b51::t_761b3b52260eb2 408-409
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  s_1c4105f0a46b51::t_5e1642ab211100 55
+apps/backend/tests/corp/di/test_profile_and_modules_for.py
+  s_1c4105f0a46b51::t_5e1642ab211100 45
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  s_1c4105f0a46b51::t_34611b38c5cbb3 52-53,166-167,267-269,282-284,286
+  s_1c4105f0a46b51::t_0bed2237b65293 54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "22d7659467a4d9102b9e2a98cfc89baeb6f6c3f7",
+  "prompts": {},
+  "sessions": {
+    "s_1c4105f0a46b51": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24b96-fa53-7551-afb0-05172519ae9e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_08414f9ac452b2": 1,
+    "t_0bed2237b65293": 1,
+    "t_34611b38c5cbb3": 1,
+    "t_5e1642ab211100": 1,
+    "t_ac29910048644a": 1,
+    "t_b538748e6ff19c": 1,
+    "t_dddfd1804a05d7": 1
+  }
+}

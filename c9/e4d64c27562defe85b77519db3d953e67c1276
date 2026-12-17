@@ -1,0 +1,26 @@
+autocoding/scripts/installer/manifest.json
+  h_56e8fcc64455cc 40,51,70-73
+autocoding/skills/teamclaw-clarify/references/runtime-evidence.md
+  h_56e8fcc64455cc 1,38-47
+autocoding/skills/teamclaw-workflow/SKILL.md
+  h_56e8fcc64455cc 12-13,22
+autocoding/skills/teamclaw-workflow/references/environment-preflight.md
+  h_56e8fcc64455cc 1-57
+autocoding/tests/test_clarify_routing.py
+  h_56e8fcc64455cc 90-97
+autocoding/tests/test_installer.py
+  h_56e8fcc64455cc 104-134
+autocoding/tests/test_workflow_preflight.py
+  h_56e8fcc64455cc 1-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "c9e4d64c27562defe85b77519db3d953e67c1276",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

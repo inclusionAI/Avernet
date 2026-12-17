@@ -1,0 +1,22 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-recovery-handbook/common/message-delivery/handbook.md
+  s_9194ea536d7630::t_870065de48699a 27-49,69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bff9c384188f5edc51dd7be82f24623493547519",
+  "prompts": {},
+  "sessions": {
+    "s_9194ea536d7630": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2748c-82f4-7960-adae-80bee7e270ce",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_870065de48699a": 110
+  }
+}

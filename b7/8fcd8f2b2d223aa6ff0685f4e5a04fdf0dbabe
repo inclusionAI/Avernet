@@ -1,0 +1,32 @@
+apps/frontend-nextgen/jest.config.cjs
+  s_24f76d39f31099::t_51c50322eea055 32-33
+apps/frontend-nextgen/package.json
+  s_1187ec23c8f965::t_89b94bd9c4e6a2 49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b78fcd8f2b2d223aa6ff0685f4e5a04fdf0dbabe",
+  "prompts": {},
+  "sessions": {
+    "s_1187ec23c8f965": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1ab07-7858-7893-8fa6-18f2f2a372bf",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    },
+    "s_24f76d39f31099": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2643d-2025-7872-82e1-e590805945d5",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_51c50322eea055": 3
+  }
+}

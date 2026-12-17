@@ -1,0 +1,60 @@
+apps/backend/tests/community/adapters/http/skill_center/test_legacy_skill_control_plane.py
+  s_4e8364ac73e794::t_dfe3412b116ba9 361
+apps/backend/src/agentclaw/community/core/skill_center/AGENTS.md
+  s_4e8364ac73e794::t_2c690a4c22d5df 329
+apps/backend/tests/community/adapters/http/openapi_v1/test_repository_catalog_endpoints.py
+  s_4e8364ac73e794::t_5a0f8d96d2d35c 145-163
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync.py
+  s_4e8364ac73e794::t_3f247d450e0d46 609
+  s_4e8364ac73e794::t_950a3ab09781e2 605-607
+  s_4e8364ac73e794::t_32b093e9bbd8e5 416-417,590,604,608,610-614,651
+apps/backend/src/agentclaw/community/core/skill_center/services/git_sync_storage.py
+  s_4e8364ac73e794::t_9d40b5af6bf7dc 4,17,214-215,222,225,239-247,267,278-279,281,323
+  s_4e8364ac73e794::t_c8dd72924e5d81 12-13,216-217,232-238,249,263
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 231
+  s_4e8364ac73e794::t_3f247d450e0d46 205,209-211,218-220,256,286
+  s_4e8364ac73e794::t_5c1f880965e5d2 250-251,262,264-265,291-293,295
+  s_4e8364ac73e794::t_34a7328b1e73bb 7,9,206-208,212-213,221,223-224,226-230,268-269,276,282-283,287-290,294,296-306
+  s_4e8364ac73e794::t_950a3ab09781e2 252-255,257-261
+  s_4e8364ac73e794::t_97aaaa0e2a46ff 248
+  s_4e8364ac73e794::t_fdbbb1202f5998 284-285
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/repository_catalog.py
+  s_4e8364ac73e794::t_950a3ab09781e2 156-158
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 153,155,159
+  s_4e8364ac73e794::t_3f247d450e0d46 9,123,130-136,144,154
+  s_4e8364ac73e794::t_2fe30fd8fd58a3 124-129
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_market_routes.py
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 258-259,271,284
+apps/backend/tests/community/core/skill_center/services/test_git_sync_renames.py
+  s_4e8364ac73e794::t_950a3ab09781e2 302
+  s_4e8364ac73e794::t_281429eb622e0d 291-292,294-301,303-305
+apps/backend/tests/community/core/skill_center/services/test_git_sync_oss_rsync.py
+  s_4e8364ac73e794::t_2c690a4c22d5df 78-79,82-86,88-91,97-98
+  s_4e8364ac73e794::t_5c1f880965e5d2 22-25,30-31,73-74,99
+  s_4e8364ac73e794::t_5a0f8d96d2d35c 27
+  s_4e8364ac73e794::t_dfe3412b116ba9 36,69
+  s_4e8364ac73e794::t_281429eb622e0d 1-4,6,8,11-16,18,21,26,28-29,35,37-44,46-53,55-61,63-65,68,70-72,75-77,80,93
+  s_4e8364ac73e794::t_950a3ab09781e2 17,32-33,66,81,95-96
+apps/backend/tests/community/core/skill_center/services/test_skill_service.py
+  s_4e8364ac73e794::t_281429eb622e0d 45,191
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_service.py
+  s_4e8364ac73e794::t_932eaf1fb3a3e3 1069-1073
+apps/backend/specs/2026-08-20-skill-capability-upgrade/spec.md
+  s_4e8364ac73e794::t_3f247d450e0d46 477
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2a717f1aa02ae5bb8f888177dd75bfe32d133216",
+  "prompts": {},
+  "sessions": {
+    "s_4e8364ac73e794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22c2d-1844-77d0-a6b3-cb16a7db4764",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": null
+    }
+  }
+}

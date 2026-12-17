@@ -1,0 +1,46 @@
+singlebox/verity/test_singlebox_service_guards.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 656,658-661,670
+  s_89ba83fa2b4eb5::t_08e80e69199cce 629-631
+singlebox/modules/backend.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 6-7,71
+apps/bcs/scripts/local_principal_env.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 2-3,5-47
+apps/bcs/scripts/test-master-slave/setup.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 14-15,82
+singlebox/modules/bcs.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 6,666-672
+singlebox/modules/principal_env.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 1-12
+apps/bcs/scripts/dev-gateway.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 20-21,135,140
+apps/bcs/scripts/test_local_api_auth_config.py
+  s_89ba83fa2b4eb5::t_e1006e12ee7782 11-12,94-102,105-111
+  s_89ba83fa2b4eb5::t_eb892bc896e866 103-104
+  s_89ba83fa2b4eb5::t_9702a261570c71 112-113
+singlebox/modules/gateway.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 6-7,33
+apps/bcs/README.md
+  s_89ba83fa2b4eb5::t_08e80e69199cce 235-236,244-247
+  s_89ba83fa2b4eb5::t_1b8862b9126bc9 248
+singlebox/ci/singlebox_coverage.sh
+  s_89ba83fa2b4eb5::t_eb892bc896e866 331,572
+singlebox/verity/test_singlebox_principal_env_wiring.sh
+  s_89ba83fa2b4eb5::t_e1006e12ee7782 220-232,234-256,265-266,269
+  s_89ba83fa2b4eb5::t_08e80e69199cce 80,82,93,100,123,233,257-264
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6cc828a7c1a332ee82e3764b4bdcd014c165c783",
+  "prompts": {},
+  "sessions": {
+    "s_89ba83fa2b4eb5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a7d-4546-7ff3-be46-5b057f3572d9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

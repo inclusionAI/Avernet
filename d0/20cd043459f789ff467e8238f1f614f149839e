@@ -1,0 +1,22 @@
+apps/backend/src/agentclaw/community/adapters/http/evolution_publisher.py
+  h_7a798d84ef6599 48,93
+apps/backend/src/agentclaw/community/core/evolution_catalog/protocols.py
+  h_7a798d84ef6599 40
+apps/backend/src/agentclaw/community/core/evolution_catalog/service.py
+  h_7a798d84ef6599 37,50-51
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  h_7a798d84ef6599 11,15,22-26,41,100-102,118-119,121
+apps/backend/tests/community/contracts/test_evolution_release_catalog.py
+  h_7a798d84ef6599 212,224-228,233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d020cd043459f789ff467e8238f1f614f149839e",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

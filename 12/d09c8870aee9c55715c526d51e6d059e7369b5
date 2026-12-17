@@ -1,0 +1,58 @@
+apps/bcs-internal/configs/bcs-config-dev.toml
+  s_297bd661b98cbf::t_d3cd2b3f550612 26-27
+apps/bcs-internal/configs/bcs-config-pre.toml
+  s_297bd661b98cbf::t_d3cd2b3f550612 44-45
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/main.rs
+  s_297bd661b98cbf::t_49aa0aff13baa2 138-143,338-343
+apps/bcs-internal/docs/plans/2026-11-03-v1-cookie-auth-review-fixes.md
+  s_297bd661b98cbf::t_d3cd2b3f550612 3-5
+apps/bcs-internal/bcn-configs/bcs-config-pre.toml
+  s_297bd661b98cbf::t_d3cd2b3f550612 38
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/cookie_v1_tests.rs
+  s_297bd661b98cbf::t_49aa0aff13baa2 14-15
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_config.rs
+  s_297bd661b98cbf::t_29a5eb10c76db2 913-914,916
+apps/bcs-internal/bcn-configs/bcs-config.toml
+  s_297bd661b98cbf::t_d3cd2b3f550612 63-64
+apps/bcs-internal/bcn-configs/bcs-config-dev.toml
+  s_297bd661b98cbf::t_d3cd2b3f550612 24
+apps/bcs-internal/bcn-configs/bcs-config-prod.toml
+  s_297bd661b98cbf::t_d3cd2b3f550612 33
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_rollback.rs
+  s_297bd661b98cbf::t_29a5eb10c76db2 9,12,44-45,47,54-55,58-59,61,70-74,95,109,120-133,135-139,142,144,151,154-156,160-162
+  s_297bd661b98cbf::t_9b3480d4eeffcd 82
+  s_297bd661b98cbf::t_d3cd2b3f550612 48-53,145-150
+  s_297bd661b98cbf::t_0305d23ce6cb34 75-81,83-94
+apps/bcs-internal/configs/bcs-config-local.toml
+  s_297bd661b98cbf::t_d3cd2b3f550612 38-39
+apps/bcs-internal/bcn-configs/bcs-config-gray.toml
+  s_297bd661b98cbf::t_d3cd2b3f550612 32
+apps/bcs-internal/README.md
+  s_297bd661b98cbf::t_a08607b27f8195 66-67,71
+apps/bcs-internal/bcn-configs/README.md
+  s_297bd661b98cbf::t_e9b6482f725791 23-24
+apps/bcs-internal/configs/bcs-config.toml
+  s_297bd661b98cbf::t_7588f4fe37aa89 92-96
+apps/bcs-internal/docs/plans/2026-11-02-v1-cookie-auth-design.md
+  s_297bd661b98cbf::t_54f40e309e7f09 167-169
+apps/bcs-internal/docs/plans/2026-11-02-v1-cookie-auth-validation.md
+  s_297bd661b98cbf::t_57dfb3ce5e3751 5-8
+apps/bcs-internal/docs/plans/2026-11-02-v1-cookie-auth.md
+  s_297bd661b98cbf::t_b656bf6298a90c 197-199
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12d09c8870aee9c55715c526d51e6d059e7369b5",
+  "prompts": {},
+  "sessions": {
+    "s_297bd661b98cbf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23fbb-975f-76f2-82d7-4a120529e301",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

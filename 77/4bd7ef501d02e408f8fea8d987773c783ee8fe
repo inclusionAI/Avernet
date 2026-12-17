@@ -1,0 +1,66 @@
+apps/backend/docs/flows/examples/rsi-acceptance/eval-binding.template.json
+  s_c78e35598d02f2::t_6166d3082e3475 1-20
+apps/evolution/docs/ifeval-persona-smoke.zh-CN.md
+  s_c78e35598d02f2::t_6166d3082e3475 3-40
+  s_c78e35598d02f2::t_2ccf411cdee9c1 1-2,41-45
+apps/evolution/examples/ifeval/probe-model.cjs
+  s_c78e35598d02f2::t_245f3801efabfa 1-23
+apps/evolution/examples/ifeval/probe.sh
+  s_c78e35598d02f2::t_1fc7386cf43013 1-31
+apps/evolution/src/avernet_evolution/composition.py
+  s_c78e35598d02f2::t_2eac70acea35b5 40-45,235-248,275-280
+apps/evolution/src/avernet_evolution/core/evolution_promote/gate.py
+  s_c78e35598d02f2::t_0e9ceba8cecce6 48-50
+apps/evolution/src/avernet_evolution/core/evolution_promote/manual.py
+  s_c78e35598d02f2::t_81d92d2bc96097 37-38
+apps/evolution/src/avernet_evolution/core/evolution_promote/models.py
+  s_c78e35598d02f2::t_d4946d6ca06127 45
+apps/evolution/src/avernet_evolution/core/evolution_promote/service.py
+  s_c78e35598d02f2::t_7ac17337987800 94
+apps/evolution/src/avernet_evolution/core/evolution_run/api.py
+  s_c78e35598d02f2::t_77a1d1470f6149 257-260
+apps/evolution/src/avernet_evolution/core/evolution_run/events.py
+  s_c78e35598d02f2::t_0ccfb3c358af6a 48,62-63
+apps/evolution/src/avernet_evolution/core/evolution_verify/README.md
+  s_c78e35598d02f2::t_ee8e2702f4b3a9 83-84
+apps/evolution/src/avernet_evolution/core/evolution_verify/benchmark.py
+  s_c78e35598d02f2::t_1abbd522b69252 1-45
+apps/evolution/src/avernet_evolution/core/evolution_verify/codec.py
+  s_c78e35598d02f2::t_64919945027f84 11,15,75-76,83,85-93
+apps/evolution/src/avernet_evolution/core/evolution_verify/models.py
+  s_c78e35598d02f2::t_18b5fb1dcd970e 9,212
+apps/evolution/src/avernet_evolution/core/evolution_verify/service.py
+  s_c78e35598d02f2::t_ab5f04b626715e 21,101-109,141-143,267-268,270-271,273,284-285,292-297,309,318,321,353,358-361,372-377,397,400-404
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/__init__.py
+  s_c78e35598d02f2::t_a0335d14f21e43 1-130
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/__main__.py
+  s_c78e35598d02f2::t_c14202c9b44a6d 1-65
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/agent.cjs
+  s_c78e35598d02f2::t_45731cea84531f 1-37
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/dataset.py
+  s_c78e35598d02f2::t_1dd14568de7e4d 1-60
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/exchange.cjs
+  s_c78e35598d02f2::t_10e33446617f82 1-70
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/kubernetes.py
+  s_c78e35598d02f2::t_a8ff0bbcf06650 1-149
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/runtime.py
+  s_c78e35598d02f2::t_33f335d792da4c 1-94
+apps/evolution/tests/test_ifeval_smoke.py
+  s_c78e35598d02f2::t_40bbe95d907597 1-258
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "774bd7ef501d02e408f8fea8d987773c783ee8fe",
+  "prompts": {},
+  "sessions": {
+    "s_c78e35598d02f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22bdb-7f67-76c3-beaa-444497f807d0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

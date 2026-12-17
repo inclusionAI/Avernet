@@ -1,0 +1,14 @@
+apps/baas/tests/unit/plugins/http_header/test_dev_iam_token_header_plugin.py
+  h_109ba21d0fda5e 5,11-15,17-18,23-25,27-28,32-34,36-37,41-43,45-46,50-54,56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0c797240157be47843fea926860d1d1f2700fee",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

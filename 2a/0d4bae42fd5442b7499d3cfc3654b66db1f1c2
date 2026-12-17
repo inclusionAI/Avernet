@@ -1,0 +1,18 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 1282-1288
+simulator/docs/lifecycle.md
+  h_a129abc57ede46 140-144
+simulator/scripts/down.sh
+  h_a129abc57ede46 123-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2a0d4bae42fd5442b7499d3cfc3654b66db1f1c2",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

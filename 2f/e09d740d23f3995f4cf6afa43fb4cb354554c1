@@ -1,0 +1,16 @@
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  h_17d626b26a0ddc 714-770
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/sofa_triple.rs
+  h_17d626b26a0ddc 2026-2728
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2fe09d740d23f3995f4cf6afa43fb4cb354554c1",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}
