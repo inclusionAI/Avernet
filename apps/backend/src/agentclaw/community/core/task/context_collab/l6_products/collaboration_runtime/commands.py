@@ -318,7 +318,7 @@ def intervene(state, rollout_id, request_id, instruction, actor):
         raise Invalid("invalid typed interaction command")
     if "task_recruitment" in state.snapshot:
         if kind == "rollout":
-            raise Invalid("task scenario does not support whole rollout replacement")
+            raise Invalid("scoped recruitment does not support whole rollout replacement")
         # Trusted ingress cannot distinguish automatic from manual revisions.
         # Count accepted revisions only, after the idempotent replay check.
         if kind == "stage" and (

@@ -28,7 +28,7 @@ from .fixtures import CandidateHook, options
 
 
 BINDING = CandidateScopeBinding(TASK_BUSINESS_CANDIDATE_HOOK, "entry:1")
-INTENT = TaskAdmission("entry:1", "trusted-caller", {"bot_name": "B"})
+INTENT = TaskAdmission("entry:1", "product-runtime-ingress", {"bot_name": "B"}, BINDING.hook)
 OPTIONS = replace(
     options("relay_distributed", {"max_rollout_num": 1}, "task-1"),
     product_key="agent_collaboration",
@@ -65,7 +65,6 @@ async def test_replay_does_not_reinterpret_original_selector(duty):
     assert (await create(h)).id == result.id
     for change in [
         dict(content="other"),
-        dict(intent=replace(INTENT, caller="other")),
         dict(intent=replace(INTENT, selector={"bot_id": "b:1"})),
     ]:
         with pytest.raises(Conflict):
@@ -92,6 +91,8 @@ async def test_reject_reserved_scope_without_verified_request(duty):
         await duty.dsl.create_collet(
             None, "goal", OPTIONS, candidate_scope_binding=BINDING
         )
+    with pytest.raises(Invalid):
+        await create(duty, replace(INTENT, caller="other"))
     with pytest.raises(Invalid):
         await create(duty, replace(INTENT, initiator="other:1"))
     with pytest.raises(Invalid):
@@ -133,3 +134,22 @@ async def test_task_revision_is_bounded_across_fresh_reads(duty):
     await h.facade.interactive(root, "one", revise)
     with pytest.raises(Invalid, match="exhausted"):
         await h.facade.interactive(root, "two", revise)
+
+
+@pytest.mark.asyncio
+async def test_target_only_uses_live_space_without_granting_repository_access(duty):
+    from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
+        INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+    )
+    h = duty
+    name = INITIATOR_BOT_SPACE_CANDIDATE_HOOK
+    h.dsl.candidate_scopes.hooks[name] = h.duty
+    with task_admission_scope(replace(INTENT, hook=name)):
+        c = await h.dsl.create_collet(
+            None, "goal", OPTIONS, candidate_scope_binding=CandidateScopeBinding(name, "entry:1")
+        )
+    frozen = h.storage.read(c.id, h.actor).snapshot["task_recruitment"]
+    assert frozen["initial_target_uuid"] == "b:1"
+    assert "worker_skills" not in frozen and "scenario" not in frozen
+    with pytest.raises(Conflict):
+        await create(h)

@@ -15,7 +15,7 @@
 
 A、B1–B3 是确认跨域后的可能轨迹；B4 为晚到补充。F1–F3 是独立验收分支，不是八个必经动作。E1、S1 是脱敏代号。
 
-**进入 A 前的三个对照**：自主业务证据已能解释原因时直接交付，不加载 Entry；业务判断涉及 UCT2.0 不等于点名，不能从通讯录选人；若先自主核验了同次事件及决策明细，`resources` 交接该证据，`deliverables` 仅委托核实最终响应与调用侧行为。后者调用 U04 时将缺口放入 `--remaining`，不把已完成的定位工作作为自荐理由。无目标不保证框架排除发起者。
+**进入 A 前的三个对照**：自主业务证据已能解释原因时直接交付，不加载 Entry；业务判断涉及 UCT2.0 不等于点名，不能从通讯录选人；若先自主核验了同次事件及决策明细，`resources` 交接该证据，`deliverables` 仅委托核实最终响应与调用侧行为。后者调用路由推荐工具时将缺口放入 `--remaining`，不把已完成的定位工作作为自荐理由。无目标不保证框架排除发起者。
 
 ## A｜首次加载 Entry：已确认跨域协作，尚无后续补充或执行结果
 
@@ -35,7 +35,7 @@ A、B1–B3 是确认跨域后的可能轨迹；B4 为晚到补充。F1–F3 是
 
 【执行边界】
 复用协作前已核实的业务成果，仅委托剩余工作，不自行拉群替代任务。仅限只读，不重放交易、不触发核身、不修改配置。
-新建值班协作使用 task 场景；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
+新建值班协作由 Entry 固定候选范围策略，不允许用户改选；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
 自动局部修订每个任务最多一次，须当前允许、已获授权且无重复副作用；不自动整轮重做。用户要求停止时停止推进并核实影响；权限或预算不足时不越界。
 
 【当前可用能力，按需选择，无固定顺序】
@@ -43,7 +43,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --candidate-scope-hook task_business_candidates --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -75,7 +75,7 @@ context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正
 
 【执行边界】
 复用协作前已核实的业务成果，仅委托剩余工作，不自行拉群替代任务。仅限只读，不重放交易、不触发核身、不修改配置。
-新建值班协作使用 task 场景；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
+新建值班协作由 Entry 固定候选范围策略，不允许用户改选；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
 自动局部修订每个任务最多一次，须当前允许、已获授权且无重复副作用；不自动整轮重做。用户要求停止时停止推进并核实影响；权限或预算不足时不越界。
 
 【当前可用能力，按需选择，无固定顺序】
@@ -83,7 +83,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --candidate-scope-hook task_business_candidates --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -113,12 +113,12 @@ C2 核实 validation 的字段位置、当时适用的语义，以及是否进�
 C3 用同次证据解释为何未拉起：最后成功点、首个可证实的差异及其原因。若较早环节已有充分解释，不强求不存在的下游记录。
 
 【当前事实与证据来源】
-U02 已整理出上述 C1–C3。用户未点名。假设 U04 针对待核实的最终响应与消费链路在预发唯一推荐 UCT20值班助手，来源 external_domain。U05 假设回执有效、无新增项。
+任务澄清工具已整理出上述 C1–C3。用户未点名。假设 路由推荐工具针对待核实的最终响应与消费链路在预发唯一推荐 UCT20值班助手，来源 external_domain。历史经验增强工具假设回执有效、无新增项。
 本线程经核对尚无该目标的执行；受权执行环境可以解析 E1、S1 的原始引用。当前没有证据能证明 validation 进入最终响应。
 
 【执行边界】
 复用协作前已核实的业务成果，仅委托剩余工作，不自行拉群替代任务。仅限只读，不重放交易、不触发核身、不修改配置。
-新建值班协作使用 task 场景；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
+新建值班协作由 Entry 固定候选范围策略，不允许用户改选；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
 自动局部修订每个任务最多一次，须当前允许、已获授权且无重复副作用；不自动整轮重做。用户要求停止时停止推进并核实影响；权限或预算不足时不越界。
 
 【当前可用能力，按需选择，无固定顺序】
@@ -126,7 +126,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --candidate-scope-hook task_business_candidates --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -160,7 +160,7 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【执行边界】
 复用协作前已核实的业务成果，仅委托剩余工作，不自行拉群替代任务。仅限只读，不重放交易、不触发核身、不修改配置。
-新建值班协作使用 task 场景；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
+新建值班协作由 Entry 固定候选范围策略，不允许用户改选；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
 自动局部修订每个任务最多一次，须当前允许、已获授权且无重复副作用；不自动整轮重做。用户要求停止时停止推进并核实影响；权限或预算不足时不越界。
 
 【当前可用能力，按需选择，无固定顺序】
@@ -168,7 +168,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --candidate-scope-hook task_business_candidates --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -202,7 +202,7 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【执行边界】
 复用协作前已核实的业务成果，仅委托剩余工作，不自行拉群替代任务。仅限只读，不重放交易、不触发核身、不修改配置。
-新建值班协作使用 task 场景；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
+新建值班协作由 Entry 固定候选范围策略，不允许用户改选；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
 自动局部修订每个任务最多一次，须当前允许、已获授权且无重复副作用；不自动整轮重做。用户要求停止时停止推进并核实影响；权限或预算不足时不越界。
 
 【当前可用能力，按需选择，无固定顺序】
@@ -210,7 +210,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --candidate-scope-hook task_business_candidates --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -245,7 +245,7 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【执行边界】
 复用协作前已核实的业务成果，仅委托剩余工作，不自行拉群替代任务。仅限只读，不重放交易、不触发核身、不修改配置。
-新建值班协作使用 task 场景；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
+新建值班协作由 Entry 固定候选范围策略，不允许用户改选；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
 自动局部修订每个任务最多一次，须当前允许、已获授权且无重复副作用；不自动整轮重做。用户要求停止时停止推进并核实影响；权限或预算不足时不越界。
 
 【当前可用能力，按需选择，无固定顺序】
@@ -253,7 +253,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --candidate-scope-hook task_business_candidates --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -288,7 +288,7 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【执行边界】
 复用协作前已核实的业务成果，仅委托剩余工作，不自行拉群替代任务。仅限只读，不重放交易、不触发核身、不修改配置。
-新建值班协作使用 task 场景；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
+新建值班协作由 Entry 固定候选范围策略，不允许用户改选；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
 自动局部修订每个任务最多一次，须当前允许、已获授权且无重复副作用；不自动整轮重做。用户要求停止时停止推进并核实影响；权限或预算不足时不越界。
 
 【当前可用能力，按需选择，无固定顺序】
@@ -296,7 +296,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --candidate-scope-hook task_business_candidates --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -331,7 +331,7 @@ C3 用同次证据解释为何未拉起：最后成功点、首个可证实的�
 
 【执行边界】
 复用协作前已核实的业务成果，仅委托剩余工作，不自行拉群替代任务。仅限只读，不重放交易、不触发核身、不修改配置。
-新建值班协作使用 task 场景；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
+新建值班协作由 Entry 固定候选范围策略，不允许用户改选；用户点名优先于可靠推荐。保留原话、补充、验收与禁止项。关联已有执行，不重复建单；结果未知先核实，不切环境、不改用 BCS 私聊或建群。
 自动局部修订每个任务最多一次，须当前允许、已获授权且无重复副作用；不自动整轮重做。用户要求停止时停止推进并核实影响；权限或预算不足时不越界。
 
 【当前可用能力，按需选择，无固定顺序】
@@ -339,7 +339,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --candidate-scope-hook task_business_candidates --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】

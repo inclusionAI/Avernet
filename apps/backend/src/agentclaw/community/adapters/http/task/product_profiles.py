@@ -42,7 +42,7 @@ from agentclaw.community.core.task.context_collab.collaboration import (
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
     INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
-    TASK_BUSINESS_CANDIDATE_HOOK,
+    PRODUCT_HOOK_GRANTS,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfileStatus,
@@ -302,14 +302,7 @@ class CandidateScopeInput(ProductRequest):
 class ColletSelection(CollaborationSelection):
     """A per-call declaration, never part of a reusable Profile definition."""
 
-    scenario: Literal["task"] | None = None
-
-    @model_validator(mode="after")
-    def validate_scenario(self):
-        if self.scenario is None:
-            if "scenario" in self.model_fields_set or "target_bot" in self.parameters:
-                raise ValueError("task scenario is required")
-            return self
+    def validate_scoped_handoff(self):
         width = self.parameters.get("max_rollout_num", 1)
         if (
             self.mode != "CollabModeHandOff"
@@ -320,7 +313,7 @@ class ColletSelection(CollaborationSelection):
             or width != 1
         ):
             raise ValueError(
-                "task requires an explicit single-root HandOff and request_id"
+                "candidate selection requires an explicit single-root HandOff and request_id"
             )
         if "target_bot" in self.parameters:
             try:
@@ -343,6 +336,10 @@ class ColletCreate(ProductRequest):
     content: str = Field(
         min_length=1, max_length=262144, description="Collaboration request content."
     )
+    candidate_scope_hook: str | None = Field(
+        default=None, pattern=r"^[a-z][a-z0-9_]{0,127}$",
+        description="Registered candidate policy allowed for this trusted ingress.",
+    )
     candidate_scope: CandidateScopeInput | None = Field(
         default=None,
         description="Optional explicit participant allowlist; omission uses public Bot discovery.",
@@ -359,9 +356,15 @@ class ColletCreate(ProductRequest):
 
     @model_validator(mode="after")
     def require_profile_or_mode(self):
-        if self.collaboration and self.collaboration.scenario == "task":
+        if "candidate_scope_hook" in self.model_fields_set:
+            if not self.candidate_scope_hook or not self.collaboration:
+                raise ValueError("an explicit candidate hook requires a HandOff")
+        if self.candidate_scope_hook or (
+            self.collaboration and "target_bot" in self.collaboration.parameters
+        ):
             if self.profile_id is not None or self.initiator_bot_uuid is None:
-                raise ValueError("task requires a profile-free request and initiator")
+                raise ValueError("candidate selection requires a profile-free request and initiator")
+            self.collaboration.validate_scoped_handoff()
         if self.profile_id is None and (
             self.collaboration is None or self.collaboration.mode is None
         ):
@@ -471,10 +474,13 @@ def _trusted_initiator_binding(body: ColletCreate):
     if body.initiator_bot_uuid is None:
         return {}
     _require_product_ingress()
-    task = body.collaboration is not None and body.collaboration.scenario == "task"
+    if body.candidate_scope_hook is not None:
+        grant = PRODUCT_HOOK_GRANTS.get(body.candidate_scope_hook)
+        if not grant or grant.caller != current_actor_context().actor.principal_id:
+            raise ContextCollabValidationError("candidate hook not authorized for ingress")
     return {
         "candidate_scope_binding": CandidateScopeBinding(
-            TASK_BUSINESS_CANDIDATE_HOOK if task else INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+            body.candidate_scope_hook or INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
             body.initiator_bot_uuid,
         )
     }
@@ -501,9 +507,20 @@ async def create_collet(
     )
     # Both modes trust the same deployment-restricted Product ingress. The
     # initiator is a scope reference, not an independently authenticated actor.
+    # Trusted deployment middleware may pin this request. Never read a grant
+    # from headers, content, user parameters or an assistant-supplied identity.
+    required = getattr(request.state, "required_candidate_scope", None)
+    if required is not None and (
+        type(required) is not CandidateScopeBinding
+        or required.hook != private_body.candidate_scope_hook
+        or required.reference != private_body.initiator_bot_uuid
+    ):
+        raise ContextCollabValidationError("required candidate scope mismatch")
     binding = _trusted_initiator_binding(private_body)
     selection = private_body.collaboration
-    if selection is not None and selection.scenario == "task":
+    if selection is not None and (
+        private_body.candidate_scope_hook or "target_bot" in selection.parameters
+    ):
         parameters = dict(selection.parameters)
         if not binding:
             raise ContextCollabValidationError("task initiator is required")
@@ -511,6 +528,7 @@ async def create_collet(
             initiator=binding["candidate_scope_binding"].reference,
             caller=current_actor_context().actor.principal_id,
             selector=parameters.pop("target_bot", None),
+            hook=binding["candidate_scope_binding"].hook,
         )
         options = collaboration_options(
             selection.model_copy(update={"parameters": parameters})

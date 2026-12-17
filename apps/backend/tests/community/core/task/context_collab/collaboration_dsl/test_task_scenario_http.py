@@ -66,10 +66,10 @@ class Capture:
 def body():
     return {
         "initiator_bot_uuid": BOT,
+        "candidate_scope_hook": TASK_BUSINESS_CANDIDATE_HOOK,
         "content": "goal",
         "collaboration": {
             "mode": "CollabModeHandOff",
-            "scenario": "task",
             "request_id": "retry-1",
             "parameters": {
                 "max_rollout_num": 1,
@@ -180,8 +180,10 @@ def test_no_profile_or_authenticated_alias_can_enable_task(endpoint):
         "collaboration": body()["collaboration"],
     }
     for include_scenario in (True, False):
-        if not include_scenario:
-            profile["collaboration"].pop("scenario")
+        if include_scenario:
+            profile["candidate_scope_hook"] = TASK_BUSINESS_CANDIDATE_HOOK
+        else:
+            profile.pop("candidate_scope_hook")
         for path in (BASE + "/profiles", "/context_collab/product_profiles"):
             assert client.post(path, json=profile).status_code == 422
     assert not calls
@@ -190,7 +192,7 @@ def test_no_profile_or_authenticated_alias_can_enable_task(endpoint):
 def test_task_and_ordinary_use_the_same_product_actor(endpoint):
     _, client, calls = endpoint
     ordinary = body()
-    ordinary["collaboration"].pop("scenario")
+    ordinary.pop("candidate_scope_hook")
     ordinary["collaboration"]["parameters"].pop("target_bot")
     for obj in [ordinary, body(), ordinary]:
         assert client.post(BASE + "/collets", json=obj).status_code == 200
@@ -205,6 +207,7 @@ def test_task_and_ordinary_use_the_same_product_actor(endpoint):
 @pytest.mark.parametrize(
     "fields",
     [
+        {"scenario": "task"},
         {"scenario": None},
         {"scenario": ""},
         {"scenario": "other"},
@@ -230,7 +233,7 @@ def test_invalid_declarations_rejected_before_creation(endpoint, fields):
     assert not calls
 
 
-def test_no_initiator_profile_or_explicit_scope_and_no_unscoped_target(endpoint):
+def test_no_initiator_profile_or_explicit_scope(endpoint):
     _, client, calls = endpoint
     for fields in [
         {"profile_id": 123},
@@ -240,9 +243,6 @@ def test_no_initiator_profile_or_explicit_scope_and_no_unscoped_target(endpoint)
         assert (
             client.post(BASE + "/collets", json={**body(), **fields}).status_code == 422
         )
-    obj = body()
-    obj["collaboration"].pop("scenario")
-    assert client.post(BASE + "/collets", json=obj).status_code == 422
     assert not calls
 
 
@@ -252,7 +252,7 @@ def test_target_optional_and_ordinary_creation_unchanged(endpoint):
     obj["collaboration"]["parameters"].pop("target_bot")
     assert client.post(BASE + "/collets", json=obj).status_code == 200
     assert calls[-1][1].selector is None
-    obj["collaboration"].pop("scenario")
+    obj.pop("candidate_scope_hook")
     assert client.post(BASE + "/collets", json=obj).status_code == 200
     assert calls[-1][1] is None
     assert (
@@ -261,11 +261,11 @@ def test_target_optional_and_ordinary_creation_unchanged(endpoint):
 
 
 def test_nested_admissions_restored_after_failure():
-    first = TaskAdmission(BOT, "first", None)
+    first = TaskAdmission(BOT, "first", None, TASK_BUSINESS_CANDIDATE_HOOK)
     with task_admission_scope(first):
         with (
             pytest.raises(RuntimeError),
-            task_admission_scope(TaskAdmission("other:1", "second", None)),
+            task_admission_scope(TaskAdmission("other:1", "second", None, TASK_BUSINESS_CANDIDATE_HOOK)),
         ):
             raise RuntimeError("failed invocation")
         assert active_task_admission() is first
@@ -282,3 +282,41 @@ async def test_reserved_binding_rejected_before_platform_auto_or_profile(runtime
             await runtime.facade.create_product_collet(
                 profile_id, "goal", mode=mode, candidate_scope_binding=binding
             )
+
+
+@pytest.mark.parametrize("name", [None, "", "public", "unknown", "../other", "initiator_bot_space_candidates"])
+def test_hook_must_be_explicitly_exposed_to_product_ingress(endpoint, name):
+    _, client, calls = endpoint
+    obj = dict(body(), candidate_scope_hook=name)
+    assert client.post(BASE + "/collets", json=obj).status_code == 422
+    assert not calls
+
+
+def test_pinned_ingress_rejects_omission_replacement_or_changed_initiator(endpoint):
+    app, client, calls = endpoint
+    original = product_profiles.trusted_collet_creator
+    from fastapi import Request
+
+    async def pin(request: Request):
+        request.state.required_candidate_scope = CandidateScopeBinding(TASK_BUSINESS_CANDIDATE_HOOK, BOT)
+        async for _ in original():
+            yield
+
+    app.dependency_overrides[original] = pin
+    obj = body()
+    assert client.post(BASE + "/collets", json=obj).status_code == 200
+    for changed in (dict(obj, candidate_scope_hook="other"), dict(obj, initiator_bot_uuid="other:2")):
+        assert client.post(BASE + "/collets", json=changed).status_code == 422
+    obj.pop("candidate_scope_hook")
+    obj["collaboration"]["parameters"].pop("target_bot")
+    assert client.post(BASE + "/collets", json=obj).status_code == 422
+    assert len(calls) == 1
+
+
+def test_initial_target_does_not_require_business_hook(endpoint):
+    _, client, calls = endpoint
+    obj = body()
+    obj.pop("candidate_scope_hook")
+    assert client.post(BASE + "/collets", json=obj).status_code == 200
+    assert calls[0][1].hook == "initiator_bot_space_candidates"
+    assert calls[0][1].selector == {"bot_name": "FeaturePro"}

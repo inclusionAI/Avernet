@@ -14,6 +14,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_sco
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
     INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
     TASK_BUSINESS_CANDIDATE_HOOK,
+    InitiatorBotSpaceCandidateScopeHook,
     TaskCandidateScopeHook,
 )
 from agentclaw.community.core.task.domain.models import BotCandidate
@@ -169,3 +170,22 @@ def test_di_keeps_durable_scope_installed_independent_of_new_admission(monkeypat
     scope = resolve(task)
     assert "other:member" not in scope.bot_ids
     assert task.resolve_target(ENTRY, {"bot_name": "FeaturePro"}, scope) == PRE[3][0]
+
+
+def test_space_target_is_unique_exact_and_in_scope():
+    from unittest.mock import Mock
+
+    bots = Mock()
+    bots.get_by_id_and_entity.return_value = {"status": "ACTIVE", "space_id": "space"}
+    hook = InitiatorBotSpaceCandidateScopeHook(bots)
+    scope = CandidateScope("allowlist", ("a:1", "b:2"))
+    row = {"bot_id": "a", "entity_id": "1", "bot_name": "Example"}
+    bots.list_by_conditions.return_value = (1, [row])
+    assert hook.resolve_target(ENTRY, {"bot_name": "Example"}, scope) == "a:1"
+    assert hook.resolve_target(ENTRY, {"bot_id": "b:2"}, scope) == "b:2"
+    for bad in ({"bot_name": "example"}, {"bot_id": "a:2"}):
+        with pytest.raises(Invalid):
+            hook.resolve_target(ENTRY, bad, scope)
+    bots.list_by_conditions.return_value = (2, [row, dict(row, bot_id="b", entity_id="2")])
+    with pytest.raises(Invalid):
+        hook.resolve_target(ENTRY, {"bot_name": "Example"}, scope)
