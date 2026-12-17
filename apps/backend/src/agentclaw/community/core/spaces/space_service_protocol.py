@@ -55,6 +55,11 @@ class SpaceServiceProtocol(Protocol):
 @runtime_checkable
 class SpaceAccessServiceProtocol(Protocol):
     @abstractmethod
+    def require_space(
+        self, *, space_id: int, env: str | None = None
+    ) -> SpaceRecord: ...
+
+    @abstractmethod
     def require_space_member(
         self, *, space_id: int, user_id: str, env: str | None = None
     ) -> tuple[SpaceRecord, SpaceMemberRecord]: ...

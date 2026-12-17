@@ -127,9 +127,28 @@ class SpaceServiceBotSpaceContext(BusinessSpaceContextProtocol):
                 user_id=owner_id,
             )
         except (SpaceNotFoundError, SpaceAccessDeniedError) as exc:
-            raise BotInventoryPermissionError(
-                "business space is not available"
-            ) from exc
+            # A personal Space answers to its owner even without a membership
+            # row.  The accessible-Spaces listing already grants a personal
+            # Space on ``personal_owner_id`` alone (repository ``list_spaces``,
+            # ACCESSIBLE scope), so a personal Space whose member row never
+            # landed must not strand the Bot inventory behind this stricter
+            # seam — the two verdicts are one contract, and 404 here is what
+            # turned "no member row" into "can never list my Bots".  Other
+            # users' personal Spaces and Team Spaces keep failing closed.
+            try:
+                space = self._access.require_space(space_id=space_id)
+            except SpaceNotFoundError:
+                raise BotInventoryPermissionError(
+                    "business space is not available"
+                ) from exc
+            if (
+                space.space_type is not SpaceType.PERSONAL
+                or space.personal_owner_id != owner_id
+            ):
+                raise BotInventoryPermissionError(
+                    "business space is not available"
+                ) from exc
+            return _to_ref(space)
         if (
             space.space_type is SpaceType.PERSONAL
             and space.personal_owner_id != owner_id

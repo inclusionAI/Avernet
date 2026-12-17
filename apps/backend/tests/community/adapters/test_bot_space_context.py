@@ -12,7 +12,10 @@ from agentclaw.community.adapters.bot_space_context import (
 )
 from agentclaw.community.core.bot_inventory.errors import BotInventoryPermissionError
 from agentclaw.community.core.bot_inventory.types import BusinessSpaceRef
-from agentclaw.community.core.spaces.errors import SpaceAccessDeniedError
+from agentclaw.community.core.spaces.errors import (
+    SpaceAccessDeniedError,
+    SpaceNotFoundError,
+)
 from agentclaw.community.core.spaces.models import (
     PersonalSpaceLookupRecord,
     SpaceMemberRecord,
@@ -174,3 +177,74 @@ def test_legacy_null_bot_uses_numeric_personal_context() -> None:
 
     assert result is current
     access.require_space_member.assert_not_called()
+
+
+@pytest.mark.unit
+def test_personal_owner_without_member_row_still_resolves() -> None:
+    # Regression: an initialization whose membership row never landed left the
+    # personal Space listed by ownership in GET /bots/spaces?scope=accessible
+    # while this seam demanded a member row and answered a permanent 404, which
+    # the Console surfaced as "quota exceeded".  The owner resolves by the same
+    # ownership rule the listing applies.
+    context, _spaces, access = _context()
+    access.require_space_member.side_effect = SpaceAccessDeniedError(
+        "space membership required"
+    )
+    access.require_space.return_value = _space(8, kind=SpaceType.PERSONAL, owner_id="u1")
+
+    result = context.resolve_current(owner_id="u1", header_space_id="8")
+
+    assert result == BusinessSpaceRef(space_id="8", name="Personal", kind="personal")
+    access.require_space.assert_called_once_with(space_id=8)
+
+
+@pytest.mark.unit
+def test_team_space_denied_has_no_ownership_fallback() -> None:
+    context, _spaces, access = _context()
+    access.require_space_member.side_effect = SpaceAccessDeniedError("no")
+    access.require_space.return_value = _space(42, kind=SpaceType.TEAM)
+
+    with pytest.raises(BotInventoryPermissionError):
+        context.resolve_current(owner_id="u1", header_space_id="42")
+
+
+@pytest.mark.unit
+def test_foreign_personal_space_denied_has_no_fallback() -> None:
+    context, _spaces, access = _context()
+    access.require_space_member.side_effect = SpaceAccessDeniedError("no")
+    access.require_space.return_value = _space(
+        9, kind=SpaceType.PERSONAL, owner_id="someone-else"
+    )
+
+    with pytest.raises(BotInventoryPermissionError):
+        context.resolve_current(owner_id="u1", header_space_id="9")
+
+
+@pytest.mark.unit
+def test_missing_space_stays_masked_after_fallback_lookup() -> None:
+    context, _spaces, access = _context()
+    access.require_space_member.side_effect = SpaceAccessDeniedError("no")
+    access.require_space.side_effect = SpaceNotFoundError("space not found")
+
+    with pytest.raises(BotInventoryPermissionError):
+        context.resolve_current(owner_id="u1", header_space_id="42")
+
+
+@pytest.mark.unit
+def test_personal_fallback_applies_to_bot_space_resolution() -> None:
+    # ``bot_space`` resolves a Bot's numeric assignment through the same
+    # member-and-ownership rule when no current space is in hand, so the
+    # memberless personal Space resolves there too.
+    context, _spaces, access = _context()
+    access.require_space_member.side_effect = SpaceAccessDeniedError(
+        "space membership required"
+    )
+    access.require_space.return_value = _space(8, kind=SpaceType.PERSONAL, owner_id="u1")
+
+    result = context.bot_space(
+        bot={"bot_id": "b1", "space_id": 8},
+        owner_id="u1",
+        current_space=None,
+    )
+
+    assert result == BusinessSpaceRef(space_id="8", name="Personal", kind="personal")
