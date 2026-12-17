@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod bot;
+pub mod bot_policy;
 pub mod channel;
 pub mod event_subscription;
 pub mod friend_connection;

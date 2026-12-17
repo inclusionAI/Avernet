@@ -9,6 +9,7 @@ pub mod auth;
 pub mod authorization;
 pub mod bot_authority;
 pub mod bot;
+pub mod bot_policy;
 pub mod bot_self;
 pub mod collaboration_definition;
 pub mod collaboration_template;
@@ -37,6 +38,7 @@ pub use authorization::{
     select_principal,
 };
 pub use bot::*;
+pub use bot_policy::*;
 pub use bot_self::*;
 pub use collaboration_definition::*;
 pub use collaboration_template::*;

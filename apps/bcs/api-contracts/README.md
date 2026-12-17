@@ -100,7 +100,7 @@ service and DAL logs; without a tracing identity, the response omits traceId
 and request_id remains available for correlation.
 See [directed SDK model and REST mapping](edges/directed/v1/README.md).
 
-The current public OpenAPI contract contains 75 operations: 70
+The current public OpenAPI contract contains 77 operations: 72
 collaboration operations below `/openapi/v1/collaboration/**` and 5 auth
 operations below `/openapi/v1/auth/**`. Collaboration operations span Bot,
 Group, GroupParticipant, Session, SessionParticipant, Invitation, Invite Code,
@@ -118,7 +118,11 @@ Friendship authorization is sourced exclusively from approved edge grants;
 the removed operations' compatibility facade and its legacy friend tables no
 longer exist.
 
-The Human control-plane Bot batch contains exactly six public operations:
+The Human control-plane Bot batch contains exactly eight public operations:
+the six ordinary Bot operations plus two dedicated Owner-only policy
+sub-resource operations.
+
+Ordinary Bot operations:
 
 - `POST /openapi/v1/collaboration/bots/query`
 - `GET /openapi/v1/collaboration/bots/{bot_id}`
@@ -126,6 +130,23 @@ The Human control-plane Bot batch contains exactly six public operations:
 - `GET /openapi/v1/collaboration/bots/mine`
 - `GET /openapi/v1/collaboration/bots/{bot_id}/candidates`
 - `GET /openapi/v1/collaboration/bots/{bot_id}/eligible-candidates`
+
+Dedicated Owner-only public-group policy operations:
+
+- `GET /openapi/v1/collaboration/bots/{bot_id}/policy`
+- `PATCH /openapi/v1/collaboration/bots/{bot_id}/policy`
+
+The policy sub-resource is separate from the ordinary Bot request and
+response models, which keep their exact snapshots. Both operations require a
+Human Principal and authorize the current Owner exactly once per request; a
+manager, group manager, Bot, or Provider credential is denied. GET atomically
+initializes a missing record exactly once from the stored registration
+visibility (`public` → allow, everything else → deny) and never recalculates a
+saved value. PATCH explicitly writes the single boolean
+`allow_public_workflow_usage` in a strict object body
+(`additionalProperties: false`); the projection returns only `bot_id` and that
+boolean. Ordinary Bot GET, PATCH, and `mine` never read or initialize the
+policy.
 
 Bot candidate search moved to the internal contract:
 
