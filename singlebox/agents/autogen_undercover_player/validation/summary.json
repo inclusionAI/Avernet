@@ -1,0 +1,73 @@
+{
+  "engine": "Microsoft AutoGen (autogen-agentchat)",
+  "model": "inclusionAI/Ling-3.0-tiny",
+  "games_completed": 3,
+  "stall_interventions": 0,
+  "total_autogen_speeches": 7,
+  "total_autogen_speech_violations": 0,
+  "total_autogen_votes": 8,
+  "total_autogen_valid_votes": 8,
+  "vote_valid_rate_pct": 100.0,
+  "games": [
+    {
+      "game_id": "game-01",
+      "words": {
+        "civilian": "牛奶",
+        "undercover": "豆浆"
+      },
+      "autogen_role": "civilian",
+      "winner": "civilians",
+      "total_rounds": 1,
+      "autogen_stats": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "votes": 1,
+        "valid_votes": 1,
+        "vote_parse_failures": 0,
+        "eulogies": 0,
+        "eulogy_violations": 0,
+        "ws_round_trips": 2
+      }
+    },
+    {
+      "game_id": "game-02",
+      "words": {
+        "civilian": "地铁",
+        "undercover": "公交车"
+      },
+      "autogen_role": "undercover",
+      "winner": "civilians",
+      "total_rounds": 5,
+      "autogen_stats": {
+        "speeches": 5,
+        "speech_violations": 0,
+        "votes": 6,
+        "valid_votes": 6,
+        "vote_parse_failures": 0,
+        "eulogies": 1,
+        "eulogy_violations": 0,
+        "ws_round_trips": 12
+      }
+    },
+    {
+      "game_id": "game-03",
+      "words": {
+        "civilian": "吉他",
+        "undercover": "小提琴"
+      },
+      "autogen_role": "civilian",
+      "winner": "undercover",
+      "total_rounds": 4,
+      "autogen_stats": {
+        "speeches": 1,
+        "speech_violations": 0,
+        "votes": 1,
+        "valid_votes": 1,
+        "vote_parse_failures": 0,
+        "eulogies": 1,
+        "eulogy_violations": 0,
+        "ws_round_trips": 3
+      }
+    }
+  ]
+}

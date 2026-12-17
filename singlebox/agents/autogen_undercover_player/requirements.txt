@@ -1,0 +1,6 @@
+autogen-agentchat>=0.4.9
+autogen-core>=0.4.9
+autogen-ext[openai]>=0.4.9
+websockets>=13.0
+pytest>=8.0
+pytest-asyncio>=0.24
