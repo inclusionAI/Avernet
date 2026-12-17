@@ -420,7 +420,15 @@ it is distinct from a failed or malformed configuration read.
 
 ## Hourly reconciliation and per-shard diagnosis scope
 
-The production and gray TeamClaw hosts share the existing v158 lease table. No extra tables or indexes are needed. Set `DIAGNOSIS_SCOPE_HOURLY=1` to enable the worker. Each instance checks the lease on startup and once a minute. Only the holder reads TC. The database enforces at least one hour between starts, including failed attempts. Check `[diagnosis-scope]` logs for failures, elapsed time and row counts. Changes commit in batches of up to 100 with up to three retries on a version conflict.
+Trusted production and gray TeamClaw hosts share the production configuration and the existing v158 lease table. Enabling the worker on gray can change production Bot settings. No new schema or host environment variable is required. Each host reads `ce_app_config` at startup and 60 seconds after each poll completes. Only a `diagnosis_scope_runtime` row with `enabled = 1` and the JSON boolean `enabled: true` allows a lease attempt. Missing, disabled, malformed or unreadable settings skip the scan without consuming the hourly window. The next poll reads the configuration again.
+
+An administrator can check `GET /api/evolve/app-config/diagnosis_scope_runtime` before changing the switch. Send requests with JSON content type. The API expects a JSON string in `config_json`. Creating a row sets its outer `enabled` to 1 automatically.
+
+- To enable for the first time after a 404, send `POST /api/evolve/app-config` with `{"config_key":"diagnosis_scope_runtime","config_json":"{\"enabled\":true}"}`.
+- To enable an existing row, send `PUT /api/evolve/app-config/diagnosis_scope_runtime` with `{"enabled":1,"config_json":"{\"enabled\":true}"}`.
+- To pause, send the same PUT with `{"config_json":"{\"enabled\":false}"}`. No restart is needed. A poll that already saw the switch on can finish. Committed changes are retained. The roster GET and its authentication are independent of the worker.
+
+Only the lease holder scans `ac_bots`. The database enforces at least one hour between starts, including failed attempts and pauses followed by re-enabling. Check `[diagnosis-scope]` logs for failures, elapsed time and row counts. Changes commit in batches of up to 100 with up to three retries on a version conflict.
 
 Only `prod` targets participate. Match `(bot_id, entity_id, env)` exactly. Apply these rules in order.
 
@@ -439,4 +447,4 @@ Only `prod` targets participate. Match `(bot_id, entity_id, env)` exactly. Apply
 
 A repeatable-read transaction uses the database clock for the exclusive upper bound. Delta reads `gmt_modified` starting one second before the last cursor. Hash the compact UTF-8 JSON array `[bot_id,entity_id]` with SHA-256. Interpret the full digest as a big-endian unsigned integer modulo ten plus one. Read only matching primary keys in batches of 100. Full omits unsupported pairs and rows with malformed or missing roster metadata. Delta emits these as disabled to withdraw only the affected Bot. The GET logs an aggregate count for malformed metadata and never changes the stored switches. A subsequent repair makes the Bot eligible again. Disabled rows need no JSON. Identity, version, database or incomplete batch errors fail the request so the client retains the previous roster and cursor. A fresh full read on each daily launch corrects late commits beyond the overlap window.
 
-Verify all enabled rows and the ten disjoint response sets after the first reconciliation. Check the private route from an allowed collector and confirm ingress denies untrusted sources. Removing the hourly flag and restarting the participating hosts stops further scheduled writes. Existing configurations are retained.
+Verify all enabled rows and the ten disjoint response sets after the first reconciliation. Check the private route from an allowed collector and confirm ingress denies untrusted sources. During a rolling upgrade, older instances still follow `DIAGNOSIS_SCOPE_HOURLY`. Keep that variable unset on older instances so the database switch controls all scheduled writes.

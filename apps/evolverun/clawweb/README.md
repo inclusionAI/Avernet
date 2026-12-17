@@ -14,7 +14,7 @@ launching, and product boundaries.
   package build/check, and test entry points. Package exports normally use `dist`;
   the timeout policy documents a source-only server regression command.
 
-- [Diagnosis scope and recovery configuration](public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md) covers the optional hourly worker, supported Bot types and internal roster API.
+- [Diagnosis scope and recovery configuration](public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md) covers the [hourly worker switch](public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md#hourly-reconciliation-and-per-shard-diagnosis-scope), supported Bot types and internal roster API.
 - [Diagnosis actions and automatic recovery](public/modules/clawinsight/docs/monitoring-diagnosis-actions-v4.md): incomplete tasks, fault labels and alert decisions.
 
 ## Workflow safety
