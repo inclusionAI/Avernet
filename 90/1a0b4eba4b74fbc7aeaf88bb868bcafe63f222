@@ -1,0 +1,47 @@
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_duty_candidate_catalog.py
+  s_e479ea65138784::t_410fd35f5c36e2 127-129
+  s_e479ea65138784::t_77f046d8c43763 88-89,107-108,146
+  s_e479ea65138784::t_e6f75c616c0528 33-35,109-111
+apps/backend/specs/2026-12-16-handoff-task-scenario/plan.md
+  s_e479ea65138784::t_c0164aedd56426 11,28,63,65,126,136,141,147,149,202,204-211,255
+apps/backend/specs/2026-12-16-handoff-task-scenario/tasks.md
+  s_e479ea65138784::t_8d534a1a832624 11,34,58-59,63,78
+apps/backend/specs/2026-12-16-handoff-task-scenario/spec.md
+  s_e479ea65138784::t_c0164aedd56426 14-15,50-51,53-54,69-70
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_task_scenario_http.py
+  s_e479ea65138784::t_77f046d8c43763 106,119
+apps/backend/src/agentclaw/community/core/task/task_center/duty_candidate_catalog.py
+  s_e479ea65138784::t_410fd35f5c36e2 79,85-87
+  s_e479ea65138784::t_00d3674c0c7f34 14,19,24
+apps/backend/specs/2026-12-16-handoff-task-scenario/evaluation.md
+  s_e479ea65138784::t_8d534a1a832624 12,71
+  s_e479ea65138784::t_a130a318d58c61 5-11
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/TASK-HANDOFF.md
+  s_e479ea65138784::t_8d534a1a832624 7-8
+apps/backend/specs/2026-12-16-handoff-task-scenario/uct-goal-prompts.md
+  s_e479ea65138784::t_8d534a1a832624 18,38,45-46,78,85-86,116,121,128-129,163,170-171,205,212-213,248,255-256,291,298-299,334,341-342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "901a0b4eba4b74fbc7aeaf88bb868bcafe63f222",
+  "prompts": {},
+  "sessions": {
+    "s_e479ea65138784": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281da-c828-79b1-9a29-702a22fc0374",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00d3674c0c7f34": 13,
+    "t_410fd35f5c36e2": 14,
+    "t_77f046d8c43763": 14,
+    "t_8d534a1a832624": 14,
+    "t_a130a318d58c61": 14,
+    "t_c0164aedd56426": 14
+  }
+}
