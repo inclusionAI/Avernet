@@ -757,6 +757,12 @@ class SqlProductBusinessRepository(ProductClarificationRepositoryMixin):
             aggregate = self._aggregate_status(
                 {S(row.status) for row in stage_rows.values()}
             )
+            if snapshot.stopped and aggregate not in {
+                S.RUN_FAILED,
+                S.ACCEPTANCE_FAILED,
+                S.ACCEPTANCE_SUCCEED,
+            }:
+                aggregate = S.RUN_FAILED
             if aggregate is not None:
                 rollout.status = aggregate.value
                 root.status = aggregate.value

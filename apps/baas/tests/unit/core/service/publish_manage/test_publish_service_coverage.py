@@ -4562,8 +4562,15 @@ class TestCompletePublish:
             "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
             return_value="test",
         ):
-            with pytest.raises(ValueError, match="no device relationships"):
-                await svc.complete_publish("t", 1, "op")
+            await svc.complete_publish("t", 1, "op")
+            # An empty source still completes: the target is promoted and the
+            # source retired, instead of being destroyed with the publish left
+            # on ACTIVE.
+            svc._bot_repo.complete_update_transfer.assert_called_once()
+            assert (
+                svc._bot_repo.complete_update_transfer.call_args.kwargs["device_uuids"]
+                == []
+            )
             svc._publish_repo.update_status.assert_not_called()
             svc._bot_repo.complete_destroy.assert_not_called()
 

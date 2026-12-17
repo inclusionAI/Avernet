@@ -1,16 +1,23 @@
 from __future__ import annotations
 
+import os
+
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 
 from secbaas.community.api.a2a import A2aGatewayConfig
-from secbaas.community.api.api_gateway import APIKeyValidator
 from secbaas.community.spi.a2a import (
     A2aGatewayPlugin,
     A2aRunDispatcher,
     A2aTaskManager,
 )
+from secbaas.community.spi.secret import SecretStorePlugin
 
 from ._router import build_a2a_router
+
+# Shared with the BCN downlink guard: both endpoints are called by the same
+# upstream with the same static token.
+_TOKEN_ENV = "BCS_BAAS_DOWNLINK_TOKEN"
+_TOKEN_SECRET = "other_manual_secbaas_bcn_to_provider_token"
 
 
 class A2aGatewayRouteRegistrar:
@@ -23,13 +30,13 @@ class A2aGatewayRouteRegistrar:
         plugin: A2aGatewayPlugin,
         run_dispatcher: A2aRunDispatcher,
         task_engine: A2aTaskManager,
-        api_key_validator: APIKeyValidator,
+        secret_plugin: SecretStorePlugin,
     ) -> None:
         self._config = config
         self._plugin = plugin
         self._run_dispatcher = run_dispatcher
         self._task_engine = task_engine
-        self._api_key_validator = api_key_validator
+        self._secret_plugin = secret_plugin
 
     async def register_route(self, app: FastAPI) -> None:
         """Register the A2A routes and Bearer-token guard."""
@@ -57,13 +64,30 @@ class A2aGatewayRouteRegistrar:
         parts = authorization.split()
         if len(parts) != 2 or parts[0].lower() != "bearer":
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"code": 40002, "message": "Parameter missing"},
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={
+                    "code": 40103,
+                    "message": "Invalid Authorization header format",
+                },
             )
 
-        record = await self._api_key_validator.verify(parts[1])
-        if record is None:
+        expected_token = self._expected_token()
+        if not expected_token:
+            return
+
+        if parts[1] != expected_token:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail={"code": 40103, "message": "Token invalid"},
             )
+
+    def _expected_token(self) -> str:
+        expected_token = os.getenv(_TOKEN_ENV, "")
+        if expected_token:
+            return expected_token
+        try:
+            return self._secret_plugin.get_secret(_TOKEN_SECRET)
+        except RuntimeError:
+            # The default local stub has no secret; the opt-in bridge supplies
+            # a process-local token, matching the downlink guard.
+            return ""

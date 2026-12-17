@@ -26,7 +26,7 @@ class ProductBusinessHistory:
     predecessors: dict[int, int]
     # Existing L4 context_version is the serial runtime CAS revision.
     revision: int = 1
-    # Durable stop fact in the shared Event journal, not a fabricated status.
+    # Durable stop fact in the Event journal; aggregate readers project RUN_FAILED.
     stopped: bool = False
     # Actual provider message identities recovered from dispatch audit facts.
     provider_run_ids: dict[int, str] = field(default_factory=dict)

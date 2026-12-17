@@ -6220,7 +6220,7 @@ class TestCompletePublishUpdateTransfer:
             )
 
     @pytest.mark.asyncio
-    async def test_complete_publish_update_no_device_rels_preserves_source(self):
+    async def test_complete_publish_update_no_device_rels_still_promotes_target(self):
         service = _publish_service_instance
         service._publish_repo = MagicMock()
         service._bot_repo = MagicMock()
@@ -6233,17 +6233,31 @@ class TestCompletePublishUpdateTransfer:
             extra_config={"target_bot_id": 2},
             status=PublishStatus.ACTIVE.value,
         )
-        with pytest.raises(ValueError, match="no device relationships"):
-            await service.complete_publish(
+        with patch.object(
+            DefaultPublishService,
+            "_refresh_publish_response",
+            return_value=MagicMock(status=PublishStatus.SUCCESS.value),
+        ):
+            result = await service.complete_publish(
                 tenant="test_tenant",
                 publish_id=1,
                 operator="admin",
                 publish_record=publish,
-                bot_record=MagicMock(),
+                bot_record=MagicMock(domain="test_domain"),
             )
+        assert result.status == PublishStatus.SUCCESS.value
         service._publish_repo.update_status.assert_not_called()
         service._bot_repo.complete_destroy.assert_not_called()
-        service._bot_repo.complete_update_transfer.assert_not_called()
+        service._bot_repo.complete_update_transfer.assert_called_once_with(
+            publish_id=1,
+            old_bot_id=1,
+            new_bot_id=2,
+            device_uuids=[],
+            domain="test_domain",
+            tenant="test_tenant",
+            env=ANY,
+            modifier="admin",
+        )
 
     @pytest.mark.asyncio
     async def test_complete_publish_update_no_target_bot_id_fallback(self):

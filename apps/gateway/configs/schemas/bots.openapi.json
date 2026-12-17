@@ -35692,7 +35692,8 @@
   "paths": {
     "/openapi/v1/bots/market/clis/availability": {
       "get": {
-        "description": "Report whether clients should display the Market CLI UI.",
+        "deprecated": true,
+        "description": "Always return visible=true for authenticated legacy clients.",
         "operationId": "get_managed_cli_availability_openapi_v1_bots_market_clis_availability_get",
         "responses": {
           "200": {

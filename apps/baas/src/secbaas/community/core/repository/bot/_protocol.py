@@ -289,6 +289,7 @@ class BotRepository(Protocol):
     ) -> None:
         """Switch an upgradable bot and its relationships to its PENDING clone.
 
+        An empty device snapshot still switches generations.
         Pass publish_id to permit recovering a cleaned clone and commit the
         matching UPDATE publish's success in the same transaction.
         """

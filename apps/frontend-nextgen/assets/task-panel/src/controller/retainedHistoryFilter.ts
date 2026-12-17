@@ -7,6 +7,7 @@ const TERMINAL_TASK_STATUSES = new Set([
   'SUCCESS',
   'FAILED',
   'HUNG',
+  'REVIEWING',
   'CANCELLED',
 ]);
 const CLOCK_SKEW_TOLERANCE_MS = 60_000;

@@ -96,10 +96,12 @@ class TodoRepositoryProtocol(Protocol):
 
     @abstractmethod
     def count_active_todos_by_template(self, *, template_id: str) -> int:
-        """Count all in_progress + pending_action rows for the scoped team.
+        """Count all in_progress rows for the scoped team.
 
         Includes all revisions and Spaces sharing the template_id within the
         current tenant/environment, regardless of Product runtime binding.
+        pending_action rows are compensated by the scheduler but do not
+        consume admission capacity.
         """
         ...
 

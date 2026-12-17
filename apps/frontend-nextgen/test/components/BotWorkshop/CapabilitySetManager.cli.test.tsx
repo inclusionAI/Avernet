@@ -128,21 +128,12 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test('市场 CLI 不可见时隐藏已有成员和添加入口，并跳过 CLI 请求', async () => {
-  const requests = setup({
-    props: {
-      cliVisible: false,
-      sets: [{
-        id: 'tools', name: '工具能力集', active: true, isDefault: false, skills: [], mcps: [],
-        clis: [{ code: member.cli_code, name: 'Example CLI' }],
-      }],
-    },
-  });
-  expect(screen.queryByText('Example CLI')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '添加 CLI' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '添加' }));
-  expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'CLI' })).not.toBeInTheDocument();
-  expect(requests).toHaveLength(0);
+test('直接读取已有 CLI 成员并展示添加入口，不探测可见性', async () => {
+  const requests = setup({ members: [member], states: [managedState()] });
+  expect(await screen.findByRole('button', { name: '移除Example CLI' })).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole('button', { name: '添加' })[0]);
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'CLI' })).toBeInTheDocument();
+  expect(requests.map(({ url }) => url.pathname)).not.toContain(`${marketPath}/availability`);
 });
 
 test('CLI Tab 搜索市场，添加和移除都使用当前能力集路径', async () => {
@@ -184,10 +175,14 @@ test.each([
   expect(within(dialog).getByRole('button', { name: '添加Example CLI' })).toBeEnabled();
 });
 
-test('默认能力集使用成员 DELETE 执行排除', async () => {
+test('默认能力集不提供添加 CLI 入口，但可通过 DELETE 排除已有成员', async () => {
   const requests = setup({ defaults: [member], states: [managedState({ default: true })] });
-  fireEvent.click(screen.getByRole('button', { name: /默认能力集/ }));
-  fireEvent.click(await screen.findByRole('button', { name: '排除Example CLI' }));
+  const toggle = screen.getByRole('button', { name: /默认能力集/ });
+  fireEvent.click(toggle);
+  const defaultSet = within(toggle.closest('section')!);
+  const remove = await defaultSet.findByRole('button', { name: '排除Example CLI' });
+  expect(defaultSet.queryByRole('button', { name: '添加 CLI' })).not.toBeInTheDocument();
+  fireEvent.click(remove);
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认排除' }));
   await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
   expect(requests.find(({ method }) => method === 'DELETE')?.url.pathname).toBe(`${defaultPath}/example-cli`);
@@ -239,6 +234,25 @@ test('legacy_runtime 不显示在工坊或其他 CLI 交付中', async () => {
   expect(screen.queryByRole('region', { name: '未纳管的运行时 CLI' })).not.toBeInTheDocument();
   expect(screen.queryByText('Example CLI')).not.toBeInTheDocument();
   expect(requests.every(({ method }) => method === 'GET')).toBe(true);
+});
+
+test.each(['members', 'defaults'] as const)('个人 Bot 的 %s CLI 无交付状态时也只显示固定 Owner 图标', async (source) => {
+  const requests = setup({ [source]: [member], props: { callerContextEditable: true } });
+  if (source === 'defaults') fireEvent.click(screen.getByRole('button', { name: /默认能力集/ }));
+  const icon = await screen.findByRole('button', { name: 'Example CLI访问方式不可切换' });
+  expect(icon).toBeDisabled();
+  expect(screen.queryByText('Owner')).not.toBeInTheDocument();
+  await userEvent.hover(screen.getByTestId('cli-identity-disabled-example-cli'));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('个人 Bot 固定使用 Owner 模式，不支持切换 CLI 访问方式');
+  fireEvent.click(icon);
+  expect(screen.queryByText('Caller 模式')).not.toBeInTheDocument();
+  expect(requests.every(({ method }) => method === 'GET')).toBe(true);
+});
+
+test('服务 Bot 无交付状态的 CLI 不展示身份入口', async () => {
+  setup({ members: [member], props: { cliOptions: { serviceBot: true }, callerContextEditable: true } });
+  expect(await screen.findByText('Example CLI')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Example CLI(访问方式不可切换|调用身份)/ })).not.toBeInTheDocument();
 });
 
 test('服务 Bot 有效 CLI 可通过草稿接口切换身份，Owner 与 Caller 都可读回', async () => {

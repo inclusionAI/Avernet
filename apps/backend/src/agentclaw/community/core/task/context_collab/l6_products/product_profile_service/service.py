@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import asyncio
 from dataclasses import asdict
 from copy import deepcopy
+from hashlib import sha256
 import json
 from uuid import uuid4
 from agentclaw.community.core.task.context_collab.errors import (
@@ -94,6 +95,8 @@ from ...l5_methods.replanning_context import (
 )
 from ...l5_methods.stage_replanning import validate_stage_adjustments
 from ...l5_methods.multi_rollout_controller import MultiRolloutController
+from ...l5_methods.multi_rollout_state import stop as stop_multi_rollout
+from ...l5_methods.rollout_lifecycle import project_stopped
 
 logger = get_logger()
 
@@ -103,6 +106,37 @@ def _payload_size(value) -> int:
         return len(value.encode("utf-8"))
     except Exception:
         return 0
+
+
+def _revoke_active_stages(snapshot) -> list[dict]:
+    intents = []
+    live_stage_ids = {
+        stage.stage_rollout_id
+        for stage in snapshot.current().stages
+        if stage.status
+        not in {
+            StatusEnum.RUN_FAILED,
+            StatusEnum.ACCEPTANCE_FAILED,
+            StatusEnum.ACCEPTANCE_SUCCEED,
+        }
+    }
+    for record in snapshot.records:
+        if (
+            record.stage_id in live_stage_ids
+            and record.attempt
+            and record.dispatch_state not in {"revoked", "reused"}
+        ):
+            record.dispatch_state = "revoked"
+            record.lease_until = 0
+            if record.route:
+                intents.append(
+                    {
+                        "kind": "cancel",
+                        "stage_id": record.stage_id,
+                        "route": asdict(record.route),
+                    }
+                )
+    return intents
 
 
 class ProductProfileService(ProductProfileQueryMixin, ProductProfileServiceProtocol):
@@ -761,40 +795,11 @@ class ProductProfileService(ProductProfileQueryMixin, ProductProfileServiceProto
         elif adjustment.type is A.SHUTDOWN:
             if adjustment.stages or adjustment.instruction:
                 raise Invalid("shutdown cannot edit stages")
-            snapshot.stopped = True
+            project_stopped(snapshot)
         elif adjustment.stages or adjustment.instruction:
             raise Invalid("no-op cannot edit stages")
         if adjustment.type is not A.DO_NOTHING:
-            live_stage_ids = {
-                s.stage_rollout_id
-                for s in snapshot.current().stages
-                if s.status
-                not in {
-                    StatusEnum.RUN_FAILED,
-                    StatusEnum.ACCEPTANCE_FAILED,
-                    StatusEnum.ACCEPTANCE_SUCCEED,
-                }
-            }
-            for record in snapshot.records:
-                if (
-                    record.stage_id in live_stage_ids
-                    and record.attempt
-                    and record.dispatch_state
-                    not in {
-                        "revoked",
-                        "reused",
-                    }
-                ):
-                    record.dispatch_state = "revoked"
-                    record.lease_until = 0
-                    if record.route:
-                        intents.append(
-                            {
-                                "kind": "cancel",
-                                "stage_id": record.stage_id,
-                                "route": asdict(record.route),
-                            }
-                        )
+            intents.extend(_revoke_active_stages(snapshot))
         result = {"type": adjustment.type.value, "message": adjustment.message}
         if stage_adjustments:
             result["stage_adjustments"] = stage_adjustments
@@ -855,21 +860,105 @@ class ProductProfileService(ProductProfileQueryMixin, ProductProfileServiceProto
             return ProductShutdownResult(True, None, "Product runtime already stopped")
 
         current_rollout_id = getattr(rollouts, "current_rollout_id", None)
-        command = "请停止当前待办执行。"
         if type(current_rollout_id) is not int:
             current_rollout_id = self._first_shutdown_rollout_id(rollouts)
-            command = json.dumps({"kind": "stop"}, separators=(",", ":"))
         if type(current_rollout_id) is not int:
             raise Invalid("Product runtime rollout for shutdown was not found")
 
-        result = await self.interactive(
-            current_rollout_id,
-            shutdown_uuid,
-            command,
+        if getattr(rollouts, "execution_engine", "legacy") == "collaboration_dsl_v1":
+            result = await self.interactive(
+                current_rollout_id,
+                shutdown_uuid,
+                json.dumps({"kind": "stop"}, separators=(",", ":")),
+            )
+            if result.type is not A.SHUTDOWN:
+                raise Invalid("explicit Product shutdown request was not accepted")
+            return ProductShutdownResult(True, current_rollout_id, result.message)
+
+        context = current_actor_context()
+        snapshot = await asyncio.to_thread(
+            self._repository.locate, current_rollout_id, "rollout"
         )
-        if result.type is not A.SHUTDOWN:
-            raise Invalid("explicit Product shutdown request was not accepted")
-        return ProductShutdownResult(True, current_rollout_id, result.message)
+        self._authorization.check("interactive", context, snapshot.owner)
+        if snapshot.current_rollout_id != current_rollout_id:
+            raise Conflict("stale rollout")
+        if snapshot.stopped:
+            return ProductShutdownResult(True, None, "Product runtime already stopped")
+
+        command = "请停止当前待办执行。"
+        payload = {"rollout_id": current_rollout_id, "content": command}
+        state_request_id = "product_shutdown:" + sha256(
+            shutdown_uuid.encode("utf-8")
+        ).hexdigest()
+        replay = await asyncio.to_thread(
+            self._repository.replay,
+            state_request_id,
+            "interactive",
+            payload,
+            context,
+        )
+        if replay is not None:
+            return ProductShutdownResult(True, None, "Product runtime already stopped")
+
+        notification_token = uuid4().hex
+        committed_result = {
+            "type": A.SHUTDOWN.value,
+            "message": "Product runtime stopped",
+            "notification_token": notification_token,
+        }
+        notification_snapshot = deepcopy(snapshot)
+        revision = snapshot.revision
+        if snapshot.multi:
+            intents = stop_multi_rollout(
+                snapshot,
+                "USER_SHUTDOWN",
+                "Todo cancelled",
+                shutdown=True,
+            )
+        else:
+            project_stopped(snapshot)
+            intents = _revoke_active_stages(snapshot)
+        try:
+            committed = await asyncio.to_thread(
+                self._repository.save,
+                snapshot,
+                revision,
+                receipt=(
+                    state_request_id,
+                    "interactive",
+                    payload,
+                    context,
+                    committed_result,
+                ),
+                intents=tuple(intents),
+            )
+        except Conflict:
+            latest = await asyncio.to_thread(self._repository.get_collet, collet_id)
+            self._authorization.check("read", context, latest.owner)
+            if latest.stopped:
+                return ProductShutdownResult(
+                    True, None, "Product runtime already stopped"
+                )
+            raise
+
+        if (committed or {}).get("notification_token") == notification_token:
+            try:
+                await self._interaction.propose(
+                    notification_snapshot,
+                    command,
+                    context,
+                )
+            except Exception as exc:  # noqa: BLE001 - stop state is already durable
+                logger.warning(
+                    "CONTEXT_COLLAB， product.shutdown.notification_failed "
+                    "collet_id=%d rollout_id=%d error=%s",
+                    collet_id,
+                    current_rollout_id,
+                    exc,
+                )
+        return ProductShutdownResult(
+            True, current_rollout_id, "Product runtime stopped"
+        )
 
     @staticmethod
     def _first_shutdown_rollout_id(rollouts: object) -> int | None:

@@ -351,3 +351,42 @@ class TestTerminationKnobs:
         evaluator = TerminationEvaluator()
         assert orch.wall_clock_seconds == evaluator._wall_clock_seconds
         assert orch.no_progress_threshold == evaluator._no_progress_threshold
+
+
+class TestPoolSizing:
+    """The platform pools must cover the worst-case spawn burst.
+
+    Every agent of every concurrently-executing run may call create at once, so
+    the burst is ``worker_concurrency * max_width``. A pool smaller than that
+    queues creations behind each other and they time out in setup_timeout —
+    which is exactly the stall the separate platform pool exists to avoid.
+    """
+
+    def test_platform_pool_covers_the_spawn_burst(self):
+        from agentclaw.community.core.agentswarm.config.settings import (
+            AgentSwarmConfig,
+        )
+
+        cfg = AgentSwarmConfig()
+        burst = (cfg.orchestration.worker_concurrency
+                 * cfg.orchestration.max_width)
+        assert cfg.executor.max_platform_leg_workers >= burst, (
+            f"max_platform_leg_workers "
+            f"({cfg.executor.max_platform_leg_workers}) is below the spawn "
+            f"burst worker_concurrency({cfg.orchestration.worker_concurrency}) "
+            f"* max_width({cfg.orchestration.max_width}) = {burst}: queued "
+            f"creations would time out in setup_timeout"
+        )
+
+    def test_chat_pool_covers_the_agent_burst(self):
+        from agentclaw.community.core.agentswarm.config.settings import (
+            AgentSwarmConfig,
+        )
+
+        cfg = AgentSwarmConfig()
+        burst = (cfg.orchestration.worker_concurrency
+                 * cfg.orchestration.max_width)
+        assert cfg.executor.max_platform_workers >= burst, (
+            f"max_platform_workers ({cfg.executor.max_platform_workers}) is "
+            f"below the agent burst {burst}: chats would queue behind each other"
+        )
