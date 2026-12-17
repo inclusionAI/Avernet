@@ -57,9 +57,10 @@ class BotHttpA2aTargetResolver:
         )
         if binding is None:
             logger.warning(
-                "a2a target unavailable bot_id=%s session_id=%s reason=no_binding",
+                "a2a target unavailable bot_id=%s session_id=%s metadata=%s reason=no_binding",
                 bot_id,
                 session_id,
+                metadata,
             )
             raise BotNotAvailableError(bot_id)
 
