@@ -1,0 +1,16 @@
+singlebox/modules/bcsfuse.sh
+  h_d4c664c87f7cc5 169-172
+singlebox/verity/test_singlebox_bcsfuse_python.sh
+  h_d4c664c87f7cc5 1-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "ff4e9376d1b1e1f951967c8f535fa02143580f8c",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+apps/backend/docs/arch/generated/dependents.md
+  h_059e888e5e4e82 336
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 112,185-193
+apps/backend/src/agentclaw/community/adapters/http/task/product_profiles.py
+  h_059e888e5e4e82 20-22,26,31-37,279-287,295-302,384-403,441
+apps/backend/src/agentclaw/community/core/task/context_collab/README.md
+  h_059e888e5e4e82 78-79
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 309-312
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 62-70,111,123,126
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/candidate_scope.py
+  h_059e888e5e4e82 1-112
+apps/backend/src/agentclaw/community/di/modules/task/todo_platform_auto.py
+  h_059e888e5e4e82 46,52-71
+apps/backend/tests/community/adapters/http/task/test_context_collab_products.py
+  h_059e888e5e4e82 44-50,439-485
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_initiator_bot_space_candidate_scope.py
+  h_059e888e5e4e82 1-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6ba14e1ff49b9b432b5b9007578460f0024b6488",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

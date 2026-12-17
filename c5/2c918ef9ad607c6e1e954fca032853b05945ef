@@ -1,0 +1,29 @@
+apps/backend/tests/e2e/test_skill_ownership_golden.py
+  s_9c8f008f6ba0c8::t_d20831e4b7ee2d 179-182
+  s_9c8f008f6ba0c8::t_6c25720101e034 17
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_9c8f008f6ba0c8::t_b2a5e4cae37f41 223
+tests/e2e/avernet_e2e/domain_registry.py
+  s_9c8f008f6ba0c8::t_207efa1921b47b 155,179
+tests/e2e/test_selector_domains.py
+  s_9c8f008f6ba0c8::t_aa916b6227ff26 234-238
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c52c918ef9ad607c6e1e954fca032853b05945ef",
+  "prompts": {},
+  "sessions": {
+    "s_9c8f008f6ba0c8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a87-0153-7f82-9834-a7d3be39a742",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d20831e4b7ee2d": 1
+  }
+}

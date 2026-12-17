@@ -1,0 +1,20 @@
+apps/baas/docs/adr/0009-bcn-a2a-python-sdk.md
+  h_a129abc57ede46 38-44
+apps/baas/docs/flows/README.md
+  h_a129abc57ede46 6
+apps/baas/src/secbaas/enterprise/plugins/a2a/remote_client.py
+  h_a129abc57ede46 10,22-24,35-38,43-45,47-51,67,72,87
+apps/baas/tests/unit/plugins/a2a/test_sdk_plugin.py
+  h_a129abc57ede46 27,287,291,303-307,311-312,314-317,320-323,326,329,332,348,354-355
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f38ae09f6e67545129f8b662452105be1f07775d",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

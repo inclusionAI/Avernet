@@ -1,0 +1,251 @@
+apps/backend/tests/community/adapters/http/openapi_v1/engine_runtime/test_stage_addressing.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 350
+apps/frontend-nextgen/docs/deployment.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 99-101
+singlebox/modules/bcsfuse.sh
+  s_37deae4cfb7562::t_2eb3d6333a1535 169-172
+apps/evolution/src/avernet_evolution/plugins/entrypoint.py
+  s_37deae4cfb7562::t_7605867d2259e0 1
+apps/backend/tests/community/adapters/http/openapi_v1/test_user_scoped_operation_count.py
+  s_37deae4cfb7562::t_3e138adbb1c8c9 1-180
+  s_37deae4cfb7562::t_5f8bfe7b7c5f30 181-182
+docs/adr/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 19
+apps/frontend-nextgen/test/components/rsi/RsiRunDetails.test.tsx
+  s_37deae4cfb7562::t_3e138adbb1c8c9 8-9,36,41,45
+  s_37deae4cfb7562::t_b548f2a19d01e2 46-70
+apps/backend/docs/openapi-v1/README.zh-CN.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 586,1138
+apps/gateway/tests/contracts/test_evolution_strategy_surface.py
+  s_37deae4cfb7562::t_0a04e51f554ee6 20,26,31,33-36
+  s_37deae4cfb7562::t_be8e3a47f8bb20 32
+apps/backend/src/agentclaw/community/core/evolution_runs/protocols.py
+  s_37deae4cfb7562::t_bcec146ecf56b5 4,7,60-67
+  s_37deae4cfb7562::t_59f3740798fd85 10-15,29,59
+  s_37deae4cfb7562::t_c425edd82cd7c3 8-9,68
+apps/frontend-nextgen/test/components/rsi/RsiPanel.test.tsx
+  s_37deae4cfb7562::t_3e138adbb1c8c9 10,15,41
+  s_37deae4cfb7562::t_85c43aff080f33 136
+docs/specs/2026-12-03-evolution-backend-control/spec.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 3,16,33
+  s_37deae4cfb7562::t_88abb7e3e4c38a 17,20
+packages/genome-contracts/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 4,29,31,36,51
+  s_37deae4cfb7562::t_c41a8223d9e0cc 50
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  s_37deae4cfb7562::t_7605867d2259e0 33,86
+  s_37deae4cfb7562::t_3e138adbb1c8c9 1,31
+apps/backend/docs/bot-evolution/README.zh-CN.md
+  s_37deae4cfb7562::t_3e138adbb1c8c9 5-7,41
+apps/evolution/scripts/ci_test.sh
+  s_37deae4cfb7562::t_02a74d62daf7ac 2
+packages/genome-contracts/src/avernet_genome/models.py
+  s_37deae4cfb7562::t_7605867d2259e0 1,3
+engine/adapter/src/engine/community/core/adapters/openclaw/models.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 27-29
+docs/specs/2026-12-03-evolution-backend-control/plan.md
+  s_37deae4cfb7562::t_1dc87fc6391cbb 25
+  s_37deae4cfb7562::t_02a74d62daf7ac 29
+  s_37deae4cfb7562::t_21f1ba7b0b31ef 3,9,19
+apps/backend/src/agentclaw/community/core/bot_genome/diff.py
+  s_37deae4cfb7562::t_5efcb2e174b7c9 6,19-21,59
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bots/schemas_genome.py
+  s_37deae4cfb7562::t_c41a8223d9e0cc 14,17-18,29-30,228
+apps/backend/tests/community/adapters/http/openapi_v1/test_loadtest_endpoints.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 93
+devops/hook/check_secrets.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 231,233-249,251-262,364-368,408,418-419,507-512
+engine/adapter/src/engine/community/core/engine/base.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 31
+apps/backend/src/agentclaw/community/core/evolution_runs/service.py
+  s_37deae4cfb7562::t_bcec146ecf56b5 7,22,25-29,37-43,46,168-175,178-182,185-193,200-208,211-218
+  s_37deae4cfb7562::t_59f3740798fd85 24,36,57,59,165-167,176-177,183-184,194-199,209-210
+  s_37deae4cfb7562::t_055f813b2e92ea 18-21,23,219
+apps/frontend-nextgen/src/components/rsi/RsiRunNavigation.tsx
+  s_37deae4cfb7562::t_3e138adbb1c8c9 1,3
+apps/backend/docs/flows/bot-rsi-acceptance.zh-CN.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 1,3,5
+  s_37deae4cfb7562::t_ef51c605ca35c2 7
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  s_37deae4cfb7562::t_7605867d2259e0 3-21,413
+apps/backend/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 129,188
+apps/evolution/src/avernet_evolution/__init__.py
+  s_37deae4cfb7562::t_02a74d62daf7ac 1
+apps/backend/src/agentclaw/community/core/bot_genome/registry.py
+  s_37deae4cfb7562::t_5efcb2e174b7c9 18,20-26,28,49,93,115
+apps/evolution/examples/image-strategies/persona-heading/Dockerfile
+  s_37deae4cfb7562::t_7605867d2259e0 6
+apps/frontend-nextgen/src/pages/Workspace/Chat/ConversationInteractiveStage.tsx
+  s_37deae4cfb7562::t_50afea188f1af8 8,56
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/bot_access.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 115,198,268
+apps/evolution/src/avernet_evolution/plugins/verifiers/__init__.py
+  s_37deae4cfb7562::t_7605867d2259e0 1
+apps/backend/src/agentclaw/community/core/bot_genome/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 206,214-216
+  s_37deae4cfb7562::t_306a2421168218 217-218
+apps/backend/src/agentclaw/community/core/bot_genome/promotion/promotion_service_protocol.py
+  s_37deae4cfb7562::t_59f3740798fd85 21
+apps/backend/src/agentclaw/community/core/repository/implementations/evolution_runs.py
+  s_37deae4cfb7562::t_59f3740798fd85 100-103,107-108,113-119
+  s_37deae4cfb7562::t_bcec146ecf56b5 104-106,109-112
+apps/backend/docs/flows/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 22-23
+apps/frontend-nextgen/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 545,549
+  s_37deae4cfb7562::t_6f221a36fdf5e8 546-548
+.github/workflows/evolution.yml
+  s_37deae4cfb7562::t_7605867d2259e0 1
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/__init__.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 135
+apps/backend/tests/community/contracts/test_evolution_release_catalog.py
+  s_37deae4cfb7562::t_7605867d2259e0 197
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/org/router.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 149
+apps/evolution/src/avernet_evolution/control_contract.py
+  s_37deae4cfb7562::t_3e138adbb1c8c9 1
+apps/evolution/examples/image-strategies/hello/Dockerfile
+  s_37deae4cfb7562::t_7605867d2259e0 6
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  s_37deae4cfb7562::t_59f3740798fd85 43,219-220,233,235-241,245,249
+  s_37deae4cfb7562::t_3e138adbb1c8c9 59-67,75,123-124,153,284-286,305
+  s_37deae4cfb7562::t_7605867d2259e0 1,78,289-292
+  s_37deae4cfb7562::t_bcec146ecf56b5 27,37,39,41,44,221-232,242-244,246-248
+  s_37deae4cfb7562::t_160190407d09f2 45,234,250-251
+apps/evolution/pyproject.toml
+  s_37deae4cfb7562::t_7605867d2259e0 8,12-13
+apps/frontend-nextgen/src/components/rsi/RsiRunDetails.tsx
+  s_37deae4cfb7562::t_e274af89e22b81 2,32,65,67-71
+  s_37deae4cfb7562::t_3e138adbb1c8c9 35,64
+CONTEXT-MAP.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 30
+docs/adr/0029-backend-control-isolated-evolution-execution.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 3,7,9
+apps/frontend-nextgen/src/components/Workspace/TaskComposerMenu/ComposerCapabilitiesMenu.tsx
+  s_37deae4cfb7562::t_5efcb2e174b7c9 21-30,32-33,36-37,47-184,232-237,250,254-257
+apps/backend/tests/community/factories/evolution_control.py
+  s_37deae4cfb7562::t_7605867d2259e0 1
+  s_37deae4cfb7562::t_3e138adbb1c8c9 31,43
+apps/evolution/src/avernet_evolution/core/evolution_strategy/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 1,14,28,30
+apps/frontend-nextgen/src/components/rsi/RsiPanel.tsx
+  s_37deae4cfb7562::t_3e138adbb1c8c9 2,65,79,111,210,247,249
+  s_37deae4cfb7562::t_1de37d08105e4e 250-256
+apps/backend/tests/community/core/bot_genome/test_diff.py
+  s_37deae4cfb7562::t_5efcb2e174b7c9 8-9,229
+apps/backend/docs/openapi-v1/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 794,2144
+apps/backend/src/agentclaw/community/core/evolution_bindings/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 3
+apps/backend/src/agentclaw/community/core/bot_genome/canonical.py
+  s_37deae4cfb7562::t_7605867d2259e0 1,3-19
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 4,378-400,619-621,961
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/harness/schemas.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 52-60
+apps/backend/tests/community/endpoints/test_openapi_evolution_control.py
+  s_37deae4cfb7562::t_3e138adbb1c8c9 64-68,71-79,81-85
+  s_37deae4cfb7562::t_7605867d2259e0 1,31-32,40-41,52,62
+  s_37deae4cfb7562::t_4cd4318c21112d 69-70,80
+apps/backend/tests/community/contracts/test_genome_content_wire.py
+  s_37deae4cfb7562::t_7605867d2259e0 1,8,23-24,30,33-35
+  s_37deae4cfb7562::t_5efcb2e174b7c9 4
+engine/adapter/docs/model-completion-api.md
+  s_37deae4cfb7562::t_0a04e51f554ee6 13-14,49
+apps/frontend-nextgen/src/components/rsi/RsiCandidateReview.tsx
+  s_37deae4cfb7562::t_e274af89e22b81 1-53
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/bbs/schemas.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 35-38,41
+apps/backend/docs/bot-evolution/01-genome.zh-CN.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 1812-1813
+  s_37deae4cfb7562::t_5efcb2e174b7c9 1292
+apps/backend/docs/bot-evolution/01-genome.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 1994-1995
+  s_37deae4cfb7562::t_5efcb2e174b7c9 1450
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/__init__.py
+  s_37deae4cfb7562::t_7605867d2259e0 1
+apps/backend/docs/flows/bot-evolution-control.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 3,5-9,12
+  s_37deae4cfb7562::t_98028497cc9523 1,10
+apps/evolution/README.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 1,3,5-9,11,16,19-20,22,28
+apps/evolution/Dockerfile
+  s_37deae4cfb7562::t_7605867d2259e0 24
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_37deae4cfb7562::t_7605867d2259e0 38,40
+  s_37deae4cfb7562::t_30733da97c2b1f 374-383,385-417,458-472
+apps/backend/docs/bot-evolution/README.md
+  s_37deae4cfb7562::t_3e138adbb1c8c9 5-7,46
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution_offline.py
+  s_37deae4cfb7562::t_59f3740798fd85 52,70,84,98-105
+  s_37deae4cfb7562::t_9b58a24bff8d19 27
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/loadtest/router.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 25
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_evolution.py
+  s_37deae4cfb7562::t_59f3740798fd85 6,16,30
+  s_37deae4cfb7562::t_3e138adbb1c8c9 1,25
+apps/backend/src/agentclaw/community/api/evolution_run_service.py
+  s_37deae4cfb7562::t_59f3740798fd85 6,10
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_routes.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 2,390-399,407-429
+apps/backend/src/agentclaw/community/core/bot_genome/models.py
+  s_37deae4cfb7562::t_7605867d2259e0 1,3-405
+apps/evolution/tests/contracts/test_persona_heading_smoke.py
+  s_37deae4cfb7562::t_7605867d2259e0 20
+  s_37deae4cfb7562::t_02a74d62daf7ac 9
+docs/specs/2026-12-03-evolution-backend-control/preflight.md
+  s_37deae4cfb7562::t_02a74d62daf7ac 89
+  s_37deae4cfb7562::t_d9ec010dd34ea2 11,51-52,87
+apps/frontend-nextgen/src/services/rsi/service.ts
+  s_37deae4cfb7562::t_50afea188f1af8 7-13
+  s_37deae4cfb7562::t_e274af89e22b81 31-34,36,112-115
+apps/frontend-nextgen/test/pages/Workspace/Chat/ConversationInteractiveStage.test.tsx
+  s_37deae4cfb7562::t_50afea188f1af8 283-285,287,299-300,320-321
+apps/backend/tests/community/adapters/http/openapi_v1/test_explicit_user_id.py
+  s_37deae4cfb7562::t_2eb3d6333a1535 9-13,51,73-74,273-725,728-914
+  s_37deae4cfb7562::t_ebb14e3badaa18 726-727
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/sessions/listing.py
+  s_37deae4cfb7562::t_b75c652553f140 105-108,110-112
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/engine_runtime/sessions/router.py
+  s_37deae4cfb7562::t_8d19eda524d3f5 871-881,883-888
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_common.py
+  s_37deae4cfb7562::t_83c330fa517177 7
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  s_37deae4cfb7562::t_a36ec719efef98 7-8,19
+apps/frontend-nextgen/test/services/rsi/errors.test.ts
+  s_37deae4cfb7562::t_c2b07f887f40c8 30
+apps/gateway/configs/schemas/bots.openapi.json
+  s_37deae4cfb7562::t_3c952752d78fdf 34052-34073,34085,34112,34115-34116,34118-34119,34121,34123-34124,34128,34130-34131,34133-34134,34137,34139,34142,34144-34149,34152,34154,34157,34159,34165,34167,34169,34216-34231,34243,34270,34273-34274,34276-34277,34279,34281-34282,34286,34288-34289,34291-34292,34295,34297,34300,34302,34305,34307-34345,34348,34350,34357-34360,34362,34365,34377,34404,34407-34408,34410-34413,34416,34423,34425,34428,34440,34467,34470-34471,34473,34476,34482-34496,34499-34501,34506-34507,34509,34512,34524,34551,34554-34555,34557-34598,34601,34607-34613,34617-34620,34622,34625-34626,34628-34630,34633-34639,34641-34664,34668-34669,34671,34674,34686,34713,34716-34717,34719-34730,34733,34736-34748,34753-34756,34758-34833,119453-119645,119647,119651,119714,119720,119722-119723,119726,119728,119731-119732,119750,119754,119803,119823-119827,119829,119833,119896,119898,119902-119905,119918-119993,120001,120143,120147-120150,120165-120174,120180,120322,120326-120331,120333-120343,120504,120508-120511,120537-120546,120694,120698-120703,120733,120886,120892-120895,120921-120927,120929-120930,120932-121066,121068-121102,121108,121250,121254-121257,121283-121292,121298,121440,121446,121448,121451,121453,121456-121457,121474-121477,121479-121489,121493-121494,121496-121497,121499-121510,121519,121523-121531,121576,121669,121671,121673-121675,121739-121747,121750-121759,121765,121769-121777,121915,121921,121923,121994,121998,122136,122140-122144,122157-122183,122246,122384,122388-122390,122454-122462,122465-122474,122476,122622,122626-122630,122632-122642,122708,122854,122860,122862,123086,123092,123094,123096-123106,123118-123130,123189,123331,123337,123339,123563,123569-123571,123648-123657,123805,123811,123813,123884,124026,124032,124034-124035,124038,124040,124043-124056,124060-124258,124328,124470,124472,124943-124945,124947-124957,125022-125031,125037,125133,125137-125138,125146,125194,125196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d6b5849751e0c654534a0381edaf2f3411f075e4",
+  "prompts": {},
+  "sessions": {
+    "s_37deae4cfb7562": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fc2-d91c-7093-9982-1f91e7dfeb30",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02a74d62daf7ac": 8,
+    "t_0a04e51f554ee6": 9,
+    "t_1dc87fc6391cbb": 12,
+    "t_2eb3d6333a1535": 8,
+    "t_3e138adbb1c8c9": 8,
+    "t_50afea188f1af8": 8,
+    "t_59f3740798fd85": 11,
+    "t_5efcb2e174b7c9": 8,
+    "t_7605867d2259e0": 8,
+    "t_bcec146ecf56b5": 12,
+    "t_c26160b76e4060": 11,
+    "t_c41a8223d9e0cc": 8,
+    "t_e274af89e22b81": 11
+  }
+}
