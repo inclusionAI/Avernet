@@ -372,8 +372,9 @@ export const botEditorService = {
     }
     throw new Error('SkillCenter Skill 仍在添加中，请稍后刷新查看');
   },
-  async setSkillSetMcp(botId: string, setId: string, serverCode: string, active: boolean, ownerId?: string) {
-    if (active) {
+  async setSkillSetMcp(botId: string, setId: string, serverCode: string, active: boolean, ownerId?: string, isOwner = true) {
+    // The personal permission endpoint only checks the caller. For collaborators the PUT checks the Bot owner.
+    if (active && isOwner) {
       const permission = await botEditorController.getMcpPermission(serverCode);
       if (!permission.data?.has_access) {
         throw new Error('无法添加，请去 MCP 详情页申请权限后重试');
