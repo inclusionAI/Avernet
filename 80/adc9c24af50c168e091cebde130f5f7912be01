@@ -1,0 +1,53 @@
+apps/backend/tests/community/api/skill_center/test_skills_api_async_correctness.py
+  s_9c483b647ecd43::t_680791f2735e79 164-185,197,199-200
+  s_e6bc28cc9508ed::t_624ece27e75adc 4,6-17,38-40,108-157
+  s_9c483b647ecd43::t_dfdd20d27b95d9 161,163,186-196,198
+  s_e6bc28cc9508ed::t_afc34e3955f2f1 18,30-36,41-43,102-107
+  s_e6bc28cc9508ed::t_f3dc6fd374aa17 158-160,162
+apps/backend/tests/community/api/skill_center/_skills_api_fixtures.py
+  s_9c483b647ecd43::t_9fc1399abe9eab 19,69,179,181,183-188
+  s_e6bc28cc9508ed::t_624ece27e75adc 79-81,96
+  s_e6bc28cc9508ed::t_afc34e3955f2f1 32-34,47-50,52,59,67,167
+  s_e6bc28cc9508ed::t_6279e357494efe 82,94-95
+engine/adapter/src/engine/community/core/adapters/openclaw/cron.py
+  s_9c483b647ecd43::t_5bcf0e1f69edc4 179-189
+apps/backend/src/agentclaw/community/adapters/http/skill_center/skills_activation_routes.py
+  s_e6bc28cc9508ed::t_624ece27e75adc 3-4,40-43,46-49,51,53,83,179-181
+  s_9c483b647ecd43::t_5bcf0e1f69edc4 31-38,99,125,157,168
+  s_e6bc28cc9508ed::t_35984818e8c555 58,69-77,79-82,89,169,172-174,176-178,182-191
+engine/adapter/src/engine/community/core/adapters/openclaw/tests/test_cron.py
+  s_9c483b647ecd43::t_680791f2735e79 262-273
+  s_9c483b647ecd43::t_efdc11615d9fe7 261,274-280
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_service.py
+  s_e6bc28cc9508ed::t_dc09a3a575080a 26-28,45-49,491-515
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "80adc9c24af50c168e091cebde130f5f7912be01",
+  "prompts": {},
+  "sessions": {
+    "s_9c483b647ecd43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ada-59b6-7a12-970b-652e537358af",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_e6bc28cc9508ed": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27af1-23af-7412-8d3d-ad3057105b6d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_5bcf0e1f69edc4": 1,
+    "t_624ece27e75adc": 1,
+    "t_680791f2735e79": 1,
+    "t_afc34e3955f2f1": 1
+  }
+}

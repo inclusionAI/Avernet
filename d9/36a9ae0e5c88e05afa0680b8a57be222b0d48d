@@ -1,0 +1,51 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/recovery-results.test.ts
+  s_0f8229759e02c5::t_8dbc821e30613b 171-181
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/SessionRecoveryDetail.tsx
+  s_0f8229759e02c5::t_befd5ff2be16e8 40
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/notification.test.ts
+  s_0f8229759e02c5::t_befd5ff2be16e8 31,33-36
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-service.ts
+  s_0f8229759e02c5::t_e583c1115c51cb 25,645-646,655,661,667-668
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/session-recovery/recoveryProgress.ts
+  s_0f8229759e02c5::t_befd5ff2be16e8 18
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-contracts.ts
+  s_0f8229759e02c5::t_e583c1115c51cb 12
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/user-handoff.test.ts
+  s_0f8229759e02c5::t_5c82d862cc7596 413-417
+  s_0f8229759e02c5::t_73969aefca4ade 405-408,410-411
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/notification.ts
+  s_0f8229759e02c5::t_e583c1115c51cb 307
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/task-state.ts
+  s_0f8229759e02c5::t_e583c1115c51cb 103-114
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/assessment-review.ts
+  s_0f8229759e02c5::t_e583c1115c51cb 84,86
+apps/evolverun/clawweb/public/modules/clawinsight/web/types/session-recovery.ts
+  s_0f8229759e02c5::t_befd5ff2be16e8 23
+apps/evolverun/clawweb/public/modules/clawinsight/web/pages/InsightCenter/monitoring/__tests__/RecoveryProgress.test.tsx
+  s_0f8229759e02c5::t_befd5ff2be16e8 14
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/assessment-review.test.ts
+  s_0f8229759e02c5::t_befd5ff2be16e8 70-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d936a9ae0e5c88e05afa0680b8a57be222b0d48d",
+  "prompts": {},
+  "sessions": {
+    "s_0f8229759e02c5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a272e5-00a3-7773-8166-5855fa9627fa",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5c82d862cc7596": 1,
+    "t_73969aefca4ade": 1,
+    "t_8dbc821e30613b": 1,
+    "t_befd5ff2be16e8": 1,
+    "t_e583c1115c51cb": 1
+  }
+}

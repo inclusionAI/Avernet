@@ -1,0 +1,30 @@
+apps/backend/README.md
+  s_c79285b015962c::t_963571d6eb4ebb 131
+  s_c79285b015962c::t_80643e704c7369 14
+apps/backend/src/agentclaw/community/core/acli_clis/README.md
+  s_c79285b015962c::t_0028584152b95f 47-52
+apps/backend/docs/agents/existing-knowledge.md
+  s_c79285b015962c::t_e9740bd76125d7 87-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "475923446d7ebf4a1a83c14cc56b7815df7cb790",
+  "prompts": {},
+  "sessions": {
+    "s_c79285b015962c": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "d19b02c4-9070-437d-ba51-a466eff830c9",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "Weijia Sun <29280241+FreddieSun@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0028584152b95f": 1,
+    "t_80643e704c7369": 1,
+    "t_963571d6eb4ebb": 1,
+    "t_e9740bd76125d7": 1
+  }
+}

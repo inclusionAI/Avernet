@@ -1,0 +1,19 @@
+docs/verify/e2e-legacy-api-baseline.json
+  s_ce32dd98b7b2e3::t_155e2555844ac4 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d0b4619a8d15757fe120a8147a282ab49fcb1b2a",
+  "prompts": {},
+  "sessions": {
+    "s_ce32dd98b7b2e3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a265f6-06ad-7793-8787-fdff8cf5be1b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

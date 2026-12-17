@@ -1,0 +1,31 @@
+apps/baas/pyproject.toml
+  s_76792f64d7cfa3::t_7592cde3dc1ea8 13
+apps/baas/uv.lock
+  s_76792f64d7cfa3::t_86ca4942989b5c 175,181,183,2138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "664b2b8346f6c92cdbd24ceb53b5693d4add8470",
+  "prompts": {},
+  "sessions": {
+    "s_76792f64d7cfa3": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "47a9da4a-7710-411b-86a6-ca2d0b6e41b3",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3b9ec1689711a4": 4,
+    "t_505d2d8466fbfb": 2,
+    "t_5da7ea3c9262cc": 1,
+    "t_7592cde3dc1ea8": 6,
+    "t_856d9c6f4b318c": 2,
+    "t_975b3a227cc524": 2,
+    "t_cbb99e0b650485": 1,
+    "t_ea02b102974032": 5
+  }
+}
