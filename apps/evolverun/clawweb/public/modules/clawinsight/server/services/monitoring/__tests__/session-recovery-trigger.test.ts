@@ -78,13 +78,22 @@ describe("monitoring automatic recovery", () => {
     expect(service.create).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("skips completed tasks with a TC label even on retry (correction=%s)", async humanIntervention => {
+    const { service, trigger } = setup();
+    const completed = { ...event, decision: "PASS" as const, handlerName: "COMPLETED" as const, humanIntervention };
+    const output = vi.mocked(logRepairEvent).mockClear();
+    await trigger.trigger(completed);
+    await trigger.trigger(completed);
+    expect(service.create).not.toHaveBeenCalled();
+    expect(output).toHaveBeenCalledWith("session-recovery", "session_recovery_trigger", "skipped",
+      expect.objectContaining({ eventId: event.eventId, policyVersion: "recovery-eligibility/v4", reason: "task_completed" }));
+  });
+
   it.each([
-    { decision: "PASS", handlerName: "COMPLETED" },
-    { decision: "PASS", handlerName: "COMPLETED", humanIntervention: true },
     { decision: "PASS", tcFaultLabel: null, confidence: null },
     { decision: "PASS", tcFaultLabel: null, confidence: null, humanIntervention: true },
     { humanIntervention: true },
-  ])("passes newly eligible diagnostics through the real recovery request parser %j", async patch => {
+  ])("passes incomplete diagnostics through the real recovery request parser %j", async patch => {
     const { config, service, trigger } = setup();
     const eligible = { ...event, ...patch } as DiagnosisEvent;
     await trigger.trigger(eligible);

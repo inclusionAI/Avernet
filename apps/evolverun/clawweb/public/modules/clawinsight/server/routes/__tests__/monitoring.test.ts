@@ -509,11 +509,9 @@ describe("diagnosis report -> Bot recovery switch -> durable recovery task", () 
 
   it.each([
     { humanIntervention: true },
-    { decision: "PASS", handlerName: "COMPLETED" },
-    { decision: "PASS", handlerName: "COMPLETED", humanIntervention: true },
     { decision: "PASS", tcFaultLabel: null, confidence: null },
     { decision: "PASS", tcFaultLabel: null, confidence: null, humanIntervention: true },
-  ])("creates one durable recovery task for eligible v3 policy labels: %j", async patch => {
+  ])("creates one durable recovery task for eligible v4 policy labels: %j", async patch => {
     const { input, tasks, agent } = await automaticRecovery();
     const value = { ...input, ...patch };
     expect((await post(value)).status).toBe(201);
@@ -527,6 +525,8 @@ describe("diagnosis report -> Bot recovery switch -> durable recovery task", () 
   });
 
   it.each([
+    { decision: "PASS", handlerName: "COMPLETED" },
+    { decision: "PASS", handlerName: "COMPLETED", humanIntervention: true },
     { decision: "PASS", handlerName: "COMPLETED", tcFaultLabel: null, confidence: null },
     { decision: "PASS", handlerName: "COMPLETED", tcFaultLabel: null, confidence: null, humanIntervention: true },
     { schemaVersion: "claw-monitoring/diagnosis-event/v3" },
