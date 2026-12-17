@@ -10,6 +10,21 @@ legacy owner/entity lookup; service-source mismatches fail closed.
 
 Service-bot domain — bot publication facade, BAAS service binding, sub-resource management.
 
+## TeClaw Owner identity on delivery
+
+TeClaw `engine_ext.owner_id` identifies the current Bot Owner for engine
+configuration authorization. It is distinct from immutable `entity_id`, BCN
+addresses and resource paths. New builds use the current Owner; the shared
+TeClaw BaaS create/update payload boundary also overlays the Owner from the
+resolved source Bot, including when delivering historical versions through
+release, restart, rollback, evaluation or draft restoration. The overlay copies
+only the artifact and engine extension maps; stored versions, resources,
+channels, stage and audit operator retain their existing semantics. No extra
+Bot lookup or history rewrite is required. Legacy payloads lacking engine type
+or current Owner retain their previous shape. Other providers are unchanged.
+Already-running instances need a configuration redelivery after this fix;
+deploying Backend alone does not update their state.
+
 ## Administrator retirement
 
 `BotRetirementProtocol` is an additive super-admin-only Service API, consumed by

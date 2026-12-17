@@ -105,6 +105,15 @@ export function extractFriendlyErrorMessage(error: unknown, fallback = DEFAULT_E
   const message = extractErrorMessage(error, '');
   const lowerMessage = message.toLowerCase();
 
+  if (message === 'Edit lock required') {
+    const payload = pickErrorPayload(error);
+    const data = isRecord(payload) ? payload.data : undefined;
+    const holderName = isRecord(data) && typeof data.holder_name === 'string' ? data.holder_name.trim() : '';
+    return holderName
+      ? `该 Bot 正由 ${holderName} 编辑中`
+      : '该 Bot 正由其他成员编辑中,需要编辑锁';
+  }
+
   // 网络层故障(无 HTTP 状态、请求未拿到 response):extractErrorMessage 此时会取出 JS 的
   // "Failed to fetch"/"timeout" 等异常串,翻译为友好中文,而不是把英文异常透传给用户。
   // 仅在无 status 时判定,避免覆盖 5xx 里后端显式给出的 message。

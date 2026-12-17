@@ -1779,7 +1779,9 @@ caller. Human and application callers are admitted through
 addressed `(owner_id, bot_id)` pair. Reads allow the owner or an operable
 collaborator; writes additionally require `ADMIN` collaborator permission. If the
 Bot has collaborators, the caller must also hold its Bot edit lock; otherwise
-the write returns the standard `423 Edit lock required` envelope.
+the write returns the standard `423 Edit lock required` envelope. Authorization
+lock refusals include `data.holder_name` when the existing lock lookup resolves
+the editor display name; otherwise `data` remains null. No extra lookup is added.
 
 Only `dingding` and the `draft` stage are public. `verify` and `online` remain
 publication outputs. Creates start `inactive`; status changes synchronize the
