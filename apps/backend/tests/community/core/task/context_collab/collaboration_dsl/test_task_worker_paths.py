@@ -13,6 +13,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.task_han
     HandoffSkillBindings,
     SkillBinding,
 )
+from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
+    RuntimeLayoutProbeStatus,
+)
 from agentclaw.community.core.skills_pool.models import (
     MappingProjectionStatus,
     MappingVerificationResult,
@@ -51,6 +54,10 @@ def task_host(production):
 @pytest.mark.asyncio
 async def test_uninstalled_standard_operations_create_recruit_dispatch(task_host):
     h = task_host
+    h.mappings.probe.return_value.status = RuntimeLayoutProbeStatus.NOT_CAPABLE
+    h.mappings.probe.return_value.evidence = {"reason": "pool_ready_marker_absent"}
+    unrelated = replace(h.asset, name="unrelated-business-skill")
+    h.reader.active_capabilities.return_value = SimpleNamespace(skills=(unrelated,))
     c = await create(h)
     await h.dsl.worker.drive(c.id, h.actor)
     assert len(h.providers.sent) == 1
@@ -66,7 +73,8 @@ async def test_uninstalled_standard_operations_create_recruit_dispatch(task_host
     assert "拒绝" in message and "按需" in message and "阻塞" in message
     assert "不扫描仓库" in message
     assert "context-collab-task-entry" not in message
-    assert h.mappings.verify_mappings.await_count >= 3
+    assert h.mappings.probe.await_count >= 3
+    h.mappings.verify_mappings.assert_not_awaited()
     assert h.storage.read(c.id, h.actor).collet["status"] != "SUCCEEDED"
     d = active(h, c)
     artifact = await upload(h, c, d, "bot-a")
@@ -153,9 +161,26 @@ async def test_path_never_supersedes_explicit_contract_or_denial(task_host, case
     elif case == "denied":
         h.reader.active_capabilities.side_effect = PermissionError("denied")
     else:
+        h.reader.active_capabilities.return_value = SimpleNamespace(
+            skills=(replace(h.asset, name=first.skill_name),)
+        )
         h.mappings.verify_mappings.return_value = MappingVerificationResult(
             False, MappingProjectionStatus.DEGRADED
         )
     with pytest.raises(PermissionError if case == "denied" else Invalid):
         await create(h)
     assert not h.providers.sent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status",
+    [RuntimeLayoutProbeStatus.INVALID, RuntimeLayoutProbeStatus.TRANSIENT_ERROR,
+     RuntimeLayoutProbeStatus.NOT_CAPABLE],
+)
+async def test_repository_only_does_not_mask_failed_probe(task_host, status):
+    task_host.mappings.probe.return_value.status = status
+    task_host.mappings.probe.return_value.evidence = {"reason": "current_runtime_not_bound"}
+    with pytest.raises(Invalid, match="runtime probe failed"):
+        await create(task_host)
+    assert not task_host.providers.sent

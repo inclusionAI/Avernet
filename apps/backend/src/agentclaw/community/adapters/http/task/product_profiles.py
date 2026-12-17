@@ -33,6 +33,9 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
+    MAX_STAGE_MESSAGES,
+)
 from agentclaw.community.core.task.context_collab.collaboration import (
     CandidateScope,
     CandidateScopeBinding,
@@ -608,7 +611,7 @@ async def interactive(
 async def stage_messages(
     stage_rollout_id: int,
     request: Request,
-    limit: int = Query(default=50, ge=1, le=200),
+    limit: int = Query(default=50, ge=1, le=MAX_STAGE_MESSAGES),
     service: ProductProfileServiceProtocol = Injected(ProductProfileServiceProtocol),
 ) -> Envelope[dict]:
     result = await service.query_stage_rollout_details(stage_rollout_id, limit=limit)

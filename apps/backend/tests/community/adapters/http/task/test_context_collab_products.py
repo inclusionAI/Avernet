@@ -678,7 +678,7 @@ def test_registration_shares_guarded_handlers_and_keeps_existing_routes(delivery
 
 
 @pytest.mark.parametrize("base", [BASE, LEGACY])
-@pytest.mark.parametrize("limit", [None, 1, 200])
+@pytest.mark.parametrize("limit", [None, 1, 101, 200])
 def test_stage_details_delegate_with_route_specific_actor(delivery, base, limit):
     ambient = ActorContext(PrincipalRef("human", "not-the-http-caller"), "test")
     with actor_context_scope(ambient):

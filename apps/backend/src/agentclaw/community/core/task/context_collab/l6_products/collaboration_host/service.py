@@ -3,7 +3,7 @@
 import asyncio
 from copy import deepcopy
 from ...collaboration import CandidateScope, CollaborationHostNotReady
-from ...l4_context_primitives.product_values import positive_id
+from ...l4_context_primitives.product_values import positive_id, stage_message_limit
 from ...errors import ContextCollabValidationError as Invalid
 from ...l6_products.collaboration_runtime.program import digest, canonical
 from ..collaboration_runtime.worker_skills import (
@@ -131,8 +131,7 @@ class ProductionCollaborationHost:
         if kind == "messages":
             route = payload["route"]
             limit = payload["limit"]
-            if type(limit) is not int or not 1 <= limit <= 100:
-                raise Invalid("invalid message read limit")
+            stage_message_limit(limit)
             if route["provider"] == "bcs":
                 if self.groups is None:
                     raise Invalid("BCS read capability is unavailable")

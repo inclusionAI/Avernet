@@ -16,17 +16,23 @@ skills, seed templates, grant Bot access or convert legacy executions.
 - Ordinary new tasks bind skills by name only. Every recipient must have exactly
   one active installation with each frozen name; the Host uses that Bot's actual
   installation metadata rather than platform-configured versions/sources. Engine
-  mapping verification must be valid and CONVERGED. Desired state, a name or a
-  source prefix alone is insufficient. Historical frozen handoffs with exact
+  mapping verification must be valid and CONVERGED. Resolve the source layout
+  for the candidate's environment, entity and Bot before verification. Missing
+  state rows use the repository's Legacy default; once Pool owns runtime paths,
+  wait for `POOL_ACTIVE`. Never retry against the other layout on failure.
+  Desired state, a name or a source prefix alone is insufficient. Historical frozen handoffs with exact
   name/source/version retain their original checks and are never rewritten.
   Todo platform_auto does not use this Host skill/runtime admission check;
   proxy-mode candidates still require unique address resolution, real candidate
   scope membership and sender/worker separation.
 - Only a newly admitted restricted task with the frozen `openclaw-repo@1`
   lookup policy and the complete standard name-only operation map can defer a
-  missing OpenClaw worker package to dispatch. The active reader and runtime
-  mapping checks still run. Reader denials, duplicate active names, unverified
-  mappings, non-OpenClaw missing packages, custom or historical bindings never
+  missing OpenClaw worker package to dispatch. Keep the active reader, layout
+  fence and runtime probe. If every binding uses repository lookup, there are
+  no active dependencies to verify. Otherwise the strict Engine verifier still
+  requires the full snapshot (omitted shared links count as stale). Reader
+  denials, duplicate names, invalid required mappings, non-OpenClaw missing
+  packages, custom or historical bindings never
   qualify. The Host cannot infer filesystem access or distinguish an unlisted
   exclusion from absence using the active snapshot; the trusted worker runtime
   must enforce its own denials before repository access.
@@ -251,6 +257,7 @@ consumes:
   - BotAddressResolverProtocol
   - PublicBotCandidateDiscovery
   - BotCapabilityStateReaderProtocol
+  - SkillsPoolLayoutRepositoryProtocol
   - SkillsPoolRuntimeProtocol
 internal_dependencies:
   - agentclaw.community.core.task.context_collab
