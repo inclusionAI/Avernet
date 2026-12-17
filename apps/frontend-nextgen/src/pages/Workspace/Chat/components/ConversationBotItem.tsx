@@ -7,6 +7,7 @@ import { supportsBotSessionFavorites } from '@/domain/botEngine';
 import { formatCodingOtherSessionTitle } from '@/domain/conversation/codingSessionOwnership';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { cn } from '@/utils/cn';
+import { Archive, ChevronRight } from 'lucide-react';
 import React from 'react';
 import { AvatarTile } from '../../components/AvatarTile';
 import { useConversationInstanceRow } from '../hooks/useConversationInstanceScope';
@@ -18,6 +19,7 @@ import { ConversationBotRuntimeBadge } from './ConversationBotRuntimeBadge';
 import { ConversationBotUnavailableTooltip, resolveBotUnavailable } from './ConversationBotUnavailableTooltip';
 import { ConversationSessionIdSearchInput } from './ConversationSessionIdSearchInput';
 
+import { archiveShortcutCount } from './ConversationSessionArchivePresentation';
 import { ConversationSessionArchives } from './ConversationSessionArchives';
 import { ConversationSessionList } from './ConversationSessionList';
 
@@ -113,6 +115,10 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     hasManagement: Boolean(onOpenBotManagement && bot.spaceId),
     canRemoveFriend: !isManaged && Boolean(onRemoveFriend),
   });
+  // 只消费当前 Bot 的归档能力和已有缓存；首次进入归档仍由原来的筛选流程加载。
+  const showArchiveEntry =
+    isManaged && isAgentCoding && botSelected && supportsArchives && canFavorite &&
+    scope === 'all' && sessionArchives?.availability !== 'unsupported';
   const searchInputVisible = expanded && searchVisible && (searchInputOpen || searchActive);
   const handleSearchToggle = () => {
     if (!expanded) onToggle();
@@ -250,6 +256,20 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               />
             </>
           )}
+          {isArchiveScope && supportsArchives && (
+            <div className="flex h-9 items-center justify-between pr-4 pl-[60px] text-[13px] text-content-strong">
+              已归档会话
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="返回全部会话"
+                onClick={() => onScopeChange('all')}
+                className="h-7 px-2 text-primary"
+              >
+                返回全部
+              </Button>
+            </div>
+          )}
           {isOthers && !flatCodingSharedSessions ? (
             <OthersArea others={others} />
           ) : isArchiveScope && sessionArchives && sessionArchiveActions ? (
@@ -273,13 +293,40 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               onToggleFavorite={canFavorite && (!isOthers || allowCodingSharedOriginActions) ? onToggleFavorite : undefined}
               isFavoritePending={isFavoritePending}
               replyingSessionId={replyingSessionId ?? null}
-              emptyTitle={localSearchKey ? '未在已加载会话中找到匹配的 SessionKey' : isOthers ? '暂无他人发起的会话' : undefined}
+              emptyTitle={
+                localSearchKey ? '未在已加载会话中找到匹配的 SessionKey'
+                  : showArchiveEntry ? '找不到之前的会话？试试下方「已归档」'
+                  : isOthers ? '暂无他人发起的会话' : undefined
+              }
               emptyMoreTitle={localSearchKey ? '未在已加载会话中找到匹配的 SessionKey' : undefined}
-              showCreateHint={!isOthers && !localSearchKey}
+              showCreateHint={!isOthers && !localSearchKey && !showArchiveEntry}
               showInitiator={isOthers}
               allowActionsWithInitiator={allowCodingActionsWithInitiator}
               showFullTitleTooltip={isAgentCoding}
             />
+          )}
+          {showArchiveEntry && (
+            <div className={cn(
+              'sticky bottom-0 z-10 mt-1 bg-background px-2 pb-1 pt-px',
+              'before:absolute before:inset-x-4 before:top-0 before:border-t before:border-border/70',
+            )}>
+              <Button
+                variant="ghost"
+                aria-label="查看已归档会话"
+                onClick={() => onScopeChange('archived')}
+                className={cn(
+                  'h-9 w-full justify-start gap-1.5 rounded-md pr-4 pl-[31px] text-[13px] font-normal',
+                  'text-content-strong hover:text-primary [@media(pointer:coarse)]:h-11',
+                )}
+              >
+                <Archive aria-hidden className="size-3.5" />
+                已归档
+                <span className="ml-auto text-xs tabular-nums">
+                  {!sessionKey && sessionArchives && archiveShortcutCount(sessionArchives, origin)}
+                </span>
+                <ChevronRight aria-hidden className="size-3.5" />
+              </Button>
+            </div>
           )}
         </div>
       )}

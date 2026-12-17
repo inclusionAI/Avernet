@@ -1,10 +1,33 @@
 import type {
   CodingBotSessionArchiveItem,
   CodingBotSessionArchiveRestoreStatus,
+  ConversationOrigin,
+  ConversationSessionArchiveListState,
 } from '@/domain/conversation/types';
 import { formatRelativeTime } from '@/utils/format';
 
 export const ARCHIVE_RESTORE_LIMIT = 100;
+
+/** 入口计数与面板共用同一来源和恢复状态规则。 */
+export function visibleArchives(
+  items: CodingBotSessionArchiveItem[],
+  restoredItems: ConversationSessionArchiveListState['restoredItems'],
+  origin: ConversationOrigin,
+) {
+  return items.filter((item) =>
+    item.sessionSource === origin &&
+    (item.restoreStatus !== 'succeeded' || restoredItems.some((entry) => entry.archiveId === item.archiveId)),
+  );
+}
+
+/** 归档按需分页，没有完整缓存时只显示入口，不猜总数。 */
+export function archiveShortcutCount(state: ConversationSessionArchiveListState, origin: ConversationOrigin) {
+  if (
+    state.availability !== 'supported' || state.loading || state.error ||
+    state.isLoadingMore || state.loadMoreError || state.nextCursor
+  ) return null;
+  return visibleArchives(state.items, state.restoredItems, origin).length || null;
+}
 
 const STATUS_TEXT: Record<CodingBotSessionArchiveRestoreStatus, string> = {
   archived: '可恢复',

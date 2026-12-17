@@ -15,7 +15,7 @@ import { ListErrorState } from '../../components/ListErrorState';
 import { ConversationLoadMore } from './ConversationLoadMore';
 import { ConversationSessionArchivePreviewDialog } from './ConversationSessionArchivePreviewDialog';
 import { ConversationSessionArchiveRow } from './ConversationSessionArchiveRow';
-import { ARCHIVE_RESTORE_LIMIT } from './ConversationSessionArchivePresentation';
+import { ARCHIVE_RESTORE_LIMIT, visibleArchives } from './ConversationSessionArchivePresentation';
 import { ConversationSessionRowsSkeleton } from './ConversationSkeletons';
 
 export interface ConversationSessionArchivesProps {
@@ -56,17 +56,7 @@ export function ConversationSessionArchives({
   }, [origin, state.availability, state.restoreAvailability, readOnly]);
 
   const scopedItems = useMemo(
-    () =>
-      state.items.filter((item) => {
-        if (item.sessionSource !== origin) return false;
-        if (
-          item.restoreStatus === 'succeeded' &&
-          !state.restoredItems.some((entry) => entry.archiveId === item.archiveId)
-        ) {
-          return false;
-        }
-        return true;
-      }),
+    () => visibleArchives(state.items, state.restoredItems, origin),
     [origin, state.items, state.restoredItems],
   );
   const items = useMemo(() => {
