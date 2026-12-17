@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useConversationDirectory.ts
+  s_49cc4f6f1369e1::t_e65845ec74077e 10
+  s_49cc4f6f1369e1::t_2298a843da85f1 75-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ef5ccacea5794ad096fef2251c6d365d7c26557e",
+  "prompts": {},
+  "sessions": {
+    "s_49cc4f6f1369e1": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "ca6fe755-62f4-443c-892c-4f066ed25e9f",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_2298a843da85f1": 108,
+    "t_e65845ec74077e": 108
+  }
+}

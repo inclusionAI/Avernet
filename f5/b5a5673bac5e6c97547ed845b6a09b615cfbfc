@@ -1,0 +1,798 @@
+.gitmodules
+  h_8cf115709f234f 4
+CLAUDE.md
+  h_8cf115709f234f 1,3,5,7,9,11,13,15
+CONTEXT-MAP.md
+  h_8cf115709f234f 73-77
+FEATURE-MAP.md
+  h_8cf115709f234f 1-10
+apps/baas/.codefuse/skills/sofapy-developer
+  h_8cf115709f234f 1
+apps/baas/CLAUDE.md
+  h_8cf115709f234f 1,3-6
+apps/baas/README.md
+  h_8cf115709f234f 1,3,5,7-10,12,14-17
+apps/baas/configs/overlays/e2e-sqlite.yaml
+  h_8cf115709f234f 10
+apps/baas/docs/CONFIGURATION.md
+  h_8cf115709f234f 1,3,5,7,9-11
+apps/baas/docs/adr/0006-internal-routers-dev-headers.md
+  h_8cf115709f234f 35-37,62
+apps/baas/docs/arch/README.md
+  h_8cf115709f234f 15-17
+apps/baas/justfiles/lint.just
+  h_8cf115709f234f 22-25
+apps/baas/scripts/lib/app-lifecycle.sh
+  h_8cf115709f234f 43-50,55,57
+apps/baas/scripts/lib/test-stages.sh
+  h_8cf115709f234f 121
+apps/baas/src/secbaas/enterprise/bootstrap/_register.py
+  h_8cf115709f234f 197
+apps/baas/src/secbaas/enterprise/plugins/http_header/__init__.py
+  h_8cf115709f234f 3-5,12,26,32
+apps/baas/tests/architecture/test_enterprise_boundaries.py
+  h_8cf115709f234f 1-110
+apps/baas/tests/architecture/test_enterprise_registration.py
+  h_8cf115709f234f 1-180
+apps/baas/tests/unit/plugins/http_header/test_dev_iam_token_header_plugin.py
+  h_8cf115709f234f 5,11-15,17-18,23-25,27-28,32-34,36-37,41-43,45-46,50-54,56-57
+apps/backend/CLAUDE.md
+  h_8cf115709f234f 3
+apps/backend/README.md
+  h_8cf115709f234f 1,3-6,8,10,12-24,28-38
+apps/backend/conf/docker/Dockerfile
+  h_8cf115709f234f 53-57
+apps/backend/docker/Dockerfile.backend
+  h_8cf115709f234f 52-56
+apps/backend/docs/patterns.md
+  h_8cf115709f234f 1,3-4,6,8-13,15,17-21,23-25,27,29-32
+apps/backend/pyproject.toml
+  h_8cf115709f234f 64-67,166-169
+apps/backend/scripts/ci_test.sh
+  h_8cf115709f234f 18,95-108,137,141
+apps/backend/specs/2026-12-09-personal-bot-owner-handoff/plan.md
+  h_8cf115709f234f 1-265
+apps/backend/specs/2026-12-09-personal-bot-owner-handoff/validation.md
+  h_8cf115709f234f 1,3,5,7-11,13,15-20,22,24,26,28-39,41,43,45,47,49-50,53,55,57,59-60,63,65,67-68,71,73,75-80,82,84,86,88-98
+apps/backend/specs/README.md
+  h_8cf115709f234f 15-16
+apps/backend/sql/20261209_ac_bot_self_heal_restart_attempt_engine_type.sql
+  h_8cf115709f234f 1-22
+apps/backend/sql/bot_self_heal_restart_attempt.sql
+  h_8cf115709f234f 9,15-16
+apps/backend/src/agentclaw/corp/configs/application-dev.yaml
+  h_8cf115709f234f 18,55-58
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_8cf115709f234f 12,110-113,331,652-661,682
+apps/backend/src/agentclaw/corp/configs/application-prod.yaml
+  h_8cf115709f234f 12,107-110,328,646-655,676,718-724
+apps/backend/src/agentclaw/corp/configs/application-sim.yaml
+  h_8cf115709f234f 1-3
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/accs_registry_sync.py
+  h_8cf115709f234f 1-150
+apps/backend/src/agentclaw/corp/core/aicoding/related_bot/extension.py
+  h_8cf115709f234f 103,112-114,426-439
+apps/backend/src/agentclaw/corp/core/bot_self_heal/README.md
+  h_8cf115709f234f 33-36,60,74,81-82
+apps/backend/src/agentclaw/corp/core/bot_self_heal/restart_attempt_repository.py
+  h_8cf115709f234f 1-36
+apps/backend/src/agentclaw/corp/core/bot_self_heal/restart_ledger.py
+  h_8cf115709f234f 1-67
+apps/backend/src/agentclaw/corp/core/bot_self_heal/scheduler.py
+  h_8cf115709f234f 128,145-147,180-189,193,201-208,229,252,266,278,281,286-297,311,315,318-326,336,341,348,359,380,396,430,448
+apps/backend/src/agentclaw/corp/core/credentials/README.md
+  h_8cf115709f234f 17-18
+apps/backend/src/agentclaw/corp/core/default_env_bot/default_env_bot_service.py
+  h_8cf115709f234f 1420,1433,1437-1438
+apps/backend/src/agentclaw/corp/core/devices/services/arca_device_filesystem.py
+  h_8cf115709f234f 111-145
+apps/backend/src/agentclaw/corp/core/devices/services/arca_device_service.py
+  h_8cf115709f234f 478-485,519,1304-1305,1507-1525,1531-1532
+apps/backend/src/agentclaw/corp/di/config_corp.py
+  h_8cf115709f234f 425-437
+apps/backend/src/agentclaw/corp/di/corp_bootstrap.py
+  h_8cf115709f234f 16-17,78-86,99-107
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/admin_bot_service_module.py
+  h_8cf115709f234f 30-32,146,183
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/app_services.py
+  h_8cf115709f234f 12-14,127,140
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/bot_self_heal.py
+  h_8cf115709f234f 22,29,36
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/cli_center.py
+  h_8cf115709f234f 1-11
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/column.py
+  h_8cf115709f234f 45,52-54,166-167,248-252,267-272,276-281,287-292,296,298-302
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/config.py
+  h_8cf115709f234f 408-422
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/devices.py
+  h_8cf115709f234f 273
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/README.md
+  h_8cf115709f234f 6-7,9,11-12,14,17,20,22,24,26-27,38-46
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/cli_center.py
+  h_8cf115709f234f 1-37
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/passport.py
+  h_8cf115709f234f 1-15
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/simulator/secret.py
+  h_8cf115709f234f 1-50
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  h_8cf115709f234f 10-18,23,25,50,61,96-117,153-154,197-206
+apps/backend/src/agentclaw/corp/plugins/prod/arca_factory.py
+  h_8cf115709f234f 13,27,29,38-62,162-172,175-178,184,186-187,192-195
+apps/backend/src/agentclaw/corp/plugins/prod/bot_self_heal_bot_restart.py
+  h_8cf115709f234f 14-15
+apps/backend/src/agentclaw/corp/plugins/prod/bot_self_heal_restart.py
+  h_8cf115709f234f 11-12
+apps/backend/src/agentclaw/corp/plugins/prod/bot_self_heal_restart_attempt_repository.py
+  h_8cf115709f234f 1,9-10,21-31,36-38,40-42,44,49-51,53-54,61,71,85-87,89,99-102,108-113,118-122,124-126
+apps/backend/src/agentclaw/corp/plugins/prod/cli_center.py
+  h_8cf115709f234f 1-24,28-216
+apps/backend/src/agentclaw/corp/plugins/prod/device_adapter_transport.py
+  h_8cf115709f234f 545-548,568,636-637,658,759-760,777,841-842,863
+apps/backend/src/agentclaw/corp/plugins/prod/passport.py
+  h_8cf115709f234f 298-333,423,474,633-640,651-660,662,670,672-673,675,680-698
+apps/backend/src/agentclaw/corp/plugins/prod/sandbox_client.py
+  h_8cf115709f234f 152-153,162-168,170-177
+apps/backend/src/agentclaw/corp/plugins/simulator/__init__.py
+  h_8cf115709f234f 1
+apps/backend/src/agentclaw/corp/plugins/simulator/passport.py
+  h_8cf115709f234f 1-248
+apps/backend/tests/corp/architecture/test_corp_boundaries.py
+  h_8cf115709f234f 1-36,38-54,56-64,69-121,123-179,182-294
+apps/backend/tests/corp/core/bot_self_heal/test_bot_restart.py
+  h_8cf115709f234f 9,234,236,243-247,252-261,273,275,278-283
+apps/backend/tests/corp/core/bot_self_heal/test_online_restart.py
+  h_8cf115709f234f 6
+apps/backend/tests/corp/core/bot_self_heal/test_restart_ledger.py
+  h_8cf115709f234f 19-20,22,40-43,110,154,198-262,329-330,342,376,396-431
+apps/backend/tests/corp/core/bot_self_heal/test_scheduler.py
+  h_8cf115709f234f 536-537,562-565,587-591
+apps/backend/tests/corp/core/config/test_corp_overlay_merge.py
+  h_8cf115709f234f 116-117
+apps/backend/tests/corp/core/devices/services/test_arca_device_service_nas.py
+  h_8cf115709f234f 35-37,90-129
+apps/backend/tests/corp/core/devices/services/test_arca_device_service_oss.py
+  h_8cf115709f234f 650-651,657,666-668,700
+apps/backend/tests/corp/core/test_quality_accs_registry_sync.py
+  h_8cf115709f234f 1,3-7,9,11-13,15-16,19-141
+apps/backend/tests/corp/core/test_quality_bot_admin_correction_scope.py
+  h_8cf115709f234f 343
+apps/backend/tests/corp/core/test_quality_bot_extension_di.py
+  h_8cf115709f234f 47-55
+apps/backend/tests/corp/di/test_corp_binding_parity.py
+  h_8cf115709f234f 216-255
+apps/backend/tests/corp/di/test_corp_cli_bootstrap_wiring.py
+  h_8cf115709f234f 13-15,17-20,22-23,57-63,69-70,72-73,75-76,78-79,82,84,95,102,114-117,122,124-125,143-147,152-176,179,202,237
+apps/backend/tests/corp/di/test_local_k8s_column.py
+  h_8cf115709f234f 1,4,7,10,14,16,19-21,23-26,28,62,88-91,94-101,105-110,112-125,128-129,131,147-169
+apps/backend/tests/corp/di/test_managed_cli_integration.py
+  h_8cf115709f234f 1-27
+apps/backend/tests/corp/di/test_profile_and_modules_for.py
+  h_8cf115709f234f 12-16,20-23,54,122-143
+apps/backend/tests/corp/di/test_simulator_backend_bootstrap.py
+  h_8cf115709f234f 1-152
+apps/backend/tests/corp/e2e/contracts/FEATURE-MAP.md
+  h_8cf115709f234f 1-19
+apps/backend/tests/corp/e2e/contracts/conftest.py
+  h_8cf115709f234f 1-157
+apps/backend/tests/corp/e2e/contracts/test_service_api.py
+  h_8cf115709f234f 1-125
+apps/backend/tests/corp/e2e/contracts/test_simulator.py
+  h_8cf115709f234f 1-64
+apps/backend/tests/corp/e2e/test_manifest_mcp_full_replace_flow.py
+  h_8cf115709f234f 64,200-201,218
+apps/backend/tests/corp/plugins/prod/test_arca_checked_file_read.py
+  h_8cf115709f234f 167-225
+apps/backend/tests/corp/plugins/prod/test_arca_factory.py
+  h_8cf115709f234f 58,97,138,148-181
+apps/backend/tests/corp/plugins/prod/test_device_adapter_transport.py
+  h_8cf115709f234f 6-8,1117-1123,1128,1358-1359,1365,1544-1545,1728-1729,1784-1834
+apps/backend/tests/corp/plugins/prod/test_mcp_mock_http.py
+  h_8cf115709f234f 101-104
+apps/backend/tests/corp/plugins/prod/test_sandbox_client.py
+  h_8cf115709f234f 80-101
+apps/backend/tests/corp/plugins/test_cli_center.py
+  h_8cf115709f234f 1-48,50-55,58-70,72-73,77-268
+apps/backend/tests/corp/plugins/test_passport_apply_failures.py
+  h_8cf115709f234f 1-249
+apps/backend/tests/corp/plugins/test_passport_cli_identity.py
+  h_8cf115709f234f 1-21,23-73,75-87
+apps/backend/tests/corp/plugins/test_simulator_passport.py
+  h_8cf115709f234f 1-91
+apps/backend/tests/simulator/agentswarm_expert_ref_test.py
+  h_8cf115709f234f 1-696
+apps/backend/uv.lock
+  h_8cf115709f234f 2,23,27-28,78-79,451-493,1629,1911
+apps/bcs-internal/Cargo.lock
+  h_8cf115709f234f 2093-2094,2096,2103,2109-2110,2735
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/Cargo.toml
+  h_8cf115709f234f 15,19,34-35,37,53
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/auth.rs
+  h_8cf115709f234f 1-44,46-55,57-63,65-67,69-116,118-133,135-198,200-203,205-213,217-224,226-242,244-260,262-266,268-274,276-281,283-307,309-317,319-327,329-340,342-369,371-375,377-387,389-391,393-408,410-417,419-426,428-442,444-446,448-468,470-500,502-536,538-625
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/cell.rs
+  h_8cf115709f234f 6,12-15,44-47,49,52,56-59,68,71-76,81,86-87
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/main.rs
+  h_8cf115709f234f 2,5-6,9,16,25-27,32,49-51,54-55,81-116,147,154,156-158,161,163,167,176,178-202,205-212,224-307,309-314,316-318,384,545-700
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/mosn.rs
+  h_8cf115709f234f 1-98
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/src/profile.rs
+  h_8cf115709f234f 1-103
+apps/bcs-internal/crates/bootstrap/bcs-gateway-internal/tests/dev_process.rs
+  h_8cf115709f234f 12-13,21,53,79,93,108-109,135,141,182,197-198,217,237,268,287-289,303-557
+apps/bcs-internal/crates/bootstrap/bcs-internal/src/cookie_v1_tests.rs
+  h_8cf115709f234f 42,401
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/v1_cookie_config.rs
+  h_8cf115709f234f 34,203,210-211,395,432,571
+apps/bcs-internal/crates/plugins/bcs-auth-agentpass/src/actor_tests.rs
+  h_8cf115709f234f 22-38,89-104
+apps/bcs-internal/crates/plugins/bcs-auth-agentpass/src/lib.rs
+  h_8cf115709f234f 7-10,230-233,333,557-558,633-637,639-663
+apps/bcs-internal/crates/tools/bcs-bridge/README.md
+  h_8cf115709f234f 163-171
+apps/bcs-internal/crates/tools/bcs-bridge/src/agentpass.rs
+  h_8cf115709f234f 6-12,16-222,249-251,415-526
+apps/bcs-internal/crates/tools/bcs-bridge/tests/register.rs
+  h_8cf115709f234f 27-28,111-114,224-231,269-335
+apps/bcs-internal/gateway-configs/gateway-config-dev.toml
+  h_8cf115709f234f 1-3
+apps/bcs-internal/gateway-configs/gateway-config-gray.toml
+  h_8cf115709f234f 1-2
+apps/bcs-internal/gateway-configs/gateway-config-local.toml
+  h_8cf115709f234f 1-5
+apps/bcs-internal/gateway-configs/gateway-config-pre.toml
+  h_8cf115709f234f 1-2
+apps/bcs-internal/gateway-configs/gateway-config-prod.toml
+  h_8cf115709f234f 1-2
+apps/bcs-internal/gateway-configs/gateway-config.toml
+  h_8cf115709f234f 1-13
+apps/bcs-internal/scripts/package-gateway.sh
+  h_8cf115709f234f 6,9,11
+apps/bcs-internal/tests/support/v1_cookie_fixture.rs
+  h_8cf115709f234f 27,470,545
+apps/bcsfuse/configs/zbcsfuse/application-prepub.yaml
+  h_8cf115709f234f 21-22
+apps/bcsfuse/docs/architecture/alipay-ard-search.md
+  h_8cf115709f234f 1-31
+apps/bcsfuse/docs/flows/README.md
+  h_8cf115709f234f 8
+apps/bcsfuse/internal/bcsfuse_internal/bootstrap/zbcsfuse.py
+  h_8cf115709f234f 18,257-265
+apps/bcsfuse/internal/bcsfuse_internal/config/zbcsfuse.py
+  h_8cf115709f234f 4,59-82,148-151,209-210
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/ard_http.py
+  h_8cf115709f234f 1-14,16,18-21,25-96
+apps/bcsfuse/internal/zbcsfuse_internal/adapters/ard_models.py
+  h_8cf115709f234f 1-120
+apps/bcsfuse/tests/alipay/test_ard_search.py
+  h_8cf115709f234f 1-302
+apps/bcsfuse/tests/deployment/test_zbcsfuse_config.py
+  h_8cf115709f234f 427-441
+apps/bcsfuse/tests/deployment/test_zbcsfuse_runtime.py
+  h_8cf115709f234f 158-160,234-236,243
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/SKILL.md
+  h_8cf115709f234f 140-161
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/scripts/recovery_ais/runner.py
+  h_8cf115709f234f 162-188,219,241,677-678,748-749
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-session-recovery/tests/test_recovery_no_recovery_reason.py
+  h_8cf115709f234f 1-77
+apps/evolverun/clawweb/.aci.yml
+  h_8cf115709f234f 2,18
+apps/evolverun/clawweb/README.md
+  h_8cf115709f234f 29
+apps/evolverun/clawweb/docs/README.md
+  h_8cf115709f234f 12-13
+apps/evolverun/clawweb/docs/notification-node.md
+  h_8cf115709f234f 1-146
+apps/evolverun/clawweb/docs/pack-scripts-browser-auth.md
+  h_8cf115709f234f 248,259-261,273-278,306-308,310-313,320-322
+apps/evolverun/clawweb/docs/workflow-management-browser.md
+  h_8cf115709f234f 1-127
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-logging.test.ts
+  h_8cf115709f234f 90-92
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-mount.test.ts
+  h_8cf115709f234f 101-102,105
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-mount.test.ts
+  h_8cf115709f234f 60
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/callback-compensation-composition.test.ts
+  h_8cf115709f234f 69,78-83,87,100-102
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-composition.test.ts
+  h_8cf115709f234f 14,27,93,189,203
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/dingtalk-notifications-store.test.ts
+  h_8cf115709f234f 7-16
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-deploy-transport.test.ts
+  h_8cf115709f234f 57
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-draft-host.test.ts
+  h_8cf115709f234f 116,119-121
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/editor-save-first-draft-host.test.ts
+  h_8cf115709f234f 55
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/executable-workflows-mount.test.ts
+  h_8cf115709f234f 1-175
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/health.test.ts
+  h_8cf115709f234f 186-190
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/notification-mount.test.ts
+  h_8cf115709f234f 1-110
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-origin-bootstrap.test.ts
+  h_8cf115709f234f 34
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-origin-config.test.ts
+  h_8cf115709f234f 9,11-12,15,18,25-28,59,62,66-69,162,167-169,331-406
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-scripts-origin.test.ts
+  h_8cf115709f234f 11,61
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-scripts.test.ts
+  h_8cf115709f234f 53-57
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-logging.test.ts
+  h_8cf115709f234f 77-78,83
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-security.test.ts
+  h_8cf115709f234f 34
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/recovery-bot-scope.test.ts
+  h_8cf115709f234f 21,29-32
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-launch-evidence-wiring.test.ts
+  h_8cf115709f234f 38
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/space-workflow-bots.test.ts
+  h_8cf115709f234f 1-330
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/space-workflows-mount.test.ts
+  h_8cf115709f234f 1-356
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-bots.test.ts
+  h_8cf115709f234f 175,178,198
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-create-origin.test.ts
+  h_8cf115709f234f 1-180
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-editor-origins.test.ts
+  h_8cf115709f234f 19,22,24,169,171,216
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/teamclaw-spaces.test.ts
+  h_8cf115709f234f 23-24,28-29,40-43,45-56,72-117,153-157,167-175
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/unified-save-host.test.ts
+  h_8cf115709f234f 218
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-ai-draft-runtime.test.ts
+  h_8cf115709f234f 177-179
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-browser-reads.test.ts
+  h_8cf115709f234f 178-227
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/workflow-management-browser.test.ts
+  h_8cf115709f234f 1-652
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/dingtalk-notifications-store.ts
+  h_8cf115709f234f 11
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/executable-workflows-host.ts
+  h_8cf115709f234f 1-193
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_8cf115709f234f 1,18-20,88,93,104,324,492,511-512,516,520,532-533,546,557-561,569,585,596,935,949
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/notification-mount.ts
+  h_8cf115709f234f 1-64
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/index.ts
+  h_8cf115709f234f 9-10,120,137
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/run-view-guard.ts
+  h_8cf115709f234f 2,36
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/space-workflow-bots.ts
+  h_8cf115709f234f 1-68
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/services/teamclaw-spaces.ts
+  h_8cf115709f234f 21-23,26,32,35-41,52
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/space-workflows-mount.ts
+  h_8cf115709f234f 1-25
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-browser-reads.ts
+  h_8cf115709f234f 9,22,60,106,109,111-112
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-management-browser.ts
+  h_8cf115709f234f 1-316
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-routes-mount.ts
+  h_8cf115709f234f 1-79
+apps/evolverun/clawweb/internal/bootstrap/clawweb/src/App.tsx
+  h_8cf115709f234f 14,178
+apps/evolverun/clawweb/internal/bootstrap/clawweb/vitest.config.ts
+  h_8cf115709f234f 12-15
+apps/evolverun/clawweb/internal/configs/application-pre.yaml
+  h_8cf115709f234f 26-30
+apps/evolverun/clawweb/internal/configs/application-prod.yaml
+  h_8cf115709f234f 23-27,33
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/auth-executable-login.test.ts
+  h_8cf115709f234f 1-145
+apps/evolverun/clawweb/internal/modules/archive/server/routes/auth.ts
+  h_8cf115709f234f 29-35,176-178,181-183,185-186,211-213,216-219,221,260-286
+apps/evolverun/clawweb/package-lock.json
+  h_8cf115709f234f 41,290,292,1712-1752,4176-4277,4288-4324,4354-4383,4467-4488,4523-4528,4643-4651,4658-4674,4725-4742,4820-4831,5002-5030,5081-5086,5297-5335,5533-5583,5593-5598,5689-5692,5694-5698,5700-5730,5825-5833,5939-6024,6062-6096,6823-6868,6931-6949,6989-7001,7167-7181,7235-7240,7256-7271,7281-7312,7322-7330,7393-7409,7497-7512,7531-7542,7553-7579,7592-7606,8004-8014,8033-8055,8089-8167,8174-8206,8217-8231,8251-8265,8275-8293,8317-8356,8388-8465,8477-8534,8755-8766,9051-9056,9085-9163,10450-10458,10480-10508,10588-10605,10724-10732,10861-10869,11251-11286,11301-11342,11442-11503,11610-11634,11655-11693,11787-11843,12101-12113,12213-12269,12609-12617,12659-12677,12802-12874,12881-12902,12950-12967,13082-13099,13224-13236,13973-14063,14391-14488
+apps/evolverun/clawweb/package.json
+  h_8cf115709f234f 32-36
+apps/evolverun/clawweb/scripts/ci/README.md
+  h_8cf115709f234f 8,14-29,75-78
+apps/evolverun/clawweb/scripts/ci/checkout_external_ref.sh
+  h_8cf115709f234f 6,10,30,34,91-104,145-172
+apps/evolverun/clawweb/scripts/ci/pair_task_escort_runtime.sh
+  h_8cf115709f234f 1-7
+apps/evolverun/clawweb/scripts/ci/test_clawweb_ci.sh
+  h_8cf115709f234f 12,14-16,27
+apps/evolverun/clawweb/scripts/ci/tests/callback-compensation-contract.test.mjs
+  h_8cf115709f234f 33-37,97-111,135,143-159
+apps/evolverun/clawweb/scripts/ci/tests/ci-ref-selection.test.mjs
+  h_8cf115709f234f 3,14,32-33,64,67,90,116-119,125,133,135,160-172
+apps/evolverun/clawweb/scripts/ci/tests/editor-draft-contract.test.mjs
+  h_8cf115709f234f 17,38,42-43,55,71,76
+apps/evolverun/clawweb/scripts/ci/tests/run-recovery-contract.test.mjs
+  h_8cf115709f234f 129
+apps/evolverun/clawweb/scripts/ci/verify_clawweb_workspace.mjs
+  h_8cf115709f234f 116,123,127-129,182,185-212,215-222,350-365,369
+apps/evolverun/docs/session-recovery-integration.md
+  h_8cf115709f234f 77-96
+apps/frontend-nextgen/README.md
+  h_8cf115709f234f 30-33,49-57
+apps/frontend-nextgen/config/routes.internal.ts
+  h_8cf115709f234f 37-38
+apps/frontend-nextgen/docs/agent-coding/README.md
+  h_8cf115709f234f 72-87,125,193-202,333-334
+apps/frontend-nextgen/docs/agent-coding/legacy-interface-inventory.md
+  h_8cf115709f234f 150
+apps/frontend-nextgen/docs/agent-coding/session-origin-filtering.md
+  h_8cf115709f234f 3-7,40,49-67,79,134
+apps/frontend-nextgen/scripts/public-tests.list
+  h_8cf115709f234f 140-144,231,327,334-335,339,341,343,348,416,435-438,463-464,484,486,504-505
+apps/frontend-nextgen/scripts/test-assemble-public-tests.sh
+  h_8cf115709f234f 19,21-28,39
+apps/frontend-nextgen/specs/2026-12-08-agentcoding-session-query/README.md
+  h_8cf115709f234f 1-127
+apps/frontend-nextgen/src/extensions/internal.ts
+  h_8cf115709f234f 251-257
+apps/frontend-nextgen/src/internal/agentCoding/CodingBotEmbeddedStage.tsx
+  h_8cf115709f234f 4,6,98-102,154,167,181-201,242
+apps/frontend-nextgen/src/internal/agentCoding/aixcodingSessionActionRegistry.ts
+  h_8cf115709f234f 1,16-20,23,157-163
+apps/frontend-nextgen/src/internal/agentCoding/codingSessionMetadata.ts
+  h_8cf115709f234f 1-52
+apps/frontend-nextgen/src/internal/agentCoding/codingSessionStatusProvider.ts
+  h_8cf115709f234f 1,23,259,291,309-316,329
+apps/frontend-nextgen/src/internal/conversationInstance/components/ConversationInstancePicker.tsx
+  h_8cf115709f234f 45-58
+apps/frontend-nextgen/src/internal/market/components/AddToCapabilitySetModal.tsx
+  h_8cf115709f234f 20,46,64,81,127,158,214-217,227-228,233,242-246,286-289,293,428,445,451,460
+apps/frontend-nextgen/src/internal/market/components/CliDetailPage.tsx
+  h_8cf115709f234f 1-313
+apps/frontend-nextgen/src/internal/market/components/CliMarketPanel.tsx
+  h_8cf115709f234f 1-202
+apps/frontend-nextgen/src/internal/market/components/MarketCardAddButton.tsx
+  h_8cf115709f234f 1-25
+apps/frontend-nextgen/src/internal/market/components/MarketHero.tsx
+  h_8cf115709f234f 8-14,17,23-24,29,35,37-38,44,56,68-70,88,90,94,98-100
+apps/frontend-nextgen/src/internal/market/components/MarketItemCard.tsx
+  h_8cf115709f234f 2,6,10,145-150
+apps/frontend-nextgen/src/internal/market/components/MarketPage.tsx
+  h_8cf115709f234f 3,8,12-13,19,21,27-32,89,91,93,95-99,119,161,164-188,196,205,210-211,221-224,278,284,286-301,328-333
+apps/frontend-nextgen/src/internal/market/components/MarketTargetPicker.tsx
+  h_8cf115709f234f 1-7,11,32-33,53-139,157,162-183,186,188-213,216-217,223,247,262-299
+apps/frontend-nextgen/src/internal/market/components/McpMarketPanel.tsx
+  h_8cf115709f234f 3,107-108
+apps/frontend-nextgen/src/internal/market/constants.ts
+  h_8cf115709f234f 15-18
+apps/frontend-nextgen/src/internal/market/controllers/CapabilitySetController.ts
+  h_8cf115709f234f 12-15,73-87
+apps/frontend-nextgen/src/internal/market/controllers/MarketCliController.ts
+  h_8cf115709f234f 1-3,5,7-8,10-15,18-24,26-30,32-39
+apps/frontend-nextgen/src/internal/market/controllers/index.ts
+  h_8cf115709f234f 4
+apps/frontend-nextgen/src/internal/market/hooks/useAddToCapabilitySet.ts
+  h_8cf115709f234f 83,115-118,121-125,127,129,133,140,157,160-162,165-177,187
+apps/frontend-nextgen/src/internal/market/hooks/useCliAvailability.ts
+  h_8cf115709f234f 1-17
+apps/frontend-nextgen/src/internal/market/hooks/useMarketClis.ts
+  h_8cf115709f234f 1-147
+apps/frontend-nextgen/src/internal/market/policy.ts
+  h_8cf115709f234f 1,89-94,96-100,103,105,107-121
+apps/frontend-nextgen/src/internal/market/service.ts
+  h_8cf115709f234f 6,11,34,317-330,336-341,344-369,388-397,703-704
+apps/frontend-nextgen/src/internal/market/types.ts
+  h_8cf115709f234f 7-43,215-216
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  h_8cf115709f234f 823
+apps/frontend-nextgen/test/hooks/useBotWorkshop.test.tsx
+  h_8cf115709f234f 60
+apps/frontend-nextgen/test/internal/agentCoding/codingSessionMetadata.test.ts
+  h_8cf115709f234f 1-43
+apps/frontend-nextgen/test/internal/agentCoding/codingSessionStatusProvider.test.ts
+  h_8cf115709f234f 1-2,335-384
+apps/frontend-nextgen/test/internal/conversationInstance/ConversationInstancePicker.test.tsx
+  h_8cf115709f234f 6,81-149
+apps/frontend-nextgen/test/internal/market/components/CliMarket.test.tsx
+  h_8cf115709f234f 3-7,9-13,15-16,18-33,35-56,58-61,63-80,82-84,86-88,90-104,106-107,109-117,119-122,124-126,128-133,135-146,148-161,164-198,200-213,216-229,231-249,251-280,282-310,312-325
+apps/frontend-nextgen/test/internal/market/components/MarketPage.gate.test.tsx
+  h_8cf115709f234f 38-39,67-68,101-104,284,290-291,293-305
+apps/frontend-nextgen/test/internal/market/components/McpMarketPanel.test.tsx
+  h_8cf115709f234f 63-64
+apps/frontend-nextgen/test/internal/market/controllers/MarketCliController.test.ts
+  h_8cf115709f234f 1-26
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/CodingBotEmbeddedStage.test.tsx
+  h_8cf115709f234f 242-288
+apps/frontend-nextgen/test/pages/Workspace/Chat/hooks/useConversationDirectory.test.tsx
+  h_8cf115709f234f 3,28-32,75,188-221
+apps/frontend-nextgen/test/pages/Workspace/components/BotSessionFiles/BotSessionFilesPanel.test.tsx
+  h_8cf115709f234f 7,41-43,56,80,155,190-195,198
+apps/gateway/configs/schemas/bots.openapi.json
+  h_8cf115709f234f 270-344,542-566,3249-3294,9956-9997,10712-10753,12938-12979,14030-14071,20438-20483,21551-21580,24561-24575,37164-37226,38933-38941,42459-42473,42484-42488,42490,42494-42498,42509-42514,42547,42569-42593,42597-42632,42946-43729,51888-51925,51969,51973-51974,51982,52052,52070,52076-52079,52085,52212,52218-52221,52224-52226,52229-52230,52232-52233,52243,52292,52302,52357,52375,52381-52394,52400,52527,52533,52535-52536,52541,52552,52679,52685-52688,52691,52693-52694,52696-52699,52708,52744-52758,52850,52852,52856,52858-52859,52865,52992,52994,52998-53007,53010-53011,53017,53144,53146,53148-53153,53156-53159,53161-53170,53174,53176-53177,53179-53197,53206,53333,53339,53341-53342,53361-53528,53670,53676-53677,53707,53718,53860,53866,53868,53899,54041,54045-54082,54088,54124-54138,54230,54236,54238-54239,54242-54253,54255,54258,54260,54270-54584,83976,84115,84214,84385,84501,84660-84917,85039,85041,85045-85048,85062,85067,85072-85101,85160,85166-85175,85327,85329,85333,85335-85336,85440,85485,85593,85601,87497-87500,87566-87575,87581,87652,87660,87723,87729,87731-87732,87803,87945,87947,87951,87953-88275,125383-125385,125469,125518,125611,125617-125619,125645-125658,125717,125766,125813-125827,125843-125857,125889,125893-125895,125921-125934,125993,126042,126089-126103,126119-126133,126165,126171-126173,126257,126353-126367,126414,126420-126422,126501-126510,126516,126658,126662-126666,126750,126892,126898,126900,126984,127126,127128,127130-127134,127160-127170,127225,127229,127386,127388,127390-127392,127419,127421,127424-127425,127487,127583,127587-127588,127596,127644,127650-127652,127679-127682,127684-127738,127799,127941,127943,127946-127947,128024-128036,128039-128048,128050,128054,128211,128213,128217,128219,128233-128236,128238-128242,128246-128249,128251-128253,128314,128456,128458,128460-128464,128477-128489,128548,128690,128692,128696-128698,128711-128734,128793,128874,128877-128881,128887,128889,128893-128894,128902,128950,128952,128954-128956,128970-128983,128988,129051,129208,129210,129212-129214,129216-129217,129231-129234,129236-129282,129297-129323,129370,129512,129516,129518-129519,129585-129596,129602-129612,129693-129707,129769,129775-129778,129844-129853,129859-129869,129950-129959,130021,130027-130030,130112,130208-130222,130269,130273,130275-130276,130358,130500,130504-130509,130591,130733,130739,130741,130823,130965,130971-130974,130987-130997,131009-131026,131029-131050,131056,131125-131129,131131,131135,131198,131200,131204-131206,131220,131222,131225-131226,131288,131430,131432,131436,131449-131459,131517,131528,131685,131687,131691,131693-131694,131707-131717,131769-135310,135318-135918,136060-136469,136471,136475-136478,136481,136483,136486-136487,136489,136494-136503,136509,136636,136638,136640-136643,136646,136648,136651-136654,136659,136661-136662,136664-136693,136698,136702,136829,136831,136833-136836,136839,136841,136844-136845,136847,136852-136861,136867,136994,136996,137000-137003,137006,137008,137011-137012,137014,137019-137028,137034,137161,137163,137167-137170,137173,137175,137178-137181,137186-137189,137191-137195,137199,137201-137202,137204-137209,137218,137345,137347,137349,137351-137352,137355,137357,137360-137361,137363,137372,137383,137510,137512,137516-137547,137552,137563,137690,137692,137696,137698-137699,137702,137704,137707-137708,137710,137715-137728,137730,137733-137738,137747,137874,137876,137880,137882-137883,137886,137888,137891-137903,137905,137915,138042,138044,138048,138050-138061,138064-138077,138083,138210,138216-138219,138222-138224,138227-138228,138233,138235-138236,138238-138242,138251,138378,138384,138386-138397,138400-138413,138419,138546,138552-138555,138558-138561,138563-138565,138569,138571-138572,138574-138578,138587,138714,138718-138731,138734-138747,138753,138880,138884-138887,138890-138893,138895-138897,138901,138903-138904,138906-138910,138914-138930,138936,138942-138951,139073,139075,139079,139081-139082,139085-139087,139090-139091,139096,139098,139101-139108,139110-139111,139115,139117,139120-139127,139129-139130,139166,139293,139299-139302,139305-139308,139310-139312,139316,139318-139319,139321-139325,139334,139461,139465-139480,139482-139483,139489,139616,139618,139622-139625,139630,139641,139768,139770,139772-139774,139776-139777,139780-139782,139785-139786,139791,139793,139804-139805,139809,139811,139814-139817,139826,139953,139955,139957-139962,139967,139978,140105,140107,140111-140114,140117-140120,140122-140132,140134-140151,140154-140181,140187,140314,140316,140318-140327,140330-140331,140337,140464,140466,140468-140470,140472-140473,140478,140489,140616,140618,140622-140625,140628-140630,140633-140634,140639-140642,140644-140653,140655-140672,140675-140695,140701,140828,140830,140834-140843,140846-140847,140853,140980,140982,140986-140989,140992-140994,140997-140999,141004,141006,141009-141095,141104,141140-141154,141246,141248,141250,141252-141253,141256,141258,141261,141263,141268-141277,141283,141319-141333,141425,141427,141431-141434,141437,141439,141442-141443,141448,141450,141453,141455,141465,141501-141515,141607,141609,141613,141615-141616,141619,141621,141624-141625,141630,141632,141635,141637,141642-141651,141657,141693-141707,141799,141801,141805-141808,141811,141813,141816-141817,141822,141824,141827,141829,141839,141875-141889,141981,141983,141985-141987,141989-141990,141993,141995,141998-141999,142004-142015,142017,142020,142022-142038,142047,142082-142096,142188,142190,142192-142197,142200,142202,142205-142206,142211,142213,142216,142218,142228,142264-142278,142370,142372,142376,142378-142379,142382,142384,142387-142388,142393,142395-142396,142398-142401,142410,142446-142460,142552,142554,142556,142558-142559,142562,142564,142567-142568,142573,142575,142578,142580,142585-142594,142600,142636-142650,142742,142744,142748-142751,142754-142765,142767,142770-142772,142782,142818-142832,142924,142926,142930-142943,142946-143000,143006,143133,143139,143141-143142,143145,143147-143148,143150-143153,143158,143160,143165,143172-143173,143177,143179,143182-143216,143225,143352,143354,143358-143361,143367,143494,143496,143500,143502-143503,143506-143509,143511-143514,143523,143650,143652,143654-143656,143658-143685,143690,143697,143701,143737-143751,143771,143775,143838,143840,143844,143846-143858,143860-143861,143867,143938,143946,143994,143996,144000,144002-144003,144006,144008,144011-144014,144024,144151,144153,144157-144171,144173-144174,144180,144307,144309,144313,144315,144318-144320,144323-144324,144329,144331,144334-144337,144341,144343,144348,144355-144356,144360-144361,144363,144368,144375-144377,144386,144390-144398,144443,144536,144538,144541-144542,144544-144554,144566-144614,144621,144632,144636-144644,144689,144782,144784,144788,144790,144793,144795,144798-144799,144814-144853,144861,144910,145003,145005,145009-145011,145014,145016,145019-145020,145024-145050,145062-145079,145082-145103,145109,145158,145251,145253,145255-145257,145260,145262,145265-145266,145281-145329,145332-145341,145343,145347,145396,145489,145491,145495,145497,145500,145502,145505-145506,145511,145513,145516-145517,145534,145536,145539-145546,145548-145570,145578-145580,145628,145721,145723,145727,145729,145732,145734,145737-145749,145764-145803,145811,145860,145953,145955,145959,145961,145964,145966,145969-145981,145985-145997,146009-146048,146056,146105,146198,146200,146202-146204,146206,146209,146211,146214-146226,146241-146280,146287,146298,146347,146394-146408,146455,146457,146461-146463,146466,146468,146471-146483,146498-146537,146545,146594,146687,146689,146693-146695,146698-146700,146703-146704,146709-146712,146714-146716,146720,146722-146723,146725-146728,146732,146734,146737-146747,146751-146752,146754,146759,146766-146768,146772-146781,146787,146823-146837,146929,146931,146935,146937,146940-146951,146953-146954,146956-146958,146963,146965,146970,146977-146978,146982-146983,146985,146988-146995,146997-146999,147008,147044,147048-147049,147057,147150,147152,147156-147159,147162,147164,147167-147168,147171-147222,147226,147230,147266-147280,147372,147374,147378-147381,147384,147386,147389-147390,147405-147422,147425-147446,147448,147452,147521-147525,147527,147531,147594,147596,147600,147602-147603,147606-147617,147619,147622,147624,147627-147666,147674,147710-147724,147816,147818,147822,147824-147825,147828-147862,147867,147872-147911,147919,147955-147969,148061,148063
+apps/gateway/src/gateway/enterprise/plugins/rate_limiter/tbase/_plugin.py
+  h_8cf115709f234f 222
+apps/gateway/tests/test_managed_cli_schema.py
+  h_8cf115709f234f 1-21
+apps/gateway/tests/unit/plugins/rate_limiter/tbase/test_tbase_rate_limiter.py
+  h_8cf115709f234f 89-92,375-377
+apps/gateway/tests/unit/scripts/test_bcn_trace_id.py
+  h_8cf115709f234f 2,12-21
+autocoding/skills/teamclaw-dima-classification/SKILL.md
+  h_8cf115709f234f 3,15,19-20,30,80
+autocoding/skills/teamclaw-dima-classification/references/intake.md
+  h_8cf115709f234f 53-54,88-90
+autocoding/skills/teamclaw-dima-classification/references/labels.md
+  h_8cf115709f234f 10-16
+autocoding/skills/teamclaw-dima-classification/scripts/dima-labels.py
+  h_8cf115709f234f 25-35,81-83,91-93,103-107
+autocoding/skills/teamclaw-dima-classification/tests/test_dima_labels.py
+  h_8cf115709f234f 13-19,36,47-86,251-339
+devops/pipeline/PRChecker.aci.yml
+  h_8cf115709f234f 33-55,547,549,604-612,659
+docs/arch/arch.rules-zh.md
+  h_8cf115709f234f 46
+docs/arch/ci.enforce.md
+  h_8cf115709f234f 298-306
+docs/runbooks/simulator-feature-verification.md
+  h_8cf115709f234f 315-321,1316-1372
+docs/verify/e2e-openapi-exempt.json
+  h_8cf115709f234f 1
+docs/verify/e2e-standard.md
+  h_8cf115709f234f 1,3,5-11,13,15-16,19-27,30-37,40-45,48-80
+engine/bootloader/bootstrapping/README.md
+  h_8cf115709f234f 1-19
+engine/bootloader/bootstrapping/bootstrap_device_auth.sh
+  h_8cf115709f234f 121,132-143
+engine/bootloader/bootstrapping/configure_managed_cli_path.py
+  h_8cf115709f234f 50-57,68-69,74-84,127
+engine/bootloader/bootstrapping/restore_market_clis.py
+  h_8cf115709f234f 1-349
+engine/bootloader/bootstrapping/service_bot_transition.sh
+  h_8cf115709f234f 284-286,289,300-301,330-335,337-338,353,359-360,362-363,479,481,493-494,497-498,500,541-543
+engine/bootloader/bootstrapping/service_permission_snapshot.py
+  h_8cf115709f234f 20-93,132-136,143-144,171,189-193,200-203,221-224,264-265,269,278-281,287
+engine/bootloader/bootstrapping/start_service.sh
+  h_8cf115709f234f 117,712,725-732,1262,1297-1298,1319-1360
+engine/bootloader/tests/managed_cli_fixture.py
+  h_8cf115709f234f 1-24
+engine/bootloader/tests/test_managed_cli_path.py
+  h_8cf115709f234f 107-122
+engine/bootloader/tests/test_managed_cli_startup.py
+  h_8cf115709f234f 18-20,39-40,79,119-125,313,325-446
+engine/bootloader/tests/test_market_cli_restore.py
+  h_8cf115709f234f 1-234
+engine/bootloader/tests/test_service_bot_consumer_startup_order.py
+  h_8cf115709f234f 13-14,107,113
+engine/bootloader/tests/test_service_bot_skills_replacement.py
+  h_8cf115709f234f 33
+engine/bootloader/tests/test_service_bot_transition_permissions.py
+  h_8cf115709f234f 89,110,167,175-176,308,332-333,336-338,342-343,350-362
+engine/bootloader/tests/test_service_bot_transition_transfer.py
+  h_8cf115709f234f 7,39,231-292
+engine/bootloader/tests/test_service_permission_artifact_scope.py
+  h_8cf115709f234f 1-288
+engine/bootloader/tests/test_start_service_model_policy_integration.py
+  h_8cf115709f234f 12-13,81,98
+engine/docker/arca-openclaw/opt/bin/entrypoint.sh
+  h_8cf115709f234f 286,298-300,304-308,311-312,319
+engine/docker/arca-openclaw/tests/test_pool_native_entrypoint.py
+  h_8cf115709f234f 17,20,42-46,66,104-108,116-120,123-162
+offline/clawinsight/llm_as_judge/cron_execution/cli.py
+  h_8cf115709f234f 53,57-66
+offline/clawinsight/llm_as_judge/cron_execution/finalization.py
+  h_8cf115709f234f 8-15
+offline/clawinsight/llm_as_judge/cron_execution/judging.py
+  h_8cf115709f234f 8
+offline/clawinsight/llm_as_judge/cron_execution/preparation.py
+  h_8cf115709f234f 39,45-68
+offline/clawinsight/llm_as_judge/cron_execution/runner.py
+  h_8cf115709f234f 45-53
+offline/clawinsight/llm_as_judge/cron_execution/storage.py
+  h_8cf115709f234f 75-87,90
+offline/clawinsight/llm_as_judge/cron_execution/tests/test_empty_storage.py
+  h_8cf115709f234f 1-84
+offline/clawinsight/llm_as_judge/cron_execution/tests/test_finalization.py
+  h_8cf115709f234f 33-50
+offline/clawinsight/llm_as_judge/cron_execution/tests/test_runner.py
+  h_8cf115709f234f 23-33
+offline/clawinsight/llm_as_judge/cron_execution/tests/test_skipped_cli.py
+  h_8cf115709f234f 1-8,10,13-36,38-49
+offline/clawinsight/llm_as_judge/evaluators/session_report/prompt.py
+  h_8cf115709f234f 76,91-93,159,170
+offline/clawinsight/llm_as_judge/insight_output/publishers.py
+  h_8cf115709f234f 218
+offline/clawinsight/llm_as_judge/main/main_bot_judge.py
+  h_8cf115709f234f 230-246
+offline/clawinsight/llm_as_judge/main/tests/test_tail_only_rerun.py
+  h_8cf115709f234f 1-56
+offline/clawinsight/llm_as_judge/parsers/normalizers.py
+  h_8cf115709f234f 128,131
+offline/clawinsight/llm_as_judge/tests/test_self_defined_tool_enum.py
+  h_8cf115709f234f 1-62
+offline/clawinsight/odps_scripts/claude_code_log/50_prepare_clawweb_daily.sql
+  h_8cf115709f234f 51
+offline/clawinsight/odps_scripts/execute_sql/sql_26_task_complete_cate_long_table.sql
+  h_8cf115709f234f 17
+offline/clawinsight/odps_scripts/execute_sql/sql_31_rpt_user_bot_error_dist_insert.sql
+  h_8cf115709f234f 95-97,133,205
+offline/clawinsight/odps_scripts/execute_sql/udtf_arca_json_explode_v2.py
+  h_8cf115709f234f 41,44
+offline/clawinsight/odps_scripts/sql_session_recovery_di.sql
+  h_8cf115709f234f 1-141
+offline/clawinsight/odps_scripts/sql_session_recovery_di_reason_ddl.sql
+  h_8cf115709f234f 1-4
+scripts/check_agent_docs.py
+  h_8cf115709f234f 1-203
+simulator/.gitignore
+  h_8cf115709f234f 24-28
+simulator/.simulator.conf.example
+  h_8cf115709f234f 6-7,9-11
+simulator/AGENTS.md
+  h_8cf115709f234f 312-319,397,481-542,1287-1290,1320,1669-1676,1713-1722,1918-1919,1969-2013
+simulator/build-inputs.json
+  h_8cf115709f234f 1-115,117-119,121-147,149-152,154-156,158-163,165-170,172-183,185-189,191-198,200-206,208-228,230-233,235-244,246-389,391-394
+simulator/docs/database-providers.md
+  h_8cf115709f234f 56-57
+simulator/docs/import-bot.md
+  h_8cf115709f234f 16,18,46-48
+simulator/justfile
+  h_8cf115709f234f 66-70,137-142,169,180-192,367-375
+simulator/modules/baas/docker/Dockerfile
+  h_8cf115709f234f 77-81
+simulator/modules/baas/docker/local-k8s-command-env.patch
+  h_8cf115709f234f 1-53
+simulator/modules/baas/fake-acli/Dockerfile
+  h_8cf115709f234f 1-4
+simulator/modules/baas/fake-acli/README.md
+  h_8cf115709f234f 1-61
+simulator/modules/baas/fake-acli/acli
+  h_8cf115709f234f 2,4,6,8-10,12-18,21-22,25-32,34-43,45-134,138
+simulator/modules/baas/fake-acli/test_acli.py
+  h_8cf115709f234f 1-172
+simulator/modules/baas/manifest/pod.yaml
+  h_8cf115709f234f 194-195
+simulator/modules/backend/bootstrap.py
+  h_8cf115709f234f 1-55
+simulator/modules/backend/bot_identity.py
+  h_8cf115709f234f 1-22
+simulator/modules/backend/config/application-local-k8s.yaml
+  h_8cf115709f234f 22,27-30,42-44,138-141,346-359
+simulator/modules/backend/docker/Dockerfile
+  h_8cf115709f234f 62-65,119,187
+simulator/modules/backend/manifest/pod.yaml
+  h_8cf115709f234f 176-177,253-260,262-264,317-320
+simulator/modules/backend/sql/seed.sql
+  h_8cf115709f234f 81-115
+simulator/modules/backend/task_bot.py
+  h_8cf115709f234f 1-24
+simulator/modules/bcs-distributed/README.md
+  h_8cf115709f234f 190-220
+simulator/modules/bcs-distributed/acceptance_cell_recovery.py
+  h_8cf115709f234f 1-167
+simulator/modules/bcs-distributed/acceptance_cells.py
+  h_8cf115709f234f 280-288,357-358,479
+simulator/modules/bcs-distributed/cell_route_probe.py
+  h_8cf115709f234f 1-108
+simulator/modules/bcs-distributed/test_cell_recovery.py
+  h_8cf115709f234f 1-106
+simulator/modules/gateway/config/application-dev.yaml
+  h_8cf115709f234f 54-55,71-73,134-144
+simulator/modules/mcp-real-proxy/manifest/pod.yaml
+  h_8cf115709f234f 113-114,117,120
+simulator/modules/mock-services/README.md
+  h_8cf115709f234f 4,16-17,89-91,147-161,278-315
+simulator/modules/mock-services/config/seed.json
+  h_8cf115709f234f 2-87
+simulator/modules/mock-services/manifest/pod.yaml
+  h_8cf115709f234f 66-67,72-74,80-81,95-97,100,103,105-108,131-144
+simulator/modules/mock-services/mock_services/core/dispatch.py
+  h_8cf115709f234f 36,41,66
+simulator/modules/mock-services/mock_services/core/http.py
+  h_8cf115709f234f 8-9,21-22,37-42,52-56,128-129,135-144,156-158
+simulator/modules/mock-services/mock_services/main.py
+  h_8cf115709f234f 14-15,60,64-81
+simulator/modules/mock-services/mock_services/services/__init__.py
+  h_8cf115709f234f 12,24
+simulator/modules/mock-services/mock_services/services/agentpass.py
+  h_8cf115709f234f 11,35,56,86-89,94,99-102,132-137,148-149,163-181,194,218,226,234,239,245-246,249-260,445
+simulator/modules/mock-services/mock_services/services/clicenter.py
+  h_8cf115709f234f 1-127
+simulator/modules/mock-services/mock_services/services/mcp_fixture.py
+  h_8cf115709f234f 123-124,208,239-241
+simulator/modules/mock-services/mock_services/services/object_storage.py
+  h_8cf115709f234f 1-109
+simulator/modules/mock-services/mock_services/services/skillcenter.py
+  h_8cf115709f234f 542-543,548-553,556-557,564
+simulator/modules/mock-services/tests/selftest.sh
+  h_8cf115709f234f 8,190-201,216,231,236-243
+simulator/modules/mock-services/tests/unit/test_agentpass.py
+  h_8cf115709f234f 91-94,107-108,112,239-240,403-502
+simulator/modules/mock-services/tests/unit/test_clicenter.py
+  h_8cf115709f234f 1-124
+simulator/modules/mock-services/tests/unit/test_mcp.py
+  h_8cf115709f234f 121-123,125,127-130,132
+simulator/modules/mock-services/tests/unit/test_object_storage.py
+  h_8cf115709f234f 1-86
+simulator/modules/mock-services/tests/unit/test_skillcenter_skills.py
+  h_8cf115709f234f 90-110
+simulator/modules/storage/kustomization.yaml
+  h_8cf115709f234f 19
+simulator/modules/storage/manifest/schema-init-job.yaml
+  h_8cf115709f234f 59-88,90-91,144-164,167-168
+simulator/modules/storage/sql/2026-12-06-managed-cli.sql
+  h_8cf115709f234f 1-45
+simulator/modules/storage/sql/agentclawdb-structure.sql
+  h_8cf115709f234f 11237,11262,11275,11289,11306,11326,11339,11351,11376,11396,11426,11442,11471,11483,11505,11569,11586,11630,11657,11676,11717,11733,11759,11780,11796,11812,11825,11862,11879,11929,11949,11976,11993,12009,12035,12099,12145,12197,12234,12262,12284,12305,12335,12348,12361,12379,12414,12428,12437,12461,12469-12473,12499,12521,12541,12563,12616,12636,12662,12695,12726,12804,12823,12842,12859,12880,12912,12965,12995,13039,13060,13075,13084,13098,13107,13120,13134,13150-13240
+simulator/profiles/README.md
+  h_8cf115709f234f 36-40
+simulator/scripts/bcs-e2e-licenses.py
+  h_8cf115709f234f 1-322
+simulator/scripts/bcs-e2e-run.sh
+  h_8cf115709f234f 1-548
+simulator/scripts/bcs-e2e-snapshot.sh
+  h_8cf115709f234f 1-106
+simulator/scripts/bcs_e2e_bootstrap.sh
+  h_8cf115709f234f 108-111,113,119-125,154-168,263-289,291-292,346-355
+simulator/scripts/bcs_e2e_cohort.sh
+  h_8cf115709f234f 62-113,224
+simulator/scripts/bcs_e2e_env.sh
+  h_8cf115709f234f 230-274,281,287,292
+simulator/scripts/build-receipt.py
+  h_8cf115709f234f 1-101,103-110,114-253,257-461
+simulator/scripts/build.sh
+  h_8cf115709f234f 11,331-342,352,452-511,516-517,524-546,556-561,569,586,596,603,640-667,669-676,683,686-688,719-720,723,727-741,750-758,812-831,855,872,883-890,907
+simulator/scripts/build_input_contract.py
+  h_8cf115709f234f 1-275
+simulator/scripts/cluster-common.sh
+  h_8cf115709f234f 15,345,350-362,365-366,368-374,459-461,485-486,565-573,581,584,1056-1057,1101,1124,1150-1154,1158-1170,1173,1187,1194,1583-1585,1911-1925
+simulator/scripts/colima-start.sh
+  h_8cf115709f234f 11-12
+simulator/scripts/help.sh
+  h_8cf115709f234f 108-118,133,135,167,275,283-284
+simulator/scripts/hosts-setup.sh
+  h_8cf115709f234f 38-52
+simulator/scripts/import-bot.py
+  h_8cf115709f234f 18,35,450-459,874
+simulator/scripts/plan-compare.py
+  h_8cf115709f234f 1-223
+simulator/scripts/plan-render.py
+  h_8cf115709f234f 1-323
+simulator/scripts/plan.sh
+  h_8cf115709f234f 1-483
+simulator/scripts/prepare-mock-oss-tls.sh
+  h_8cf115709f234f 1-36
+simulator/scripts/probe-runtime-image.sh
+  h_8cf115709f234f 86-95,97
+simulator/scripts/start-service.sh
+  h_8cf115709f234f 82-83
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_8cf115709f234f 6,77-79,146,1954-1955,1958,1962,2833,2862,2883-3013,3017-3297,3665,3685,4512,4522-4530,4532,4544,4560,4574,4586,4703,4738-4744,4855-4859
+simulator/scripts/tests/test_bcs_e2e_licenses_ledger.py
+  h_8cf115709f234f 1-166
+simulator/scripts/tests/test_build_receipt.py
+  h_8cf115709f234f 1-480
+simulator/scripts/tests/test_plan_compare.py
+  h_8cf115709f234f 1-173
+simulator/scripts/tests/test_plan_native_info.sh
+  h_8cf115709f234f 1-142
+simulator/scripts/tests/test_plan_render.py
+  h_8cf115709f234f 1-43,45-200,202-203,206-209,211-214,217-218
+simulator/scripts/tests/validate_managed_cli_schema.py
+  h_8cf115709f234f 1-245
+simulator/scripts/up.sh
+  h_8cf115709f234f 146-148
+simulator/scripts/verify-pod-images.sh
+  h_8cf115709f234f 1-72
+simulator/tests/test_conf_user_id.py
+  h_8cf115709f234f 49-51
+simulator/tests/test_import_bot.py
+  h_8cf115709f234f 508-509,532-533,564-567,817-858
+submodules/avernet
+  h_8cf115709f234f 1
+tests/e2e/cli.py
+  h_8cf115709f234f 1-182
+tests/e2e/ocb_e2e.py
+  h_8cf115709f234f 1-47
+tests/e2e/test_ocb_e2e_cli.py
+  h_8cf115709f234f 1-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f5b5a5673bac5e6c97547ed845b6a09b615cfbfc",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

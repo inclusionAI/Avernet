@@ -1,0 +1,14 @@
+simulator/AGENTS.md
+  h_a129abc57ede46 45-48,78-227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fd7d9b56abed2bee1678e3a0de88628758ac94b4",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

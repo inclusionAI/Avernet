@@ -1,0 +1,22 @@
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.test.tsx
+  s_e4df0cd61233de::t_31f72ed8b337d0 13-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "053ebffdf1dc50e02f071bbac21697d27ded6dfc",
+  "prompts": {},
+  "sessions": {
+    "s_e4df0cd61233de": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "d83b2d46-3203-4d0d-8c62-a22be462aa21",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_31f72ed8b337d0": 3
+  }
+}

@@ -1,0 +1,64 @@
+apps/baas/src/secbaas/community/adapters/web/routers/gateway/message_router.py
+  h_a129abc57ede46 22-24,41,141-143,224-225
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/_rate_limit_http.py
+  h_a129abc57ede46 1-27
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  h_a129abc57ede46 13-15,51,183-185,295-296,495
+apps/baas/src/secbaas/community/api/bot_runtime/__init__.py
+  h_a129abc57ede46 5,61
+apps/baas/src/secbaas/community/api/bot_runtime/_exceptions.py
+  h_a129abc57ede46 6-7,149-178
+apps/baas/src/secbaas/community/core/repository/bot_run/_orm_repository.py
+  h_a129abc57ede46 217-260
+apps/baas/src/secbaas/community/core/repository/bot_run/_protocol.py
+  h_a129abc57ede46 110-125
+apps/baas/src/secbaas/community/core/repository/bot_run/_record.py
+  h_a129abc57ede46 21,30
+apps/baas/src/secbaas/community/core/service/bcn/_bcn_service.py
+  h_a129abc57ede46 43,347-349,351
+apps/baas/src/secbaas/community/core/service/bcn/uplink/_bcn_uplink_callback.py
+  h_a129abc57ede46 12-15,35-36,41-46,112
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_client.py
+  h_a129abc57ede46 35,37,317,370-376,460,486-487,489-490,492,714,719-720,722
+apps/baas/src/secbaas/community/core/service/bot_run/_async_chat_events.py
+  h_a129abc57ede46 24,307,312-315,324-325
+apps/baas/src/secbaas/community/core/service/bot_run/_async_session_client.py
+  h_a129abc57ede46 50-72,322,327-328
+apps/baas/src/secbaas/community/core/service/bot_run/_baas_service.py
+  h_a129abc57ede46 62,64,463-466,469-475
+apps/baas/src/secbaas/community/core/service/bot_run/_chat_errors.py
+  h_a129abc57ede46 3-18,29-44,55-56,67-68,75-76,94-95,98-99,103-117
+apps/baas/src/secbaas/community/core/service/bot_run/_executor.py
+  h_a129abc57ede46 55-59,432,491,605,610-611,619,683-688
+apps/baas/src/secbaas/community/core/service/bot_run/_queue_task_message_dispatcher.py
+  h_a129abc57ede46 49-50,343
+apps/baas/src/secbaas/community/core/service/bot_run/_rate_limit.py
+  h_a129abc57ede46 1-259
+apps/baas/src/secbaas/community/core/service/bot_run/_runner.py
+  h_a129abc57ede46 63,1294
+apps/baas/src/secbaas/community/core/service/bot_run/_session_state.py
+  h_a129abc57ede46 37-38,41-54
+apps/baas/src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py
+  h_a129abc57ede46 21-24,27-31,132,144,146-147,150,154,156,251,265,321
+apps/baas/src/secbaas/community/core/service/sse/_default_converter.py
+  h_a129abc57ede46 142,145-152,155,159
+apps/baas/src/secbaas/community/plugins/bot/engine_adapter/teclaw/real/_real_teclaw.py
+  h_a129abc57ede46 12,15-17,24-95,140-162
+apps/baas/src/secbaas/community/spi/bot/engine_adapter/_protocols.py
+  h_a129abc57ede46 103
+apps/baas/tests/unit/core/repository/bot_run/test_record.py
+  h_a129abc57ede46 30-32,42
+apps/baas/tests/unit/core/service/bot_run/test_teclaw_rate_limit.py
+  h_a129abc57ede46 1-599
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "70d6d1ae7f7299fc28bd66654af5f0f814b50f0a",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

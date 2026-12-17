@@ -1,0 +1,72 @@
+apps/frontend-nextgen/test/domain/recovery/journey.test.ts
+  s_0d2d7f5762ab21::t_bbf91da7031405 168-174,177,190-200
+  s_0d2d7f5762ab21::t_7b900896e39d45 204-205,221-228,239,244-245
+  s_0d2d7f5762ab21::t_4f52ffe2d86301 206-220,229-238,240-243
+  s_0d2d7f5762ab21::t_13835b3f090544 166-167,175-176,178-189,201-203
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetailSections.tsx
+  s_0d2d7f5762ab21::t_bbf91da7031405 103-107,119-123,129-130,136-138
+  s_0d2d7f5762ab21::t_c886d806d8a64b 2,111-115,124,139
+  s_8fb0c507c3c063::t_91f39f37171cde 135
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryListItems.tsx
+  s_0d2d7f5762ab21::t_c886d806d8a64b 11
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryPlan.tsx
+  s_0d2d7f5762ab21::t_7c3f080ae157ee 9,48-51,70,221-225,227,229-233,250-253,268
+  s_8fb0c507c3c063::t_2a362fa6f908bf 226,228,235,239-243
+  s_8fb0c507c3c063::t_91f39f37171cde 4,219-220,234,249,258,263
+  s_8fb0c507c3c063::t_5201ed4a259d54 236-238,244-248
+  s_0d2d7f5762ab21::t_c886d806d8a64b 3
+  s_0d2d7f5762ab21::t_380f11c780c081 212-218
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_0d2d7f5762ab21::t_fb9faa53b5c405 703-705
+  s_8fb0c507c3c063::t_2a362fa6f908bf 634,640-642
+  s_0d2d7f5762ab21::t_3b4a037e4ea6d0 609,614-633,647-667,669-702,755
+  s_0d2d7f5762ab21::t_54179a7d0fa5b7 638-639,643
+  s_0d2d7f5762ab21::t_3d04f65ff68f05 42,635-637,644,646,706-754
+  s_0d2d7f5762ab21::t_5f19bdf8ec676d 645
+  s_0d2d7f5762ab21::t_84989f415e017d 668
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryHistory.tsx
+  s_0d2d7f5762ab21::t_4353dc3a722e0b 83
+  s_0d2d7f5762ab21::t_fb9faa53b5c405 4,80-82
+  s_0d2d7f5762ab21::t_bbf91da7031405 113-127,129-131
+  s_0d2d7f5762ab21::t_5069945ce480a3 77
+apps/frontend-nextgen/src/domain/recovery/journey.ts
+  s_0d2d7f5762ab21::t_4353dc3a722e0b 40,158,165,207,211,214-215,223-224,233,272,292
+  s_0d2d7f5762ab21::t_bbf91da7031405 1,161-164,202-206,208-210,212-213,216-222,225-232,255-265,267-268,293-298
+  s_0d2d7f5762ab21::t_fb9faa53b5c405 24,266
+  s_0d2d7f5762ab21::t_7b900896e39d45 33-34,109
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryDetail.tsx
+  s_0d2d7f5762ab21::t_7c3f080ae157ee 4,133-142,236,260
+  s_0d2d7f5762ab21::t_64123cee93bb2a 3,15
+  s_0d2d7f5762ab21::t_5829ecdc2c2d79 22-38
+apps/frontend-nextgen/src/domain/recovery/presentation.ts
+  s_0d2d7f5762ab21::t_c886d806d8a64b 33,42,74-81,85-90,96
+apps/frontend-nextgen/test/domain/recovery/presentation.test.ts
+  s_0d2d7f5762ab21::t_3b4a037e4ea6d0 1-13,16-21
+  s_0d2d7f5762ab21::t_bbf91da7031405 14-15
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryCooperation.tsx
+  s_0d2d7f5762ab21::t_7c3f080ae157ee 1-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "5a72d15661cf65d4973e627b3e811ac1d84bb683",
+  "prompts": {},
+  "sessions": {
+    "s_0d2d7f5762ab21": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23aad-12ef-7c50-9383-8b1478552a17",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    },
+    "s_8fb0c507c3c063": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b11-2739-7b51-b645-6232f7da4689",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  }
+}
