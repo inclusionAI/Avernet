@@ -195,36 +195,59 @@ test_e2e_mock_takes_precedence_over_env_config() {
 
 test_agent_card_template_is_configured() {
     reset_case "agent-card-template-default"
-    unset SINGLEBOX_AGENT_CARD_RPC_URL
+    unset SINGLEBOX_AGENT_CARD_RPC_URL SINGLEBOX_AGENT_CARD_BCN_URL
     prepare_bcs_runtime_config
 
+    assert_contains "${BCS_CONFIG_DIR}/agent-card-template-local.toml" \
+        'bcn_url = "http://127.0.0.1:21000/a2a/agents/{bot_id}"'
+    assert_contains "${BCS_CONFIG_DIR}/agent-card-template-local.toml" \
+        'baas_url = "http://127.0.0.1:21000/a2a/rpc"'
     local config_file
     for config_file in "${BCS_CONFIG_DIR}/bcs-config.toml" "${BCS_CONFIG_DIR}/bcs-config-local.toml"; do
-        assert_contains "$config_file" '[agent_card_template]'
-        assert_contains "$config_file" 'pre_rpc_url = "http://127.0.0.1:21000/a2a/rpc"'
-        assert_contains "$config_file" 'production_rpc_url = "http://127.0.0.1:21000/a2a/rpc"'
-        [ "$(grep -c '^\[agent_card_template\]' "$config_file")" = "1" ] || \
-            fail "${config_file} must carry exactly one [agent_card_template]"
+        assert_not_contains "$config_file" '[agent_card_template]'
+        assert_not_contains "$config_file" 'pre_rpc_url'
     done
 
     reset_case "agent-card-template-override"
+    export SINGLEBOX_AGENT_CARD_BCN_URL="https://runtime.example.test/a2a/agents/{bot_id}"
     export SINGLEBOX_AGENT_CARD_RPC_URL="https://card.example.test/a2a/rpc"
     prepare_bcs_runtime_config
-    assert_contains "${BCS_CONFIG_DIR}/bcs-config.toml" 'production_rpc_url = "https://card.example.test/a2a/rpc"'
-    assert_contains "${BCS_CONFIG_DIR}/bcs-config-local.toml" 'pre_rpc_url = "https://card.example.test/a2a/rpc"'
-    unset SINGLEBOX_AGENT_CARD_RPC_URL
+    assert_contains "${BCS_CONFIG_DIR}/agent-card-template-local.toml" \
+        'bcn_url = "https://runtime.example.test/a2a/agents/{bot_id}"'
+    assert_contains "${BCS_CONFIG_DIR}/agent-card-template-local.toml" \
+        'baas_url = "https://card.example.test/a2a/rpc"'
+    unset SINGLEBOX_AGENT_CARD_RPC_URL SINGLEBOX_AGENT_CARD_BCN_URL
 
-    # A template that already configures the section keeps its own values.
+    # An existing template file keeps the developer's own values.
     reset_case "agent-card-template-kept"
+    mkdir -p "${BCS_CONFIG_DIR}"
+    printf 'bcn_url = "https://custom.example.test/agents/{bot_id}"\nbaas_url = "https://custom.example.test/a2a/rpc"\n' \
+        > "${BCS_CONFIG_DIR}/agent-card-template-local.toml"
+    prepare_bcs_runtime_config
+    assert_contains "${BCS_CONFIG_DIR}/agent-card-template-local.toml" 'https://custom.example.test/agents/{bot_id}'
+    assert_not_contains "${BCS_CONFIG_DIR}/agent-card-template-local.toml" '127.0.0.1:21000'
+
+    # Legacy [agent_card_template] copied from a developer-edited main template
+    # is stripped so BCS's deny_unknown_fields parser can load the config.
+    reset_case "agent-card-template-legacy"
     printf '\n[agent_card_template]\npre_rpc_url = "https://pre.example.test/rpc"\nproduction_rpc_url = "https://prod.example.test/rpc"\n' \
         >> "${BCS_DIR}/configs/bcs-config-local.toml"
     prepare_bcs_runtime_config
     for config_file in "${BCS_CONFIG_DIR}/bcs-config.toml" "${BCS_CONFIG_DIR}/bcs-config-local.toml"; do
-        assert_contains "$config_file" 'production_rpc_url = "https://prod.example.test/rpc"'
-        assert_not_contains "$config_file" '/a2a/rpc'
-        [ "$(grep -c '^\[agent_card_template\]' "$config_file")" = "1" ] || \
-            fail "${config_file} must not duplicate [agent_card_template]"
+        assert_not_contains "$config_file" '[agent_card_template]'
+        assert_not_contains "$config_file" 'pre_rpc_url'
     done
+
+    # The template filename follows the selected BCS environment suffix.
+    reset_case "agent-card-template-dev"
+    export BCS_SERVER_ENV=dev
+    mkdir -p "${BCS_CONFIG_DIR}"
+    write_bcs_agent_card_template_config "${BCS_CONFIG_DIR}" "http://127.0.0.1:21000"
+    assert_contains "${BCS_CONFIG_DIR}/agent-card-template-dev.toml" \
+        'bcn_url = "http://127.0.0.1:21000/a2a/agents/{bot_id}"'
+    [ ! -e "${BCS_CONFIG_DIR}/agent-card-template-local.toml" ] || \
+        fail "dev environment must not write the -local AgentCard template"
+    unset BCS_SERVER_ENV
 }
 
 test_local_llm_stays_disabled_without_env_config

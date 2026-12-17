@@ -95,32 +95,72 @@ TOML
 }
 
 # The Backend sends a2a_supported=true for openclaw Bots on Provider
-# registration and admin onboarding. BCS then generates the Bot's AgentCard
-# from [agent_card_template] and rejects the write when that section is
-# absent, which the public BCS config templates leave unconfigured on
-# purpose. Singlebox stands in for a deployment that configures it, so inject
-# loopback endpoints. The URL is only Card metadata here (no singlebox flow
-# dispatches to it); SINGLEBOX_AGENT_CARD_RPC_URL overrides it.
-append_bcs_agent_card_template_config() {
+# registration and admin onboarding, and BCS then generates the Bot's
+# AgentCard from the environment's AgentCard template. Since #5283 BCS reads
+# that template from a standalone agent-card-template-<env>.toml file and
+# rejects [agent_card_template] in the main config via deny_unknown_fields.
+# Singlebox stands in for a deployment that configures it, so write the
+# loopback template file for the selected environment. The URLs are only Card
+# metadata here (no singlebox flow dispatches to them);
+# SINGLEBOX_AGENT_CARD_BCN_URL and SINGLEBOX_AGENT_CARD_RPC_URL override them.
+write_bcs_agent_card_template_config() {
     local config_dir="$1"
     local bcs_url="$2"
-    local rpc_url="${SINGLEBOX_AGENT_CARD_RPC_URL:-${bcs_url}/a2a/rpc}"
-    local escaped_rpc_url config_file
+    local env_suffix
+    case "${BCS_SERVER_ENV:-local}" in
+        local) env_suffix="-local" ;;
+        dev) env_suffix="-dev" ;;
+        *)
+            log_error "Unsupported BCS_SERVER_ENV for AgentCard template: ${BCS_SERVER_ENV}"
+            return 1
+            ;;
+    esac
+    local bcn_url="${SINGLEBOX_AGENT_CARD_BCN_URL:-}"
+    local baas_url="${SINGLEBOX_AGENT_CARD_RPC_URL:-}"
+    if [ -z "$bcn_url" ]; then
+        bcn_url="${bcs_url}/a2a/agents/{bot_id}"
+    fi
+    if [ -z "$baas_url" ]; then
+        baas_url="${bcs_url}/a2a/rpc"
+    fi
+    local template_file="${config_dir}/agent-card-template${env_suffix}.toml"
+    local escaped_bcn_url escaped_baas_url
     # Written with printf, not sed: escape only TOML basic-string metacharacters.
-    escaped_rpc_url="${rpc_url//\\/\\\\}"
-    escaped_rpc_url="${escaped_rpc_url//\"/\\\"}"
+    escaped_bcn_url="${bcn_url//\\/\\\\}"
+    escaped_bcn_url="${escaped_bcn_url//\"/\\\"}"
+    escaped_baas_url="${baas_url//\\/\\\\}"
+    escaped_baas_url="${escaped_baas_url//\"/\\\"}"
+    # Keep a developer-edited template file instead of overwriting it.
+    if [ -f "$template_file" ]; then
+        log_info "Keeping existing BCS AgentCard template (${template_file})"
+        return 0
+    fi
+    printf 'bcn_url = "%s"\nbaas_url = "%s"\n' \
+        "$escaped_bcn_url" "$escaped_baas_url" > "$template_file" || return 1
+    log_info "Configured BCS AgentCard template (${template_file})"
+}
+
+# Older generated copies may still carry [agent_card_template] from before
+# #5283; BCS now rejects that main-config field as unknown. Strip the legacy
+# table so an upgraded singlebox checkout can start without manual cleanup.
+strip_legacy_bcs_agent_card_template_config() {
+    local config_dir="$1"
+    local config_file tmp_file
     for config_file in \
         "${config_dir}/bcs-config.toml" \
         "${config_dir}/bcs-config-local.toml"; do
-        # Idempotent: keep a developer-edited template's own section and
-        # never add a duplicate table (TOML would reject the whole file).
+        [ -f "$config_file" ] || continue
         if grep -q '^\[agent_card_template\]' "$config_file" 2>/dev/null; then
-            continue
+            tmp_file="${config_file}.tmp"
+            awk '
+                /^\[agent_card_template\][[:space:]]*$/ { skip = 1; next }
+                skip && /^\[/ { skip = 0 }
+                !skip { print }
+            ' "$config_file" > "$tmp_file" || { rm -f "$tmp_file"; return 1; }
+            mv "$tmp_file" "$config_file" || return 1
+            log_info "Removed legacy [agent_card_template] from ${config_file}"
         fi
-        printf '\n[agent_card_template]\npre_rpc_url = "%s"\nproduction_rpc_url = "%s"\n' \
-            "$escaped_rpc_url" "$escaped_rpc_url" >> "$config_file" || return 1
     done
-    log_info "Configured BCS [agent_card_template] for opt-in AgentCard generation (${rpc_url})"
 }
 
 resolve_bcs_local_llm_api_key_reference() {
@@ -412,7 +452,8 @@ TOML
             done
         fi
     fi
-    append_bcs_agent_card_template_config "$config_dir" "$bcs_url" || return 1
+    strip_legacy_bcs_agent_card_template_config "$config_dir" || return 1
+    write_bcs_agent_card_template_config "$config_dir" "$bcs_url" || return 1
     prepare_bcs_runtime_config_resources "$config_dir" || return 1
 
     BCS_CONFIG_DIR="$config_dir"
