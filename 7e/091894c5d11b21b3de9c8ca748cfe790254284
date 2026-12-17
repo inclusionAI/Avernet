@@ -33,6 +33,7 @@ apps/bcs/migrations/README.md
   s_d9983e51f0a1b5::t_b08f5b23cd9213 307
 apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
   s_d9983e51f0a1b5::t_6ce76fe5228549 4-9
+  s_d9983e51f0a1b5::t_19e452892bd0b3 3
 apps/bcs/crates/service-api/bcs-service-api/src/core/a2a_delivery.rs
   s_d9983e51f0a1b5::t_72d85bf1fa5e48 48-49
 apps/bcs/crates/services/bcs-bot-store/tests/a2a_mysql.rs
@@ -98,6 +99,7 @@ apps/bcs/crates/services/bcs-message-flow/src/a2a_delivery.rs
   s_d9983e51f0a1b5::t_464fc56ad02288 7,20-34,36,46-49,75-76,94-95,102-110,133-136,164,208,257-260,265-269,320-323,330,342-343,374
 apps/bcs/crates/services/bcs-message-flow/CONTEXT.md
   s_d9983e51f0a1b5::t_6ce76fe5228549 57-65,90-101
+  s_d9983e51f0a1b5::t_19e452892bd0b3 56
 apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
   s_d9983e51f0a1b5::t_683841a81faa30 75,77,81,91,222,224,353,355
 apps/bcs/crates/services/bcs-chat-run-store/src/gateway.rs
@@ -105,6 +107,8 @@ apps/bcs/crates/services/bcs-chat-run-store/src/gateway.rs
   s_d9983e51f0a1b5::t_72d85bf1fa5e48 1-3,9-28,31-37,46-59,68-78,82,90,104-106
 apps/bcs/Cargo.lock
   s_d9983e51f0a1b5::t_7cf05ed1b33946 1086
+apps/bcs/crates/service-api/bcs-service-api/Cargo.toml
+  s_d9983e51f0a1b5::t_19e452892bd0b3 4
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -124,6 +128,8 @@ apps/bcs/Cargo.lock
   "trace_turns": {
     "t_10a5cc72fda436": 22,
     "t_134e22a31121e8": 22,
+    "t_14b2f074c0e4a8": 24,
+    "t_19e452892bd0b3": 24,
     "t_464fc56ad02288": 22,
     "t_4d8becf7a47a11": 22,
     "t_683841a81faa30": 22,
