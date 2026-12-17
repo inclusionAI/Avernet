@@ -1,12 +1,32 @@
-# Plan｜Alisd 自主受理与 HandOff 场景隔离
+# Plan｜按需加载任务指令与 HandOff 协作执行
 
 > 已批准实施。需求编号见 [spec](spec.md)，执行分组见 [tasks](tasks.md)，当前状态见[验证记录](evaluation.md)。代码块为设计草图；实际契约见[受限 HandOff](../../src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/TASK-HANDOFF.md)。
 
 实施基线：aiworkbench `ddef3c1ce4`；Avernet `REL20261029_task_3@19800e7177`。Product 的固定 system actor 不是调用方证明；未发现可直接复用的 Alisd 部署配置。仅可在隔离环境注入经认证的调用方与发起者绑定，缺绑定或无受权 Space 拒绝。名称按本环境授权目录唯一匹配。原线程及恢复须由真实 Runtime 提供。门槛、正式身份接入和真实对照集待补，不放量。
 
+## 本轮增量契约（优先于旧示例）
+
+U02 主文和详细说明统一：原话与全部目标在上层保留，已完成结果随 background/resources 交接；deliverables 是剩余工作有序数组。U04 保留 --remaining，支持逐项传入，推荐指纹使用紧凑 JSON 的结构化数组而非换行拼接。显式缺口优先于自有分类；仅 supported 时不宣称 full。外域证据不足不能猜人。
+
+U05 在召回和校验时从同一份委托规格独立计算范围摘要（目标、补充、交付数组、原始验收、背景、资源、限制、已知影响、选择来源、明确目标及推荐依据）；排除后生成的 final_criteria。U06 必验该摘要，旧回执不能用于新建。独立 U05 仍可无委托进行经验评估，但不能代替正式创建凭证。保持原禁止扩展条件；上层做内容一致性检查而非持有服务端授权。
+
+两个 `skills-repo` 都是全量代码仓库。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。Entry 和五个上层工具不查安装接口或激活清单，按表从左到右读取；仅文件不存在才尝试下一处，受限、包名不符、校验脚本缺失时停止。U06 校验也按同一顺序定位 U05。Worker 保留原激活检查和双路径；脚本及引用相对命中的实际包目录解析。Worker 仅使用当前冻结操作与预定义名字映射，限定受信 task，不开放任意名称、历史固定版本或显式拒绝；普通协作不变。必需协议不可用则停止并报告阻塞。对照基线保留在版本控制，不修改旧执行器。
+
+| 用途 | 上层本地优先 | 技能池 | 仓库 |
+|---|---|---|---|
+| task-entry | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-entry/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-entry/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-entry/SKILL.md` |
+| task-intent-classify | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-intent-classify/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-intent-classify/SKILL.md` |
+| task-clarify | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-clarify/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-clarify/SKILL.md` |
+| task-route | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-route/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-route/SKILL.md` |
+| task-experience-enhance | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-task-experience-enhance/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-experience-enhance/SKILL.md` |
+| mode-handsoff | `/home/admin/.openclaw/workspace/skills/skills-local/context-collab-mode-handsoff/SKILL.md` | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-mode-handsoff/SKILL.md` |
+| task-context | — | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-context/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-context/SKILL.md` |
+| relay-next | — | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-relay-next/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-relay-next/SKILL.md` |
+| task-report | — | `/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-context-collab/context-collab-task-report/SKILL.md` | `/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-context-collab/context-collab-task-report/SKILL.md` |
+
 ## Approach｜方案 A
 
-复用现有系统Driver。入口模型按需发现独立能力，原话与正式验收经正文下传，业务工具只在 Worker 执行。消费侧通过 HandOff Skill 声明场景；服务端鉴权并映射到实例级范围 Hook。只有初始招募可带指定目标，后续仍使用原 `single/open` 及实时范围。普通请求保留原协议和行为。
+业务 Agent 自主处理原始问题。确认他域分派、显式转 Bot、能力溢出，或跟进已有任务时，在原线程加载 `context-collab-task-entry`（Entry）。值班侧只引用 Entry；保留业务分类、通讯录、人工升级和普通通信，不以 BCS 直接建群替代正式委托。Entry 管理协作目标、执行跟踪和证据验收，原 Bot 综合交付。U06 负责将 task 契约送入原 Product 入口；范围 Hook、首棒指定、后续 `single/open` 及普通协作行为不变。
 
 ## Affected Components｜复核基线及路径简称
 
@@ -19,7 +39,7 @@
 | L | B 下 `core/task/context_collab/l6_products/` | DSL 创建与恢复、招募、派发 |
 | T | Avernet `apps/backend/tests/community/core/task/context_collab/collaboration_dsl/` | 范围、招募、重放、兼容回归 |
 
-行号为静态复核定位，开发前需在约定分支重验。当前部署中可靠的调用方证明、Bot 目录名称检索、Alisd 角色装配和自动恢复能力尚未确认。先查证再启用，不能把请求正文、固定 actor、环境声明或产品名当授权。
+行号为静态复核定位，开发前需在约定分支重验。当前部署中可靠的调用方证明、Bot 目录名称检索、Alisd 按需加载和自动恢复能力尚未确认。先查证再启用，不能把请求正文、固定 actor、环境声明或产品名当授权。
 
 ## Data Model Changes｜请求与实例状态分离
 
@@ -41,7 +61,7 @@
 ## API / Interface Changes｜创建协议
 
 ```bash
-# H/scripts/task_create.py；task-spec 声明 user_target 和 target_source 或已核实的推荐
+# H/scripts/task_create.py；task-spec 区分用户点名、业务侧已选、可靠推荐及未指定
 python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
   --request-id "$CREATE_ID" --task-spec-file "$SPEC" --policy-result-file "$RUN/final.json" --dry-run
 # 等价：用 --target-bot-id 'botB:entity1' 替换名称参数；两者互斥
@@ -82,28 +102,29 @@ python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
 
 | 来源 | 承载内容 | 装配约束 |
 | --- | --- | --- |
-| 可信任务角色配置 | 身份、目标责任、继续／等待／停止与交付原则 | 优先复用场景级指令；不支持则只对隔离的 Alisd 实验角色装配。不得污染普通会话 |
+| Entry 按需指令 | 从 `C/roles/alisd-entry.md` 迁移到 `C/context-collab-task-entry/SKILL.md`，保留目标、边界、恢复和交付原则 | 同一模型按需读取，不重复注入原角色，不新增 Agent、固定推理轮次或全局业务拦截 |
 | 用户消息、授权会话 | 原话、明确补充、交付要求和资源 | 按实际时间追加，保留来源；历史文本不授予新权限。查不到关联时不猜测 |
-| Runtime 能力目录 | 四个新增辅助 Skill、已有 HandOff 和实际可用工具 | 显式给出名称、用途、加载入口或已注册参数。详细协议按需加载，目录不重复注入；没有独立 U03 包 |
+| Runtime 能力目录 | 四个辅助 Skill、已有 HandOff 和实际可用工具 | 显式给出名称、用途、加载入口或已注册参数。详细协议按需加载，目录不重复注入；没有独立 U03 包 |
 | 有效工具回执与运行时状态 | 规格与正式验收、当前执行引用、证据、已发生影响、剩余额度 | 只有真实发生后加入；区分事实、建议、用户陈述。缺失值保留未知，不从示例推断。幂等、授权和修订上限由运行时强制校验 |
 
-模型可以选择工具调用、关联原执行、等待、追问或交付。不得把测试预期、未来回执或指定的下一动作当作本轮事实。上下文压缩或恢复后核对原话、补充、验收、最新有效引用、已发生影响和预算；若丢失，先恢复事实，不重放未知写入。不新增 Goal 服务、固定阶段控制器或总控 Skill。
+模型按实际状态选择调用、关联、等待、追问或交付。不得把测试预期、未来回执或指定的下一动作当本轮事实。恢复后核对原话、补充、有效引用、影响和预算；先恢复事实，不重放未知写入。不新增 Goal 服务或固定阶段控制器。
 
 **F4 边界**：`L/collaboration_runtime/worker.py:256–263` 已把 Collet 正文作为 `overall_objective`，`L/collaboration_host/service.py:303–306,500–524` 随每棒指令追加。验证正文实际可见、补充是否送达、执行者是否正确消费及证据与版本是否匹配；不重复建设背景透传。后到的用户消息不会自动更新已冻结的任务。
 
-### 1. 上层独立 Skill 和角色装配（AC01–03、07–08）
+### 1. 上层指令与按需工具（AC01–03、07–08）
 
 从 I 的 `task-intake/scripts/intent_classify.py:1–34`、`references/clarify-protocol.md:5–56`、`references/routing-intent.md:3–34`、`scripts/policy_recall.py:235–327`、`scripts/execute_task.py:394–457` 提取语义，不把原建单流程复制过去。拟新增包自包含或构建时显式打包依赖，禁止依赖旧入口同时加载。
 
 ```text
-# C/ = skills/infra/task-context-collab/；拟新增的同级包
+# C/ = skills/infra/task-context-collab/；入口与原子能力同级
+ context-collab-task-entry/SKILL.md                                      按需加载的上层任务指令
  context-collab-task-intent-classify/{SKILL.md,scripts/classify.py}       U01 七类意图
  context-collab-task-clarify/{SKILL.md,references/clarify-protocol.md}    U02 五要素
  context-collab-task-route/{SKILL.md,scripts/route.py}                   U04 任务路由：推荐首棒执行者
  context-collab-task-experience-enhance/{SKILL.md,scripts/experience.py}  U05 经验核验
 ```
 
-**首版只新增上述四个上层 Skill，适配已有 HandOff。** U03 是已有会话上下文和运行时工具的交互编号，不是第五个包或必经调用。W01 是已有 Worker 协议。按角色和操作精确装配，不按包名前缀批量授权。
+**1 份 Entry 指令 + 5 个上层工具 + 3 个 Worker 协议 Skill。** 保留原图编号：U01 意图、U02 澄清、U04 推荐按需调用；U05 为正式创建提供本轮核验回执，U06 `context-collab-mode-handsoff` 是本期唯一执行模式，提供创建、查询、产物和干预，不引入模式预测或 React。U03 是原会话能力，不新增检索包。Worker 按派发使用任务上下文、接力和上报，不因工具可见就拥有执行身份。
 
 | 协议 | 调用条件和输入 | 结果与下一步 |
 | --- | --- | --- |
@@ -118,20 +139,22 @@ python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
 + status 查各根当前 Stage 与正式产物；messages 不作证据。缺口按授权干预。
 ```
 
-任务入口的确定性检查由可信运行时或专属调用包装执行，缺真实回执时拒绝任务化；不要求普通 HandOff 理解 Policy。必须验证会话配置可区分角色；B 组隔离旧强制阶段卡，入口无业务写权。Worker 复用 task-context、业务工具、relay-next 与 task-report。先登记产物，再提案，再 final；不能拿受理当完成。超时明确交代，不假定自动通知。具体运行时适配位置由任务 1 核实，若无获准入口只做隔离环境验收。
+U06 保留原 TaskSpec：`goal`/`supplement` 原样保留，`background`/`resources` 记录已有工作、证据及来源，`deliverables` 表达剩余协作目标，基础与正式验收核对增量证据和总体交付。`--remaining` 不进入后端，不新增 REST 或快照字段。U05 回执缺失或不匹配时停止，不以普通模式或直接建群替代。值班 Agent 保留原有业务能力；Worker 按受信派发读取上下文、执行、提案与上报。没有自动恢复能力时明确说明。
 
 ### 决策 D04｜U04 任务路由推荐，U06 传递，Host 校验并招募（AC05）
 
 `context-collab-task-route` 由入口模型按需调用。职责与能力判断是内部依据，`recommended_bot` 是主要输出。Route 不建单、不派发、不控制工作流；Scope Hook 限定合法范围，Host 在范围内落实已采纳目标。
 
-旧 `I/task-intake/scripts/route_intent.py:380–468` 是二分类加平台匹配。原 `4_no_route` 包含歧义，不能直接映射成自身。判断下层执行角色能否产出业务证据，不用入口权限替代能力。可选 Skill 只推荐，不直接派发。
+`--message` 与 `--supplement` 保留原话与补充，`--remaining` 描述待协作目标；`--supported` / `--missing` 仍可表达能力覆盖与缺口，不将已完成工作当作待办。用户已点名或已有可靠目标时可跳过 U04，不伪造用户点名或推荐回执。目标来源与 U06 校验不符时先澄清，不能篡改输入。
 
-```python
-# C/context-collab-task-route/scripts/route.py（拟新增，返回 recommended_bot + source）
-if coverage == 'full': return current, 'self_capability'
-if coverage == 'partial' and can_produce_evidence: return current, 'self_partial'
-if coverage == 'none' and unique_domain: return mapped_bot, 'external_domain'
-return None, 'unresolved'  # 不把平台纯提及、转述或无依据降级当可执行
+本地规格用 `target_source=user_explicit` 配 `user_target`，或 `business_selected` 配 `business_target`，二者互斥且须和 CLI 选择器一致。无固定目标时可用 `external_domain` 或 `none`。缺口模式下 U04 对 `[goal, supplement或空串, deliverables数组]` 的紧凑 UTF-8 JSON 求 SHA-256；U06 重算，不采纳过期推荐。U05 不以缺口分值推断原题资格。U05 以 `task_spec` 接收不含 `final_criteria` 的完整规格，U06 从独立的创建输入重算验证。这些来源与摘要均不进入 REST。
+
+```bash
+# 示例：仅下游证据待协作；已完成的定位记录随 U06 资源交接。
+python3 scripts/route.py --message "$GOAL" --supplement "$SUPPLEMENT" \
+  --remaining '核实 UCT2.0 最终响应及后续核身处理' \
+  --missing '下游处理证据'
+# 只有可靠映射才采纳；无推荐不等同于能自行解决。
 ```
 
 ```jsonc
@@ -141,7 +164,7 @@ return None, 'unresolved'  # 不把平台纯提及、转述或无依据降级当
  "recommendation_source":"external_domain","degraded":false}
 ```
 
-入口按授权线程记录点名原文、推荐结果、最终目标来源、解析身份和实际首棒。不改写原话。显式点名无效则询问或报错，不能用推荐替换；无点名时采纳可靠推荐，未采纳记录原因。无可靠映射时省略推荐目标。只发送已验证本环境 ID 或统一名二者之一；一旦提交即严格精确匹配，不因来源是推荐而静默换人。普通协作不启用此规则。
+记录目标来源、已采纳选择器和实际首棒。只发送可核实的当环境 ID 或规范名之一。指定目标不可用不静默替换；剩余目标变化后重新核对推荐与验收。无可靠映射时可省略选择器，但当前框架仍允许符合条件的发起者入选，不能承诺排除自身；若必须由他人执行且无法保证，先确认目标或报告受阻。
 
 ### 2. 场景声明与策略选择（AC04、06）
 
@@ -235,7 +258,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 
 ## Dependencies｜依赖
 
-不计划引入包或独立服务。依赖部署侧提供可信调用方与发起身份、受限 Bot 目录、角色装配和会话关联能力；缺失项登记阻塞，不用模型输入替代。
+不新增后端依赖或服务。依赖原有身份与候选目录、Entry 按需加载和会话关联能力；缺失项登记阻塞，不用模型输入替代。
 
 ## Risks & Mitigations｜主要风险
 
@@ -262,7 +285,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 # T/test_task_recruitment.py、T/test_task_scenario_http.py、T/test_duty_candidate_catalog.py（拟新增）
 def test_canonical_prod_names_resolve_only_local_environment_ids(): ...
 def test_legacy_search_empty_intersection_and_fallback_are_preserved(): ...
-def test_explicit_over_self_partial_over_external_or_unresolved(): ...
+def test_remaining_work_not_completed_evidence_drives_recommendation(): ...
 def test_same_bot_mixed_scenarios_are_isolated(): ...
 def test_initial_target_then_open_and_single_obey_live_scope(): ...
 def test_no_scope_or_ambiguous_name_never_falls_back(): ...
@@ -270,4 +293,4 @@ def test_replay_retains_target_after_directory_or_policy_change(): ...
 def test_legacy_request_fingerprint_and_snapshot_unchanged(): ...
 ```
 
-复跑 T 下 `test_candidate_scope.py`、`test_initiator_bot_space_candidate_scope.py`。H 下新增 `tests/test_task_create.py` 覆盖旧请求快照和参数组合；I 下拟新增 `tests/task_scenario/` 做离线样例及角色回归。对照同一批脱敏问题，统计错误改派、串场景、重复建单、首个有效动作及最终交付 P50/P95、每个成功任务的全量 Token 与成本，未发起和失败计入分母；人工等待单列，未支持能力独立列示。每条记录只留脱敏输入、可见工具、回执和证据引用。
+复跑 T 下候选范围和 H、I 的入口测试。对照同批脱敏问题，单 Bot 自主处理、跨 Bot 需求、已有任务跟进分别统计；仅协作组把漏转列为失败。保留用户端总耗时、首次有效动作、决定委托到 task 受理耗时、交付 P50/P95 和每成功任务成本。分别核实错误改派、未指定时自招、旁路建群、重复建单、通知与升级差异。记录脱敏证据，不推断线上效果。

@@ -24,6 +24,7 @@ from agentclaw.community.core.skills_pool.mapping_intent import (
 )
 from agentclaw.community.core.skills_pool.models import MappingProjectionStatus
 from ...collaboration import CandidateScope
+from ..collaboration_runtime.worker_skills import repository_allowed
 from ...errors import ContextCollabValidationError as Invalid
 from ...runtime_logging import (
     new_runtime_active,
@@ -95,6 +96,10 @@ class HostCandidates:
                 )
             # A source prefix or desired installation alone is not runtime evidence.
             assets = list(snapshot.skills)
+            allow_repo = (
+                repository_allowed(bindings)
+                and runtime_layout_engine_for_bot(identity.bot) == "openclaw"
+            )
             for binding in bindings:
                 matches = [
                     asset for asset in assets if asset.name == binding["skill_name"]
@@ -118,6 +123,13 @@ class HostCandidates:
                         raise Invalid(
                             "Bot is missing exact historical handoff skill identity"
                         )
+                elif not matches and allow_repo:
+                    # No active match only. Never catch auth/probe errors, treat a
+                    # collision as absence or claim the remote file is readable.
+                    runtime_event(
+                        "dsl.candidate.repository_lookup",
+                        skill_name=binding["skill_name"],
+                    )
                 elif len(matches) != 1:
                     runtime_failure(
                         "dsl.candidate.skill_rejected",

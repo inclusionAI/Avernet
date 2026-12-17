@@ -111,7 +111,9 @@ class CollaborationHost(Protocol):
         `schedule` means a running pump; `task_commands` means an authenticated
         skill bridge to assigned-task commands, never owner-derived report ingress.
         Missing support rejects admission. A binding name must resolve to one active
-        installation with verified runtime mappings; names alone are not evidence.
+        installation with verified runtime mappings unless a trusted task freezes
+        repository lookup for missing standard Worker kits. Runtime permissions
+        still apply; names alone are not evidence of authorization or delivery.
         Exact source/version is checked only for historical frozen bindings.
 
         For new work, candidate_scope is explicit: search/plan/recruit/group and
