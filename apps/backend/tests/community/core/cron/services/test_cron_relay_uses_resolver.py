@@ -2864,14 +2864,30 @@ class TestUpdateCronNoFieldsToUpdate:
     背景：更新请求未携带任何可更新字段时，Adapter 返回
     HTTP 400 {"detail":"No fields to update"}；此前该异常一路上抛，
     在 router 层被记为 ERROR 并触发线上误报。该响应是"本次无变更"
-    的确定性结果，应按 no-op 成功返回，而不是报错。
+    的确定性结果，应按 no-op 成功返回，而不是报错；并且 no-op 响应
+    回读任务当前记录作为 data（与其它 update 成功响应形状一致），
+    让 OpenAPI PATCH 等消费方返回幂等成功而不是误映射 404。
+    仅含未识别/拼错键的请求体不降级：那是客户端键名错误，
+    静默降级会把拼写错误掩盖成"成功但未生效"。
     """
+
+    _CURRENT_JOB = {"task_id": "task-x", "name": "Daily", "enabled": True}
 
     def _raise(self, status_code: int, response_text: str):
         exc = DeviceAdapterHTTPStatusError(status_code, response_text)
 
         async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
             raise exc
+        return invoke
+
+    def _raise_put_but_read_back(self, status_code: int, response_text: str, job: dict):
+        """PUT 上抛 adapter 拒绝；GET 回读返回任务当前记录。"""
+        exc = DeviceAdapterHTTPStatusError(status_code, response_text)
+
+        async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
+            if method == "PUT":
+                raise exc
+            return {"success": True, "data": dict(job)}
         return invoke
 
     def test_helper_matches_only_the_no_fields_detail(self):
@@ -2887,6 +2903,19 @@ class TestUpdateCronNoFieldsToUpdate:
         assert not cron_runtime_operations._is_no_fields_to_update_error(
             DeviceAdapterHTTPStatusError(500, '{"detail":"No fields to update"}')
         )
+
+    def test_idempotent_noop_body_requires_empty_or_recognized_keys(self):
+        from agentclaw.community.core.cron.services.cron_runtime_operations import (
+            _is_idempotent_noop_body,
+        )
+
+        assert _is_idempotent_noop_body(None)
+        assert _is_idempotent_noop_body({})
+        assert _is_idempotent_noop_body({"name": None, "notify": None})
+        assert _is_idempotent_noop_body({"enabled": True})
+        # 拼错/未识别键：engine 会整体忽略，必须按 400 上抛而不是降级。
+        assert not _is_idempotent_noop_body({"modle": "typo"})
+        assert not _is_idempotent_noop_body({"name": None, "modle": "typo"})
 
     @pytest.mark.asyncio
     async def test_draft_update_cron_adapter_no_fields_response_is_noop(self):
@@ -2907,8 +2936,8 @@ class TestUpdateCronNoFieldsToUpdate:
         )
         transport = MagicMock()
         transport.invoke = AsyncMock(
-            side_effect=self._raise(
-                400, '{"detail":"No fields to update"}'
+            side_effect=self._raise_put_but_read_back(
+                400, '{"detail":"No fields to update"}', self._CURRENT_JOB
             )
         )
 
@@ -2931,8 +2960,160 @@ class TestUpdateCronNoFieldsToUpdate:
         assert result["success"] is True
         assert result["message"] == "No fields to update"
         assert result["error_code"] == 200
+        assert result["failed_targets"] == []
+        # no-op 响应回读任务当前记录：OpenAPI PATCH 消费方据此返回幂等
+        # 成功而不是把空变更映射为 404，也与其它 update 成功响应形状一致。
+        # 草稿态 GET 详情会附带 bot 上下文装饰；任务字段即当前记录。
+        assert result["data"]["task_id"] == self._CURRENT_JOB["task_id"]
+        assert result["data"]["name"] == self._CURRENT_JOB["name"]
+        assert result["data"]["enabled"] == self._CURRENT_JOB["enabled"]
+        assert result["data"]["bot"]["bot_id"] == "personal-bot"
+
+    @pytest.mark.asyncio
+    async def test_draft_noop_read_back_failure_keeps_success_with_none_data(self):
+        """Read back also rejected/failed (e.g. the task was deleted concurrently):
+        the no-op semantics is unchanged, and "the task does not exist" is
+        expressed by the consumer based on the data=None fact."""
+        bot_provider = MagicMock()
+        bot_provider.get_bot.return_value = {
+            "id": 7,
+            "bot_id": "personal-bot",
+            "owner_id": "owner-1",
+            "binding_id": 42,
+            "bot_name": "Personal Bot",
+            "bot_type": "personal",
+        }
+        device_provider = MagicMock()
+        device_provider.get_device.return_value = _make_device()
+        resolver = MagicMock()
+        resolver.resolve_for_bot.return_value = _make_ctx(
+            bot_id="personal-bot", user_id="owner-1"
+        )
+        transport = MagicMock()
+        exc = DeviceAdapterHTTPStatusError(400, '{"detail":"No fields to update"}')
+
+        async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
+            if method == "PUT":
+                raise exc
+            raise DeviceAdapterHTTPStatusError(404, '{"detail":"cron not found"}')
+
+        transport.invoke = AsyncMock(side_effect=invoke)
+
+        svc = _make_service(
+            bot_provider=bot_provider,
+            device_provider=device_provider,
+            resolver=resolver,
+            transport=transport,
+        )
+
+        result = await svc.update_cron(
+            bot_id="personal-bot",
+            user_id="owner-1",
+            nick_name="Owner",
+            task_id="task-x",
+            body={},
+            runtime_stage="draft",
+        )
+
+        assert result["success"] is True
+        assert result["message"] == "No fields to update"
+        assert result["error_code"] == 200
         assert result["data"] is None
         assert result["failed_targets"] == []
+
+    @pytest.mark.asyncio
+    async def test_draft_update_cron_recognized_null_keys_still_noop(self):
+        """Explicitly sending identified fields but with null values (meaning "do not change")
+        is equally a deterministic no-op, degraded as idempotent success."""
+        bot_provider = MagicMock()
+        bot_provider.get_bot.return_value = {
+            "id": 7,
+            "bot_id": "personal-bot",
+            "owner_id": "owner-1",
+            "binding_id": 42,
+            "bot_name": "Personal Bot",
+            "bot_type": "personal",
+        }
+        device_provider = MagicMock()
+        device_provider.get_device.return_value = _make_device()
+        resolver = MagicMock()
+        resolver.resolve_for_bot.return_value = _make_ctx(
+            bot_id="personal-bot", user_id="owner-1"
+        )
+        transport = MagicMock()
+        transport.invoke = AsyncMock(
+            side_effect=self._raise_put_but_read_back(
+                400, '{"detail":"No fields to update"}', self._CURRENT_JOB
+            )
+        )
+
+        svc = _make_service(
+            bot_provider=bot_provider,
+            device_provider=device_provider,
+            resolver=resolver,
+            transport=transport,
+        )
+
+        result = await svc.update_cron(
+            bot_id="personal-bot",
+            user_id="owner-1",
+            nick_name="Owner",
+            task_id="task-x",
+            body={"name": None, "notify": None},
+            runtime_stage="draft",
+        )
+
+        assert result["success"] is True
+        # 草稿态 GET 详情会附带 bot 上下文装饰；任务字段即当前记录。
+        assert result["data"]["task_id"] == self._CURRENT_JOB["task_id"]
+        assert result["data"]["name"] == self._CURRENT_JOB["name"]
+        assert result["data"]["enabled"] == self._CURRENT_JOB["enabled"]
+        assert result["data"]["bot"]["bot_id"] == "personal-bot"
+
+    @pytest.mark.asyncio
+    async def test_draft_update_cron_unrecognized_keys_not_degraded(self):
+        """Request body containing unidentified/misspelled keys is rejected with 400
+        and must be passed through as-is: silent degradation would turn the misspelled
+        keys into "succeeded but not applied"."""
+        bot_provider = MagicMock()
+        bot_provider.get_bot.return_value = {
+            "id": 7,
+            "bot_id": "personal-bot",
+            "owner_id": "owner-1",
+            "binding_id": 42,
+            "bot_name": "Personal Bot",
+            "bot_type": "personal",
+        }
+        device_provider = MagicMock()
+        device_provider.get_device.return_value = _make_device()
+        resolver = MagicMock()
+        resolver.resolve_for_bot.return_value = _make_ctx(
+            bot_id="personal-bot", user_id="owner-1"
+        )
+        transport = MagicMock()
+        # Both PUT and GET would raise; only the first exception should be seen,
+        # because the no-op degradation path must not be triggered.
+        transport.invoke = AsyncMock(
+            side_effect=self._raise(400, '{"detail":"No fields to update"}')
+        )
+
+        svc = _make_service(
+            bot_provider=bot_provider,
+            device_provider=device_provider,
+            resolver=resolver,
+            transport=transport,
+        )
+
+        with pytest.raises(DeviceAdapterHTTPStatusError):
+            await svc.update_cron(
+                bot_id="personal-bot",
+                user_id="owner-1",
+                nick_name="Owner",
+                task_id="task-x",
+                body={"model_name": "typo-key"},
+                runtime_stage="draft",
+            )
+        assert transport.invoke.await_count == 1
 
     @pytest.mark.asyncio
     async def test_draft_update_cron_adapter_400_other_detail_still_raises(self):

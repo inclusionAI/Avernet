@@ -31,6 +31,34 @@ def _is_no_fields_to_update_error(exc: DeviceAdapterHTTPStatusError) -> bool:
     return exc.status_code == 400 and "no fields to update" in text.lower()
 
 
+# Adapter（engine）UpdateTaskRequest 实际识别的部分更新字段；见
+# engine/adapter/src/engine/community/api/cron/schemas.py。请求体仅含这些
+# 字段（值为 null 表示"保持不变"）或为空体时，"No fields to update" 才是
+# 确定性 no-op；出现未识别/拼错键时该拒绝代表客户端键名错误，必须按 400
+# 上抛，静默降级会把拼写错误掩盖成"成功但未生效"。
+_ENGINE_RECOGNIZED_UPDATE_KEYS = frozenset(
+    {
+        "name",
+        "enabled",
+        "schedule",
+        "timezone",
+        "command",
+        "timeout_secs",
+        "model",
+        "runtime",
+        "engine_properties",
+        "notify",
+    }
+)
+
+
+def _is_idempotent_noop_body(body: Optional[dict]) -> bool:
+    """空体或仅含 engine 识别字段的更新体才可降级为幂等 no-op。"""
+    if not body:
+        return True
+    return all(key in _ENGINE_RECOGNIZED_UPDATE_KEYS for key in body)
+
+
 class CronRuntimeOperationsMixin:
     """定时任务运行态接口的用例入口。
 
@@ -396,16 +424,57 @@ class CronRuntimeOperationsMixin:
             body=body,
         )
 
-    @staticmethod
-    def _no_fields_to_update_result() -> dict:
-        """无可更新字段时返回的幂等 no-op 响应。"""
-        return {
+    async def _no_fields_to_update_result(
+        self,
+        *,
+        bot_id: str,
+        user_id: str,
+        nick_name: str,
+        task_id: str,
+        runtime_stage: str,
+        device_uuid: str | None = None,
+        operator_id: str | None = None,
+        authenticated_user_id: str | None = None,
+    ) -> dict:
+        """无可更新字段时返回的幂等 no-op 响应，并回读任务当前记录。
+
+        data 为任务当前记录（与其它 update 成功响应返回 adapter job 的形状
+        一致，也与 bot 空变更回读当前记录的先例一致）；OpenAPI routines PATCH
+        等消费方据此返回幂等成功而不是把空变更误映射为 404。任务已不存在的
+        竞态下回读失败，data 保持 None，由消费方按"任务不存在"语义表达。
+        """
+        result: dict = {
             "success": True,
             "data": None,
             "message": "No fields to update",
             "error_code": 200,
             "failed_targets": [],
         }
+        try:
+            fresh = await self.get_cron_detail(
+                bot_id=bot_id,
+                user_id=user_id,
+                nick_name=nick_name,
+                task_id=task_id,
+                runtime_stage=runtime_stage,
+                device_uuid=device_uuid,
+                operator_id=operator_id,
+                authenticated_user_id=authenticated_user_id,
+            )
+            data = fresh.get("data") if isinstance(fresh, dict) else None
+            if isinstance(data, dict):
+                result["data"] = data
+        except Exception:
+            # 回读失败（例如任务已被并发删除）不改变 no-op 语义；
+            # data 保持 None，让"任务不存在"由消费方按事实表达。
+            logger.warning(
+                "[update_cron] no-op read-back failed "
+                "(bot_id=%s, task_id=%s)",
+                bot_id,
+                task_id,
+                exc_info=True,
+            )
+        return result
 
     async def update_cron(
         self,
@@ -430,7 +499,7 @@ class CronRuntimeOperationsMixin:
                     body=body,
                 )
             except DeviceAdapterHTTPStatusError as exc:
-                if _is_no_fields_to_update_error(exc):
+                if _is_no_fields_to_update_error(exc) and _is_idempotent_noop_body(body):
                     logger.warning(
                         "[update_cron] adapter rejected empty update as no-op "
                         "(bot_id=%s, task_id=%s): %s",
@@ -438,7 +507,16 @@ class CronRuntimeOperationsMixin:
                         task_id,
                         exc,
                     )
-                    return self._no_fields_to_update_result()
+                    return await self._no_fields_to_update_result(
+                        bot_id=bot_id,
+                        user_id=user_id,
+                        nick_name=nick_name,
+                        task_id=task_id,
+                        runtime_stage=runtime_stage or RUNTIME_STAGE_DRAFT,
+                        device_uuid=device_uuid,
+                        operator_id=operator_id,
+                        authenticated_user_id=authenticated_user_id,
+                    )
                 raise
 
         # 草稿态允许完整更新，并且只转发到当前草稿 binding。
@@ -453,7 +531,7 @@ class CronRuntimeOperationsMixin:
                     body=body,
                 )
             except DeviceAdapterHTTPStatusError as exc:
-                if _is_no_fields_to_update_error(exc):
+                if _is_no_fields_to_update_error(exc) and _is_idempotent_noop_body(body):
                     logger.warning(
                         "[update_cron] adapter rejected empty update as no-op "
                         "(bot_id=%s, task_id=%s): %s",
@@ -461,7 +539,16 @@ class CronRuntimeOperationsMixin:
                         task_id,
                         exc,
                     )
-                    return self._no_fields_to_update_result()
+                    return await self._no_fields_to_update_result(
+                        bot_id=bot_id,
+                        user_id=user_id,
+                        nick_name=nick_name,
+                        task_id=task_id,
+                        runtime_stage=runtime_stage,
+                        device_uuid=device_uuid,
+                        operator_id=operator_id,
+                        authenticated_user_id=authenticated_user_id,
+                    )
                 raise
 
         # 发布态只接受 enabled，并同步到该 stage 的所有运行实例。

@@ -1025,13 +1025,17 @@ async def test_draft_history_without_operator_keeps_instance_and_authorization(o
 
 @pytest.mark.asyncio
 async def test_targeted_update_cron_adapter_no_fields_response_is_noop():
-    """Adapter 400 "No fields to update" 在定向路径同样按幂等 no-op 返回。"""
+    """Adapter 400 "No fields to update" 在定向路径同样按幂等 no-op 返回，
+    并回读任务当前记录作为 data（与其它 update 成功响应形状一致）。"""
     svc = service(caller=True)
     exc = DeviceAdapterHTTPStatusError(400, '{"detail":"No fields to update"}')
     assert cron_runtime_operations._is_no_fields_to_update_error(exc)
+    current_job = {"task_id": "job", "name": "Daily", "enabled": True}
 
     async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
-        raise exc
+        if method == "PUT":
+            raise exc
+        return {"success": True, "data": dict(current_job)}
 
     svc._transport.invoke = AsyncMock(side_effect=invoke)
 
@@ -1050,6 +1054,36 @@ async def test_targeted_update_cron_adapter_no_fields_response_is_noop():
     assert result["success"] is True
     assert result["message"] == "No fields to update"
     assert result["error_code"] == 200
-    assert result["data"] is None
+    # 定向 GET 详情会附带 bot/deployment 上下文装饰；任务字段即当前记录。
+    assert result["data"]["task_id"] == current_job["task_id"]
+    assert result["data"]["name"] == current_job["name"]
+    assert result["data"]["enabled"] == current_job["enabled"]
     assert result["failed_targets"] == []
+    # PUT 被拒绝后回读了一次 GET。
+    assert svc._transport.invoke.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_targeted_update_cron_unrecognized_keys_not_degraded():
+    """定向路径同样只对空体/已识别字段的更新体降级；拼错/未识别键按 400 上抛。"""
+    svc = service(caller=True)
+    exc = DeviceAdapterHTTPStatusError(400, '{"detail":"No fields to update"}')
+
+    async def invoke(conn_info, method, path, body=None, params=None, *, timeout=None):
+        raise exc
+
+    svc._transport.invoke = AsyncMock(side_effect=invoke)
+
+    with pytest.raises(DeviceAdapterHTTPStatusError):
+        await svc.update_cron(
+            bot_id="bot",
+            user_id="owner",
+            nick_name="Owner",
+            task_id="job",
+            body={"modle": "typo-key"},
+            runtime_stage="online",
+            device_uuid="instance-a",
+            operator_id="caller",
+            authenticated_user_id="owner",
+        )
     assert svc._transport.invoke.await_count == 1
