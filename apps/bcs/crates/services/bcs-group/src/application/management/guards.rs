@@ -265,13 +265,11 @@ impl GroupManagement {
                 if bot.capabilities.visibility != "public" {
                     non_public.push((p.bot_uuid.clone(), bot.capabilities.name.clone()));
                 }
-            } else if p.bot_uuid.starts_with("human_") {
-                // A registered Bot can never use a Human-shaped ID (see
-                // create.rs), so the `human_{staff_no}` id contract alone
-                // identifies a personal account whose registry row is not
-                // loaded; it still gets the Human exemption.
-                continue;
             }
+            // A member with no registry row is never added to the rejection
+            // list (pre-existing behavior, unchanged by the Human exemption):
+            // a personal account whose registry row is not loaded therefore
+            // passes without needing a `human_`-prefix special case.
         }
         if non_public.is_empty() {
             Ok(())

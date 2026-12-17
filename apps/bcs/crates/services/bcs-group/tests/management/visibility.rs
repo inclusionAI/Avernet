@@ -253,9 +253,11 @@ async fn update_visibility_public_ignores_legacy_bot_typed_human_member() {
     assert_eq!(result.unwrap().visibility, "public");
 }
 
-/// Same legacy shape, but the Human's registry row is not loaded at all:
-/// the `human_{staff_no}` id contract alone must still earn the Human
-/// exemption (a registered Bot can never use a Human-shaped ID).
+/// Same legacy shape, but the Human's registry row is not loaded at all.
+/// This pins pre-existing behavior — a member with no registry row has
+/// never been added to the rejection list — rather than a regression of
+/// the Human exemption: the exemption itself only takes effect through
+/// the registry actor-kind rule above.
 #[tokio::test]
 async fn update_visibility_public_ignores_unregistered_human_id_member() {
     let fixture = Fixture::new()
