@@ -177,6 +177,7 @@ it('SkillCenter 接口的 isOfficial/isRecommended/tagList additive 字段透传
           isOfficial: true,
           isRecommended: true,
           tagList: ['数据分析', '内部共创'],
+          iconUrl: 'https://example/skill-icon.png',
         },
       ],
     },
@@ -192,6 +193,7 @@ it('SkillCenter 接口的 isOfficial/isRecommended/tagList additive 字段透传
       isOfficial: true,
       isRecommended: true,
       tags: ['数据分析', '内部共创'],
+      iconUrl: 'https://example/skill-icon.png',
     }),
   ]);
 });
@@ -214,7 +216,12 @@ it('SkillCenter 接口的 isOfficial/isRecommended 为 null 或 falsy 时不渲�
 
 it('打开添加 MCP 时只按需加载市场 MCP，不加载 Skill 候选接口', async () => {
   controller.searchMarketMcpServers.mockResolvedValue({
-    data: { total: 1, items: [{ server_code: 'mcp.weather', name: '天气 MCP' }] },
+    data: {
+      total: 21,
+      items: [
+        { server_code: 'mcp.weather', name: '天气 MCP', icon: 'https://example/weather.png', tags: ['天气'] },
+      ],
+    },
   });
 
   const result = await botEditorService.loadCapabilityCandidates(
@@ -228,11 +235,45 @@ it('打开添加 MCP 时只按需加载市场 MCP，不加载 Skill 候选接口
     'owner-1',
   );
 
-  expect(result.availableMcps).toEqual([expect.objectContaining({ serverCode: 'mcp.weather' })]);
+  expect(result.availableMcps).toEqual([
+    expect.objectContaining({
+      serverCode: 'mcp.weather',
+      icon: 'https://example/weather.png',
+      tags: ['天气'],
+    }),
+  ]);
+  // 滚动加载：total=21 > 1*20 → hasMore；市场搜索带分页参数。
+  expect(result.hasMore).toBe(true);
   expect(controller.listBotMcps).toHaveBeenCalledWith('bot-1', 'owner-1');
-  expect(controller.searchMarketMcpServers).toHaveBeenCalledWith({ keyword: '天气', tenants: ['THIRD_PARTNER'] });
+  expect(controller.searchMarketMcpServers).toHaveBeenCalledWith({
+    keyword: '天气',
+    tenants: ['THIRD_PARTNER'],
+    page: 1,
+    pageSize: 20,
+  });
   expect(controller.listRepositorySkills).not.toHaveBeenCalled();
   expect(controller.listConsumableSpaceSkills).not.toHaveBeenCalled();
+});
+
+it('MCP 市场续读携带 page，末页 hasMore=false', async () => {
+  controller.searchMarketMcpServers.mockResolvedValue({
+    data: { total: 25, items: [{ server_code: 'mcp.tail', name: '末页 MCP' }] },
+  });
+
+  const result = await botEditorService.loadCapabilityCandidates('bot-1', '12', 'mcp', {
+    source: 'internal',
+    keyword: '',
+    page: 2,
+  });
+
+  expect(result.availableMcps).toEqual([expect.objectContaining({ serverCode: 'mcp.tail' })]);
+  expect(result.hasMore).toBe(false);
+  expect(controller.searchMarketMcpServers).toHaveBeenCalledWith({
+    keyword: undefined,
+    tenants: undefined,
+    page: 2,
+    pageSize: 20,
+  });
 });
 
 it('通过 Bot OpenAPI 加载并注册副屏 CDN', async () => {
