@@ -641,10 +641,18 @@ impl BotRepoPort for PersistentBotRepo {
     }
 
     async fn soft_delete(&self, bot_id: &str) -> bool {
-        // Soft-delete in the configured database
-        let db_deleted = self.soft_delete_in_db(bot_id).await;
+        // Soft-delete in the configured database. The durable tombstone and
+        // policy invalidation commit together; on failure the runtime
+        // mappings below stay untouched.
+        let db_deleted = match self.soft_delete_in_db(bot_id).await {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, error = %error, "soft_delete: durable tombstone failed; runtime mappings retained");
+                return false;
+            }
+        };
 
-        // Remove from memory
+        // Remove from memory ONLY after the durable tombstone succeeded.
         let mut bots = self.bots.write().await;
         let memory_removed = bots.remove(bot_id).is_some();
 

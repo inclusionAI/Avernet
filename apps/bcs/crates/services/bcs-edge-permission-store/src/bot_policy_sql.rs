@@ -164,12 +164,14 @@ pub fn seed_statement(flavor: DbSqlFlavor, env: &str, ids: &[String]) -> DbState
                  FROM bcs_bots b LEFT JOIN permission_profiles p \
                    ON p.env=b.env AND p.bot_id=b.bot_uuid \
                   AND p.name='{POLICY_NAME}' AND p.is_default=0 \
+                  AND CAST(p.env AS BINARY)=CAST(b.env AS BINARY) \
+                  AND CAST(p.bot_id AS BINARY)=CAST(b.bot_uuid AS BINARY) \
+                  AND CAST(p.name AS BINARY)=CAST('{POLICY_NAME}' AS BINARY) \
                  WHERE b.env=? AND b.bot_uuid IN ({placeholders}) \
                    AND b.actor_kind='bot' AND b.is_deleted=0 AND p.id IS NULL \
                    AND CAST(b.env AS BINARY)=CAST(? AS BINARY) \
                    AND CAST(b.bot_uuid AS BINARY) IN ({binary_placeholders}) \
-                   AND CAST(b.actor_kind AS BINARY)=CAST('bot' AS BINARY) \
-                   AND CAST(p.name AS BINARY)=CAST('{POLICY_NAME}' AS BINARY)",
+                   AND CAST(b.actor_kind AS BINARY)=CAST('bot' AS BINARY)",
                 binary_placeholders = binary_in_placeholders(ids.len()),
             )
         }

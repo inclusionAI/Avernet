@@ -93,6 +93,33 @@ fn sha256_hex(input: &str) -> String {
     hex::encode(Sha256::digest(input.as_bytes()))
 }
 
+/// Exact rules text of an inert policy tombstone (mirrors the SQL store's
+/// `RETIRED_POLICY_RULES`).
+pub(super) const RETIRED_POLICY_RULES: &str =
+    bcs_edge_permission_store::lifecycle::RETIRED_POLICY_RULES;
+
+fn retired_policy_digest() -> String {
+    sha256_hex(RETIRED_POLICY_RULES)
+}
+
+/// The retained (any-status) policy row of one `(env, bot_id)`.
+fn policy_rows<'a>(
+    records: &'a BTreeMap<u64, PermissionProfile>,
+    env: &str,
+    bot_id: &str,
+) -> Vec<(u64, &'a PermissionProfile)> {
+    records
+        .iter()
+        .filter(|(_, record)| {
+            record.env == env
+                && record.bot_id == bot_id
+                && record.name == POLICY_NAME
+                && !record.is_default
+        })
+        .map(|(id, record)| (*id, record))
+        .collect()
+}
+
 /// A fresh policy record in the same canonical text shape the SQL seed uses.
 pub(super) fn policy_record_for_value(
     env: &str,
@@ -215,9 +242,69 @@ impl MemoryProfileState {
         Ok(id)
     }
 
-    /// A new registration always starts from its own visibility, even when an
-    /// older (tombstoned or reactivated) record for the same key exists.
-    pub(super) fn stage_policy_replace(
+    /// Seed the policy of a brand-new registration.
+    ///
+    /// Unlike [`Self::stage_policy_seed`], a retained record for the same key
+    /// (active OR tombstoned) BLOCKS the registration: a new identity must
+    /// never silently adopt an old value. Same-ID reactivation uses
+    /// [`Self::stage_policy_reactivate`] instead.
+    pub(super) fn stage_policy_initialize(
+        &mut self,
+        env: &str,
+        bot_id: &str,
+        value: bool,
+        actor: &str,
+    ) -> ServiceResult<u64> {
+        if !policy_rows(&self.records, env, bot_id).is_empty() {
+            return Err(ServiceError::Conflict(
+                "a retained bot_policy row blocks a new registration; it is never adopted"
+                    .into(),
+            ));
+        }
+        let id = self.next_id;
+        self.next_id = id
+            .checked_add(1)
+            .ok_or_else(|| ServiceError::InternalError("permission profile id overflow".into()))?;
+        self.records
+            .insert(id, policy_record_for_value(env, bot_id, id, value, actor)?);
+        self.active_policy.insert((env.to_string(), bot_id.to_string()), id);
+        Ok(id)
+    }
+
+    /// Invalidate the active policy of a retiring Bot.
+    ///
+    /// The record keeps its ID but becomes inert (`status = Deleted`, empty
+    /// object rules, real digest, revision + 1). The active index drops it,
+    /// so reads see no policy until same-ID reactivation.
+    pub(super) fn stage_policy_retire(
+        &mut self,
+        env: &str,
+        bot_id: &str,
+    ) -> ServiceResult<()> {
+        let key = (env.to_string(), bot_id.to_string());
+        let Some(id) = self.active_policy.get(&key).copied() else {
+            return Ok(());
+        };
+        let record = self.records.get_mut(&id).ok_or_else(policy_corrupt)?;
+        validate_policy_identity(record, env, bot_id)?;
+        record.status = ProfileStatus::Deleted;
+        record.rules_template = serde_json::from_str(RETIRED_POLICY_RULES)
+            .map_err(|_| policy_corrupt())?;
+        record.revision = record.revision.checked_add(1).ok_or_else(|| {
+            ServiceError::InternalError("bot_policy revision overflow".into())
+        })?;
+        record.digest = retired_policy_digest();
+        record.updated_by = Some("system".to_string());
+        self.active_policy.remove(&key);
+        Ok(())
+    }
+
+    /// Reactivate the retained tombstone of a same-ID registration.
+    ///
+    /// The original row ID is reused, revision moves, and the JSON/digest are
+    /// rebuilt from the NEW registration's visibility — the old keys never
+    /// come back. A residual ACTIVE row or duplicate history is refused.
+    pub(super) fn stage_policy_reactivate(
         &mut self,
         env: &str,
         bot_id: &str,
@@ -225,12 +312,37 @@ impl MemoryProfileState {
         actor: &str,
     ) -> ServiceResult<u64> {
         let key = (env.to_string(), bot_id.to_string());
-        let id = self.next_id;
-        self.next_id = id
-            .checked_add(1)
-            .ok_or_else(|| ServiceError::InternalError("permission profile id overflow".into()))?;
-        self.records
-            .insert(id, policy_record_for_value(env, bot_id, id, value, actor)?);
+        if self.active_policy.contains_key(&key) {
+            return Err(ServiceError::Conflict(
+                "same-ID reactivation cannot adopt a residual active bot_policy".into(),
+            ));
+        }
+        let rows = policy_rows(&self.records, env, bot_id);
+        let id = match rows.as_slice() {
+            [] => return self.stage_policy_initialize(env, bot_id, value, actor),
+            [(id, record)] => {
+                if record.status != ProfileStatus::Deleted {
+                    return Err(policy_corrupt());
+                }
+                *id
+            }
+            _ => {
+                return Err(ServiceError::Conflict(
+                    "multiple retained bot_policy rows block same-ID reactivation".into(),
+                ))
+            }
+        };
+        let raw = merge_policy(None, value)?
+            .ok_or_else(|| ServiceError::InternalError("invalid bot_policy seed".into()))?;
+        let record = self.records.get_mut(&id).ok_or_else(policy_corrupt)?;
+        record.status = ProfileStatus::Active;
+        record.rules_template =
+            serde_json::from_str(&raw).map_err(|_| policy_corrupt())?;
+        record.revision = record.revision.checked_add(1).ok_or_else(|| {
+            ServiceError::InternalError("bot_policy revision overflow".into())
+        })?;
+        record.digest = sha256_hex(&raw);
+        record.updated_by = Some(actor.to_string());
         self.active_policy.insert(key, id);
         Ok(id)
     }

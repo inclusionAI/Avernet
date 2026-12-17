@@ -51,6 +51,9 @@ pub fn resolve_env() -> String {
 
 pub const SCHEMA: &[&str] = &[
     "CREATE TABLE bcs_bots (agent_card TEXT,\
+        agent_card_url TEXT, \
+        agent_card_revision INTEGER NOT NULL DEFAULT 0, \
+        catalog_labels TEXT, \
         bot_uuid TEXT NOT NULL, \
         env TEXT NOT NULL, \
         name TEXT NOT NULL DEFAULT '', \
@@ -122,7 +125,9 @@ pub const SCHEMA: &[&str] = &[
         gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
         gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
     "CREATE UNIQUE INDEX uk_profile_bot_env_default \
-        ON permission_profiles(bot_id, env, is_default) \
+        ON permission_profiles( \
+            bot_id, env, is_default, \
+            CASE WHEN is_default=0 AND name='bot_policy' THEN 1 ELSE 0 END) \
         WHERE status = 'active'",
     "CREATE TABLE bcs_provider_bot_bindings (\
         bot_uuid TEXT NOT NULL, env TEXT NOT NULL, \

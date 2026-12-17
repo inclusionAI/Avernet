@@ -92,8 +92,10 @@ impl MemoryBotRepo {
         );
         super::permission_profile::stage_default_profile(&mut staged_profiles, &bot_id, &env)?;
         // Reactivation is a new registration for policy purposes: the old
-        // value is never inherited and the new visibility seeds it.
-        staged_profiles.stage_policy_replace(
+        // value is never inherited and the new visibility seeds it. A
+        // retained tombstone row is reused (same ID, revision + 1); a
+        // residual ACTIVE row blocks the whole reactivation.
+        staged_profiles.stage_policy_reactivate(
             &env,
             &bot_id,
             initial_usage(&capabilities.visibility),

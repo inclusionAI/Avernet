@@ -325,6 +325,68 @@ pub fn tombstone_bot_statement(
     )
 }
 
+/// Exact rules text of a policy tombstone. The stored object is the EMPTY
+/// object — a retired policy must not read as "never granted" nor retain any
+/// historical key.
+pub const RETIRED_POLICY_RULES: &str = "{}";
+
+/// SHA-256 of [`RETIRED_POLICY_RULES`] — the digest a retired policy row
+/// carries, never a placeholder.
+pub fn retired_policy_digest() -> String {
+    crate::mapping::sha256_hex(RETIRED_POLICY_RULES)
+}
+
+/// Invalidate the dedicated `bot_policy` profile in the SAME transaction as a
+/// Bot tombstone.
+///
+/// The row ID is deliberately kept: stray historical references to it stay
+/// inert because the row is no longer active, and same-ID reactivation can
+/// reuse it instead of colliding with a retained key. Ordinary templates and
+/// the active default are untouched (exact name / non-default predicate).
+/// A plain Execute (not ExecuteChecked) is correct: idempotent retirement
+/// retries have no active row left to change.
+pub fn retire_bot_policy_statement(
+    flavor: DbSqlFlavor,
+    env: &str,
+    bot_id: &str,
+) -> DbStatement {
+    let digest = retired_policy_digest();
+    match flavor {
+        DbSqlFlavor::Sqlite => DbStatement::with_params(
+            "UPDATE permission_profiles \
+             SET status='deleted',rules_template='{}',digest=?,\
+                 revision=revision+1,updated_by='system',\
+                 gmt_modified=CURRENT_TIMESTAMP \
+             WHERE env=? AND bot_id=? AND name='bot_policy' \
+               AND is_default=0 AND status='active'",
+            vec![
+                DbValue::from(digest),
+                DbValue::from(env),
+                DbValue::from(bot_id),
+            ],
+        ),
+        DbSqlFlavor::Mysql => DbStatement::with_params(
+            "UPDATE permission_profiles \
+             SET status='deleted',rules_template='{}',digest=?,\
+                 revision=revision+1,updated_by='system',\
+                 gmt_modified=CURRENT_TIMESTAMP \
+             WHERE env=? AND bot_id=? \
+               AND CAST(env AS BINARY)=CAST(? AS BINARY) \
+               AND CAST(bot_id AS BINARY)=CAST(? AS BINARY) \
+               AND CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) \
+               AND is_default=0 \
+               AND CAST(status AS BINARY)=CAST('active' AS BINARY)",
+            vec![
+                DbValue::from(digest),
+                DbValue::from(env),
+                DbValue::from(bot_id),
+                DbValue::from(env),
+                DbValue::from(bot_id),
+            ],
+        ),
+    }
+}
+
 /// Revoke every approved owner/manager authority edge of
 /// the Bot (spec §3.2.7: Bot 删除时同事务撤销 owner/
 /// manager). Idempotent: MySQL reports zero changed rows
@@ -482,6 +544,21 @@ mod tests {
             initialize_audit_state("human_alice", 1),
             "{\"owner\":\"human_alice\",\"version\":1}"
         );
+    }
+
+    #[test]
+    fn retired_policy_digest_is_sha256_of_the_empty_object() {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(RETIRED_POLICY_RULES.as_bytes());
+        assert_eq!(retired_policy_digest(), format!("{:x}", hasher.finalize()));
+        let statement =
+            retire_bot_policy_statement(DbSqlFlavor::Sqlite, "dev", "bot");
+        assert!(statement.sql().contains("rules_template='{}'"));
+        assert!(statement.sql().contains("status='deleted'"));
+        assert!(statement.sql().contains("updated_by='system'"));
+        assert!(statement.sql().contains("revision=revision+1"));
+        assert_eq!(statement.params().len(), 3);
     }
 
     #[test]

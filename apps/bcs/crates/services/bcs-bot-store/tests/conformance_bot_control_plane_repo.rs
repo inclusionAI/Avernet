@@ -173,12 +173,29 @@ async fn create_control_plane_schema(db: &dyn DbPlugin) {
             id INTEGER PRIMARY KEY,
             bot_id TEXT NOT NULL,
             env TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT 'default',
+            description TEXT,
+            rules_template TEXT NOT NULL DEFAULT '{}',
+            revision INTEGER NOT NULL DEFAULT 1,
+            digest TEXT NOT NULL DEFAULT '',
             is_default INTEGER NOT NULL,
-            status TEXT NOT NULL
+            status TEXT NOT NULL,
+            created_by TEXT NOT NULL DEFAULT 'system',
+            updated_by TEXT,
+            gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )",
     ))
     .await
     .expect("create permission profiles table");
+    db.execute(DbStatement::new(
+        "CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(
+            bot_id, env, is_default,
+            CASE WHEN is_default=0 AND name='bot_policy' THEN 1 ELSE 0 END
+        ) WHERE status = 'active'",
+    ))
+    .await
+    .expect("create permission profiles index");
 }
 
 async fn seed_friend_direction(db: &dyn DbPlugin, actor: &str, peer: &str, id: i64) {

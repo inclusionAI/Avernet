@@ -40,6 +40,30 @@ async fn schema(db: &dyn DbPlugin) {
     ))
     .await
     .unwrap();
+    // The strict registration and its policy initialize in ONE transaction.
+    db.execute(DbStatement::new(
+        "CREATE TABLE permission_profiles (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id TEXT NOT NULL,
+            env TEXT NOT NULL, name TEXT NOT NULL DEFAULT 'default',
+            description TEXT, rules_template TEXT NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 1, digest TEXT NOT NULL,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'active', created_by TEXT NOT NULL,
+            updated_by TEXT,
+            gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )",
+    ))
+    .await
+    .unwrap();
+    db.execute(DbStatement::new(
+        "CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(
+            bot_id, env, is_default,
+            CASE WHEN is_default=0 AND name='bot_policy' THEN 1 ELSE 0 END
+        ) WHERE status = 'active'",
+    ))
+    .await
+    .unwrap();
 }
 
 async fn sqlite() -> Arc<dyn DbPlugin> {
@@ -391,7 +415,49 @@ impl DbPlugin for ControlledDb {
         &self,
         steps: Vec<DbTransactionStep>,
     ) -> DbResult<Vec<DbTransactionStepResult>> {
-        self.db.transaction(steps).await
+        let sqls: Vec<String> = steps
+            .iter()
+            .map(|step| match step {
+                DbTransactionStep::Query(statement)
+                | DbTransactionStep::Execute(statement) => {
+                    statement.sql().to_string()
+                }
+                DbTransactionStep::ExecuteChecked { statement, .. } => {
+                    statement.sql().to_string()
+                }
+            })
+            .collect();
+        {
+            let mut calls = self.calls.lock().unwrap();
+            for sql in &sqls {
+                calls.push((true, sql.clone()));
+            }
+        }
+        if let Some(error) = self.insert_error.lock().unwrap().take() {
+            return Err(error);
+        }
+        if self.zero_insert.load(Ordering::SeqCst) {
+            return Err(DbError::ConditionFailed {
+                expected: 1,
+                actual: 0,
+            });
+        }
+        let pause = self
+            .pause
+            .as_ref()
+            .filter(|_| {
+                sqls.iter()
+                    .any(|sql| sql.starts_with("INSERT INTO bcs_bots"))
+            })
+            .filter(|pause| !pause.used.swap(true, Ordering::SeqCst));
+        if let Some(pause) = pause.filter(|pause| pause.before_insert) {
+            pause.wait().await;
+        }
+        let result = self.db.transaction(steps).await;
+        if let Some(pause) = pause.filter(|pause| !pause.before_insert) {
+            pause.wait().await;
+        }
+        result
     }
     async fn health_check(&self) -> DbResult<DbHealth> {
         self.db.health_check().await
@@ -450,9 +516,18 @@ async fn mysql_uses_strict_insert_and_only_confirms_the_bot_identity_constraint(
     assert!(create(&repo, "original", "runtime-original").await.unwrap());
     {
         let calls = db.calls.lock().unwrap();
-        assert_eq!(calls.len(), 1, "creation must not pre-read or upsert");
+        assert_eq!(
+            calls.len(),
+            2,
+            "one Bot INSERT plus the same-transaction policy seed"
+        );
         assert!(calls[0].0 && calls[0].1.starts_with("INSERT INTO bcs_bots"));
         assert!(!calls[0].1.contains("IGNORE") && !calls[0].1.contains("UPDATE"));
+        assert!(
+            calls[1].0 && calls[1].1.contains("permission_profiles"),
+            "the seed rides the same transaction: {}",
+            calls[1].1
+        );
     }
     for prefix in ["mysql execute failed", "mysql prepared execute failed"] {
         db.calls.lock().unwrap().clear();

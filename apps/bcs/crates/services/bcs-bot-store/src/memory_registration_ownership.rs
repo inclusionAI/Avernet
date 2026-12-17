@@ -170,8 +170,10 @@ impl MemoryBotRepo {
             &env,
         )?;
         // A new registration starts with the policy derived from the
-        // visibility this registration writes; no Owner GET is needed.
-        staged_profiles.stage_policy_seed(
+        // visibility this registration writes; no Owner GET is needed. A
+        // retained (active or tombstoned) row blocks instead of being
+        // silently adopted.
+        staged_profiles.stage_policy_initialize(
             &env,
             &bot_id,
             initial_usage(&capabilities.visibility),

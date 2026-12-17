@@ -57,6 +57,9 @@ an integrity error, never a resurrection.
 
 `bot_policy_sql` owns the pure statement builders (`facts_statement`,
 `decode_facts`, `seed_statement`) shared with later admission composition.
+`authority::lifecycle::retire_bot_policy_statement` provides the same-transaction
+policy invalidation used by Bot/Provider tombstones (`status='deleted'`,
+empty-object rules, SHA-256 of `{}`, `revision+1`, row ID retained).
 `bot_policy_backfill` pages live entity Bots by `bcs_bots.id` in batches of 100
 on the fixed environment, classifies the page with one policy read, and in
 `--apply` performs one lock, one conditional seed write and one in-transaction

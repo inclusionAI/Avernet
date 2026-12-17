@@ -62,16 +62,6 @@ impl MemoryBotRepo {
         // publication finishes.
         let env = resolve_env();
         let mut profiles = self.profiles.write().await;
-        let mut staged_profiles = profiles.clone();
-        // A new registration initializes the policy from the visibility it is
-        // actually writing, before any Owner GET.
-        staged_profiles.stage_policy_seed(
-            &env,
-            &bot_id,
-            initial_usage(&capabilities.visibility),
-            "system",
-        )?;
-        let bot_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned();
         let mut bots = self.bots.write().await;
         if bots.contains_key(&bot_id) {
             return Ok(false);
@@ -89,6 +79,17 @@ impl MemoryBotRepo {
                 "Bot registration token already exists".into(),
             ));
         }
+        // A new registration initializes the policy from the visibility it is
+        // actually writing, before any Owner GET. A retained row (active or
+        // tombstoned) blocks instead of being adopted.
+        let mut staged_profiles = profiles.clone();
+        staged_profiles.stage_policy_initialize(
+            &env,
+            &bot_id,
+            initial_usage(&capabilities.visibility),
+            "system",
+        )?;
+        let bot_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned();
         let mut bindings = self.binding_channel_index.write().await;
         let mut audit = self.control_plane_audit.write().await;
         let now = unix_millis();

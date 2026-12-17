@@ -583,11 +583,24 @@ and publish in-memory state only after the atomic file replacement succeeds.
 `facts` never re-acquires the record gate (admission callers already hold it
 through `policy_write_gate`).
 
-New registrations (strict, owner-token and Provider) initialize the policy from
-the visibility they write; reconnects, repeated onboard/profile saves and
-visibility or organization-scope changes preserve the saved value. Provider
-reactivation starts a fresh policy from the new visibility. Retirement removes
-the policy together with the registration evidence in the same replacement.
+Every new registration (strict, owner-token, legacy first INSERT and Provider
+normal/admin/A2A) seeds exactly one policy from the visibility it writes, in the
+SAME transaction as the physical Bot row and before any first admission read. A
+retained active row blocks the registration instead of being adopted. Reconnects,
+repeated onboard/profile saves, plain visibility updates and ownership backfills
+preserve the saved value and never initialize.
+
+Retirement and same-ID reactivation are atomic with respect to the policy. SQL
+retirement flips the row to `status='deleted'`, empty-object rules, the SHA-256
+of `{}` and `revision+1`, keeping the row ID so stray historical references stay
+inert. Memory retirement strips the policy from the durable registration in the
+same replacement and stages an inert in-memory record, publishing it only after
+the disk write succeeds. SQL same-ID reactivation conditionally flips the
+retained deleted row back to active (status + revision), reuses the ID and
+rebuilds JSON/digest from the NEW registration's visibility; memory reuses its
+retained record the same way. A residual active row or a failed conditional
+update rolls the whole registration back.
+
 Restart/reconnect restores the matching policy but never restores authority
 edges; evicted Bots keep their loaded policy and cold writes preserve token,
 avatar, Agent Card and other registration siblings. Cross-environment or

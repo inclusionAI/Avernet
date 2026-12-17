@@ -44,6 +44,15 @@ impl DbStep {
             rows: Err(DbError::Backend(DB_FAILURE.into())),
         }
     }
+
+    fn failed_transaction(sql: &'static str, params: &[&str]) -> Self {
+        Self {
+            method: "transaction",
+            sql_fragment: sql,
+            required_params: params.iter().map(|value| DbValue::from(*value)).collect(),
+            rows: Err(DbError::Backend(DB_FAILURE.into())),
+        }
+    }
 }
 
 struct ScriptedDb(Mutex<VecDeque<DbStep>>);
@@ -80,8 +89,17 @@ impl DbPlugin for ScriptedDb {
         panic!("these scenarios only script failing writes");
     }
 
-    async fn transaction(&self, _steps: Vec<DbTransactionStep>) -> DbResult<Vec<DbTransactionStepResult>> {
-        panic!("unexpected transaction");
+    async fn transaction(&self, steps: Vec<DbTransactionStep>) -> DbResult<Vec<DbTransactionStepResult>> {
+        let statement = match steps.first() {
+            Some(DbTransactionStep::Query(statement))
+            | Some(DbTransactionStep::Execute(statement)) => statement,
+            Some(DbTransactionStep::ExecuteChecked { statement, .. }) => statement,
+            None => panic!("empty transaction"),
+        };
+        match self.take("transaction", statement) {
+            Ok(_) => panic!("these scenarios only script failing transactions"),
+            Err(error) => Err(error),
+        }
     }
 
     async fn health_check(&self) -> DbResult<DbHealth> {
@@ -112,9 +130,9 @@ fn storage_error(error: ServiceError) {
 async fn registration_failures_report_repository_and_persistence_context() {
     let db = ScriptedDb::new(vec![
         DbStep::query("SELECT 1 FROM bcs_bots", &["new-bot"], Ok(vec![])),
-        DbStep::failed_write("INSERT INTO bcs_bots", &["new-bot"]),
+        DbStep::failed_transaction("INSERT INTO bcs_bots", &["new-bot"]),
         DbStep::query("SELECT 1 FROM bcs_bots", &["owned-bot"], Ok(vec![])),
-        DbStep::failed_write("INSERT INTO bcs_bots", &["owned-bot", "owner-17", "registration-token"]),
+        DbStep::failed_transaction("INSERT INTO bcs_bots", &["owned-bot", "owner-17", "registration-token"]),
     ]);
     let repo = repository(db.clone());
     let (_, events) = capture_request_logs(REQUEST_ID, async {
