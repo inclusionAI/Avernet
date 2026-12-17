@@ -43,7 +43,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task，未选增强时自动沿用基础验收，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -83,7 +83,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task，未选增强时自动沿用基础验收，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -126,7 +126,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task，未选增强时自动沿用基础验收，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -168,7 +168,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task，未选增强时自动沿用基础验收，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -210,7 +210,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task，未选增强时自动沿用基础验收，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -253,7 +253,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task，未选增强时自动沿用基础验收，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -296,7 +296,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task，未选增强时自动沿用基础验收，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】
@@ -339,7 +339,7 @@ context-collab-task-intent-classify：辨别新诉求、补充、进度、反馈
 context-collab-task-clarify：整理原始目标、交付物、验收、背景和资源，不替用户增加目标。
 context-collab-task-route：目标未定时按待解决的业务缺口推荐首棒，不因已有成果推荐自身。
 context-collab-task-experience-enhance：核对是否遗漏专业验收要求；按需调用，选择增强时核验回执，不把历史案例当成本次证据。
-context-collab-mode-handsoff：唯一协作模式，正式创建用 task_create.py --scenario task，未选增强时自动沿用基础验收，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
+context-collab-mode-handsoff：唯一协作模式，由 Entry 核验并生成正文，正式创建用 relay.py create --scenario task --content-file 指向该正文，status 查正式产物与状态，messages 仅诊断，intervene 按授权修订或停止。
 既有会话上下文（非独立 Skill）：使用当前线程、真实回执及已获准的运行时工具。工具不可见时不假设它存在。
 
 【本轮要解决的问题】

@@ -34,7 +34,7 @@ from ...l4_context_primitives.acceptance_result import (
 from ...l4_context_primitives.artifact import Artifact, ArtifactContentText
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_status import StatusEnum
-from ...l4_context_primitives.product_values import positive_id, text
+from ...l4_context_primitives.product_values import positive_id, stage_message_limit, text
 from ...l5_methods.collet_rollout import ColletRollout
 from ...l5_methods.stage_rollout import StageRollout
 from .program import (
@@ -908,28 +908,20 @@ class DslProductRuntime:
     async def stage_details(self, stage_id, limit):
         actor = current_actor_context()
         positive_id(stage_id)
-        if type(limit) is not int or not 1 <= limit <= 200:
-            raise Invalid("invalid Stage message limit")
+        stage_message_limit(limit)
         identity = await asyncio.to_thread(self.storage.locate, "stage", stage_id)
         state = await asyncio.to_thread(self.storage.read, identity, actor)
         sessions = []
         for dispatch in state.dispatches.values():
             if dispatch["stage_id"] == stage_id:
                 for bot, member in dispatch["members"].items():
-                    if member["route"]:
-                        result = await self.host.execute(
-                            "messages",
-                            uuid4().hex,
-                            {"route": member["route"], "limit": limit},
-                            actor,
-                        )
-                        sessions.append(
-                            {
-                                "attempt_id": dispatch["dispatch_id"],
-                                "bot": bot,
-                                **result,
-                            }
-                        )
+                    if not member["route"]:
+                        continue
+                    payload = {"route": member["route"], "limit": limit}
+                    result = await self.host.execute("messages", uuid4().hex, payload, actor)
+                    sessions.append(
+                        {"attempt_id": dispatch["dispatch_id"], "bot": bot, **result}
+                    )
         return CollaborationStageDetails(stage_id, sessions)
 
     @runtime_logged

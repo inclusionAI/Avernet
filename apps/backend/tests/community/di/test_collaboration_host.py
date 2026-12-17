@@ -7,6 +7,9 @@ from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolverProtocol,
 )
 from agentclaw.community.api.bot_public_service import BotPublicServiceProtocol
+from agentclaw.community.core.repository.protocols.skills_pool import (
+    SkillsPoolLayoutRepositoryProtocol,
+)
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
 )
@@ -53,8 +56,8 @@ def test_di_installs_real_host_not_recording_fallback():
             BotPublicServiceProtocol,
             BotCapabilityStateReaderProtocol,
             SkillsPoolRuntimeProtocol,
+            SkillsPoolLayoutRepositoryProtocol,
             DatabasePlugin,
-            HostCandidates,
             HostJournal,
         ):
             binder.bind(port, to=InstanceProvider(SimpleNamespace()))
@@ -63,6 +66,8 @@ def test_di_installs_real_host_not_recording_fallback():
     injector = Injector([CollaborationDslModule(), dependencies], auto_bind=False)
     host = injector.get(CollaborationHost)
     assert isinstance(host, ProductionCollaborationHost)
+    assert isinstance(host.candidates, HostCandidates)
+    assert host.candidates.pool_layouts is injector.get(SkillsPoolLayoutRepositoryProtocol)
     assert host.readiness is injector.get(CollaborationSchedulerReadiness)
     assert not host.readiness.running
 
@@ -85,6 +90,7 @@ def test_bound_but_unconfigured_delivery_still_fails_closed():
             BotPublicServiceProtocol,
             BotCapabilityStateReaderProtocol,
             SkillsPoolRuntimeProtocol,
+            SkillsPoolLayoutRepositoryProtocol,
             DatabasePlugin,
         ):
             binder.bind(port, to=InstanceProvider(SimpleNamespace()))

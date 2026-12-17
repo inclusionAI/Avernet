@@ -7,7 +7,7 @@
 ## 12-17 复审修订（AC10–12）
 
 - [x] R1：统一 U02 交接、U04 部分能力与分项指纹；测试明确目标、部分证据、无缺口、歧义。
-- [x] R2：U05 与 U06 绑定同一任务范围；覆盖推荐和跳过推荐、过期回执与错误复用。
+- [x] R2：U05 与 Entry 绑定同一任务范围；覆盖推荐和跳过推荐、过期回执与错误复用。
 - [x] R3：Entry 正常加载，五工具由 Loader 定位，各棒操作提供受信候选路径，测试未激活、历史绑定和普通场景隔离。
 - [ ] R4：预发验证真实技能库挂载、权限、目录版本与运行时触发。
 
@@ -97,7 +97,7 @@
 
 ## Task 10：接入 HandOff Skill 与任务创建校验 [x]
 - **目标**：消费侧声明场景，保留用户要求并传递明确目标。
-- **文件**：`H/{SKILL.md,references/product-api.md,scripts/product_client.py,tests/test_task_create.py}`、任务 1 确认的任务调用包装入口。
+- **文件**：`H/{SKILL.md,references/product-api.md,scripts/product_client.py,tests/test_task_create.py}`、Entry 的 `scripts/prepare_content.py` 与对应单测。
 - **完成条件**：
   - [x] AC02/04/05：普通请求无新键；任务场景必传，名称和 ID 互斥。用户点名优先于冲突推荐；未点名但有可靠推荐可写入目标；仅提及平台不是点名，无可靠目标省略。分开记录推荐、目标来源及实际派发。
   - [x] AC02/03：实际正文覆盖原话、正式验收、资源及限制；缺必要回执、场景或旧服务端不支持时不降级重发。

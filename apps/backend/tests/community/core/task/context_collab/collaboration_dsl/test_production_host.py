@@ -1,6 +1,7 @@
 """Native Host journeys; transport mocks are not live-provider evidence."""
 
 import asyncio
+from unittest.mock import AsyncMock
 import pytest
 from agentclaw.community.core.errors import Forbidden
 from agentclaw.community.core.task.context_collab.errors import (
@@ -241,6 +242,27 @@ async def test_command_receipt_replay_skips_new_provider_calls(production):
     assert len(h.providers.sent) == count
     with pytest.raises(Conflict):
         await report(h, collet, d, "bot-a", "report_final", {"artifacts": []})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [1, 101, 200])
+async def test_host_forwards_stage_message_limit_unchanged(production, limit):
+    read = AsyncMock(return_value=[])
+    production.host.delivery.get_session_messages = read
+    route = dict(provider="openapi_bot", run_id="r", session_id="s", address="bot-a")
+    await production.host.execute(
+        "messages", "read", {"route": route, "limit": limit}, production.actor
+    )
+    read.assert_awaited_once_with("s", limit=limit, bot_id="bot-a", lifecycle_stage="online")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [0, True, 201])
+async def test_host_rejects_invalid_message_limit_before_provider(production, limit):
+    with pytest.raises(Invalid, match="message limit"):
+        await production.host.execute(
+            "messages", "read", {"route": {}, "limit": limit}, production.actor
+        )
 
 
 def test_removed_reviewer_pool_is_rejected(production):

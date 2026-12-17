@@ -8,9 +8,9 @@
 
 U02 主文和详细说明统一：原话与全部目标在上层保留，已完成结果随 background/resources 交接；deliverables 是剩余工作有序数组。U04 保留 --remaining，支持逐项传入，推荐指纹使用紧凑 JSON 的结构化数组而非换行拼接。显式缺口优先于自有分类；仅 supported 时不宣称 full。外域证据不足不能猜人。
 
-选择可选的 U05 时，在召回和校验时从同一份委托规格独立计算范围摘要（目标、补充、交付数组、原始验收、背景、资源、限制、已知影响、选择来源、明确目标及推荐依据）；排除后生成的 final_criteria。U06 必验该摘要，旧回执不能用于新建。独立 U05 仍可无委托进行经验评估，但不能代替正式创建凭证。保持原禁止扩展条件；上层做内容一致性检查而非持有服务端授权。
+选择可选的 U05 时，在召回和校验时从同一份委托规格独立计算范围摘要（目标、补充、交付数组、原始验收、背景、资源、限制、已知影响、选择来源、明确目标及推荐依据）；排除后生成的 final_criteria。Entry 生成正文前必验该摘要，旧回执不能用于新建。独立 U05 仍可无委托进行经验评估，但不能代替正式创建凭证。保持原禁止扩展条件；上层做内容一致性检查而非持有服务端授权。
 
-两个 `skills-repo` 都是全量代码仓库。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。Entry 的 `scripts/skill_loader.py` 是五个上层工具的唯一加载实现；它不查安装接口或激活清单，按固定顺序精确读取并一次返回命中目录与完整指令；仅文件不存在才尝试下一处，受限、包名不符、校验脚本缺失时停止。U06 校验仍由其本地确定性校验器按同一顺序定位 U05，不依赖模型 Loader。Worker 保留原激活检查和双路径；脚本及引用相对命中的实际包目录解析。Worker 仅使用当前冻结操作与预定义名字映射，限定受信 task，不开放任意名称、历史固定版本或显式拒绝；普通协作不变。必需协议不可用则停止并报告阻塞。对照基线保留在版本控制，不修改旧执行器。
+两个 `skills-repo` 都是全量代码仓库。只读取当前所需 Skill 的完整绝对路径，不枚举目录、不扫描仓库、不搜索同名包。Entry 的 `scripts/skill_loader.py` 是五个上层工具的唯一加载实现；它不查安装接口或激活清单，按固定顺序精确读取并一次返回命中目录与完整指令；仅文件不存在才尝试下一处，受限、包名不符、校验脚本缺失时停止。Entry 生成正文时由本地确定性校验器按同一顺序定位 U05，不依赖模型 Loader。Worker 保留激活检查和双路径；仅当所有绑定均按受控仓库策略加载时，保留布局检查与运行时探测，不查无关激活映射；存在已激活依赖时仍按 Engine 严格全量快照验证。脚本及引用相对命中的实际包目录解析。Worker 仅使用当前冻结操作与预定义名字映射，限定受信 task，不开放任意名称、历史固定版本或显式拒绝；普通协作不变。必需协议不可用则停止并报告阻塞。对照基线保留在版本控制，不修改旧执行器。
 
 | 用途 | 上层本地优先 | 技能池 | 仓库 |
 |---|---|---|---|
@@ -60,9 +60,12 @@ U02 主文和详细说明统一：原话与全部目标在上层保留，已完�
 ## API / Interface Changes｜创建协议
 
 ```bash
-# H/scripts/task_create.py；task-spec 区分用户点名、可靠推荐及未指定
-python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
-  --request-id "$CREATE_ID" --task-spec-file "$SPEC" --dry-run
+# Entry 本地校验并生成新正文文件；使用 U05 时仅此步追加 --policy-result-file。
+python3 "$ENTRY/scripts/prepare_content.py" --task-spec-file "$SPEC" \
+  --request-id "$CREATE_ID" --output "$CONTENT"
+# 仅准备成功后，按输出目标传递互斥的名称或 ID；下例假设结果为 FeaturePro。
+python3 "$H/scripts/relay.py" create --scenario task --target-bot-name 'FeaturePro' \
+  --request-id "$CREATE_ID" --content-file "$CONTENT" --dry-run
 # 等价：用 --target-bot-id 'botB:entity1' 替换名称参数；两者互斥
 # 无点名且未采纳推荐时省略目标选择器。普通调用继续使用 relay.py create --content-file。
 ```
@@ -131,25 +134,25 @@ python3 scripts/task_create.py --scenario task --target-bot-name 'FeaturePro' \
 | W01 `context-collab-task-context`（已有，C 下原包 `SKILL.md:8–23`） | 当前 Worker 已收到受信派发及 `read_dependencies` 绑定，使用 `task_id`、`attempt_id` 和请求标识 | 校验冻结 handoff、阶段、依赖和前序产物，供本棒执行、提案及报告。不能用聊天记录或仅有的 Collet ID 拼出执行身份 |
 
 ```diff
-# H/SKILL.md:17–67、H/references/product-api.md:90–118，拟增任务专属说明
+# Entry 负责规格与回执，H 仅消费正文和执行参数
 + task：正文逐项保留原话、交付、背景与资源、正式验收、禁止项、已知影响。
 + 采用增强时校验本轮 Policy 回执与原题一致，不用历史候选代替当次证据。
 + 用户点名优先于已采纳的可靠推荐；无可靠目标省略选择器，不得漏传场景降级。
 + status 查各根当前 Stage 与正式产物；messages 不作证据。缺口按授权干预。
 ```
 
-U06 保留原 TaskSpec：`goal`/`supplement` 原样保留，`background`/`resources` 记录已有工作、证据及来源，`deliverables` 表达剩余协作目标，基础与正式验收核对增量证据和总体交付。`--remaining` 不进入后端，不新增 REST 或快照字段。未选 U05 时省略 `final_criteria` 或传与基础验收逐项同序相同的值。选择 U05 时须提供 `--policy-result-file` 和最终验收；回执无效时停止，不以普通模式或直接建群替代。值班 Agent 保留原有业务能力；Worker 按受信派发读取上下文、执行、提案与上报。没有自动恢复能力时明确说明。
+Entry 本地保留原 TaskSpec：`goal`/`supplement` 原样保留，`background`/`resources` 记录已有工作、证据及来源，`deliverables` 表达剩余协作目标，基础与正式验收核对增量证据和总体交付。`--remaining` 不进入后端，不新增 REST 或快照字段。未选 U05 时省略 `final_criteria` 或传与基础验收逐项同序相同的值。选择 U05 时须提供 `--policy-result-file` 和最终验收；回执无效时停止，不以普通模式或直接建群替代。值班 Agent 保留原有业务能力；Worker 按受信派发读取上下文、执行、提案与上报。没有自动恢复能力时明确说明。
 
 ### 决策 D04｜U04 任务路由推荐，U06 传递，Host 校验并招募（AC05）
 
 `context-collab-task-route` 由入口模型按需调用。职责与能力判断是内部依据，`recommended_bot` 是主要输出。Route 不建单、不派发、不控制工作流；Scope Hook 限定合法范围，Host 在范围内落实已采纳目标。
 
-`--message` 与 `--supplement` 保留原话与补充，`--remaining` 描述待协作目标；`--supported` / `--missing` 仍可表达能力覆盖与缺口，不将已完成工作当作待办。用户明确点名时无需 U04，未点名时 U04 仍可选，不伪造用户点名或推荐回执。目标来源与 U06 校验不符时先澄清，不能篡改输入。
+`--message` 与 `--supplement` 保留原话与补充，`--remaining` 描述待协作目标；`--supported` / `--missing` 仍可表达能力覆盖与缺口，不将已完成工作当作待办。用户明确点名时无需 U04，未点名时 U04 仍可选，不伪造用户点名或推荐回执。目标来源与 Entry 校验不符时先澄清，不能篡改输入。
 
-本地规格用 `target_source=user_explicit` 配 `user_target`，与 CLI 选择器一致。其余仅支持 `external_domain`（采纳本轮 U04 推荐）或 `none`（省略选择器）。缺口模式下 U04 对 `[goal, supplement或空串, deliverables数组]` 的紧凑 UTF-8 JSON 求 SHA-256；U06 重算，不采纳过期推荐。U05 不以缺口分值推断原题资格。U05 以 `task_spec` 接收不含 `final_criteria` 的完整规格，U06 从独立的创建输入重算验证。这些来源与摘要均不进入 REST。
+本地规格用 `target_source=user_explicit` 配 `user_target`，与 CLI 选择器一致。其余仅支持 `external_domain`（采纳本轮 U04 推荐）或 `none`（省略选择器）。缺口模式下 U04 对 `[goal, supplement或空串, deliverables数组]` 的紧凑 UTF-8 JSON 求 SHA-256；Entry 重算，不采纳过期推荐。U05 不以缺口分值推断原题资格。U05 以 `task_spec` 接收不含 `final_criteria` 的完整规格，Entry 从独立的本地输入重算验证。这些来源与摘要均不进入 REST。
 
 ```bash
-# 示例：仅下游证据待协作；已完成的定位记录随 U06 资源交接。
+# 示例：仅下游证据待协作；已完成的定位记录由 Entry 写入正文。
 python3 scripts/route.py --message "$GOAL" --supplement "$SUPPLEMENT" \
   --remaining '核实 UCT2.0 最终响应及后续核身处理' \
   --missing '下游处理证据'
@@ -261,7 +264,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 ## Risks & Mitigations｜主要风险
 
 - 已有固定入口身份不能区别场景：未确认部署侧信任边界前，不在消费侧启用任务请求；普通流量保持原逻辑。
-- 任务漏传场景：受信任务消费端校验必传，普通入口不按文本推断。新旧调用方分别测线上的版本兼容前提。
+- 任务漏传场景：Entry 必须传 `--scenario task`。缺场景带目标时拒绝；无目标且无场景与普通创建不可区分，不按正文推断，不允许失败后删场景重建。新旧调用方分别测线上的版本兼容前提。
 - 任务资格变化：绑定不随默认映射漂移，但实时成员收缩生效。若既有派发恢复路径存在缺口，先补齐范围回归再放量。
 - 执行能力差异：旧群组、公开承接、文件、导航、补参恢复与旁路分项评估，未达标不当作已等价；F4 等扩展不自动进入本期。
 

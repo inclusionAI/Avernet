@@ -7,6 +7,10 @@ import httpx
 import pytest
 from agentclaw.community.core.base import Base
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver
+from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
+    RuntimeLayoutProbeStatus,
+)
+from agentclaw.community.core.skills_pool.types import BotSkillLayoutState
 from agentclaw.community.core.skills_pool.models import (
     RegisteredSkillAsset,
     MappingVerificationResult,
@@ -118,6 +122,7 @@ def production(runtime):
             "entity_id": "entity-" + b,
             "owner_id": "owner-" + b,
             "bot_type": "personal",
+            "env": "pre",
             "active_engine": "openclaw",
         }
         for i, b in enumerate(("bot-a", "bot-b", "bot-c", "planner", "sender"), 1)
@@ -139,6 +144,7 @@ def production(runtime):
     h.mappings = NS(
         probe=AsyncMock(
             return_value=NS(
+                status=RuntimeLayoutProbeStatus.READY,
                 evidence={
                     "supported_mapping_contract_versions": ["skills-pool-mapping-v3"]
                 }
@@ -162,8 +168,10 @@ def production(runtime):
             for b in ("bot-a", "bot-b", "bot-c")
         ]
     }
+    h.pool_layouts = Mock()
+    h.pool_layouts.get.side_effect = BotSkillLayoutState.legacy_default
     h.candidates = HostCandidates(
-        BotAddressResolver(repository), h.discovery, h.reader, h.mappings
+        BotAddressResolver(repository), h.discovery, h.reader, h.mappings, h.pool_layouts
     )
     h.journal, h.providers = HostJournal(h.storage), Providers()
     h.dsl.artifact_reader = h.journal.artifacts
