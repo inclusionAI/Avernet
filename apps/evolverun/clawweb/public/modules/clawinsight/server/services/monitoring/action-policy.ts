@@ -2,13 +2,13 @@
 import { DIAGNOSIS_V4_VERSION, type DiagnosisEvent, type Decision } from "./contracts.js";
 import { TC_CODES } from "./tc-catalog.js";
 export const ACTION_POLICY_VERSION = "diagnosis-actions/v1";
-export const RECOVERY_POLICY_VERSION = "recovery-eligibility/v3";
+export const RECOVERY_POLICY_VERSION = "recovery-eligibility/v4";
 export type Tags = { completed: boolean; correction: boolean; code: string | null };
 export function deriveAlert(tags: Tags | null): Decision {
   return tags === null ? "UNRESOLVED" : !tags.completed && tags.code !== null ? "ALERT" : "PASS";
 }
 export function eligibleForRecovery(tags: Tags | null): boolean {
-  return tags !== null && (!tags.completed || tags.code !== null);
+  return tags !== null && !tags.completed;
 }
 /** Independent of allowlist/runtime readiness; caller has already validated the wire. */
 export function recoverySkipReason(event: DiagnosisEvent): string | null {
