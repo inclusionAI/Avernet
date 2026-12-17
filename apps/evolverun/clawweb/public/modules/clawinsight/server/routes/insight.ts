@@ -630,7 +630,7 @@ function errorResponse(error: unknown, _req: Request, res: Response, next: NextF
 export function createInsightRouter(service: InsightService | null, options: InsightRouterOptions = {}): Router {
   const router = Router();
   if (options.runtimeRepair) router.use(createRepairRouter(options.runtimeRepair, options.resolveRepairActor));
-  router.use(createMonitoringRouter(options.monitoring, options.agentAuthorizer));
+  router.use(createMonitoringRouter(options.monitoring));
 
   router.get("/evidence-access/:ownerUserId/:improvementId/:sessionId/:taskIndex", asyncHandler(async (req, res) => {
     const ownerUserId = stringValue(req.params.ownerUserId);

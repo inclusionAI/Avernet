@@ -1,7 +1,6 @@
 import { withRequestCancellation } from './request-cancellation.js';
 import { randomUUID } from "node:crypto";
 import { json, Router, type ErrorRequestHandler, type NextFunction, type Request, type Response } from "express";
-import type { InsightAgentAuthorizer } from '../services/insight/agent-auth.js';
 import { MonitoringError } from "../services/monitoring/contracts.js";
 import { createMonitoringRuntime, type MonitoringRuntime } from "../services/monitoring/monitoring-runtime.js";
 
@@ -31,8 +30,7 @@ export const monitoringErrorResponse: ErrorRequestHandler = (error, req, res, ne
 };
 
 /** Mounted inside the existing Insight router, before governance routes and error handling. */
-export function createMonitoringRouter(runtime: MonitoringRuntime = createMonitoringRuntime(),
-  agentAuthorizer?: InsightAgentAuthorizer | null): Router {
+export function createMonitoringRouter(runtime: MonitoringRuntime = createMonitoringRuntime()): Router {
   const router = Router();
   router.use((req, res, next) => {
     if (!scoped(req)) { next("router"); return; }
@@ -63,16 +61,7 @@ export function createMonitoringRouter(runtime: MonitoringRuntime = createMonito
   });
   router.get('/internal/monitoring/diagnosis-scope', async (req, res) => {
     if (!runtime.diagnosisScope) throw new MonitoringError('NOT_READY', 'Diagnosis scope unavailable');
-    let scopes: readonly string[] | undefined;
-    try { scopes = agentAuthorizer?.authenticateQuery(req); }
-    catch { throw new MonitoringError('UNAUTHENTICATED', 'Invalid collector signature'); }
-    if (!scopes) throw new MonitoringError('UNAUTHENTICATED', 'Collector signature required');
-    const { shardId } = req.query;
-    if (typeof shardId !== 'string' || !/^(0[1-9]|10)$/.test(shardId)) {
-      throw new MonitoringError('INVALID_EVENT', 'Invalid shard');
-    }
-    if (!scopes.includes(`diagnosis.scope.read.${shardId}`)) throw new MonitoringError('FORBIDDEN', 'Shard access denied');
-    res.json(await runtime.diagnosisScope(req.query));
+    res.json(await runtime.diagnosisScope(req.query, req.get('Authorization')));
   });
   router.post("/internal/monitoring/diagnosis-events", async (req, res) => {
     const ack = await withRequestCancellation(req, res, signal => runtime.service!.reportDiagnosis(req.body, req.get("Idempotency-Key"), signal));

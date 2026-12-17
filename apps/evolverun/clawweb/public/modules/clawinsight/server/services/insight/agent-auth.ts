@@ -74,18 +74,8 @@ export class InsightAgentAuthorizer {
   }
 
   authorize(req: Request, requiredScope: string): string {
-    return this.verify(req, requiredScope);
-  }
-
-  /** Collector reads require a signed URL and an explicit grant, even on localhost. */
-  authenticateQuery(req: Request): readonly string[] {
-    this.verify(req, null);
-    return req.insightAgentScopes!;
-  }
-
-  private verify(req: Request, requiredScope: string | null): string {
     const configuredClients = Object.keys(this.options.clients).length;
-    if (requiredScope !== null && configuredClients === 0 && this.options.allowLocalUnsigned !== false && isLocalRequest(req)) {
+    if (configuredClients === 0 && this.options.allowLocalUnsigned !== false && isLocalRequest(req)) {
       req.insightAgentId = "local-dev";
       req.insightAgentScopes = ["*"];
       return "local-dev";
@@ -96,11 +86,11 @@ export class InsightAgentAuthorizer {
     const nonce = req.header("X-Agent-Nonce")?.trim() ?? "";
     const suppliedDigest = req.header("X-Agent-Body-SHA256")?.trim().toLowerCase() ?? "";
     const suppliedSignature = req.header("X-Agent-Signature")?.trim().toLowerCase() ?? "";
-    const client = Object.hasOwn(this.options.clients, agentId) ? this.options.clients[agentId] : undefined;
+    const client = this.options.clients[agentId];
     if (!agentId || !timestampRaw || !nonce || !suppliedDigest || !suppliedSignature || !client) {
       throw new InsightUnauthorizedError("Agent 机器鉴权信息不完整或身份无效");
     }
-    if (requiredScope !== null && !client.scopes.includes(requiredScope) && !client.scopes.includes("*")) {
+    if (!client.scopes.includes(requiredScope) && !client.scopes.includes("*")) {
       throw new InsightUnauthorizedError(`Agent 缺少接口权限: ${requiredScope}`);
     }
 
@@ -123,7 +113,7 @@ export class InsightAgentAuthorizer {
     ) {
       throw new InsightUnauthorizedError("Agent 请求 Body 摘要不一致");
     }
-    const canonical = [req.method.toUpperCase(), requiredScope === null ? req.url : req.path, timestampRaw, nonce, actualDigest].join("\n");
+    const canonical = [req.method.toUpperCase(), req.path, timestampRaw, nonce, actualDigest].join("\n");
     const expectedSignature = crypto.createHmac("sha256", client.secret).update(canonical).digest("hex");
     if (
       suppliedSignature.length !== expectedSignature.length

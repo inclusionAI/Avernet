@@ -1,8 +1,26 @@
-import { createHash } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import type { AppConfigRepository } from '@avernet/clawevolve/server/repositories/app-config-repository';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { MonitoringError } from './contracts.js';
 import { supportsDiagnosis } from './diagnosis-policy.js';
 import { target, targetKey } from './target.js';
+
+/** One read-only collector credential for all shards. Read the current digest on every request. */
+export async function authorizeDiagnosisScope(app: Pick<AppConfigRepository, 'findByKey'>, authorization?: string) {
+  const match = /^Bearer +([A-Za-z0-9._~+/-]+=*)$/i.exec(authorization ?? '');
+  const denied = () => new MonitoringError('UNAUTHENTICATED', 'Diagnosis scope authentication required');
+  if (!match) throw denied();
+  let expected: unknown;
+  try {
+    const row = await app.findByKey('diagnosis_scope_auth');
+    if (row?.enabled === 1) expected = JSON.parse(row.config_json)?.token_sha256;
+  } catch { /* Unavailable and malformed configuration both fail closed. */ }
+  if (typeof expected !== 'string' || !/^[a-f0-9]{64}$/i.test(expected)) {
+    throw new MonitoringError('NOT_READY', 'Diagnosis scope authentication unavailable');
+  }
+  const actual = createHash('sha256').update(match[1]).digest();
+  if (!timingSafeEqual(actual, Buffer.from(expected, 'hex'))) throw denied();
+}
 
 export function diagnosisShard(botId: string, entityId: string): string {
   const digest = createHash('sha256').update(JSON.stringify([botId, entityId])).digest('hex');

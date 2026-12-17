@@ -1,5 +1,5 @@
 import { getCurrentEnv } from '@avernet/clawweb-shared/server/env';
-import { readDiagnosisScope } from './diagnosis-scope.js';
+import { authorizeDiagnosisScope, readDiagnosisScope } from './diagnosis-scope.js';
 import { startDiagnosisSync } from './diagnosis-sync.js';
 import { MonitoringRecordsRepository } from '../../repositories/monitoring-records-repository.js';
 import { createMonitoringRecordsService, type MonitoringRecordsApi } from './records.js';
@@ -40,7 +40,7 @@ export function configureMonitoringIntegration(integration: MonitoringIntegratio
 export type MonitoringRuntime = {
   service: MonitoringApi | null;
   records?: MonitoringRecordsApi;
-  diagnosisScope?: (query: Record<string, unknown>) => ReturnType<typeof readDiagnosisScope>;
+  diagnosisScope?: (query: Record<string, unknown>, authorization: string | undefined) => ReturnType<typeof readDiagnosisScope>;
   browser?: MonitoringBrowserApi;
   principal?: (request: Request) => Promise<MonitoringPrincipal>;
 };
@@ -74,7 +74,11 @@ export function createMonitoringRuntime(
     }
   };
   return {
-    diagnosisScope: trusted ? query => readDiagnosisScope(getDb(), query) : undefined,
+    diagnosisScope: trusted ? async (query, authorization) => {
+      const db = getDb();
+      await authorizeDiagnosisScope(new AppConfigRepository(db), authorization);
+      return readDiagnosisScope(db, query);
+    } : undefined,
     records: { list: async (...args) => services().records.list(...args), detail: async (...args) => services().records.detail(...args) },
     service: {
       bots: async () => services().service.bots(),

@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { distributedLockMigrations } from '@avernet/clawweb-shared/server/schema-distributed-lock';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
@@ -102,9 +102,8 @@ it('rolls back the batch and keeps the one-hour cooldown even on failure', async
   await tick(); expect((await current())?.version).toBe(1);
 });
 
-it('requires signed shard grants even with hourly writes disabled and local development enabled', async () => {
+it('checks the live shared digest before reading any shard, independently of the worker', async () => {
   const { createInsightRouter } = await import('../../../routes/insight.js');
-  const { InsightAgentAuthorizer } = await import('../../insight/agent-auth.js');
   const { createMonitoringRuntime } = await import('../monitoring-runtime.js');
   const { fixtureIntegration } = await import('./identity-fixtures.js');
   const { default: express } = await import('express');
@@ -112,46 +111,50 @@ it('requires signed shard grants even with hourly writes disabled and local deve
   vi.stubEnv('DIAGNOSIS_SCOPE_HOURLY', '0');
   const runtime = createMonitoringRuntime(() => db, Date.now, { ...fixtureIntegration,
     scope: { tenant: 'teamclaw', allowedTargetEnvs: ['prod'] }, isolatedStorageTenant: 'teamclaw' });
-  const collectorKey = randomUUID();
-  const otherKey = randomUUID();
-  const agentAuthorizer = new InsightAgentAuthorizer({ clients: {
-    collector: { secret: collectorKey, scopes: ['diagnosis.scope.read.03'] },
-    other: { secret: otherKey, scopes: ['*'] },
-  } });
-  const unsigned = new InsightAgentAuthorizer({ clients: {}, allowLocalUnsigned: true });
-  const read = vi.spyOn(runtime, 'diagnosisScope');
-  const server = express()
-    .use('/missing', createInsightRouter(null, { monitoring: runtime }))
-    .use('/local', createInsightRouter(null, { monitoring: runtime, agentAuthorizer: unsigned }))
-    .use('/api/insight/v1', createInsightRouter(null, { monitoring: runtime, agentAuthorizer })).listen(0, '127.0.0.1');
+  const app = new AppConfigRepository(db);
+  const key = 'diagnosis_scope_auth';
+  const first = randomBytes(32).toString('hex');
+  const second = randomBytes(32).toString('hex');
+  const config = (value: string) => JSON.stringify({ token_sha256: createHash('sha256').update(value).digest('hex') });
+  const server = express().use('/api/insight/v1', createInsightRouter(null, { monitoring: runtime })).listen(0, '127.0.0.1');
   try {
     await new Promise<void>(resolve => server.once('listening', resolve));
     await tick();
-    const url = `http://127.0.0.1:${(server.address() as {port: number}).port}`;
-    const path = '/internal/monitoring/diagnosis-scope?mode=full&env=prod&shardId=03';
-    const sign = (target: string, id = 'collector', key = collectorKey, stamp = String(Date.now())) => {
-      const nonce = randomUUID();
-      const digest = createHash('sha256').update('').digest('hex');
-      const message = ['GET', target, stamp, nonce, digest].join('\n');
-      return { 'X-Agent-Id': id, 'X-Agent-Timestamp': stamp, 'X-Agent-Nonce': nonce,
-        'X-Agent-Body-SHA256': digest, 'X-Agent-Signature': createHmac('sha256', key).update(message).digest('hex') };
-    };
-    const get = (target: string, headers = sign(target)) => fetch(url + '/api/insight/v1' + target, { headers });
-    for (const prefix of ['/missing', '/local', '/api/insight/v1']) expect((await fetch(url + prefix + path)).status).toBe(401);
-    expect((await get(path, sign(path, 'collector', randomUUID()))).status).toBe(401);
-    expect((await get(path, sign(path, 'collector', collectorKey, '1'))).status).toBe(401);
-    expect((await get(path, sign(path, 'other', otherKey))).status).toBe(403);
-    expect((await get(path.replace('03','07'))).status).toBe(403);
-    expect((await get(path.replace('03','07'), sign(path))).status).toBe(401);
-    expect((await get(path.replace('03','11'))).status).toBe(400);
-    expect(read).not.toHaveBeenCalled();
-    expect((await get(path.replace('prod','pre'))).status).toBe(400);
-    expect((await get(path + '&since=bad')).status).toBe(400);
-    const signed = sign(path);
-    const response = await get(path, signed);
-    expect((await get(path, signed)).status).toBe(401);
-    expect(response.status).toBe(200); expect(response.headers.get('Cache-Control')).toBe('no-store');
-    expect(await response.json()).toMatchObject({ count: 1, env: 'prod', shardId: '03' });
+    const base = `http://127.0.0.1:${(server.address() as {port: number}).port}/api/insight/v1/internal/monitoring/diagnosis-scope`;
+    const path = '?mode=full&env=prod&shardId=03';
+    const get = (value: string, query = path) => fetch(base + query, { headers: { Authorization: `Bearer ${value}` } });
+    const reads = vi.spyOn(db, 'transaction');
+    expect((await fetch(base + path)).status).toBe(401);
+    expect((await get(first)).status).toBe(503);
+    await app.create({ config_key: key, config_json: config(first) });
+    expect((await fetch(base + path, { headers: { Authorization: `Basic ${first}` } })).status).toBe(401);
+    expect((await fetch(base + path + '&token=' + first)).status).toBe(401);
+    const denied = await get(second);
+    expect(denied.status).toBe(401);
+    expect(denied.headers.get('Cache-Control')).toBe('no-store');
+    expect(await denied.text()).not.toContain(second);
+    expect(reads).not.toHaveBeenCalled();
+    expect((await get(first, path.replace('03', '11'))).status).toBe(400);
+    expect((await get(first, path.replace('prod', 'pre'))).status).toBe(400);
+    expect((await get(first, path + '&since=bad')).status).toBe(400);
+    const response = await get(first);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    const full = await response.json();
+    expect(full).toMatchObject({ count: 1, shardId: '03' });
+    expect((await get(first, path.replace('03', '07'))).status).toBe(200);
+    const delta = path.replace('full', 'delta') + '&since=' + encodeURIComponent(full.nextSince);
+    await app.update(key, { config_json: config(second) });
+    expect((await get(first, delta)).status).toBe(401);
+    expect((await get(second, delta)).status).toBe(200);
+    await app.update(key, { enabled: 0 });
+    expect((await get(second)).status).toBe(503);
+    for (const raw of ['{}', 'null', '{', JSON.stringify({ token_sha256: 'z'.repeat(64) })]) {
+      await db.exec('UPDATE ce_app_config SET enabled=1,config_json=? WHERE config_key=?', [raw, key]);
+      expect((await get(second)).status).toBe(503);
+    }
+    await db.exec('DROP TABLE ce_app_config');
+    expect((await get(second)).status).toBe(503);
   } finally { server.close(); vi.unstubAllEnvs(); }
 });
 
