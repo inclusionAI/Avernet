@@ -1,0 +1,24 @@
+simulator/scripts/backend-e2e/simulator_bootstrap.py
+  s_90791d2bbd1a1f::t_b2166f45b80e62 3,38,45-46,48-52
+simulator/scripts/backend-e2e/test_bootstrap.py
+  s_90791d2bbd1a1f::t_100e667d73bc4d 13-15,43-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ebe24c03c490b78711cc7b3b9bd3309a06abeb85",
+  "prompts": {},
+  "sessions": {
+    "s_90791d2bbd1a1f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a284b7-22fd-7dd2-a494-eb076b1be70a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_22729bdf6b417a": 1
+  }
+}

@@ -1,0 +1,52 @@
+simulator/modules/backend/manifest/pod.yaml
+  s_90791d2bbd1a1f::t_d6958448ebee8e 89
+simulator/modules/dev-auth/README.md
+  s_90791d2bbd1a1f::t_d6958448ebee8e 3-10
+simulator/modules/gateway/manifest/pod.yaml
+  s_90791d2bbd1a1f::t_d6958448ebee8e 54
+simulator/modules/mock-services/manifest/pod.yaml
+  s_90791d2bbd1a1f::t_d6958448ebee8e 63
+simulator/scripts/backend-e2e/README.md
+  s_90791d2bbd1a1f::t_d6958448ebee8e 3-10
+simulator/modules/mock-services/mock_services/services/buservice.py
+  s_90791d2bbd1a1f::t_d6958448ebee8e 6-8,27-35,37-46
+  s_90791d2bbd1a1f::t_c8a75a2cd26548 47-61
+simulator/scripts/backend-e2e/test_bootstrap.py
+  s_90791d2bbd1a1f::t_d6958448ebee8e 13,19-30
+  s_90791d2bbd1a1f::t_32baeb67707501 31,35-38
+simulator/build-inputs.json
+  s_90791d2bbd1a1f::t_d6958448ebee8e 92
+simulator/modules/bcs/manifest/pod.yaml
+  s_90791d2bbd1a1f::t_d6958448ebee8e 66
+simulator/modules/bcs/docker/Dockerfile
+  s_90791d2bbd1a1f::t_d6958448ebee8e 183-187
+simulator/scripts/backend-e2e/simulator_bootstrap.py
+  s_90791d2bbd1a1f::t_d6958448ebee8e 22-40
+  s_90791d2bbd1a1f::t_82bda642e86b5f 41-52
+simulator/modules/backend/config/application-local-k8s.yaml
+  s_90791d2bbd1a1f::t_d6958448ebee8e 248
+simulator/modules/dev-auth/tests/test_dev_auth.py
+  s_90791d2bbd1a1f::t_d6958448ebee8e 103,224-235
+  s_90791d2bbd1a1f::t_d88b5f8d94aac5 236-239
+simulator/modules/bcs/config/bcs-config-dev.toml
+  s_90791d2bbd1a1f::t_1190c143adcfa1 97-103,191-196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "33cdc5e5e059f86cb3b0f6ba3adea3d5c8800eb1",
+  "prompts": {},
+  "sessions": {
+    "s_90791d2bbd1a1f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a284b7-22fd-7dd2-a494-eb076b1be70a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d6958448ebee8e": 1
+  }
+}
