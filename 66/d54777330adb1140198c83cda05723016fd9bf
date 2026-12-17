@@ -1,0 +1,81 @@
+apps/backend/tests/community/core/bot_config_manifest/creation/test_first_artifact.py
+  s_33902a11790920::t_c448fee83ace63 11,25-27,29-31,44-47,70-75,107-114,145-155,189-191,194-196,198-202,224-231,239-241,251-253,263-265,284-286,295,332-334,359-366,371-375,380-382,387-391,394-398,406-411,422-424,428-432,436-442,448-450,463-465
+  s_33902a11790920::t_419051af7b1eb9 420-421,425,447,451-455,460-462
+apps/backend/tests/community/core/bot_config_manifest/compiler/test_compile.py
+  s_33902a11790920::t_c448fee83ace63 10-12,16-18,22-24,28-30,74-76,84,90-94,97-99,116-121,129-134,137-140,150-152,155-159,170-172,193-195,204-207,222-224,226-228,241-244,249-251,264-266,273-275,278-280
+  s_33902a11790920::t_419051af7b1eb9 197,213,217-218
+apps/backend/tests/community/core/apply_engine/test_capability_full_replace_contract.py
+  s_33902a11790920::t_c448fee83ace63 28-36,108-111,230-235,244-251,253,255,287-293,319-326,371-381,385-389,391-393,397-402,407-410,413-416,419-423,481,484-495,500-502,505-517,546-552,564-566,578-585,591-593,595-597,605-607,620-622,682,685-687,690-692,694-696,700-702,705-714,717-722,727-735,737,741-743,745-750,755-757,777-781,787-792,798-808,811-814,819-821,828-829,834-840,843-845
+apps/backend/tests/community/core/apply_engine/test_registered_capability_delivery.py
+  s_33902a11790920::t_c448fee83ace63 203,207-208,216-221,225,229-234,238-240,242-247,250-253,259,262-269,274,281,286-289,293-298,311,313-315,317-324,334,339-342,346-351,358,361,365-367,377-384,395,400-403,409-414,441-448,457-465,469-473,476,480-483,488-493,497-499
+  s_33902a11790920::t_92147630f5c92b 6,89
+apps/backend/tests/community/core/apply_engine/test_mcp_config_intent_contract.py
+  s_33902a11790920::t_c448fee83ace63 12-14,21-26,33-41,46-48,55-58,63-65,70-78,83-89,93-95,97-107,113-115,118-126,130-138,142-144,146-150,156-158,161-169,174-177,181-186,193-201,207-213,220-222,231-233,241-254,258,261-270
+apps/backend/src/agentclaw/community/core/bot_config_manifest/compiler/entries/script.py
+  s_33902a11790920::t_c448fee83ace63 7-11,18-20,25,33-38,41-43
+apps/backend/tests/community/core/apply_engine/test_apply_engine.py
+  s_33902a11790920::t_c448fee83ace63 8,30-32,67-75,105-107,110,115-117,138-142,147-149,299-302,305-313,475-483,490-500,517-526,530,573-576,584,593-594,663,674-676,763-764
+apps/backend/src/agentclaw/community/core/bot_config_manifest/README.md
+  s_33902a11790920::t_bf24047557ecbf 237,243-265
+  s_33902a11790920::t_7e5c9a3e4a3871 238-240
+  s_33902a11790920::t_a7c285c79647c5 266
+apps/backend/src/agentclaw/community/core/bot_config_manifest/compiler/compile.py
+  s_33902a11790920::t_c448fee83ace63 22-32,36-41,49-57,61-75,82-87,91-93,134-138,153-154,171-175,208,214-215,235-240,246-248,250-257,259-267,274-280,287-289,298-301,306-310
+apps/backend/tests/community/core/apply_engine/test_apply_service_uses_strategy.py
+  s_33902a11790920::t_c448fee83ace63 8,21-23,80,149-158,190-192,202-204,207,239-240,258-263,272,280-285,299-301,319-322,326-332,339-341,348-350,352-358,377-379,392,408-410,430,433,454,457,481-486,489,520-525,528-533,559-564,604-611,616-618,628-629,674-679,718-721,725-729,731-736,738,742-749,751-763
+apps/backend/src/agentclaw/community/core/bot_config_manifest/compiler/entries/capabilities.py
+  s_33902a11790920::t_c448fee83ace63 36-40,76,79-87
+  s_33902a11790920::t_05cb163143c0be 34
+apps/backend/tests/community/core/apply_engine/managed_files/test_profile_omission.py
+  s_33902a11790920::t_c448fee83ace63 2,8-14,19-24,28-30,34-37,42-44,49-62,64-74,76,82-99,103-105,108-115
+apps/backend/tests/community/core/apply_engine/test_apply_reports_and_failures.py
+  s_33902a11790920::t_c448fee83ace63 91-93,130-139,157-174,177,181-183
+apps/backend/src/agentclaw/community/core/bot_config_manifest/schema/validator.py
+  s_33902a11790920::t_c448fee83ace63 19,56-59,123,261-265,269-273,387-389,456-460,470-474,499-501,558,565-567,582-584
+apps/backend/tests/community/core/bot_config_manifest/compiler/test_equivalence.py
+  s_33902a11790920::t_c448fee83ace63 36-44,46-55,73-80,108-115,134-139,155-157,166-174,176-178,185,187-198,203-205,207-209,211-213,220-222,224-226
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/identity.py
+  s_33902a11790920::t_c448fee83ace63 62,72-75,97,138-140,177-182,197,203-205,211-215,231-233,236
+  s_33902a11790920::t_1b37053e71b1a7 35
+apps/backend/tests/community/core/apply_engine/managed_files/test_store_ports.py
+  s_33902a11790920::t_583ddfcaa29323 6,11-13,54-58,63-67,90-95,102-104,109-122,126-128,130-132,146,182-188,191-193,198-200,210-219,225-231,233-235,243-245,254-256,272-275,295-297
+apps/backend/src/agentclaw/community/core/bot_config_manifest/compiler/declared.py
+  s_33902a11790920::t_c448fee83ace63 7-11,16-18
+  s_33902a11790920::t_7aace9e3266460 47
+apps/backend/tests/community/core/bot_config_manifest/compiler/test_omitted_apply.py
+  s_33902a11790920::t_c448fee83ace63 11-69,71-148
+  s_33902a11790920::t_eed63c8f872fc5 1-10,70
+apps/backend/tests/community/core/bot_config_manifest/compiler/test_omitted_semantics.py
+  s_33902a11790920::t_3323de1e3da5a5 78-92
+  s_33902a11790920::t_bf24047557ecbf 1-5,9-32,45-46,50-56,62-69,76
+  s_33902a11790920::t_c448fee83ace63 6-8,33-44,47-49,57-61,70-73
+  s_33902a11790920::t_5e3951870073a8 74-75,77,93-94
+apps/backend/tests/community/core/bot_config_manifest/compiler/test_capability_compile.py
+  s_33902a11790920::t_419051af7b1eb9 62,69
+apps/backend/tests/community/core/apply_engine/test_identity_materialiser.py
+  s_33902a11790920::t_8e7f751f37573c 9,366,368,373,381-384
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "66d54777330adb1140198c83cda05723016fd9bf",
+  "prompts": {},
+  "sessions": {
+    "s_33902a11790920": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2784c-85dd-77a3-8dcb-703441b6f5c9",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_3323de1e3da5a5": 1,
+    "t_419051af7b1eb9": 1,
+    "t_583ddfcaa29323": 1,
+    "t_7e5c9a3e4a3871": 1,
+    "t_bf24047557ecbf": 1,
+    "t_c448fee83ace63": 1
+  }
+}

@@ -1,0 +1,14 @@
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_platform_auto.py
+  h_059e888e5e4e82 632-640,642-646
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "914b3625af5de3fd615ec86d1d9782f6d21ae069",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

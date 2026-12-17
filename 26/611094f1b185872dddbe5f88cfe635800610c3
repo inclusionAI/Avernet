@@ -1,0 +1,30 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_37deae4cfb7562::t_4aa80af530927a 39-40
+FEATURE-MAP.md
+  s_37deae4cfb7562::t_4aa80af530927a 10
+apps/backend/tests/community/adapters/http/openapi_v1/test_authorization_inventory.py
+  s_37deae4cfb7562::t_aeaf96faa9fe08 605-606
+apps/backend/tests/e2e/conftest.py
+  s_37deae4cfb7562::t_c7390216574c5b 150,156,204,243
+apps/backend/tests/e2e/test_evolution.py
+  s_37deae4cfb7562::t_9d65cfb13f9390 1-260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "26611094f1b185872dddbe5f88cfe635800610c3",
+  "prompts": {},
+  "sessions": {
+    "s_37deae4cfb7562": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fc2-d91c-7093-9982-1f91e7dfeb30",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4aa80af530927a": 15
+  }
+}

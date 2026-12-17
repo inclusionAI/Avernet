@@ -1,0 +1,26 @@
+apps/bcs/crates/contracts/bcs-domain/src/provider.rs
+  s_20af8616485672::t_144fc26b5f15cd 297-298
+apps/bcs/crates/contracts/bcs-domain/tests/a2a_auth.rs
+  s_20af8616485672::t_4a3b797bd3cf84 40-57
+  s_20af8616485672::t_cdf451fc2732bd 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "604aba6fbf0537b5d44eb79fb4782f45fac0ab9c",
+  "prompts": {},
+  "sessions": {
+    "s_20af8616485672": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fe-c281-72c0-b92f-7515dd1c6ccb",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_144fc26b5f15cd": 27,
+    "t_4a3b797bd3cf84": 26
+  }
+}

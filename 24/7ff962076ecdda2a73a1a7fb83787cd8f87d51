@@ -1,0 +1,26 @@
+apps/backend/src/agentclaw/community/core/resources/services/resource_service.py
+  s_112da873dfa702::t_4c1a2a16c91b35 725-729
+apps/backend/tests/community/core/resources/test_legacy_resource_workspace.py
+  s_112da873dfa702::t_7a6dd95ce85375 3,8,47-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "247ff962076ecdda2a73a1a7fb83787cd8f87d51",
+  "prompts": {},
+  "sessions": {
+    "s_112da873dfa702": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27ba1-c19e-7f53-a1cc-0f1f89de8600",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_25f72611b8b253": 1,
+    "t_2ce7d95b3465dd": 1,
+    "t_4c1a2a16c91b35": 1
+  }
+}
