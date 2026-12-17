@@ -1,8 +1,7 @@
 # Bot diagnosis and recovery configuration
 
 This change owns ClawWeb configuration, recovery admission/notification, and the
-existing Insight page. The upstream diagnosis scanner/scheduler is unchanged;
-its owner can consume `diagnosis_enabled` independently.
+existing Insight page. The optional hourly worker and the internal roster API are described below.
 
 ## Storage and identity
 
@@ -15,8 +14,9 @@ Columns: auto-increment `id`, the three identity columns, independent numeric
 `diagnosis_enabled` and `recovery_enabled` (default 0), `config_json` TEXT NOT
 NULL, `version` (starts at 1), `updated_by`, `gmt_create`, `gmt_modified`.
 The identity index uses the monitoring schema's case-sensitive collations and
-fits the 767-byte index limit. Owner enrollment explicitly initializes the default team
-and both notification flags; raw repository callers can still supply `{}`.
+fits the 767-byte index limit. Owner enrollment initializes the default team, both notification flags, engine, Bot type and low protection.
+Administrator creation also populates directory fields and the selected team’s protection flag. Subsequent full replacements must preserve the roster fields.
+As before, raw repository callers can still supply `{}`.
 Switch updates use compare-and-swap on `version` and never overwrite JSON.
 
 Recovery requests identify the Owner. Current `ac_bots` ownership resolves the
@@ -416,3 +416,22 @@ Invalid stored pool values, missing target identities and configuration/read
 failures still reject new creation rather than discard occupancy. An absent
 optional team configuration follows the existing built-in default-team policy;
 it is distinct from a failed or malformed configuration read.
+
+## Hourly reconciliation and per-shard diagnosis scope
+
+The production and gray TeamClaw hosts share the existing v158 lease table. No extra tables or indexes are needed. Set `DIAGNOSIS_SCOPE_HOURLY=1` to enable the worker. Each instance checks the lease on startup and once a minute. Only the holder reads TC. The database enforces at least one hour between starts, including failed attempts. Check `[diagnosis-scope]` logs for failures, elapsed time and row counts. Changes commit in batches of up to 100 with up to three retries on a version conflict.
+
+Only `prod` targets participate. Match `(bot_id, entity_id, env)` exactly. Apply these rules in order.
+
+1. Deletion, `RECYCLED` or `RELEASED` closes both switches on an existing row.
+2. Support OpenClaw personal and service Bots and TeClaw personal Bots. For unsupported pairs, turn off diagnosis and preserve recovery even if the status is `FAILED`. Do not create new rows for them.
+3. Enroll eligible `ACTIVE` Bots with diagnosis on, recovery off and the default team. Existing eligible rows regain diagnosis and retain their current recovery flag. Observed stops will have cleared recovery. An entire stop and restart between scans cannot be detected. Leave unconfigured legacy recovery allowlist entries for migration.
+4. Leave other statuses of supported Bots unchanged. Report missing or ambiguous identities without inferring a deletion. Preserve existing notification policy, unknown JSON fields and the last valid protection flag on team-policy errors.
+
+### Read contract
+
+`GET /api/insight/v1/internal/monitoring/diagnosis-scope?env=prod&shardId=03&mode=full` returns `shardId`, `env`, `mode`, `nextSince`, `count` and `items`. For `mode=delta`, pass the last successfully applied `nextSince` as the URL-encoded `since`. Use HTTPS. Restrict the internal path to trusted collector networks at ingress before rollout. This route uses the same network trust model as internal monitoring POSTs. It has no application token or machine signature. Any caller admitted by the network can select any valid shard from 01 to 10. The deployment must enforce the intended audience.
+
+A repeatable-read transaction uses the database clock for the exclusive upper bound. Delta reads `gmt_modified` starting one second before the last cursor. Hash the compact UTF-8 JSON array `[bot_id,entity_id]` with SHA-256. Interpret the full digest as a big-endian unsigned integer modulo ten plus one. Read only matching primary keys in batches of 100. Full omits unsupported pairs. Delta emits them as disabled to remove a previously active Bot. Disabled rows need no JSON. Invalid active metadata or an incomplete batch fails the request. A fresh full read on each daily launch corrects late commits beyond the overlap window.
+
+Verify all enabled rows and the ten disjoint response sets after the first reconciliation. Check the private route from an allowed collector and confirm ingress denies untrusted sources. Removing the hourly flag and restarting the participating hosts stops further scheduled writes. Existing configurations are retained.

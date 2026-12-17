@@ -150,9 +150,9 @@ async function recoveryTeam(key: string, app?: RecoveryAppConfigStore, allowUnco
   return team as RecoveryTeam;
 }
 
-export async function validateRecoveryTeamConfiguration(raw: string, app?: RecoveryAppConfigStore): Promise<void> {
+export async function validateRecoveryTeamConfiguration(raw: string, app?: RecoveryAppConfigStore): Promise<boolean> {
   const key = botTeamKey(raw);
-  if (key) await recoveryTeam(key, app);
+  return key ? (await recoveryTeam(key, app)).high_protection === true : false;
 }
 
 type RecoveryTeamTarget = Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>;

@@ -14,6 +14,8 @@ launching, and product boundaries.
   package build/check, and test entry points. Package exports normally use `dist`;
   the timeout policy documents a source-only server regression command.
 
+- [Diagnosis scope and recovery configuration](public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md) covers the optional hourly worker, supported Bot types and internal roster API.
+
 ## Workflow safety
 
 - [Run overview statistics](public/modules/workflow/docs/workflow-access.md#run-overview-statistics): which runs contribute to status counts, trends and node health for a Bot-scoped reader.
