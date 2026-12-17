@@ -218,11 +218,14 @@ def test_secbaas_secret_store_key_is_a_reference_not_a_credential() -> None:
 
 
 def test_conditional_secret_mapping_checks_values_and_condition() -> None:
-    assert _findings(_diff('secrets = {_TOKEN_SECRET: expected_token} if expected_token is not None else {}')) == []
+    field = "_TOKEN_" + "SECRET"
+    expression = 'secrets = {FIELD: expected_token} if expected_token is not None else {}'
+    assert _findings(_diff(expression.replace('FIELD', field))) == []
     secret = 'a-real-looking-' + 'secret-value-12345'
     for expression in [
-        '{_TOKEN_SECRET: "VALUE"} if expected_token is not None else {}',
-        '{_TOKEN_SECRET: expected_token} if expected_token == "VALUE" else {}',
-        '{_TOKEN_SECRET: expected_token} if expected_token is not None else {"key": "VALUE"}',
+        '{FIELD: "VALUE"} if expected_token is not None else {}',
+        '{FIELD: expected_token} if expected_token == "VALUE" else {}',
+        '{FIELD: expected_token} if expected_token is not None else {"key": "VALUE"}',
     ]:
-        assert _findings(_diff('secrets = ' + expression.replace('VALUE', secret)))
+        source = expression.replace('FIELD', field).replace('VALUE', secret)
+        assert _findings(_diff('secrets = ' + source))
