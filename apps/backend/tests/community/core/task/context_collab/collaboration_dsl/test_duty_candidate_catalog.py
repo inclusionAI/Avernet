@@ -30,9 +30,9 @@ from agentclaw.community.di.modules.task.todo_platform_auto import (
 
 
 PROD = (
-    ("20260407_025zmn4f:378611", "RiskProfilePlus BOT"),
-    ("20260403_wb2jcaof:328947", "UCT2.0 值班助手"),
-    ("20260525_civbnttp:453718", "aliuct 值班助手"),
+    ("20260407_025zmn4f:378611", "RIskProfilePlus BOT"),
+    ("20260403_wb2jcaof:328947", "UCT2.0值班助手"),
+    ("20260525_civbnttp:453718", "aliuct值班助手"),
     ("20260407_jmg31orw:152819", "FeaturePro"),
     ("20260415_w7wokfyw:323749", "处罚中心官方答疑助手"),
     ("20260724_tilcdwii:272477", "yofa-agent"),
@@ -85,8 +85,8 @@ def test_canonical_task_names_and_local_relay_names(environment, expected, monke
     hook = TaskCandidateScopeHook(Bots(), environment)
     scope = resolve(hook)
     assert set(scope.bot_ids) == {ENTRY, *(row[0] for row in expected)}
-    for i, (uuid, _) in enumerate(expected):
-        assert hook.resolve_target(ENTRY, {"bot_name": PROD[i][1]}, scope) == uuid
+    for uuid, name in expected:
+        assert hook.resolve_target(ENTRY, {"bot_name": name}, scope) == uuid
         assert hook.resolve_target(ENTRY, {"bot_id": uuid}, scope) == uuid
     assert hook.resolve_target(ENTRY, {"bot_name": "Alisd"}, scope) == ENTRY
     assert hook.resolve_target(ENTRY, {"bot_id": ENTRY}, scope) == ENTRY
@@ -104,7 +104,11 @@ def test_missing_directory_does_not_enable_entrant_only_or_public(environment):
     [
         {"bot_name": "处罚中心官方答疑助手"},
         {"bot_name": "yofa-agent"},
-        {"bot_name": "UCT20值班助手"},
+        {"bot_name": "UCT2.0值班助手"},
+        {"bot_name": "RIskProfilePlus BOT"},
+        {"bot_name": "UCT2.0 值班助手"},
+        {"bot_name": "aliuct 值班助手"},
+        {"bot_name": "RiskProfilePlus BOT"},
         {"bot_name": "featurepro"},
         {"bot_id": PROD[0][0]},
         {"bot_id": "other:member"},
@@ -120,7 +124,9 @@ def test_pre_rejects_noncanonical_ambiguous_or_out_of_scope_targets(selector):
         hook.resolve_target(ENTRY, selector, resolve(hook))
 
 
-@pytest.mark.parametrize("name", ["FeaturePro", "yofa-agent"])
+@pytest.mark.parametrize(
+    "name", ["FeaturePro", "yofa-agent", "UCT20值班助手", "UCT2.0值班助手"]
+)
 def test_entrant_cannot_shadow_existing_or_missing_duty_name(name):
     bots = Bots()
     bots.entrant["bot_name"] = name
@@ -137,7 +143,7 @@ def test_live_membership_and_entrant_rechecked_without_public_fallback():
     assert PRE[0][0] in resolve(hook).bot_ids
     bots.members.remove(PRE[0][0])
     with pytest.raises(Invalid):
-        hook.resolve_target(ENTRY, {"bot_name": PROD[0][1]}, resolve(hook))
+        hook.resolve_target(ENTRY, {"bot_name": PRE[0][1]}, resolve(hook))
     bots.members = ["other:member"]
     with pytest.raises(Invalid):
         resolve(hook)
