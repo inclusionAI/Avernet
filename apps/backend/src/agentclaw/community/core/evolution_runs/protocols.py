@@ -6,6 +6,8 @@ from typing import Any, Literal, Protocol, runtime_checkable
 from avernet_genome.models import BotRef
 from pydantic import BaseModel, ConfigDict, Field
 
+from agentclaw.community.core.evolution_bindings.delegation import Delegation
+
 
 class RunReviewBody(BaseModel):
     """Record the current Bot owner's approval or rejection for one candidate revision."""
@@ -69,7 +71,8 @@ class EvolutionRunServiceProtocol(Protocol):
         body: dict,
         profiles: dict[str, tuple[str, str, str]],
         *,
-        native_space: str = "",
+        delegation: Delegation | None = None,
+        can_delegate: bool = False,
     ) -> str: ...
 
     @abstractmethod

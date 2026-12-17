@@ -101,6 +101,18 @@ class EvolutionDispatcher(LifecycleBase):
             p.get("model", ""),
         ) != c.approved_profiles().get(p["profile"]):
             raise PermissionError("unapproved profile")
+        policy = c.delegation
+        if policy and p["profile"] == policy.profile:
+            if (
+                not write
+                or p["executor"] not in ("delegated", policy.legacy_executor)
+                or p["strategy"]["ref"] != policy.strategy
+                or p["evaluator"]["ref"] != policy.evaluator
+                or p["space"] != policy.space
+            ):
+                raise PermissionError("unapproved delegation")
+        elif p.get("executor"):
+            raise PermissionError("unexpected delegated executor")
         b = BotAddressResolver(bots).resolve(
             bot_id=c.smoke_bot, entity_id=c.smoke_entity
         )
@@ -138,7 +150,7 @@ class EvolutionDispatcher(LifecycleBase):
             reason = "assignment_refused"
             try:
                 bots, collaborators = self.bots.get(), self.collaborators.get()
-                delegated = row["payload"].get("executor") == "clawevolve"
+                delegated = bool(row["payload"].get("executor"))
                 await asyncio.to_thread(
                     self._authorize,
                     row,

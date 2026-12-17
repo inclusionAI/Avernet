@@ -71,10 +71,10 @@ A state transition consumes the current random fence. Hard expiry, cancellation 
 
 ### Optional simulator delegation
 
-When the deployment explicitly enables ClawEvolve on its admitted test Bot, the
-owner can start a manual `clawevolve/bot-evolution@2.1.1` run. Only the fixed
-`clawevolve/native-bench@1.0.0` and `clawevolve-delegate@1` pair is accepted.
-The service pins the native executor and validates parameters against the registered schema. No plugin image runs in
+The deployment can admit a manual delegation for one Bot and its owner.
+Backend checks the configured pair, profile, engine, image and registered
+parameter schema before freezing the assignment. A deployment can change the
+permitted strategy without editing the run service. No plugin image runs in
 Backend. The target Bot can change immediately, without a Genome candidate or
 promotion. Check for drift before using image strategies on the same Bot.
 

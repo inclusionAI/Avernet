@@ -9,7 +9,6 @@ from agentclaw.community.api.evolution_run_service import (
     RunConflict,
     key,
 )
-from agentclaw.community.core.evolution_bindings.clawevolve import PROFILE
 from agentclaw.community.di import Injected
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
@@ -41,9 +40,9 @@ class Snapshot(BaseModel):
         return self
 
 
-def receive(journal, scope, run_id, event):
+def receive(journal, scope, run_id, event, profile):
     row = journal.get(scope, run_id)
-    if not row or row["payload"].get("profile") != PROFILE:
+    if not row or row["payload"].get("profile") != profile:
         raise HTTPException(404)
     p = row["payload"]
     previous = p.get("native_task", {})
@@ -77,11 +76,11 @@ async def external_event(
 ):
     from starlette.concurrency import run_in_threadpool
 
-    if not config.clawevolve_callback_sha256 or config.smoke_env != get_current_env():
+    if not config.delegation or not config.delegation.callback_sha256 or config.smoke_env != get_current_env():
         raise HTTPException(404)
     callback_header = request.headers.get("x-rsi-callback", "")
     if not callback_header or not hmac.compare_digest(
-        hashlib.sha256(callback_header.encode()).hexdigest(), config.clawevolve_callback_sha256
+        hashlib.sha256(callback_header.encode()).hexdigest(), config.delegation.callback_sha256
     ):
         raise HTTPException(401)
     raw = await request.body()
@@ -99,6 +98,6 @@ async def external_event(
             config.smoke_bot,
         )
         action = await run_in_threadpool(
-            receive, runs.get().journal_port(), scope, run_id, event
+            receive, runs.get().journal_port(), scope, run_id, event, config.delegation.profile
         )
     return {"action": action}

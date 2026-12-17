@@ -69,3 +69,21 @@ def seed_control(world):
                 "bot_type": "personal",
             }
         )
+
+
+def delegated_policy(image, digest):
+    from agentclaw.community.core.evolution_bindings.delegation import Delegation
+
+    return Delegation(
+        strategy="clawevolve/bot-evolution@2.1.1",
+        evaluator="clawevolve/native-bench@1.0.0",
+        profile="clawevolve-delegate@1",
+        engine="openclaw",
+        genes=("persona/SOUL.md",),
+        max_seconds=10800,
+        image=image,
+        space="42",
+        callback_sha256=digest,
+        enabled=True,
+        legacy_executor="clawevolve",
+    )

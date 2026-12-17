@@ -1,21 +1,14 @@
 """Real HTTP, binding CAS and SQL lifecycle; replace only external task I/O and Genome read."""
 
 import asyncio
+import hashlib
+from secrets import token_hex
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 from agentclaw.community.api.evolution_run_service import EvolutionRunServiceProtocol
-import hashlib
-from secrets import token_hex
-from tests.community.factories.evolution_release import (
-    AUTH,
-    PUBLISH,
-    TOKEN,
-    descriptor,
-    StrategyImageManifest,
-)
 from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionBindingRepositoryProtocol,
 )
@@ -27,42 +20,67 @@ from tests.community.factories.evolution_control import (
     BOT,
     ENTITY,
     OWNER,
+    delegated_policy,
     headers,
     seed_control,
 )
+from tests.community.factories.evolution_release import (
+    AUTH,
+    PUBLISH,
+    TOKEN,
+    StrategyImageManifest,
+    descriptor,
+)
 
 
-@pytest.mark.parametrize("scenario", ["complete", "cancel", "wrong_receipt"])
+@pytest.mark.parametrize(
+    "scenario", ["complete", "cancel", "wrong_receipt", "other", "wrong_image"]
+)
 def test_native(world, app_with_testing_modules, monkeypatch, scenario):
     seed_control(world)
     token = token_hex(32)
     image = "registry.test/plugins/ce@sha256:" + "a" * 64
+    from dataclasses import replace
+
+    policy = delegated_policy(image, hashlib.sha256(token.encode()).hexdigest())
+    if scenario == "other":
+        policy = replace(
+            policy,
+            strategy="examples/external@3.0.0",
+            evaluator="examples/check@1.0.0",
+            profile="external@1",
+            genes=("persona/IDENTITY.md",),
+            max_seconds=600,
+        )
+    if scenario == "wrong_image":
+        policy = replace(policy, image="registry.test/plugins/ce@sha256:" + "c" * 64)
+    name, version = policy.strategy.split("@")
     config = EvolutionControlConfig(
         publisher_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest(),
         publisher_tenant=DEFAULT_AVERNET_TENANT,
-        publisher_namespace="clawevolve",
+        publisher_namespace=name.split("/")[0],
         publisher_image_prefix="registry.test/plugins",
-        clawevolve_image=image,
-        clawevolve_callback_sha256=hashlib.sha256(token.encode()).hexdigest(),
+        delegation=policy,
         catalog_source="backend",
         builtin_data_tenant=DEFAULT_AVERNET_TENANT,
         smoke_env=get_current_env(),
         smoke_bot=BOT,
         smoke_entity=ENTITY,
-        clawevolve_enabled=True,
-        clawevolve_space="42",
     )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     client = TestClient(app_with_testing_modules)
 
     manifest = StrategyImageManifest(
         sdk=1,
-        id="clawevolve/bot-evolution",
-        version="2.1.1",
+        id=name,
+        version=version,
         entrypoint="strategy:Strategy",
         params_schema={
             "type": "object",
-            "properties": {"goal": {"type": "string", "minLength": 1}, "max_rounds": {"const": 1}},
+            "properties": {
+                "goal": {"type": "string", "minLength": 1},
+                "max_rounds": {"const": 1},
+            },
             "required": ["goal"],
             "additionalProperties": False,
         },
@@ -83,21 +101,23 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
             **kw,
         )
 
-    assert (
-        call("GET", "/strategies").json()["data"]["strategies"][0]["id"]
-        == "clawevolve/bot-evolution"
-    )
+    assert call("GET", "/strategies").json()["data"]["strategies"][0]["id"] == name
     assert not call("GET", "/evaluators").json()["data"]["evaluators"]
     binding = dict(
         id="ce",
-        strategy="clawevolve/bot-evolution@2.1.1",
-        evaluator="clawevolve/native-bench@1.0.0",
-        verification_profile="clawevolve-delegate@1",
-        allowed_genes=["persona/SOUL.md"],
-        budget=dict(max_usd=0, max_wall_clock_s=10800),
+        strategy=policy.strategy,
+        evaluator=policy.evaluator,
+        verification_profile=policy.profile,
+        allowed_genes=list(policy.genes),
+        budget=dict(max_usd=0, max_wall_clock_s=policy.max_seconds),
         params={"goal": "hello", "max_rounds": 1},
     )
+    if scenario == "wrong_image":
+        assert call("PUT", "/bindings", json={"bindings": [binding]}).status_code == 422
+        return
     for bad in (
+        {"budget": dict(max_usd=0, max_wall_clock_s=policy.max_seconds + 1)},
+        {"allowed_genes": ["persona/OTHER.md"]},
         {"verification_profile": "eval-only/test"},
         {"params": {}},
         {"params": {"goal": " "}},
@@ -124,7 +144,10 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         del legacy["evaluator"]["image"]
         legacy["executor"] = "clawevolve"
         repo.replace(
-            *scope, OWNER, draft["etag"], {"bindings": draft["bindings"], "pins": draft["pins"]}
+            *scope,
+            OWNER,
+            draft["etag"],
+            {"bindings": draft["bindings"], "pins": draft["pins"]},
         )
     service = world.get(EvolutionRunServiceProtocol)
     monkeypatch.setattr(
@@ -146,6 +169,7 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
 
     class Provider:
         def delegated_task_id(self, job):
+            assert job["ref"] == policy.strategy
             assert job["params"] == binding["params"]
             assert "task_id" not in job
             return "opaque-task"
@@ -156,7 +180,12 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
             self.early = send(early).json()
             return {
                 "sandbox": "local",
-                "result": {"kind": "delegated", "task_id": "wrong" if scenario == "wrong_receipt" else self.job["task_id"]},
+                "result": {
+                    "kind": "delegated",
+                    "task_id": "wrong"
+                    if scenario == "wrong_receipt"
+                    else self.job["task_id"],
+                },
             }
 
     provider = Provider()
@@ -200,13 +229,19 @@ def test_production_scope_excludes_ordinary_profiles():
 
     image = "registry.test/plugins/ce@sha256:" + "a" * 64
     settings = dict(
-        builtin_data_tenant="team", catalog_source="backend",
-        smoke_env="prod", smoke_bot="bot", smoke_entity="entity",
-        clawevolve_enabled=True, clawevolve_image=image, clawevolve_space="42",
-        clawevolve_callback_sha256="b" * 64,
+        builtin_data_tenant="team",
+        catalog_source="backend",
+        smoke_env="prod",
+        smoke_bot="bot",
+        smoke_entity="entity",
+        delegation=delegated_policy(image, "b" * 64),
     )
-    assert set(EvolutionControlConfig(**settings).approved_profiles()) == {"clawevolve-delegate@1"}
+    assert set(EvolutionControlConfig(**settings).approved_profiles()) == {
+        "clawevolve-delegate@1"
+    }
     with pytest.raises(ValueError):
-        EvolutionControlConfig(**settings, smoke_strategy_image=image, smoke_evaluator_image=image)
+        EvolutionControlConfig(
+            **settings, smoke_strategy_image=image, smoke_evaluator_image=image
+        )
     with pytest.raises(ValueError):
-        EvolutionControlConfig(**(settings | {"clawevolve_enabled": False}))
+        EvolutionControlConfig(**(settings | {"delegation": None}))

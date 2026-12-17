@@ -3,21 +3,31 @@
 from hashlib import sha256
 from time import time
 
-from agentclaw.community.core.evolution_bindings.clawevolve import PROFILE
 from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel
 from agentclaw.community.core.evolution_runs.protocols import key
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.avernet_tenant import DEFAULT_AVERNET_TENANT
 from agentclaw.community.utils.env_utils import get_current_env
-from tests.community.factories.evolution_control import BOT, ENTITY, OWNER, seed_control
-from tests.community.framework import CaseInput, ExpectError, ExpectSuccess, endpoint_test
+from tests.community.factories.evolution_control import (
+    BOT,
+    ENTITY,
+    OWNER,
+    delegated_policy,
+    seed_control,
+)
+from tests.community.framework import (
+    CaseInput,
+    ExpectError,
+    ExpectSuccess,
+    endpoint_test,
+)
 
 _PATH = "/api/internal/evolution/v1/runs/{run_id}/external-events"
 _RUN = "a" * 32
 _CALLBACK = "test-callback"
 _PAYLOAD = {
-    "profile": PROFILE,
+    "profile": "clawevolve-delegate@1",
     "space": "42",
     "bot": {"owner_id": OWNER, "bot_id": BOT},
 }
@@ -34,10 +44,10 @@ def _seed_delegated_run(world):
         smoke_env=env,
         smoke_entity=ENTITY,
         smoke_bot=BOT,
-        clawevolve_enabled=True,
-        clawevolve_space=_PAYLOAD["space"],
-        clawevolve_image="registry.test/plugins/ce@sha256:" + "b" * 64,
-        clawevolve_callback_sha256=sha256(_CALLBACK.encode()).hexdigest(),
+        delegation=delegated_policy(
+            "registry.test/plugins/ce@sha256:" + "b" * 64,
+            sha256(_CALLBACK.encode()).hexdigest(),
+        ),
     )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     now = int(time())

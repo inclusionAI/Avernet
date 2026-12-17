@@ -130,9 +130,8 @@ async def dispatch(request, bot, operator, caller, config, provider):
                 keys[0],
                 await request.json(),
                 config.approved_profiles(),
-                native_space=config.clawevolve_space
-                if config.native_allowed(env, tenant, bot, operator)
-                else "",
+                delegation=config.delegation,
+                can_delegate=config.native_allowed(env, tenant, bot, operator),
             )
             return JSONResponse(
                 accepted({"run": rid}, request).model_dump(mode="json"), status_code=202
