@@ -59,6 +59,9 @@ from agentclaw.community.core.service_bot.services.deploy.provider_resolver impo
     DEFAULT_DEVICE_PROVIDER,
     resolve_device_provider,
 )
+from agentclaw.community.core.service_bot.services.deploy.engine_ext_stage import (
+    with_current_teclaw_owner,
+)
 from agentclaw.community.core.service_bot.types import PublishStage
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.runtime_list_timing import mark
@@ -1142,8 +1145,8 @@ class BaasService:  # pragma: no cover
         container boots from it (owner-side contract). No NAS, no migration_path.
 
         Args:
-            bot: Bot info dict (``bot_id`` / ``bot_name`` / ``entity_id`` /
-                ``entity_type`` / ``bot_desc``).
+            bot: Source Bot info (including current ``owner_id`` and immutable
+                ``entity_id``); legacy callers may omit ``owner_id``.
             owner_id: Creator user id (operator).
             request_id: Request id (32-64 chars).
             config_artifact: Composed ``BotConfigArtifact`` (serialized) to hand
@@ -1244,10 +1247,14 @@ class BaasService:  # pragma: no cover
 
         Only the artifact rides in ``deploy_config`` — no mount_points /
         migration_path / boot hooks (those are ARCA-specific).
+        Authorization follows the source Bot's current Owner, while the separate
+        owner_id argument retains its existing operator/audit meaning.
         """
         deploy_config = BotDeployConfig(
             ttl_in_minutes=ttl_in_minutes or self._default_ttl_minutes,
-            teclaw_bot_config=config_artifact,
+            teclaw_bot_config=with_current_teclaw_owner(
+                config_artifact, owner_id=bot.get("owner_id") or "",
+            ),
         )
         config = BotConfig(
             entity_id=bot.get("entity_id", ""),
