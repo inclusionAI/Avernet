@@ -20,7 +20,7 @@ from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabNotFoundError as Missing,
 )
 from agentclaw.community.core.errors import Forbidden
-from .candidate_scope import TASK_BUSINESS_CANDIDATE_HOOK
+from .candidate_scope import PRODUCT_HOOK_GRANTS
 from .task_recruitment import active_task_admission
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     current_actor_context,
@@ -406,16 +406,17 @@ class ProductProfileService(ProductProfileQueryMixin, ProductProfileServiceProto
         if type(mode) is not str or mode not in {"manual", "platform_auto"}:
             raise Invalid("unsupported Collet mode")
         admission = active_task_admission()
-        task_binding = (
+        restricted = (
             type(candidate_scope_binding) is CandidateScopeBinding
-            and candidate_scope_binding.hook == TASK_BUSINESS_CANDIDATE_HOOK
+            and candidate_scope_binding.hook in PRODUCT_HOOK_GRANTS
         )
-        if task_binding or admission is not None:
+        if restricted or admission is not None:
             # Reject mismatches before platform_auto or a legacy Profile can
             # consume a reserved task binding without entering DSL admission.
             if (
                 admission is None
-                or not task_binding
+                or type(candidate_scope_binding) is not CandidateScopeBinding
+                or candidate_scope_binding.hook != admission.hook
                 or candidate_scope_binding.reference != admission.initiator
                 or mode != "manual"
                 or profile_id is not None

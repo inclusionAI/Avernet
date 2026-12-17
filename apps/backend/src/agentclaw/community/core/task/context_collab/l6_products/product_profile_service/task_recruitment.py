@@ -1,4 +1,4 @@
-"""Trusted, request-scoped admission for manual task HandOff creation only."""
+"""Trusted, request-scoped admission for manual scoped HandOff creation only."""
 
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -34,6 +34,7 @@ class TaskAdmission:
     initiator: str
     caller: str
     selector: dict[str, str] | None
+    hook: str
 
 
 _CURRENT: ContextVar[TaskAdmission | None] = ContextVar("task_admission", default=None)

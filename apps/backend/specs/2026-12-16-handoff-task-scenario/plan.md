@@ -42,14 +42,14 @@ U02 主文和详细说明统一：原话与全部目标在上层保留，已完�
 
 ## Data Model Changes｜请求与实例状态分离
 
-不预设新表。复用现有创建回执、操作日志和执行快照。只给任务实例增加可选的版本化数据；若快照读取拒绝未知字段，先调整读写兼容并补旧样本测试。无场景时不序列化新键，不改变普通实例摘要。
+不预设新表。复用现有创建回执、操作日志和执行快照。只给任务实例增加可选的版本化数据；若快照读取拒绝未知字段，先调整读写兼容并补旧样本测试。未指定 Hook 和首棒时不序列化新键，不改变普通实例摘要。
 
 ```jsonc
 // L/collaboration_runtime/service.py:601–625，任务快照草图，引用值为示意
 {
   "candidate_scope_binding": {"hook":"task_business_candidates", "reference":"opaque-scope-ref"},
   "task_recruitment": {
-    "version": 1, "scenario": "task", "policy_version": "v1",
+    "version": 2, "policy_version": "v1",
     "initial_target_uuid": "botB:entity1"
   }
 }
@@ -64,7 +64,7 @@ U02 主文和详细说明统一：原话与全部目标在上层保留，已完�
 python3 "$ENTRY/scripts/prepare_content.py" --task-spec-file "$SPEC" \
   --request-id "$CREATE_ID" --output "$CONTENT"
 # 仅准备成功后，按输出目标传递互斥的名称或 ID；下例假设结果为 FeaturePro。
-python3 "$H/scripts/relay.py" create --scenario task --target-bot-name 'FeaturePro' \
+python3 "$H/scripts/relay.py" create --candidate-scope-hook task_business_candidates --target-bot-name 'FeaturePro' \
   --request-id "$CREATE_ID" --content-file "$CONTENT" --dry-run
 # 等价：用 --target-bot-id 'botB:entity1' 替换名称参数；两者互斥
 # 无点名且未采纳推荐时省略目标选择器。普通调用继续使用 relay.py create --content-file。
@@ -75,8 +75,9 @@ python3 "$H/scripts/relay.py" create --scenario task --target-bot-name 'FeatureP
 {
   "content":"原话：通过 FeaturePro 排查特征 98765 无数据。验收：原因、依据与建议。仅只读。",
   "initiator_bot_uuid":"alisd:entity1",
+  "candidate_scope_hook":"task_business_candidates",
   "collaboration": {
-    "mode":"CollabModeHandOff", "scenario":"task",
+    "mode":"CollabModeHandOff",
     "parameters":{"max_rollout_num":1,"max_stages":8,"target_bot":{"bot_name":"FeaturePro"}},
     "bindings":{}, "product_key":"agent_collaboration", "request_id":"example-001"
   }
@@ -87,14 +88,14 @@ python3 "$H/scripts/relay.py" create --scenario task --target-bot-name 'FeatureP
 | 请求 | 结果 |
 | --- | --- |
 | 两字段均缺省 | 旧路径；保留原有显式白名单与发起身份互斥规则，不引入任务限制 |
-| task、合法调用方、HandOff、单根、无目标 | 绑定任务策略，在实时合法候选中沿用原招募 |
+| 业务 Hook、合法调用方、HandOff、单根、无目标 | 绑定任务策略，在实时合法候选中沿用原招募 |
 | 同上且给出唯一名称或完整 ID | 解析规范身份，只匹配指定 Bot；不支持模糊选人 |
-| 空值、未知、目标双填、缺场景带目标、其他模式或 Profile 配置夹带场景 | 请求无效，不进入新执行。显式 null 不当作省略 |
+| 空值、未知、目标双填、其他模式或 Profile 配置夹带 Hook | 请求无效，不进入新执行。显式 null 不当作省略 |
 | 未授权入口、缺发起身份 | 明确拒绝，绝不以普通创建重发 |
 | 重名、越界、不可用 | 创建前可知则拒绝；运行期资格变化则返回不可招募，不能随机改派；错误不暴露范围外成员 |
-| 同请求标识换场景、身份、目标或正文 | 冲突；同主体相同请求重放原回执。错误码沿用项目错误映射，合约测冻结实际值 |
+| 同请求标识换 Hook、身份、目标或正文 | 冲突；同主体相同请求重放原回执。错误码沿用项目错误映射，合约测冻结实际值 |
 
-查询和干预沿已有 P03/P04 契约，不再要求调用方重复传场景。首次版本不允许点名任务静默整根重做；明确阻止该操作直至产品确认。局部修订不重新解释历史用户名。
+查询和干预沿已有 P03/P04 契约，不再要求调用方重复传 Hook。首次版本不允许点名任务静默整根重做；明确阻止该操作直至产品确认。局部修订不重新解释历史用户名。
 
 ## Key Files & Functions｜变更草图
 
@@ -137,7 +138,7 @@ python3 "$H/scripts/relay.py" create --scenario task --target-bot-name 'FeatureP
 # Entry 负责规格与回执，H 仅消费正文和执行参数
 + task：正文逐项保留原话、交付、背景与资源、正式验收、禁止项、已知影响。
 + 采用增强时校验本轮 Policy 回执与原题一致，不用历史候选代替当次证据。
-+ 用户点名优先于已采纳的可靠推荐；无可靠目标省略选择器，不得漏传场景降级。
++ 用户点名优先于已采纳的可靠推荐；无可靠目标省略选择器，不得漏传 Hook降级。
 + status 查各根当前 Stage 与正式产物；messages 不作证据。缺口按授权干预。
 ```
 
@@ -168,37 +169,11 @@ python3 scripts/route.py --message "$GOAL" --supplement "$SUPPLEMENT" \
 
 记录目标来源、已采纳选择器和实际首棒。只发送可核实的当环境 ID 或规范名之一。指定目标不可用不静默替换；剩余目标变化后重新核对推荐与验收。无可靠映射时可省略选择器，但当前框架仍允许符合条件的发起者入选，不能承诺排除自身；若必须由他人执行且无法保证，先确认目标或报告受阻。
 
-### 2. 场景声明与策略选择（AC04、06）
+### 2. 候选范围与首棒（AC04、06）
 
-```diff
-# H/scripts/product_client.py:102–116,156–205，仅 HandOff create
-+ add_optional_task_scenario_and_exclusive_target_flags(parser)
-+ if scenario_is_present: collaboration['scenario'] = validate_scenario(args)
-+ if selector_is_present: parameters['target_bot'] = validate_selector(args)
-# B/adapters/http/task/product_profiles.py:128–155,291–332,413–470
-+ class CreateSelection(CollaborationSelection):  # 仅 ColletCreate 使用
-+     scenario: Literal['task'] | None = None  # 显式 null 另拒绝
-+ intent = extract_create_only_fields(private_body)  # 剥离保留字段，再转为通用 options
-+ if intent.is_legacy: return existing_create_path(private_body)
-+ return await create_with_trusted_binding(intent, binding)
-```
+Entry 固定传业务 Hook，用户、提示文本和推荐结果不得覆盖。模式仅传通用 `--candidate-scope-hook` 与可选首棒。服务端从受信创建入口检查授权表，动态候选范围继续由已注册的 Hook 解析。未指定 Hook 但点名时，在受限的发起者 Space 内唯一匹配，否则拒绝。未指定两者保持原默认行为。
 
-同文件 60–71 的固定 actor 不提供调用方证明。由部署侧保护原有受信创建路由和身份来源；普通创建不可借助任意参数、Profile、内联 DSL 或内部未授权调用触发新能力。`L/collaboration_dsl/options.py:58–96` 严格验证通用选项，推荐单独传服务端私有创建上下文，不向所有 options 增加可选空字段。
-
-```python
-# L/product_profile_service/task_recruitment.py（拟新增）
-def task_admission_scope(admission: TaskAdmission): ...
-def bind_scope(intent, policy_version) -> CandidateScopeBinding: ...
-def resolve_unique_target(selector, authorized_directory) -> str: ...
-# 复用受信入口和现有租户环境，场景只决定范围和首棒约束。
-```
-
-```diff
-# L/product_profile_service/{contracts.py:134–161,service.py:367–416}
-+ task_intent: TrustedTaskIntent | None = None  # 仅受信内部创建传递
-# L/collaboration_runtime/service.py:156–157,362–403
-+ register_task_scope_if_configured()  # task 启用时须已注册，缺失拒绝，不覆盖公共默认项
-```
+部署中间件可将已认证范围绑定到 `request.state.required_candidate_scope`，省略或替换时拒绝。共享 ingress actor 本身不是 Bot 身份证明，不能用用户参数补足授权。旧请求字段不再接受，既有版本 1 快照按原冻结授权读取。新快照仅由服务端独立授予标准 Worker 仓库加载能力，默认 Space 点名不授予该能力。
 
 ### 决策 D05｜任务专属 Hook，旧名单作为单一数据源（AC06）
 
@@ -229,7 +204,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 
 ```diff
 # L/collaboration_runtime/service.py:386–444,552–625,653–709
-+ # 保留旧 request_key 和原请求指纹分支；任务请求加入已验证主体、场景及原始选择器。
++ # 保留旧 request_key 和原请求指纹分支；任务请求加入已验证主体、Hook 绑定及原始选择器。
 + # 在动态映射、名称解析前核对原回执；认证和原回执归属校验仍必需。
 + if existing: return replay_or_conflict(existing, original_request_fingerprint)
 + binding = bind_scope(task_intent, policy_version)
@@ -264,7 +239,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 ## Risks & Mitigations｜主要风险
 
 - 已有固定入口身份不能区别场景：未确认部署侧信任边界前，不在消费侧启用任务请求；普通流量保持原逻辑。
-- 任务漏传场景：Entry 必须传 `--scenario task`。缺场景带目标时拒绝；无目标且无场景与普通创建不可区分，不按正文推断，不允许失败后删场景重建。新旧调用方分别测线上的版本兼容前提。
+- 值班入口漏传 Hook：Entry 必须传 `--candidate-scope-hook task_business_candidates`。受信绑定缺失时，新发起的无 Hook 请求与普通创建不可区分，不按正文推断，不允许失败后删 Hook重建。新旧调用方分别测线上的版本兼容前提。
 - 任务资格变化：绑定不随默认映射漂移，但实时成员收缩生效。若既有派发恢复路径存在缺口，先补齐范围回归再放量。
 - 执行能力差异：旧群组、公开承接、文件、导航、补参恢复与旁路分项评估，未达标不当作已等价；F4 等扩展不自动进入本期。
 
