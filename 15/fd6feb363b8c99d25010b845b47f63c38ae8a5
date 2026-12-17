@@ -1,0 +1,22 @@
+simulator/modules/baas/docker/local-k8s-command-env.patch
+  s_a8b730eef88fb8::t_4b01f3a0ce9397 33-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "15fd6feb363b8c99d25010b845b47f63c38ae8a5",
+  "prompts": {},
+  "sessions": {
+    "s_a8b730eef88fb8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258e5-63b5-7b01-b83a-8acf54ca8e5e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_4b01f3a0ce9397": 3
+  }
+}

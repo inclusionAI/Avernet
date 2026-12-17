@@ -1,0 +1,19 @@
+apps/bcs/specs/2026-12-03-directed-default-edge/feedback.md
+  s_48c66efdd77c95::t_eb646c5133d997 1-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a4a4ff453369bdff64eaa2b1300662e9b788d134",
+  "prompts": {},
+  "sessions": {
+    "s_48c66efdd77c95": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23bd4-b142-7d30-823f-5d5b0c4988bd",
+        "model": "GLM-5.3"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

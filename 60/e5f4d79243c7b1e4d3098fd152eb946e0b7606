@@ -1,0 +1,34 @@
+apps/agentclawscs/docker/bcnconn/Dockerfile
+  h_17d626b26a0ddc 21
+apps/bcs-internal/Cargo.lock
+  h_17d626b26a0ddc 1622,1627,1630,1771-1779
+apps/bcs-internal/Cargo.toml
+  h_17d626b26a0ddc 73
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/Cargo.toml
+  h_17d626b26a0ddc 18,21,24
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/README.md
+  h_17d626b26a0ddc 37-38
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/config.rs
+  h_17d626b26a0ddc 1,3,31,34-36,88-89,121-136,188-189
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/main.rs
+  h_17d626b26a0ddc 9,20,25,73-74,81-82,87,95,125-132,149-171,182-190,229-231
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/src/peer.rs
+  h_17d626b26a0ddc 1-111
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/cli.rs
+  h_17d626b26a0ddc 17-18,356-401
+apps/bcs-internal/crates/bootstrap/bcs-connector-internal/tests/dev_process.rs
+  h_17d626b26a0ddc 140-178
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/loopback/mod.rs
+  h_17d626b26a0ddc 479-481,483-489,496
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "60e5f4d79243c7b1e4d3098fd152eb946e0b7606",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

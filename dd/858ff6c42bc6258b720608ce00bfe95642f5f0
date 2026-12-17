@@ -1,0 +1,28 @@
+src/mobile/lib/pages/desktop/desktop_side_nav.dart
+  h_f0e9a87bc3eaea 3-4,39,96,141,145
+src/mobile/lib/pages/message_list_page.dart
+  h_f0e9a87bc3eaea 196
+src/mobile/lib/pages/message_tab.dart
+  h_f0e9a87bc3eaea 26,107,189,506,1213,1253-1262,1264,1291,1294-1296,1432,1434-1436,1468,1525,1564,1654-1661,1664,1667,1669-1679,1681,1683-1699,1703-1716,1719-1729,1731,1789,1804-1805,1826,1849-1858,1865-1868,1870,1874,1879-1886,1904,1920-1925,1927-1932,1934-1936,1943-1945,1949-1963,1970-1983,1986-2020,2191
+src/mobile/lib/pages/task_page.dart
+  h_f0e9a87bc3eaea 11,767,914,1069,1165,1684,1699-1700
+src/mobile/lib/widgets/glass_bottom_nav.dart
+  h_f0e9a87bc3eaea 4-5,277-279,350
+src/mobile/lib/widgets/unread_dot.dart
+  h_f0e9a87bc3eaea 1-19
+src/mobile/test/pages/message_startup_test.dart
+  h_f0e9a87bc3eaea 6,10-11,71-75,109-112,131-206,238-248,251-252
+src/mobile/test/widgets/mobile_navigation_test.dart
+  h_f0e9a87bc3eaea 4,29-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "dd858ff6c42bc6258b720608ce00bfe95642f5f0",
+  "prompts": {},
+  "humans": {
+    "h_f0e9a87bc3eaea": {
+      "author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

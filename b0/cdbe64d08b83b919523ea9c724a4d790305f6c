@@ -1,0 +1,32 @@
+CONTEXT-MAP.md
+  h_5f06d4d8b4bdd5 19
+apps/evolverun/clawweb/README.md
+  h_5f06d4d8b4bdd5 21
+apps/evolverun/clawweb/docs/audited-retry-canary.md
+  h_5f06d4d8b4bdd5 1-162
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/audited-retry-canary.ts
+  h_5f06d4d8b4bdd5 1-46
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/audited-retry-dag-profile.ts
+  h_5f06d4d8b4bdd5 1-90
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/index.ts
+  h_5f06d4d8b4bdd5 135,936
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/pack-security.ts
+  h_5f06d4d8b4bdd5 82,87,89,91-95,133-140,143-146,155-161
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/__tests__/internal-audited-retry-canary.test.ts
+  h_5f06d4d8b4bdd5 1-470
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/index.ts
+  h_5f06d4d8b4bdd5 73,124,146
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/routes/internal/runs-router.ts
+  h_5f06d4d8b4bdd5 1-2,14,16-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b0cdbe64d08b83b919523ea9c724a4d790305f6c",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

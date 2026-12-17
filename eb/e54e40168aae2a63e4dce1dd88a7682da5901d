@@ -1,0 +1,14 @@
+apps/backend/tests/community/endpoints/test_collaboration_dsl_bridge.py
+  h_059e888e5e4e82 1,107,114,124-125,132,134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ebe54e40168aae2a63e4dce1dd88a7682da5901d",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

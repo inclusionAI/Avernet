@@ -1,0 +1,118 @@
+apps/frontend-nextgen/test/sidePanel/resolveUmdModule.windowGuard.test.ts
+  s_d87f19ad6e8f3d::t_c5c41ff8c25365 1-42,48-82
+  s_d87f19ad6e8f3d::t_f9addd126ac0a8 43-47
+apps/frontend-nextgen/src/services/botWorkshop/trialPublishPreflightService.ts
+  s_a3f4fd46d620b3::t_603a9d00d35377 33-34
+apps/frontend-nextgen/src/services/backendApi/bots/botFileCountController.ts
+  s_a3f4fd46d620b3::t_69e3bf1ab1b0dd 59
+  s_a3f4fd46d620b3::t_e89285b34590d5 72
+  s_a3f4fd46d620b3::t_98e4bf3564de77 58
+apps/frontend-nextgen/src/services/bcs/libraryCdnInjector.ts
+  s_d87f19ad6e8f3d::t_bc5ef2c0ac7ca3 119
+  s_d87f19ad6e8f3d::t_5139b4a79a25f6 77-83,85-100
+  s_d87f19ad6e8f3d::t_3597ed6491186e 84
+apps/frontend-nextgen/test/components/BotWorkshop/TrialPublishFileCheckModal.test.tsx
+  s_a3f4fd46d620b3::t_09a7fbfb2d7527 4
+  s_a3f4fd46d620b3::t_ccde8467323b73 32-36
+  s_a3f4fd46d620b3::t_7ea7c52cec9dfa 11
+  s_a3f4fd46d620b3::t_7effd0a89b7c74 155-156,160-161
+  s_a3f4fd46d620b3::t_615adb1746653f 95,97-98
+apps/frontend-nextgen/test/sidePanel/libraryCdnInjector.test.ts
+  s_d87f19ad6e8f3d::t_5d7a3b95b29166 124-139
+  s_d87f19ad6e8f3d::t_3e1fad6e4963c5 15
+apps/frontend-nextgen/src/services/bcs/UmdPanel.tsx
+  s_d87f19ad6e8f3d::t_abcf208198448f 85-89,91-96
+  s_d87f19ad6e8f3d::t_b99495cfebcefd 82
+  s_d87f19ad6e8f3d::t_1661bdc13babde 24
+  s_d87f19ad6e8f3d::t_c0a960ccebda18 90,97
+  s_d87f19ad6e8f3d::t_0ae436da576cbf 84
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/TrialPublishFileCheckModal.tsx
+  s_a3f4fd46d620b3::t_bd1a26024eaf9d 9
+  s_a3f4fd46d620b3::t_4477b55c69ef13 157-161
+  s_a3f4fd46d620b3::t_a544ae95a904c7 227
+  s_a3f4fd46d620b3::t_b8ab2fc920d95e 23
+  s_a3f4fd46d620b3::t_d95636eab5292d 140,147,149
+  s_a3f4fd46d620b3::t_425d07e5c127b3 202
+  s_a3f4fd46d620b3::t_da15bde0939aeb 57-58
+  s_a3f4fd46d620b3::t_cba270c079d354 12-14
+apps/frontend-nextgen/test/sidePanel/UmdPanel.cdnBackfill.test.tsx
+  s_d87f19ad6e8f3d::t_082c8ab35f2b98 62,64
+  s_d87f19ad6e8f3d::t_c0edcb48ec153e 1-61,63,65-69
+apps/frontend-nextgen/src/services/bcs/resolveUmdModule.ts
+  s_d87f19ad6e8f3d::t_7fca618286ca8c 138
+  s_d87f19ad6e8f3d::t_836109df5b0db5 49
+  s_d87f19ad6e8f3d::t_d7448c3f32abed 22-23
+  s_d87f19ad6e8f3d::t_3a0c4a1346e481 41-48,50-60,63-65,67,74,77-84,86
+  s_d87f19ad6e8f3d::t_a822978c86d0b4 121-123,131-137,139-143,164-170,172,175-178
+  s_d87f19ad6e8f3d::t_d2efb54faee770 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e7ffccdf19adff1c7aeedc3f2283ee6c90c32618",
+  "prompts": {},
+  "sessions": {
+    "s_a3f4fd46d620b3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "eece0ee5-0a06-47c2-a2a5-6886965f094a",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_d87f19ad6e8f3d": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "a6d8c45d-4068-4311-af99-4ee2f6006cdd",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_082c8ab35f2b98": 2,
+    "t_09a7fbfb2d7527": 24,
+    "t_1661bdc13babde": 2,
+    "t_183af77e3b62f0": 24,
+    "t_3597ed6491186e": 2,
+    "t_3a0c4a1346e481": 3,
+    "t_3e1fad6e4963c5": 2,
+    "t_425d07e5c127b3": 24,
+    "t_4477b55c69ef13": 26,
+    "t_46610647a5e055": 2,
+    "t_4ba9d735dea8bc": 24,
+    "t_5139b4a79a25f6": 2,
+    "t_5d7a3b95b29166": 2,
+    "t_603a9d00d35377": 25,
+    "t_615adb1746653f": 24,
+    "t_69e3bf1ab1b0dd": 24,
+    "t_7ea7c52cec9dfa": 26,
+    "t_7effd0a89b7c74": 26,
+    "t_7fca618286ca8c": 3,
+    "t_836109df5b0db5": 3,
+    "t_8cc90b9a0b36ab": 3,
+    "t_8e4158d50bcf10": 11,
+    "t_98e4bf3564de77": 25,
+    "t_9ccc1450506ad9": 11,
+    "t_a39bfd6e327e65": 2,
+    "t_a544ae95a904c7": 24,
+    "t_a822978c86d0b4": 3,
+    "t_abcf208198448f": 2,
+    "t_b8ab2fc920d95e": 26,
+    "t_b99495cfebcefd": 2,
+    "t_bc5ef2c0ac7ca3": 2,
+    "t_bd1a26024eaf9d": 24,
+    "t_c0a960ccebda18": 2,
+    "t_c0edcb48ec153e": 2,
+    "t_c5c41ff8c25365": 3,
+    "t_cba270c079d354": 26,
+    "t_ccde8467323b73": 26,
+    "t_d2efb54faee770": 3,
+    "t_d7448c3f32abed": 3,
+    "t_d95636eab5292d": 24,
+    "t_da15bde0939aeb": 24,
+    "t_e89285b34590d5": 24,
+    "t_ea371d0faf292a": 24,
+    "t_f9addd126ac0a8": 3
+  }
+}

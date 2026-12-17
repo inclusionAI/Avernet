@@ -1,0 +1,23 @@
+apps/bcsfuse/docs/architecture/alipay-discover-tr.md
+  s_20c3b110241190::t_0b00c2e013ae47 318-319
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  s_20c3b110241190::t_36db96c8c1697a 111-112,121-122
+apps/bcsfuse/tests/alipay/test_filtered_empty_result.py
+  s_20c3b110241190::t_2fd3b7cd315757 51,90-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "f2ac90dc3ea77fd743e49d4e2411cc6e11ff5aaf",
+  "prompts": {},
+  "sessions": {
+    "s_20c3b110241190": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a18bb2-2a7d-74a3-9f9b-e05b95d7b339",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

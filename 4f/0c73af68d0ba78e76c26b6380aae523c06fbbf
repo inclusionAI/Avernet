@@ -1,0 +1,25 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/abnormal-runs-logging.test.ts
+  h_a17f92f6f7b2b9 91-92
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/approval-workbench-mount.test.ts
+  h_a17f92f6f7b2b9 60
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/health.test.ts
+  h_a17f92f6f7b2b9 187
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/pack-version-logging.test.ts
+  h_a17f92f6f7b2b9 77-78,83
+apps/evolverun/clawweb/internal/modules/archive/server/routes/__tests__/internal-approval-card-recovery.test.ts
+  h_a17f92f6f7b2b9 6,17,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4f0c73af68d0ba78e76c26b6380aae523c06fbbf",
+  "prompts": {},
+  "humans": {
+    "h_109ba21d0fda5e": {
+      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "h_a17f92f6f7b2b9": {
+      "author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+autocoding/skills/teamclaw-verifier/scripts/verifier/simulator_e2e.py
+  s_a0c69228bc778b::t_654ab26d65a727 152-155
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_a0c69228bc778b::t_654ab26d65a727 25-28
+autocoding/skills/teamclaw-verifier/tests/test_cli_and_report.py
+  s_a0c69228bc778b::t_5d8619809be6b5 54-58
+autocoding/skills/teamclaw-verifier/tests/test_simulator.py
+  s_a0c69228bc778b::t_654ab26d65a727 51-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a7027e53e0d44ba28cb70580ba1c537d20d45530",
+  "prompts": {},
+  "sessions": {
+    "s_a0c69228bc778b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2644a-324a-7020-a30f-7a7c2f4c0bce",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5d8619809be6b5": 1,
+    "t_654ab26d65a727": 1
+  }
+}

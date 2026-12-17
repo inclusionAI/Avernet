@@ -1,0 +1,128 @@
+src/mobile/lib/pages/chat/aicoding/model_selector.dart
+  s_53e3cf217fd588::t_b45e50e1862210 188,194-199,203-205,208-209,214-215,219-220,222-254,256-257,260,263,271,276,279-299,302-305,310-406,497
+  s_53e3cf217fd588::t_54f62ebb343722 181-182
+  s_53e3cf217fd588::t_080c1782587dfe 57-108,187,407-435,460-477,480,482-483,486-495,498-503,505,507,512-528
+src/mobile/test/services/aicoding_event_time_test.dart
+  s_53e3cf217fd588::t_e3981508397f49 1-12,14-15,17-54,56-66,68-69,71-89,91-98
+  s_53e3cf217fd588::t_51e4fa607ff3b5 13,16,55,67,70,90
+src/mobile/lib/widgets/bot_info_drawer.dart
+  s_53e3cf217fd588::t_4f315ed49ed14f 4-5,214-216
+src/mobile/lib/utils/thinking_protocol.dart
+  s_53e3cf217fd588::t_1c1f42e6b9302e 1-4
+src/mobile/lib/pages/chat/aicoding_text_segment_projection.dart
+  s_53e3cf217fd588::t_ab63852044dd48 1-17,21-44,50-93
+  s_53e3cf217fd588::t_fa6d3da5b15df5 45-49
+  s_53e3cf217fd588::t_6f8321eaee7841 18-20
+src/mobile/lib/pages/chat/base_chat_page.dart
+  s_53e3cf217fd588::t_ab63852044dd48 166,184,198-201,2716-2717,3047-3050,3545-3549,3579-3582,3584-3586,3589,3615-3616,6250
+  s_53e3cf217fd588::t_f39250188923bc 3889,5962,5969-5973
+  s_53e3cf217fd588::t_4b222385d893f2 894-900,6195-6199,6205-6214,6562,6784-6787,6793-6799
+  s_53e3cf217fd588::t_b45e50e1862210 1458,1764,1812,2197,3888,4233-4250,4269,4298,4319,4393-4398,4705,5684-5685,5733,5736,7329-7336,7384-7498,7503,7505-7510,7512,7525,8752-8757,8761,8795,8803-8804,8810-8811,8817-8820,8824,8846-8847
+  s_53e3cf217fd588::t_c36399b7747678 1211-1214,1394,1396,1442-1444,2213-2214,2299-2300,2689-2690,11380-11381,11383
+  s_53e3cf217fd588::t_26e99cf032baa4 36,1199,1209-1210,1215,1272,1307,1390-1393,1395,1397-1399,1401-1402,1658-1661,2158,2166-2167,2169-2172,2193-2196,2215,2233-2236,2487-2489,2511-2522,2607,2617-2618,2661-2662,2686,5057-5059,5073-5075,5077,5092
+  s_53e3cf217fd588::t_e0ccd0fa6d3bf7 5968,5977-5983
+  s_53e3cf217fd588::t_a4bcaef3aa4231 34,1405-1406,2150-2155,2168,2216-2217,2712-2713,3618-3620,3623,3635-3639,3655,3742,3849-3850,3881-3887,3890-3896,5076,5109,5146,5160-5162,5166-5169,5181-5182,5681-5683,9602,11382
+src/mobile/lib/utils/aicoding_history_order.dart
+  s_53e3cf217fd588::t_142157888f422b 20-26,39-41,72-74
+  s_53e3cf217fd588::t_1c1f42e6b9302e 1-19,35-38,42-71,75-90
+  s_53e3cf217fd588::t_08a12fcb51a214 27-34
+src/mobile/test/pages/chat_chrome_design_test.dart
+  s_53e3cf217fd588::t_d16f6204fd62ac 1-31,33-37,39-42,63-86,90-94
+  s_53e3cf217fd588::t_31b557b027ce2c 32,38,43-62,87-89
+src/mobile/test/pages/aicoding_model_session_isolation_test.dart
+  s_53e3cf217fd588::t_e0ccd0fa6d3bf7 181-183,515
+  s_53e3cf217fd588::t_b9fc1d212fad1f 36,66-67,262,265-266,268-271,278-281,283-284,288-290,294,297-337,341-342,344-345,349,353-354,363-364,366,370-373,375-376,378,380,481,492-493,497,501-502,504-505,535-538,541,544,549-552,554,556-558,561,567,572-573
+  s_53e3cf217fd588::t_7e08c5c79afab0 175,179-180,184-191,260-261,263-264,267,272-277,282,285-287,291-293,295-296,338-340,343,346-348,350-352,355-362,365,367-369,374,377,379,381-480,482-491,494-496,498-500,503,506-514,516-534,539-540,542-543,545-548,553,555,559-560,562-566,568-571,574,926
+src/mobile/lib/pages/widgets/chat_app_bar.dart
+  s_53e3cf217fd588::t_4b222385d893f2 7-8,10,12-13,30,32-38,40,52,58,61-76,78-89,91-172,176-194,200-213
+  s_53e3cf217fd588::t_9c32e446e07942 5,39,41-51,53,59
+src/mobile/lib/services/chat_storage_service.dart
+  s_53e3cf217fd588::t_26e99cf032baa4 9,224-225
+src/mobile/lib/services/bot_chat_service.dart
+  s_53e3cf217fd588::t_4f315ed49ed14f 219,484-486,1102,3677,3835,3983,4072,4075
+  s_53e3cf217fd588::t_401d86535a1555 482-483
+  s_53e3cf217fd588::t_142157888f422b 3,5411-5413,5435-5437,5504-5506,6043-6046
+  s_53e3cf217fd588::t_1c1f42e6b9302e 58,132,5399,5414,5432,5438,5507
+  s_53e3cf217fd588::t_e6e6080efcffc3 213-218,220-226
+src/mobile/assets/engine_badges/deepseek_harness.svg
+  s_53e3cf217fd588::t_4f315ed49ed14f 1-4
+src/mobile/lib/pages/message_tab.dart
+  s_53e3cf217fd588::t_4f315ed49ed14f 24,2055-2057
+src/mobile/test/pages/aicoding_text_segment_projection_test.dart
+  s_53e3cf217fd588::t_fa6d3da5b15df5 1-169
+src/mobile/lib/widgets/deepseek_harness_badge.dart
+  s_53e3cf217fd588::t_4f315ed49ed14f 1-38
+src/mobile/lib/utils/aicoding_event_time.dart
+  s_53e3cf217fd588::t_1c1f42e6b9302e 43-52
+  s_53e3cf217fd588::t_28b765f2b0325e 6-7,33,39
+src/mobile/lib/utils/reconcile_tool_history.dart
+  s_53e3cf217fd588::t_c36399b7747678 14-19
+src/mobile/test/pages/aicoding_timeline_order_test.dart
+  s_53e3cf217fd588::t_e3981508397f49 1-31,33-47,49-63,65-67,69-71,73-88,90-95,97-104,169-180,182-211,213-215,217,219,225-226,232-233,235-256,259-286,288-304,306-308,310-317,319-321
+  s_53e3cf217fd588::t_fa6d3da5b15df5 68,105-168
+  s_53e3cf217fd588::t_448a3ae25cbe50 32,48,64,72,89,96,181,212,216,218,220-224,227-231,234,257-258,287,305,309,318
+src/mobile/lib/widgets/engine_badge.dart
+  s_53e3cf217fd588::t_4f315ed49ed14f 9,50-55,85-87
+src/mobile/lib/pages/chat/chat_timeline_projection.dart
+  s_53e3cf217fd588::t_ab63852044dd48 1,3,5-6,9-12,25,34-47
+  s_53e3cf217fd588::t_6f8321eaee7841 24,26-28
+src/mobile/lib/pages/chat/chat_reply_body.dart
+  s_53e3cf217fd588::t_4b222385d893f2 8,17,26,110-131
+src/mobile/lib/services/aicoding/aicoding_ws_client.dart
+  s_53e3cf217fd588::t_1c1f42e6b9302e 40-42,48,509,546,552-557
+  s_53e3cf217fd588::t_2a39e6e2f4999e 558-561
+src/mobile/lib/utils/local_agent_tool_history.dart
+  s_53e3cf217fd588::t_c36399b7747678 1-41,43-57,59-64,66-92
+  s_53e3cf217fd588::t_4ccec3214e3842 42,58,65
+src/mobile/lib/pages/chat/chat_user_link_text.dart
+  s_53e3cf217fd588::t_4b222385d893f2 1-96
+src/mobile/lib/utils/bot_engine.dart
+  s_53e3cf217fd588::t_401d86535a1555 67
+  s_53e3cf217fd588::t_4f315ed49ed14f 49-50,66,68-88,141-142
+src/mobile/lib/pages/my_bot_list_tab.dart
+  s_53e3cf217fd588::t_4f315ed49ed14f 20,1406-1408
+  s_53e3cf217fd588::t_401d86535a1555 1403
+src/mobile/lib/pages/my_bot_chat_page.dart
+  s_53e3cf217fd588::t_b45e50e1862210 828
+  s_53e3cf217fd588::t_4b222385d893f2 476-477,480-481,483-486,492,495-496,498-500,506,514,517-541,543-549,551-553,555-560,563-565,570-577,579-586,608-613,624-630
+src/mobile/test/pages/chat_user_link_text_test.dart
+  s_53e3cf217fd588::t_4b222385d893f2 1-72
+src/mobile/test/pages/chat_timeline_test.dart
+  s_53e3cf217fd588::t_6f8321eaee7841 150-198,202,204-205,209,250-252,258,263,269-270,273,275,282,287,293,301,316,318-320,323-324,326-327,333,337,355-356,359-360,362
+  s_53e3cf217fd588::t_55d8fb34158653 9,116,124,131,139,199-201,203,206-208,210-214,249,253-257,259-262,264-268,271-272,274,276-281,283-286,288-292,294-300,302-315,317,321-322,325,328-332,334-336,338-341,344,351,354,357-358,361,366-371
+src/mobile/lib/pages/bots_page.dart
+  s_53e3cf217fd588::t_401d86535a1555 1070
+  s_53e3cf217fd588::t_4f315ed49ed14f 12,1073-1075
+src/mobile/test/pages/agent_tool_cache_roundtrip_test.dart
+  s_53e3cf217fd588::t_27426d36279b0a 1-263
+src/mobile/test/pages/aicoding/ai_model_option_test.dart
+  s_53e3cf217fd588::t_36c6efeec76b38 5-42
+src/mobile/test/pages/aicoding/model_selector_test.dart
+  s_53e3cf217fd588::t_7b19b7898da5c8 1-188
+src/mobile/test/pages/chat_tool_terminal_sync_test.dart
+  s_53e3cf217fd588::t_da2eff5ae35674 398,420-424,436-438,465-477
+src/mobile/test/services/aicoding_model_update_test.dart
+  s_53e3cf217fd588::t_44910e07b8c706 80
+src/mobile/test/services/deepseek_harness_protocol_test.dart
+  s_53e3cf217fd588::t_493343a75ffd4b 1-147
+src/mobile/test/utils/bot_engine_test.dart
+  s_53e3cf217fd588::t_63a8b788e7316a 5-50
+src/mobile/test/widgets/deepseek_harness_badge_test.dart
+  s_53e3cf217fd588::t_3ba14e9e22eeb4 1-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6c0e0dc7136b9b22385d683053f6b7740ebad8cd",
+  "prompts": {},
+  "sessions": {
+    "s_53e3cf217fd588": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e414-910c-7a70-90f6-6e4adcc2e603",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "小菀 <yuanxinying.yxy@antgroup.com>"
+    }
+  }
+}

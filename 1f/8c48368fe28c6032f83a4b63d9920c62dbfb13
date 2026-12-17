@@ -1,0 +1,21 @@
+apps/backend/tests/corp/plugins/test_passport_admins.py
+  s_9ca10eec47a20b::t_55e72c2392131c 460,472-476,503-507
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_9ca10eec47a20b::t_55e72c2392131c 104-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "1f8c48368fe28c6032f83a4b63d9920c62dbfb13",
+  "prompts": {},
+  "sessions": {
+    "s_9ca10eec47a20b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a215ef-5beb-7cc1-bb0e-316b80acffa5",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

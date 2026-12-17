@@ -1,0 +1,80 @@
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 13,23,31-34,47,187,268-271
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 2,5-8,10-12,14-15,23,32,38,52,55-77,79-81,87,89-90,95-179,181,183-229,231-233
+apps/frontend-nextgen/test/pages/Lab/Todos/components/TodoProductInteractionTimeline.test.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 3,10,75-99,104-105,203-219
+  s_d23d2dd74fff18::t_4311e3e1016ab5 220-222
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotTable.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 33,91
+apps/backend/src/agentclaw/community/core/repository/implementations/task/todos/product_interaction_repository.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 8,58,96-102,195-201,257-259,271-297,300,311,315-319,328-349,400-402,426-435,470-479,529-538,603
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 1343-1344
+apps/backend/tests/community/core/task/todos/test_todo_product_state_sync.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 36-38,114,116-118,131-149,225-229,232-234,236,281-311,634,662-708,725
+apps/backend/src/agentclaw/community/core/task/todos/product_interaction_scheduler.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 1,22,41,46,61,74,79,92,104
+apps/frontend-nextgen/README.md
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 89-94,556-574,746-755
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 354-355,358-359
+apps/backend/src/agentclaw/community/di/container.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 50-52,108-110,138-143,170,370
+apps/backend/tests/community/core/task/todos/test_todo_product_interaction_service.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 13-16,94-103,199-210,224-263,663-667,995-997,999,1006-1032,1034-1046,1050-1054,1056,1063,1065-1070,1072,1075-1080,1087,1089-1094,1096-1152,1154,1156-1172,1175,1177-1187,1190-1193,1195-1197,1199-1206,1209,1211-1214,1216-1222,1224-1226,1228,1230,1233,1235-1238,1240-1260,1264,1266-1275,1277,1280-1286,1290,1293-1333,1336-1341,1343,1360-1361,1368-1369,1372-1389,1396-1398,1416-1417,1424-1430
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/botManagementPolicy.ts
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 3-16
+apps/frontend-nextgen/src/pages/Lab/Todos/components/bot-team/BotTeamNodeEditor.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 165,169
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 50-52,102-134,187,195,201-209
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusCell.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 16,54,98
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 5-6,22-25,27-28,42,46-52,56-60,62,78,86,93,95,102-107,120-122,124-129,131-142,147-153,155,158-162,168-173,181-201,205-223,225,237-250,258-270,280,283-287,296-297,311-315,322-327,331-335,338-772
+apps/backend/src/agentclaw/community/di/modules/task/todo_bindings.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 109-111,215-217,222,239,254-256,552-554,628-630,817-830
+  s_d23d2dd74fff18::t_6345b991ed68ec 831
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_interaction_service.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 39,100,104-105,127-128,223,226,233,256,261-300,302-308,343,346-389,409,428,430,453-517,567,597,607-608,610,613-619,621-623,754-767,860-865
+apps/backend/tests/community/repository/task/todos/test_todo_product_interaction_repository.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 60,129-134,230-246,249,311,338-343,346-347,362,365-391,393-394,396-401,403-423,425-428,430-439
+apps/backend/src/agentclaw/community/di/todo_config.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 38,41,59-69,72,87
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/index.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 21,38-44,52
+apps/backend/tests/community/adapters/http/task/todos/test_internal_todo_routes.py
+  s_d23d2dd74fff18::t_9a43b643cfcd1b 105
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/botTableTypes.ts
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 32-33,71
+apps/frontend-nextgen/src/hooks/useBotTableColumns.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 39,85,226
+apps/backend/src/agentclaw/community/core/task/todos/product_interaction_protocol.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 44,51-59,72
+  s_d23d2dd74fff18::t_a2a70d6a400750 79
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 15,22,31,54-55,57-65,106-123,137-139
+apps/backend/src/agentclaw/community/core/task/todos/README.md
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 124-134,144-155,184-186
+apps/backend/src/agentclaw/community/core/repository/protocols/task/todo_product_interactions.py
+  s_d23d2dd74fff18::t_7a9c61ffcd10dc 75-76,79-96,117-119
+apps/backend/docs/arch/generated/dependents.md
+  s_d23d2dd74fff18::t_ee2f05cd5e0d73 368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "fdd556a8b267d259d29f1092a23c86cf0bd3a5df",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

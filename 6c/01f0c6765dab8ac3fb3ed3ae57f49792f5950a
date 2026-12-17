@@ -1,0 +1,34 @@
+src/ecb/tests/application/task_benchmark/datasets/test_service.py
+  s_0ce64e2c707902::t_21e150369a7397 57-78
+src/ecb/ecb/infrastructure/task_benchmark/zdas_store.py
+  s_0ce64e2c707902::t_b4018e5346954a 1735-1736
+src/ecb/ecb/application/task_benchmark/dataset_service.py
+  s_0ce64e2c707902::t_b4018e5346954a 393
+src/ecb/ecb/interfaces/task_benchmark/online_router.py
+  s_0ce64e2c707902::t_273cf76defeb3f 123-126,144,174-175
+  s_0ce64e2c707902::t_f5ce4a7e3bfc42 16
+src/ecb/ecb/interfaces/task_benchmark/schemas.py
+  s_0ce64e2c707902::t_e26e65107c26f0 78,92-93
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_0ce64e2c707902::t_402e9bfbf50bb6 6998,7745,7790-7791,7801-7802,7846,8320,8364-8366
+src/ecb/ecb/infrastructure/task_benchmark/repositories.py
+  s_0ce64e2c707902::t_3206a36bbbd495 55,89
+src/ecb/ecb/domain/task_benchmark/models.py
+  s_0ce64e2c707902::t_b4018e5346954a 292
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "6c01f0c6765dab8ac3fb3ed3ae57f49792f5950a",
+  "prompts": {},
+  "sessions": {
+    "s_0ce64e2c707902": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23b0a-eb30-75f0-a344-160ffeeb589c",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

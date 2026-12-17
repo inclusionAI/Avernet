@@ -1,0 +1,45 @@
+apps/frontend-nextgen/package.json
+  s_4883ef86346172::t_3a3af46969bf16 36-37
+apps/frontend-nextgen/test/mocks/resizeObserverMock.js
+  s_4883ef86346172::t_551e4587a81a9e 14-15,28
+  s_4883ef86346172::t_2f25bb0fa3c17f 16-27
+apps/frontend-nextgen/test/components/BotWorkshop/AgentCodingTemplateCard.test.tsx
+  s_fced0487396964::t_7d089dc16290b8 21-22,31,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "211d48aed7fe698e4c033025feaeb907722fbd12",
+  "prompts": {},
+  "humans": {
+    "h_3141242c39a938": {
+      "author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_4883ef86346172": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "8e0a68f1-8885-4081-97b6-da78261412f6",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_f0451d9bcb457b": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "f3235de3-d83f-4f3a-843a-b138274c25b2",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_fced0487396964": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "cd61fa52-1642-4bc7-aab8-45ad1ffe93d5",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}
