@@ -87,6 +87,7 @@ apps/bcs/scripts/e2e-test/a2a_chat_gateway_story.py
   },
   "trace_turns": {
     "t_25753427af710c": 35,
+    "t_ab6d7f08686bd8": 37,
     "t_bb928d9a2727ed": 35,
     "t_e601a803cefdd5": 35
   }
