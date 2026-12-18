@@ -1,0 +1,16 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_d4c664c87f7cc5 285
+apps/evolution/README.md
+  h_d4c664c87f7cc5 93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4c2c8a888c17778ea94e6669f51880fb21423f1a",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

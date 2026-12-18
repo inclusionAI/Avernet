@@ -1,0 +1,94 @@
+apps/bcs/crates/application/bcs-app-a2a-delivery/CONTEXT.md
+  s_d9983e51f0a1b5::t_25753427af710c 10,67-68,98-99
+apps/bcs/crates/services/bcs-message-flow/src/a2a_delivery.rs
+  s_d9983e51f0a1b5::t_bb928d9a2727ed 6-7,10,19,24-33,51,61,67-91,124-128,150,158-160,162-163,167-170,172,174-177,182-185,187-192
+  s_d9983e51f0a1b5::t_71a7d97cccc140 171
+apps/bcs/crates/services/bcs-bot/CONTEXT.md
+  s_d9983e51f0a1b5::t_25753427af710c 13-15,217-218
+apps/bcs/crates/services/bcs-chat-run-store/src/gateway_sql.rs
+  s_d9983e51f0a1b5::t_e601a803cefdd5 2-4,8,25-33,54,56,59,65,67,78-87,99,108,134-135
+apps/bcs/crates/bootstrap/bcs/src/server/a2a_wiring.rs
+  s_d9983e51f0a1b5::t_bb928d9a2727ed 66-67,71
+apps/bcs/migrations/mysql/053_chat_dist_sessions.sql
+  s_d9983e51f0a1b5::t_e601a803cefdd5 14
+apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md
+  s_d9983e51f0a1b5::t_25753427af710c 8-11
+apps/bcs/migrations/README.md
+  s_d9983e51f0a1b5::t_25753427af710c 302,304-311
+apps/bcs/crates/service-api/bcs-service-api/src/port/repo/chat_run.rs
+  s_d9983e51f0a1b5::t_e601a803cefdd5 21-33,37,39-40
+apps/bcs/crates/services/bcs-chat-run-store/src/memory.rs
+  s_d9983e51f0a1b5::t_e601a803cefdd5 21-22,33-34,231,259,304,306,308-309,316,318-329,338,347-348
+apps/bcs/crates/services/bcs-message-flow/CONTEXT.md
+  s_d9983e51f0a1b5::t_25753427af710c 81-83,94-110
+apps/bcs/crates/service-api/bcs-service-api/src/types/a2a_delivery.rs
+  s_d9983e51f0a1b5::t_bb928d9a2727ed 1
+apps/bcs/crates/bootstrap/bcs/src/server/server_infrastructure.rs
+  s_d9983e51f0a1b5::t_bb928d9a2727ed 352
+apps/bcs/crates/services/bcs-chat-run-store/src/gateway.rs
+  s_d9983e51f0a1b5::t_e601a803cefdd5 4-5,7,9,24-44
+apps/bcs/crates/service-api/bcs-service-api/src/core/a2a_delivery.rs
+  s_d9983e51f0a1b5::t_bb928d9a2727ed 38-40,51-52
+apps/bcs/crates/bootstrap/bcs/CONTEXT.md
+  s_d9983e51f0a1b5::t_25753427af710c 265-267
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/delivery.rs
+  s_d9983e51f0a1b5::t_ca43b35c0a16a1 36-41,46,233,235,241-276,283-284,354
+apps/bcs/crates/application/bcs-app-a2a-delivery/src/delivery_driver.rs
+  s_d9983e51f0a1b5::t_7a255d2497f659 102,195,206,209
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/conformance_a2a_delivery.rs
+  s_d9983e51f0a1b5::t_87be38d36d6657 213-214,256,274
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/support/chat_gateway.rs
+  s_d9983e51f0a1b5::t_86a38feb0fa251 26,52,86-87,125,172,179-182,211,223,236
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/support/message_context.rs
+  s_d9983e51f0a1b5::t_de1ce113a245a4 14-15,35
+apps/bcs/crates/application/bcs-app-a2a-delivery/tests/support/poll_delivery.rs
+  s_d9983e51f0a1b5::t_7ec3f3ff6c11c3 114
+apps/bcs/crates/contracts/bcs-domain/src/a2a.rs
+  s_d9983e51f0a1b5::t_17015b458337e9 25
+apps/bcs/crates/services/bcs-bot/src/core/bot_delivery.rs
+  s_d9983e51f0a1b5::t_ac1377f334a1ba 84,90,147,155-160,167-169
+apps/bcs/crates/services/bcs-bot/tests/provider_webhook_parts/a2a_abort.rs
+  s_d9983e51f0a1b5::t_37dc73bb35085e 78-80,90-92
+apps/bcs/crates/services/bcs-chat-run-store/tests/conformance_a2a_run.rs
+  s_d9983e51f0a1b5::t_42931d72c0fb23 37-39,65-83
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/dispatch.rs
+  s_d9983e51f0a1b5::t_64e06ad4684db3 335-339,342-348,350-351,353-356,358-359,361,375-379,381-383
+apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/mod.rs
+  s_d9983e51f0a1b5::t_3dd26ccdbfcdbc 46,125,159-160
+apps/bcs/crates/services/bcs-message-flow/src/chat_routing.rs
+  s_d9983e51f0a1b5::t_ed1923a07db076 52,61-65,71-73,96,118
+apps/bcs/crates/services/bcs-message-flow/tests/cases/conformance_a2a_delivery_core.rs
+  s_d9983e51f0a1b5::t_db41d1772c9096 24,27,34,66
+apps/bcs/crates/services/bcs-message-flow/tests/cases/conformance_direct_a2a.rs
+  s_d9983e51f0a1b5::t_b8fe812b1b59b9 188-190,234,243,251-254,266
+apps/bcs/crates/test-support/bcs-test-support/src/contract/chat_gateway.rs
+  s_d9983e51f0a1b5::t_f01a104f4d81f0 13,39,48-49,64-66,68-70,84-91,96-97
+apps/bcs/crates/test-support/bcs-test-support/src/contract/core/a2a_delivery.rs
+  s_d9983e51f0a1b5::t_35876ab5d0584f 25,27-29,31-32,35-36
+apps/bcs/crates/test-support/message_flow_contract/registry_routing_fakes.rs
+  s_d9983e51f0a1b5::t_defb9ff24b23eb 600
+apps/bcs/scripts/e2e-test/a2a_chat_gateway_story.py
+  s_d9983e51f0a1b5::t_44e6a5e3701e77 37,53-54,69,172,174-179,183-184,196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7a4a3b055f1ab991dba24d28cfa33d9570ab9030",
+  "prompts": {},
+  "sessions": {
+    "s_d9983e51f0a1b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e1f-d066-7ae3-b4fd-2982bf86c99e",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_25753427af710c": 35,
+    "t_ab6d7f08686bd8": 37,
+    "t_bb928d9a2727ed": 35,
+    "t_e601a803cefdd5": 35
+  }
+}

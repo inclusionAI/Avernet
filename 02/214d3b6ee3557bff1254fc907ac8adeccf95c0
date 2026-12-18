@@ -1,0 +1,33 @@
+apps/baas/src/secbaas/community/core/service/bot_run/_bot_a2a_client.py
+  s_d09aece7bd0e2f::t_61a936096714e1 814
+  s_d09aece7bd0e2f::t_765ff54f7f8150 31
+  s_d09aece7bd0e2f::t_f96f576063be33 309
+  s_d09aece7bd0e2f::t_d1bfeece2e9f11 108-113
+apps/baas/tests/unit/core/service/a2a/test_a2a_domain.py
+  s_d09aece7bd0e2f::t_f620b5569149e1 150-201
+  s_d09aece7bd0e2f::t_ab2cb62e13af9a 6
+  s_d09aece7bd0e2f::t_1d1d83b0fdb949 202-203
+apps/baas/tests/community/service/bot_run/test_bot_a2a_client.py
+  s_d09aece7bd0e2f::t_149443afbf01e4 16
+  s_d09aece7bd0e2f::t_15083f1148103f 2809-2880
+  s_d09aece7bd0e2f::t_d84ac4474192fb 2881-2882
+apps/baas/src/secbaas/community/core/service/a2a/_dispatch.py
+  s_d09aece7bd0e2f::t_c77f6841be1c25 8
+  s_d09aece7bd0e2f::t_3cc697adf658b3 54-61,66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "02214d3b6ee3557bff1254fc907ac8adeccf95c0",
+  "prompts": {},
+  "sessions": {
+    "s_d09aece7bd0e2f": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "c3f5f781-e123-491c-8a41-ee5af9b2f976",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

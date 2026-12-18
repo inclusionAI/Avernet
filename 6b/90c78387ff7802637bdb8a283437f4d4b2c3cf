@@ -1,0 +1,19 @@
+submodules/avernet
+  s_3c66fef556a25d::t_6a867dc64c8658 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6b90c78387ff7802637bdb8a283437f4d4b2c3cf",
+  "prompts": {},
+  "sessions": {
+    "s_3c66fef556a25d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283c4-770a-7a02-b1fc-a06327552065",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+offline/teamclaw-support-eval/references/tools-and-replay.md
+  h_6e282997fdde87 26-28
+offline/teamclaw-support-eval/scripts/validate_questions.py
+  h_6e282997fdde87 268-291,348-349,355-358
+offline/teamclaw-support-eval/tests/test_source_migration.py
+  h_6e282997fdde87 1-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f0b3aa01bec3bec62f4d26f9e947c3baf1d94130",
+  "prompts": {},
+  "humans": {
+    "h_6e282997fdde87": {
+      "author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}
