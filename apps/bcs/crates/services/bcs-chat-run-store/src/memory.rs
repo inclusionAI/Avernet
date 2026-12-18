@@ -18,7 +18,7 @@ use bcs_service_api::port::repo::{
     ChatRunState,
 };
 use bcs_service_api::{ChatRunMetricCount, DirectChatClientKind, DirectChatRunState};
-use crate::gateway::{FIRST_SESSION_TTL, check_identity, conflict, gateway_run};
+use crate::gateway::{check_identity, conflict, gateway_run};
 use bcs_service_api::{ServiceResult, port::repo::chat_run::{ChatGatewayRepoPort, ChatGatewayRun}, types::a2a_delivery::A2aRunRecord};
 
 /// In-process direct chat run repository.
@@ -31,7 +31,6 @@ pub struct MemoryChatRunRepo {
 struct Inner {
     runs: HashMap<String, ChatRunRecord>,
     tasks: HashMap<String, String>,
-    establishing: HashMap<(String, String), (String, std::time::Instant)>,
     sessions: HashMap<(String, String), String>,
     cap: usize,
 }
@@ -311,24 +310,6 @@ impl ChatGatewayRepoPort for MemoryChatRunRepo {
 
     async fn dist_session(&self, session: &str, bot: &str) -> ServiceResult<Option<String>> {
         Ok(self.inner.read().await.sessions.get(&(session.into(), bot.into())).cloned())
-    }
-
-    async fn claim_first_session(&self, run: &A2aRunRecord) -> ServiceResult<bool> {
-        let mut guard = self.inner.write().await;
-        let key = (run.scope.session_id.clone(), run.scope.bot_id.clone());
-        guard.establishing.retain(|_, (_, started)| started.elapsed() < FIRST_SESSION_TTL);
-        if guard.establishing.contains_key(&key) { return Ok(false); }
-        guard.establishing.insert(key, (run.run_id.clone(), std::time::Instant::now()));
-        Ok(true)
-    }
-
-    async fn release_first_session(&self, run: &A2aRunRecord) -> ServiceResult<()> {
-        let mut guard = self.inner.write().await;
-        let key = (run.scope.session_id.clone(), run.scope.bot_id.clone());
-        if guard.establishing.get(&key).is_some_and(|(owner, _)| owner == &run.run_id) {
-            guard.establishing.remove(&key);
-        }
-        Ok(())
     }
 
     async fn bind_gateway(&self, run: &A2aRunRecord, first_session: bool) -> ServiceResult<()> {

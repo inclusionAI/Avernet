@@ -26,9 +26,14 @@ pub async fn a2a_delivery_core_service_contract_tests(core: &dyn A2aDeliveryCore
     };
     let mut record = core.prepare(submission).unwrap();
     assert!(matches!(core.reserve(&mut record).await.unwrap(), SubmissionStatus::Available));
-    assert!(core.reserve(&mut record).await.is_err());
+    let mut second = record.clone();
+    second.run_id = "second".into();
+    assert!(matches!(core.reserve(&mut second).await.unwrap(), SubmissionStatus::Available));
+    assert!(second.context_id.is_none());
     core.transition(&mut record, A2aRunChange::BindTask { task_id: "task".into(), context_id: "session1".into() }).await.unwrap();
-    core.release_first_session(&record).await.unwrap();
+    assert!(matches!(core.transition(&mut second, A2aRunChange::BindTask {
+        task_id: "task2".into(), context_id: "session2".into(),
+    }).await, Err(ServiceError::Conflict(_))));
     assert!(matches!(core.reserve(&mut record).await.unwrap(), SubmissionStatus::ExistingTask));
     let mut foreign = scope.clone();
     foreign.bot_id = "foreign".into();

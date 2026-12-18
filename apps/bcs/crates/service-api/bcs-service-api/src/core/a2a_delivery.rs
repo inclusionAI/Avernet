@@ -37,7 +37,6 @@ pub enum A2aRunChange {
 pub trait A2aDeliveryCoreService: Send + Sync {
     fn prepare(&self, submission: A2aSubmission) -> ServiceResult<A2aRunRecord>;
     async fn reserve(&self, record: &mut A2aRunRecord) -> ServiceResult<SubmissionStatus>;
-    async fn release_first_session(&self, record: &A2aRunRecord) -> ServiceResult<()>;
     async fn bearer(&self, record: &A2aRunRecord) -> ServiceResult<RedactedToken>;
     async fn transition(
         &self,

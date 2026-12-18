@@ -61,8 +61,10 @@ async fn chat_gateway_secret_is_bound_to_the_frozen_bot_and_origin() {
 #[tokio::test]
 async fn conformance_a2a_delivery_core() {
     let runs = Arc::new(MemoryChatRunRepo::new());
-    runs.create(ChatRunRecord::new("first".into(), "bot".into(), "sender".into(), "session".into(),
-        1000, 121000, None, bcs_service_api::ChatResponseMode::Full, ChatRunCompletionPolicy::WaitForFinal)).await.unwrap();
+    for run_id in ["first", "second"] {
+        runs.create(ChatRunRecord::new(run_id.into(), "bot".into(), "sender".into(), "session".into(),
+            1000, 121000, None, bcs_service_api::ChatResponseMode::Full, ChatRunCompletionPolicy::WaitForFinal)).await.unwrap();
+    }
     let core = A2aDeliveryCoreServiceImpl::new(runs.clone(), Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::with_repo(runs)));
     bcs_test_support::contract::core::a2a_delivery::a2a_delivery_core_service_contract_tests(&core)
         .await;

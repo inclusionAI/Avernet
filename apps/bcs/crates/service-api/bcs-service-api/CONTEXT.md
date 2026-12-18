@@ -6,9 +6,11 @@ This breaking release removes the general A2A Run repository, shared Task
 revisions and Card availability projection. Embedding hosts must rebuild
 against [ChatGatewayRepoPort](src/port/repo/chat_run.rs) and the revised
 [delivery core](src/core/a2a_delivery.rs). `ChatGatewayRun` projects the Bot,
-session, Task and lifecycle from ChatRun storage. Implementations guard initial
-session creation and atomically bind the first context and remote Task. The
-caller supplies the validated current interface for cancellation.
+session, Task and lifecycle from ChatRun storage. Implementations atomically
+bind the first context and remote Task, preserving the first committed
+mapping if initial sends overlap. [Gateway IDs](src/types/a2a_delivery.rs)
+must be nonblank, contain no control characters and fit within 256 characters.
+The caller supplies the validated current interface for cancellation.
 Only [eligible Direct Chat](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
 can use the configured gateway. Card administration, HTTP endpoints and
 explicit distributed Connector routing retain their contracts.

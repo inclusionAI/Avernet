@@ -63,25 +63,6 @@ async fn gateway_memory_retains_session_after_chat_history_cleanup() {
 }
 
 #[tokio::test]
-async fn first_session_claim_is_shared_across_instances_and_scoped_to_the_environment_and_bot() {
-    let (db, _) = gateway_store().await;
-    let cache = Arc::new(bcs_cache_local::InMemoryCachePlugin::new());
-    let instance = |env: &str| SqlChatRunRepo::new(db.clone(), DbSqlFlavor::Sqlite, cache.clone(),
-        "shared:".into(), 60_000, env.into());
-    let first = instance("test");
-    let second = instance("test");
-    let owner = gateway::direct(initial(), "first");
-    let mut contender = gateway::direct(initial(), "second");
-    assert!(first.claim_first_session(&owner).await.unwrap());
-    assert!(!second.claim_first_session(&contender).await.unwrap());
-    assert!(instance("other").claim_first_session(&contender).await.unwrap());
-    first.release_first_session(&owner).await.unwrap();
-    assert!(second.claim_first_session(&contender).await.unwrap());
-    contender.scope.bot_id = "other-bot".into();
-    assert!(first.claim_first_session(&contender).await.unwrap());
-}
-
-#[tokio::test]
 async fn first_task_failure_rolls_back_session_and_concurrent_mapping_cannot_overwrite() {
     let (db, repo) = gateway_store().await;
     let mut first = gateway::direct(initial(), "first");

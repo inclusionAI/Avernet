@@ -2,11 +2,8 @@ use crate::ChatRunState;
 use bcs_service_api::{
     ServiceError, ServiceResult,
     port::repo::chat_run::ChatGatewayRun,
-    types::a2a_delivery::{A2aRunRecord, A2aRunState},
+    types::a2a_delivery::{A2aRunRecord, A2aRunState, is_valid_gateway_id},
 };
-use std::time::Duration;
-
-pub(crate) const FIRST_SESSION_TTL: Duration = Duration::from_secs(60);
 
 pub(crate) fn conflict() -> ServiceError {
     ServiceError::Conflict("chat gateway Run, Session or Task conflict".into())
@@ -14,8 +11,7 @@ pub(crate) fn conflict() -> ServiceError {
 
 pub(crate) fn check_identity(run: &A2aRunRecord) -> ServiceResult<&str> {
     let context = run.context_id.as_deref().ok_or_else(conflict)?;
-    let invalid = |id: &str| id.trim().is_empty() || id.chars().count() > 256 || id.chars().any(char::is_control);
-    if invalid(context) || run.remote_task_id.as_deref().is_some_and(invalid) {
+    if !is_valid_gateway_id(context) || run.remote_task_id.as_deref().is_some_and(|id| !is_valid_gateway_id(id)) {
         return Err(conflict());
     }
     Ok(context)
