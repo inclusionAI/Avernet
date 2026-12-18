@@ -27,7 +27,9 @@ type Policies = Awaited<ReturnType<typeof policies>>;
 async function nextConfig(row: Source, old: BotDiagnosisRecoveryConfig | null, policy: Policies, stats: Stats) {
   if (row.deleted === 1 || row.status === 'RECYCLED' || row.status === 'RELEASED') {
     if (!old) return;
-    return { diagnosisEnabled: false, recoveryEnabled: false, configJson: old.configJson };
+    // Recycling can be reversed. Only confirmed deletion clears the owner's recovery choice.
+    return { diagnosisEnabled: false, recoveryEnabled: row.deleted === 1 ? false : old.recoveryEnabled,
+      configJson: old.configJson };
   }
   if (row.deleted !== 0 || !row.engine || !row.kind) { stats.invalid++; return; }
   // Unsupported combinations retire even when TC reports FAILED or a transitional state.
@@ -43,7 +45,6 @@ async function nextConfig(row: Source, old: BotDiagnosisRecoveryConfig | null, p
     return { diagnosisEnabled: true, recoveryEnabled: false,
       configJson: JSON.stringify(initialDiagnosisConfig(row.engine, row.kind)) };
   }
-  // A previous stop already cleared recovery. Preserve deliberate recovery changes on active Bots.
   const switches = { diagnosisEnabled: transitional ? old.diagnosisEnabled : supported, recoveryEnabled: old.recoveryEnabled };
   const invalid = () => {
     stats.invalid++;

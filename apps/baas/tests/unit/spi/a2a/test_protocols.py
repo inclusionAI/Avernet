@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 from secbaas.community.api.a2a import (
+    A2aGatewayChunk,
     A2aGatewayRequest,
-    A2aGatewayResult,
     A2aRunReceipt,
     A2aTaskResult,
 )
@@ -14,8 +16,10 @@ from secbaas.community.spi.a2a import (
 
 
 class _RemoteClient:
-    async def send(self, request: A2aGatewayRequest) -> A2aGatewayResult:
-        return A2aGatewayResult("")
+    async def stream(
+        self, request: A2aGatewayRequest
+    ) -> AsyncIterator[A2aGatewayChunk]:
+        yield A2aGatewayChunk("")
 
     async def close(self) -> None:
         return None

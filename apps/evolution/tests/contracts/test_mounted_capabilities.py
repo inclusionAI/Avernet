@@ -72,6 +72,39 @@ def test_agent_limits_before_publishing(tmp_path: Path) -> None:
     asyncio.run(check())
 
 
+def test_agent_refreshes_cached_missing_response(tmp_path: Path, monkeypatch) -> None:
+    runner = MountedSubagents(None, output=tmp_path, plugin=tmp_path, deadline=time.monotonic() + 30)
+    response = runner.directory / "0.response.json"
+    read, listing = Path.read_bytes, Path.iterdir
+    visible = False
+    polls = 0
+
+    def mounted_read(path):
+        if path == response and not visible:
+            raise FileNotFoundError(path)
+        return read(path)
+
+    def mounted_listing(path):
+        nonlocal visible
+        if path == runner.directory and response.exists():
+            visible = True
+        return listing(path)
+
+    async def publish(_delay):
+        nonlocal polls
+        polls += 1
+        assert polls <= 6
+        if polls == 1:
+            raw = (runner.directory / "0.request.json").read_bytes()
+            response.write_text(json.dumps({"digest": hashlib.sha256(raw).hexdigest(), "content": "ok"}))
+
+    monkeypatch.setattr(Path, "read_bytes", mounted_read)
+    monkeypatch.setattr(Path, "iterdir", mounted_listing)
+    monkeypatch.setattr(asyncio, "sleep", publish)
+    assert asyncio.run(runner.run(prompt="test")).text == "ok"
+    assert runner.index == 1
+
+
 def test_skill_only_strategy(tmp_path: Path) -> None:
     source = tmp_path / "src"
     skill = source / "skills/main/SKILL.md"

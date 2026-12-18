@@ -434,9 +434,9 @@ Both environments use the same v158 lease identified by `prod`, `diagnosis-scope
 
 Only `prod` targets participate. Match `(bot_id, entity_id, env)` exactly. Apply these rules in order.
 
-1. Deletion, `RECYCLED` or `RELEASED` closes both switches on an existing row.
+1. Only confirmed deletion (`is_delete = 1`) turns off both diagnosis and recovery on an existing row. A `RECYCLED` or `RELEASED` Bot without confirmed deletion leaves the diagnosis roster and retains its recovery setting. These states never create a configuration.
 2. Support OpenClaw personal and service Bots and TeClaw personal Bots. For unsupported pairs, turn off diagnosis and preserve recovery even if the status is `FAILED`. Do not create new rows for them.
-3. Enroll eligible `ACTIVE` Bots with diagnosis on, recovery off and the default team. Existing eligible rows regain diagnosis and retain their current recovery flag. Observed stops will have cleared recovery. An entire stop and restart between scans cannot be detected. Leave unconfigured legacy recovery allowlist entries and handbook assignments for explicit migration. Only legacy handbook lookup uses `owner_id`. Directory identity and hashing always use `entity_id`.
+3. Enroll eligible `ACTIVE` Bots with diagnosis on, recovery off and the default team. Existing eligible rows regain diagnosis and retain their current recovery flag. For example, a recycled Bot with recovery enabled keeps that setting when it becomes active again. An existing disabled recovery setting stays disabled. The worker cannot reconstruct settings cleared by earlier releases. Leave unconfigured legacy recovery allowlist entries and handbook assignments for explicit migration. Only legacy handbook lookup uses `owner_id`. Directory identity and hashing always use `entity_id`.
 4. Keep the switches of supported Bots in other states unchanged. Repair missing roster metadata on existing valid configurations, including `{}`. Report missing or ambiguous identities without inferring a deletion. Preserve existing notification policy, unknown JSON fields and the last valid protection flag on team-policy errors.
 
 ### Read contract

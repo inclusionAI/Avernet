@@ -12,18 +12,21 @@ async def test_stub_remote_client_is_open_source_safe() -> None:
         A2aTarget(bot_id="bot-123", base_url="http://localhost")
     )
 
-    result = await client.send(
-        A2aGatewayRequest(
-            tenant="bot-123",
-            task_id="run-123",
-            context_id="ctx-123",
-            message="hello",
-            metadata={},
+    chunks = [
+        chunk
+        async for chunk in client.stream(
+            A2aGatewayRequest(
+                tenant="bot-123",
+                task_id="run-123",
+                context_id="ctx-123",
+                message="hello",
+                metadata={},
+            )
         )
-    )
+    ]
     await client.close()
 
-    assert result.text == ""
-    assert result.metadata["provider"] == "stub"
-    assert result.metadata["disabled"] is True
-    assert result.metadata["target"] == "bot-123"
+    assert [chunk.text for chunk in chunks] == [""]
+    assert chunks[0].metadata["provider"] == "stub"
+    assert chunks[0].metadata["disabled"] is True
+    assert chunks[0].metadata["target"] == "bot-123"

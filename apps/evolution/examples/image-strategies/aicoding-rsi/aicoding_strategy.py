@@ -72,6 +72,17 @@ def _extract_json(text: str) -> dict[str, Any]:
     return parsed
 
 
+def _synthesis_attachment(payload: str) -> bytes:
+    # A JSON string containing escaped newlines is still one line for file readers.
+    data = json.loads(payload)
+    for judgment in data["judgments"]:
+        text = judgment["text"]
+        if len(text) > 4096:
+            del judgment["text"]
+            judgment["text_chunks"] = [text[i : i + 4096] for i in range(0, len(text), 4096)]
+    return json.dumps(data, indent=2, ensure_ascii=False).encode()
+
+
 def _budget_exhausted(ctx: StrategyContext) -> bool:
     rem = ctx.budget.remaining()
     return rem.max_wall_clock_s <= 0 or rem.spent_usd >= rem.max_usd
@@ -410,18 +421,45 @@ class Strategy:
                 ),
             },
         ]
+        repo_scope = getattr(ctx, "repo_mutation_scope", None)
+        allowlist_hint = (
+            f"Allowed paths (strictly stay within allowlist): {list(repo_scope.allowlist)}\n"
+            if repo_scope is not None and getattr(repo_scope, "allowlist", None)
+            else ""
+        )
         if host:
-            key = await ctx.storage.write("output/synthesis.json", messages[1]["content"].encode())
-            synth_reply = await ctx.subagents.run(
-                prompt=messages[0]["content"]
-                + " Select at most one repository. Cite only supplied task keys.",
-                files={"synthesis.json": key},
+            key = await ctx.storage.write(
+                "output/synthesis.json", _synthesis_attachment(messages[1]["content"])
             )
-            if synth_reply.exit_status is not ExitStatus.COMPLETED:
-                raise RuntimeError("synthesis failed")
+            prompt = (
+                messages[0]["content"] + " Select at most one repository. Cite only supplied task keys. "
+                "Read text_chunks in order as one judgment. Return only the JSON object. "
+                "Propose only an evidence-backed improvement to an allowed Markdown file. "
+                "Return selected=null when the only fix is outside that scope.\n" + allowlist_hint
+            )
+            # Reserve selection, editing and one independent review per possible citation.
+            spare = calls >= len(todo) + len(synthesis_judgments) + 4
+            for attempt in range(2):
+                synth_reply = await ctx.subagents.run(prompt=prompt, files={"synthesis.json": key})
+                if synth_reply.exit_status is not ExitStatus.COMPLETED:
+                    raise RuntimeError("synthesis failed")
+                try:
+                    result = _extract_json(synth_reply.text)
+                    if (
+                        result.get("error")
+                        or "selected" not in result
+                        or (result["selected"] is not None and not isinstance(result["selected"], dict))
+                    ):
+                        raise RuntimeError("invalid synthesis response or unreadable evidence")
+                    plan = result["selected"]
+                    break
+                except (json.JSONDecodeError, TypeError, RuntimeError):
+                    if attempt or not spare or ctx.cancelled.is_set() or _budget_exhausted(ctx):
+                        raise
+                    prompt += " Re-read the attachment in ranges. Do not include tool calls or commentary."
         else:
             synth_reply = await ctx.models.complete(messages=messages, max_tokens=1024)
-        plan = _extract_json(synth_reply.text).get("selected")
+            plan = _extract_json(synth_reply.text).get("selected")
         if not plan:
             await _write_report(outcome="synthesis found no actionable candidate")
             return RunSummary(
@@ -443,12 +481,6 @@ class Strategy:
         evidence = tuple(f"task:{key}" for key in cited_tasks)
         rationale = str(plan["rationale"]).strip()
 
-        repo_scope = getattr(ctx, "repo_mutation_scope", None)
-        allowlist_hint = (
-            f"Allowed paths (strictly stay within allowlist): {list(repo_scope.allowlist)}\n"
-            if repo_scope is not None and getattr(repo_scope, "allowlist", None)
-            else ""
-        )
         prior_eval_hint = (
             f"Prior evaluation feedback (do NOT repeat the failed patch): "
             f"{json.dumps(last_eval.get('gate'), ensure_ascii=False)}\n"

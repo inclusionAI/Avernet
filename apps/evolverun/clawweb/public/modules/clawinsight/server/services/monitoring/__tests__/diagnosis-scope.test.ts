@@ -212,6 +212,34 @@ it('one scan across two hosts, stable versions, deleted ACTIVE dominates and rec
   expect(await current()).toMatchObject({ diagnosisEnabled: true, recoveryEnabled: true });
 });
 
+it.each(['RECYCLED', 'RELEASED'])('preserves the recovery choice across %s and reactivation', async status => {
+  await db.exec('UPDATE ac_bots SET status=?', [status]);
+  await tick(); expect(await current()).toBeNull();
+  await db.exec("UPDATE ac_bots SET status='ACTIVE'"); await tick();
+  await db.exec('UPDATE ce_bot_diagnosis_recovery_config SET recovery_enabled=1');
+  const configJson = (await current())!.configJson;
+  await db.exec('UPDATE ac_bots SET status=?', [status]); await tick(); await tick();
+  expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: true, configJson, version: 2 });
+  expect((await fetchScope()).items).toEqual([]);
+  await db.exec("UPDATE ac_bots SET status='REACTIVATING'"); await tick();
+  expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: true, version: 2 });
+  await db.exec("UPDATE ac_bots SET status='ACTIVE'"); await tick();
+  expect(await current()).toMatchObject({ diagnosisEnabled: true, recoveryEnabled: true, configJson, version: 3 });
+  expect((await fetchScope()).count).toBe(1);
+  await db.exec('UPDATE ac_bots SET status=?,is_delete=1', [status]); await tick();
+  expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: false, version: 4 });
+});
+
+it('honors a recovery opt-out made while a Bot is recycled', async () => {
+  await tick();
+  await db.exec('UPDATE ce_bot_diagnosis_recovery_config SET recovery_enabled=1');
+  await db.exec("UPDATE ac_bots SET status='RECYCLED'"); await tick();
+  expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: true });
+  await db.exec('UPDATE ce_bot_diagnosis_recovery_config SET recovery_enabled=0');
+  await db.exec("UPDATE ac_bots SET status='ACTIVE'"); await tick();
+  expect(await current()).toMatchObject({ diagnosisEnabled: true, recoveryEnabled: false });
+});
+
 it('preserves unknown fields, refreshes teams and engines and reports missing identities without inferring a closure', async () => {
   await tick(); const old = JSON.parse((await current())!.configJson);
   await db.exec('UPDATE ce_bot_diagnosis_recovery_config SET config_json=?', [JSON.stringify({ ...old, team_key: 'extra', future: 0 })]);
@@ -418,7 +446,7 @@ it.each([['teclaw','service','ACTIVE'], ['hermes','desktop','FAILED'], ['opencla
     expect((await fetchScope(delta)).items).toEqual([expect.objectContaining({ diagnosis_enabled: 0 })]);
     await tick(); expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: true });
     await db.exec("UPDATE ac_bots SET status='RELEASED'"); await tick();
-    expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: false });
+    expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: true });
   });
 
 
@@ -462,6 +490,6 @@ it('repairs inherited team metadata by owner while preserving the directory enti
   await db.exec("UPDATE ac_bots SET owner_id='002'"); await tick();
   expect((await fetchScope()).items[0]).toMatchObject({ team_key: 'default', high_protection: false });
   await app.update('session_recovery_handbooks', { config_json: '{}' });
-  await db.exec("UPDATE ac_bots SET status='RELEASED'"); await tick();
+  await db.exec("UPDATE ac_bots SET status='RELEASED',is_delete=1"); await tick();
   expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: false });
 });

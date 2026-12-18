@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from secbaas.community.api.a2a import A2aGatewayRequest, A2aGatewayResult
+from collections.abc import AsyncIterator
+
+from secbaas.community.api.a2a import A2aGatewayChunk, A2aGatewayRequest
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.a2a import A2aGatewayPlugin
 
@@ -21,7 +23,9 @@ class A2aGatewayService:
         self._plugin = plugin
         self._target_resolver = target_resolver
 
-    async def execute(self, request: A2aGatewayRequest) -> A2aGatewayResult:
+    async def stream(
+        self, request: A2aGatewayRequest
+    ) -> AsyncIterator[A2aGatewayChunk]:
         target = await self._target_resolver.resolve(
             request.tenant,
             session_id=request.context_id,
@@ -38,6 +42,7 @@ class A2aGatewayService:
         )
         client = self._plugin.create_remote_client(target)
         try:
-            return await client.send(request)
+            async for chunk in client.stream(request):
+                yield chunk
         finally:
             await client.close()

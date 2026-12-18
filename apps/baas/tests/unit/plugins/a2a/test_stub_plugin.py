@@ -28,10 +28,13 @@ async def test_stub_remote_client_returns_disabled_projection() -> None:
     client = plugin.create_remote_client(
         A2aTarget(bot_id="bot-123", base_url="http://localhost")
     )
-    result = await client.send(
-        A2aGatewayRequest("bot-123", "run-123", "ctx-123", "hello", {})
-    )
+    chunks = [
+        chunk
+        async for chunk in client.stream(
+            A2aGatewayRequest("bot-123", "run-123", "ctx-123", "hello", {})
+        )
+    ]
     await client.close()
 
-    assert result.text == ""
-    assert result.metadata["provider"] == "stub"
+    assert [chunk.text for chunk in chunks] == [""]
+    assert chunks[0].metadata["provider"] == "stub"

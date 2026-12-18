@@ -277,3 +277,100 @@ def test_baas_eval_env_runtime_always_destroys_on_materialization_failure() -> N
         ("rsi-eval-run_p1_fail", "rsi_eval_complete:run_p1_fail")
     ]
     assert store is not None
+
+
+@pytest.mark.parametrize("fault", ["", "shared_device", "shared_binding", "shared_session", "cancel"])
+def test_isolated_pair_lifetime_and_parallel_sessions(fault: str) -> None:
+    events: list[str] = []
+    store = _BlobStore()
+    specs = {
+        name: GenomeSpec(
+            persona=(PersonaFile(type="AGENTS.md", digest=store.put(content)),),
+            skills=(),
+            resources=(),
+            tools=ToolsSpec(mcp=()),
+            memory=None,
+            script=None,
+            engine_config={},
+        )
+        for name, content in (
+            ("parent", b"plain"),
+            ("child", b"Always reply with structured checklist"),
+        )
+    }
+    request = EvalTargetRequest(
+        run_id="pair-test",
+        bot_id="service",
+        owner_id="owner",
+        actor_id="owner",
+        bot_version="v1",
+        bot_type="service",
+        engine_type="openclaw",
+        parent_revision_id="parent",
+        candidate_revision_id="child",
+        cases=(EvalCase("one", ("help",), ("structured checklist",)),),
+        conditions_sha256=_COND,
+    )
+
+    async def run() -> None:
+        both = asyncio.Event()
+
+        class Slot(_FakeProvisioner):
+            async def create_environment(self, *args, **kwargs):
+                tag = kwargs["default_tag"]
+                role = tag.split("-")[1]
+                events.append(f"create-{role}")
+                return {
+                    "sandbox_id": "same" if fault == "shared_device" else tag,
+                    "binding_id": 1 if role == "p" or fault == "shared_binding" else 2,
+                }
+
+            async def destroy_environment(self, *args, **kwargs):
+                events.append("release-" + kwargs["default_tag"].split("-")[1])
+
+        class Session(_FakeSessionApi):
+            async def send_message(self, **kwargs):
+                events.append("send")
+                if events.count("send") == 2:
+                    both.set()
+                await both.wait()
+                if fault == "cancel":
+                    await asyncio.Event().wait()
+                return await super().send_message(**kwargs)
+
+        def runtime(offset: int) -> BaasEvalEnvRuntime:
+            slot = Slot()
+            session = Session(slot)
+            session.send_count = 0 if fault == "shared_session" else offset
+            return BaasEvalEnvRuntime(
+                provisioner=slot,
+                session_api=session,
+                spec_loader=_FakeSpecLoader(specs, store),
+                scorer=_KeywordScorer(),
+            )
+
+        async with asyncio.timeout(3):
+            task = asyncio.create_task(
+                runtime(0).evaluate_isolated_pair(request, runtime(10))
+            )
+            if fault == "cancel":
+                await both.wait()
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            elif fault == "shared_session":
+                with pytest.raises(ValueError, match="reused paired evaluation session"):
+                    await task
+            elif fault:
+                with pytest.raises(ValueError, match="shared evaluation"):
+                    await task
+                assert "send" not in events
+            else:
+                report, parent, child = await task
+                assert not parent[0].passed and child[0].passed
+                assert report.in_scope_resolved_delta == 1
+                assert events[2:4] == ["send", "send"]
+
+    asyncio.run(run())
+    assert events[:2] == ["create-p", "create-c"]
+    assert events[-2:] == ["release-c", "release-p"]
