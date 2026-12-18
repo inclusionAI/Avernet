@@ -129,7 +129,7 @@ const DirectoryCountTag: React.FC<{
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 shrink-0 whitespace-nowrap px-1 text-xs text-amber-600 hover:text-amber-700 dark:text-amber-400"
+            className="h-6 shrink-0 whitespace-nowrap px-1 text-xs text-warning hover:text-warning dark:text-amber-400"
             onClick={() => onCount(ruleKey)}
           >
             未知
@@ -161,7 +161,7 @@ const DirectoryCountTag: React.FC<{
         type="button"
         variant="ghost"
         size="sm"
-        className="h-6 shrink-0 whitespace-nowrap px-1 text-xs text-amber-600 hover:text-amber-700 dark:text-amber-400"
+        className="h-6 shrink-0 whitespace-nowrap px-1 text-xs text-warning hover:text-warning dark:text-amber-400"
         onClick={() => onCount(ruleKey)}
       >
         {oversized ? '文件数过多' : '未知'}
@@ -222,7 +222,7 @@ export const PublishExcludeTree: React.FC<PublishExcludeTreeProps> = ({
             <div
               className={cn(
                 'flex items-center gap-1.5 py-1.5 pr-3 text-sm',
-                drafted && 'bg-amber-50 dark:bg-amber-950/30',
+                drafted && 'bg-warning/10 dark:bg-amber-950/30',
               )}
               style={{ paddingLeft: 12 + depth * 14 }}
             >
@@ -286,7 +286,7 @@ export const PublishExcludeTree: React.FC<PublishExcludeTreeProps> = ({
               ) : null}
               {saved ? (
                 <HintTooltip label="该路径已落库为排除规则">
-                  <span className="shrink-0 whitespace-nowrap rounded-full border border-amber-200 bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                  <span className="shrink-0 whitespace-nowrap rounded-full border border-warning/40 bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
                     已排除
                   </span>
                 </HintTooltip>

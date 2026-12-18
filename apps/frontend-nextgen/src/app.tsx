@@ -7,8 +7,13 @@ import { Toaster } from '@/components/ui/sonner';
 import { appExtension, registerSidePanelWiring } from '@/extensions';
 import { useErrorNotifyObserver } from '@/hooks/useErrorNotifyObserver';
 import { useLoginStrategyStore } from '@/stores/loginStrategyStore';
+import { initTheme } from '@/styles/theme';
 import { history } from '@umijs/max';
 import React from 'react';
+
+// 主题偏好恢复必须在首次渲染前完成：读取 localStorage 的 `theme`，
+// 暗色偏好直接给 <html> 加上 `.dark`，避免亮色首帧闪烁。SSR 下为空操作。
+initTheme();
 
 extendCapabilities(appExtension.capabilities);
 sealExtensions();

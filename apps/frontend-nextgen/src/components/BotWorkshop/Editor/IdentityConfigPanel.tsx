@@ -142,7 +142,7 @@ export function IdentityConfigPanel({
             />
           ) : (
             /* 预览内容卡对齐设计稿 artboard-049(Rectangle 26 Copy 23):白底 + 1px #D8D8D8 描边 + 圆角 8。 */
-            <div className="app-scrollbar min-h-[430px] flex-1 overflow-y-auto rounded-lg border border-[#D8D8D8] bg-background px-4 py-3 dark:border-zinc-700 dark:bg-muted/20">
+            <div className="app-scrollbar min-h-[430px] flex-1 overflow-y-auto rounded-lg border border-border bg-background px-4 py-3 dark:border-border dark:bg-muted/20">
               {content ? (
                 <MarkdownRenderer content={content} />
               ) : (

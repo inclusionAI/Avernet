@@ -234,7 +234,7 @@ export const AppCodingConfigForm = forwardRef<AppCodingConfigFormRef, AppCodingC
       onWarningChange?.(warning);
     }, [buildConfig, duplicateRepoError, onChange, onValidationChange, onWarningChange, modelValidationError, yuqueKbRepos]);
     return (
-      <div className="space-y-4 rounded-xl border border-slate-200/60 bg-slate-50/80 p-4">
+      <div className="space-y-4 rounded-xl border border-border/60 bg-muted/80 p-4">
         <AppCodingRepositoryFields
           disabled={disabled}
           repoFieldsDisabled={repoFieldsDisabled}

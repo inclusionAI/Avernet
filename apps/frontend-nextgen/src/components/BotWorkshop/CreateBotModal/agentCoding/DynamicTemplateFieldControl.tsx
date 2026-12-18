@@ -29,7 +29,7 @@ export function DynamicTemplateFieldControl({
 }: DynamicTemplateFieldControlProps) {
   const type = fieldTypeOf(field);
   const commonClass =
-    'w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 outline-none transition-shadow placeholder:text-slate-300 focus:border-transparent focus:ring-2 focus:ring-slate-300 disabled:bg-slate-50 disabled:text-slate-400';
+    'w-full rounded-lg border border-border bg-background px-3 py-1.5 text-xs text-foreground outline-none transition-shadow placeholder:text-muted-foreground/80 focus:border-transparent focus:ring-2 focus:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground/80';
   const update = (next: any) => onChange(next);
 
   let control: React.ReactNode;
@@ -38,13 +38,13 @@ export function DynamicTemplateFieldControl({
     case 'checkbox':
     case 'switch':
       control = (
-        <label className="inline-flex items-center gap-2 text-xs text-slate-600">
+        <label className="inline-flex items-center gap-2 text-xs text-muted-foreground">
           <input
             type="checkbox"
             checked={!!value}
             disabled={disabled}
             onChange={(event) => update(event.target.checked)}
-            className="h-3.5 w-3.5 rounded border-slate-300 text-lavender-600"
+            className="h-3.5 w-3.5 rounded border-border text-primary"
           />
           启用
         </label>
@@ -192,12 +192,12 @@ export function DynamicTemplateFieldControl({
 
   return (
     <div className="space-y-1">
-      <label className="text-xs font-semibold text-slate-600">
+      <label className="text-xs font-semibold text-muted-foreground">
         {field.field_name || field.field_key}
-        {required ? <span className="ml-0.5 text-red-500">*</span> : null}
+        {required ? <span className="ml-0.5 text-destructive">*</span> : null}
       </label>
       {control}
-      {field.description ? <p className="text-[11px] leading-relaxed text-slate-400">{field.description}</p> : null}
+      {field.description ? <p className="text-[11px] leading-relaxed text-muted-foreground/80">{field.description}</p> : null}
     </div>
   );
 }

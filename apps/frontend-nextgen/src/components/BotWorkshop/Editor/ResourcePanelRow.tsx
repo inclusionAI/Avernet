@@ -17,7 +17,7 @@ const resourceIconClassName = (item: BotEditorResource) => {
   if (item.type === 'folder') return 'text-warning';
   if (/\.json$/i.test(item.name)) return 'text-violet-500';
   if (/\.(md|mdx)$/i.test(item.name)) return 'text-emerald-500';
-  return 'text-zinc-400';
+  return 'text-muted-foreground/80';
 };
 
 interface ResourcePanelRowProps {
@@ -81,7 +81,7 @@ export function ResourcePanelRow({
     <div
       data-depth={depth}
       className={`group relative flex h-8 items-center rounded-md pr-1.5 transition-colors ${
-        selected ? 'bg-zinc-200 dark:bg-zinc-800' : 'hover:bg-zinc-200/80 dark:hover:bg-zinc-800/70'
+        selected ? 'bg-border dark:bg-zinc-800' : 'hover:bg-border/80 dark:hover:bg-zinc-800/70'
       }`}
       style={{
         // 文件行补一个箭头槽，使文件 icon 与同级目录 icon 纵向对齐
@@ -94,7 +94,7 @@ export function ResourcePanelRow({
           key={index}
           aria-hidden
           data-rail
-          className="absolute inset-y-0 w-px bg-zinc-300 dark:bg-zinc-700"
+          className="absolute inset-y-0 w-px bg-border dark:bg-zinc-700"
           style={{ left: `${ROW_BASE_PADDING + index * INDENT_STEP + 4}px` }}
         />
       ))}
@@ -110,11 +110,11 @@ export function ResourcePanelRow({
                 onClick={() => onToggleDirectory(item.path)}
                 leftIcon={
                   dirLoading ? (
-                    <Loader2 className="size-3 shrink-0 animate-spin text-zinc-400" />
+                    <Loader2 className="size-3 shrink-0 animate-spin text-muted-foreground/80" />
                   ) : (
                     <ChevronRight
                       aria-hidden
-                      className={`size-3 shrink-0 text-zinc-400 transition-transform duration-150 ${
+                      className={`size-3 shrink-0 text-muted-foreground/80 transition-transform duration-150 ${
                         isOpen ? 'rotate-90' : ''
                       }`}
                     />
@@ -126,7 +126,7 @@ export function ResourcePanelRow({
                 ) : (
                   <Folder aria-hidden className="size-4 shrink-0 text-warning" />
                 )}
-                <span className="min-w-0 flex-1 truncate text-[13px] font-normal text-zinc-600 dark:text-zinc-400">
+                <span className="min-w-0 flex-1 truncate text-[13px] font-normal text-muted-foreground dark:text-muted-foreground/80">
                   {item.name}
                 </span>
                 <span className="sr-only">{item.path}</span>
@@ -151,7 +151,7 @@ export function ResourcePanelRow({
                 onClick={previewDisabled ? undefined : () => onPreviewFile(item.path)}
               >
                 <File aria-hidden className={`size-4 shrink-0 ${resourceIconClassName(item)}`} />
-                <span className="min-w-0 flex-1 truncate text-[13px] font-normal text-zinc-600 dark:text-zinc-400">
+                <span className="min-w-0 flex-1 truncate text-[13px] font-normal text-muted-foreground dark:text-muted-foreground/80">
                   {item.name}
                 </span>
                 <span className="sr-only">{item.path}</span>
@@ -167,7 +167,7 @@ export function ResourcePanelRow({
         }`}
       >
         {/* 悬停操作簇（2026-12-04 验收统一）：IconButton 与「会话资源」行操作同组件——Tooltip 内建、
-            ghost 纯底色悬停反馈（此前裸 Button 无任何悬停提示）；图标色统一 text-zinc-500，
+            ghost 纯底色悬停反馈（此前裸 Button 无任何悬停提示）；图标色统一 text-muted-foreground，
             删除按钮原有 hover:text-destructive 图标变色一并收敛为纯底色口径。
             Tooltip/读屏分工（同日验收三轮）：视觉 Tooltip 不带文件名（简洁），读屏 aria-label
             保留文件名以区分行（同「会话资源」行 PR#413 口径）。 */}
@@ -180,7 +180,7 @@ export function ResourcePanelRow({
               size="sm"
               disabled={!editable}
               onClick={() => onAddFileTo?.(item.path)}
-              className="text-zinc-500"
+              className="text-muted-foreground"
             />
             <IconButton
               label="新建子目录"
@@ -189,7 +189,7 @@ export function ResourcePanelRow({
               size="sm"
               disabled={!editable}
               onClick={() => onCreateSubdirectory?.(item.path)}
-              className="text-zinc-500"
+              className="text-muted-foreground"
             />
           </>
         ) : null}
@@ -205,7 +205,7 @@ export function ResourcePanelRow({
             disabled={previewDisabled}
             disabledReason={previewDisabledReason}
             onClick={previewDisabled ? undefined : () => onPreviewFile(item.path)}
-            className="text-zinc-500"
+            className="text-muted-foreground"
           />
         ) : null}
         {onReferenceFile && !isFolder ? (
@@ -215,7 +215,7 @@ export function ResourcePanelRow({
             icon={<Reply className="size-4" />}
             size="sm"
             onClick={() => onReferenceFile(item.path)}
-            className="text-zinc-500"
+            className="text-muted-foreground"
           />
         ) : null}
         <IconButton
@@ -224,7 +224,7 @@ export function ResourcePanelRow({
           icon={<Copy className="size-4" />}
           size="sm"
           onClick={() => void onCopyPath(item.path)}
-          className="text-zinc-500"
+          className="text-muted-foreground"
         />
         <IconButton
           label={item.type === 'folder' ? '下载文件夹' : '下载文件'}
@@ -233,7 +233,7 @@ export function ResourcePanelRow({
           size="sm"
           disabled={desktop && item.type === 'folder'}
           onClick={() => void onDownload(item.path, item.type)}
-          className="text-zinc-500"
+          className="text-muted-foreground"
         />
         {readOnly ? null : (
         <ConfirmDialog
@@ -248,7 +248,7 @@ export function ResourcePanelRow({
             ariaLabel={`删除${item.name}`}
             icon={<Trash2 className="size-4" />}
             size="sm"
-            className="text-zinc-500"
+            className="text-muted-foreground"
           />
         </ConfirmDialog>
         )}

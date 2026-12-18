@@ -21,7 +21,7 @@ export function ResourceSourceTabs({
     { value: 'directory', label: 'Bot 资源目录' },
   ];
   return (
-    <div role="tablist" aria-label="资源来源" className="flex h-8 shrink-0 items-end gap-2 border-b-[0.5px] border-zinc-300/40 pl-5">
+    <div role="tablist" aria-label="资源来源" className="flex h-8 shrink-0 items-end gap-2 border-b-[0.5px] border-border/40 pl-5">
       {options.map((option) => {
         const active = value === option.value;
         return (
@@ -34,7 +34,7 @@ export function ResourceSourceTabs({
             onClick={() => onChange(option.value)}
             className={cn(
               'relative h-8 shrink-0 justify-center rounded-none border-0 px-2 text-xs leading-[18px]',
-              active ? 'font-medium text-zinc-800' : 'font-normal text-muted-foreground hover:bg-transparent',
+              active ? 'font-medium text-foreground' : 'font-normal text-muted-foreground hover:bg-transparent',
             )}
           >
             {option.label}

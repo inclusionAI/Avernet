@@ -52,12 +52,12 @@ export const CodingWorkflowConfigField: React.FC<CodingWorkflowConfigFieldProps>
 
   return (
     <div className={className || 'space-y-1.5'}>
-      <label className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+      <label className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
         {label}
         {required ? (
-          <span className="text-red-500 ml-0.5">*</span>
+          <span className="text-destructive ml-0.5">*</span>
         ) : (
-          <span className="text-slate-400 font-normal">（可选）</span>
+          <span className="text-muted-foreground/80 font-normal">（可选）</span>
         )}
       </label>
       <WorkflowSelect

@@ -117,7 +117,7 @@ export function SessionFilesPanel({
           size="sm"
           variant="ghost"
           onClick={onClose}
-          className="h-6 w-6 text-zinc-400 hover:bg-transparent hover:text-foreground"
+          className="h-6 w-6 text-muted-foreground/80 hover:bg-transparent hover:text-foreground"
         />
       </div>
 
@@ -140,7 +140,7 @@ export function SessionFilesPanel({
       ) : (
         <>
           {/* 筛选条（设计稿：32px 高、发丝线下边、左起下划线 Tabs、右端 24px 边框上传钮）。 */}
-          <div className="flex h-[33px] shrink-0 items-center justify-between border-b-[0.5px] border-zinc-300/40 pl-5 pr-5">
+          <div className="flex h-[33px] shrink-0 items-center justify-between border-b-[0.5px] border-border/40 pl-5 pr-5">
             {readyFiles.length > 0 ? (
               <div role="tablist" aria-label="资源类型筛选" className="flex h-8 self-end">
                 {categoryOptions.map((option) => {
@@ -155,7 +155,7 @@ export function SessionFilesPanel({
                       onClick={() => setCategory(option.value)}
                       className={cn(
                         'relative h-8 shrink-0 justify-center rounded-none border-0 px-2 text-xs leading-[18px]',
-                        active ? 'font-medium text-zinc-800' : 'font-normal text-muted-foreground hover:bg-transparent',
+                        active ? 'font-medium text-foreground' : 'font-normal text-muted-foreground hover:bg-transparent',
                       )}
                     >
                       {option.label}
@@ -173,7 +173,7 @@ export function SessionFilesPanel({
               variant="outline"
               aria-label="上传文件"
               onClick={() => setUploadOpen(true)}
-              className="h-6 w-6 shrink-0 rounded-lg border-zinc-200 bg-background p-0 text-muted-foreground hover:bg-background hover:text-foreground"
+              className="h-6 w-6 shrink-0 rounded-lg border-border bg-background p-0 text-muted-foreground hover:bg-background hover:text-foreground"
             >
               <Upload className="h-3.5 w-3.5" aria-hidden />
             </Button>

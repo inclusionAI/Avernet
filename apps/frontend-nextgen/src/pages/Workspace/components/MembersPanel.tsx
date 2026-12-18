@@ -40,7 +40,7 @@ function Avatar({ participant }: { participant: ParticipantView }) {
   const symbol = participant.name?.trim().charAt(0) || '?';
   if (participant.kind === 'bot') {
     return (
-      <div className="grid size-8 flex-none place-items-center rounded-full bg-zinc-900 text-xs font-medium text-primary-foreground dark:bg-zinc-100 dark:text-zinc-900">
+      <div className="grid size-8 flex-none place-items-center rounded-full bg-zinc-900 text-xs font-medium text-primary-foreground dark:bg-muted dark:text-foreground">
         {symbol}
       </div>
     );

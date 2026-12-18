@@ -67,7 +67,7 @@ export function BotSessionFilesRow({
     </>
   );
   return (
-    <li className="group flex h-[61px] items-center rounded-lg px-5 transition-colors hover:bg-zinc-100">
+    <li className="group flex h-[61px] items-center rounded-lg px-5 transition-colors hover:bg-muted">
       {previewable ? (
         <Button
           variant="ghost"

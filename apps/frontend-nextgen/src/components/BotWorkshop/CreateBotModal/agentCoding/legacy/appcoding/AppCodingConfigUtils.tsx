@@ -71,7 +71,7 @@ export function renderYuqueKbError(message: string): React.ReactNode {
         href={MEMORY_OS_MANUAL_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className="font-medium text-red-600 underline underline-offset-2 hover:text-red-700"
+        className="font-medium text-destructive underline underline-offset-2 hover:text-destructive"
       >
         {MEMORY_OS_MANUAL_TITLE}
       </a>

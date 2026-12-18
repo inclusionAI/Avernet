@@ -61,24 +61,24 @@ export function CodingModelSelector({
         disabled={disabled}
         className={cn(
           'h-auto min-h-0 w-full cursor-pointer justify-start rounded-none border-0 border-t border-divider bg-transparent px-3 py-2.5 text-left text-[13px] font-medium shadow-none transition-colors',
-          selected ? 'bg-blue-50 text-blue-700' : 'text-slate-700 hover:bg-slate-50',
+          selected ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-muted',
         )}
       >
-        <RuntimeIcon size={14} className={selected ? 'text-blue-500' : 'text-slate-400'} />
+        <RuntimeIcon size={14} className={selected ? 'text-primary' : 'text-muted-foreground/80'} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             <span className="truncate text-[13px] !font-medium">
               {model.displayName || model.display_name || model.name || model.id}
             </span>
             {getModelProviderLabel(model) ? (
-              <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+              <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                 {getModelProviderLabel(model)}
               </span>
             ) : null}
           </div>
-          {model.description ? <p className="mt-0.5 truncate text-xs text-slate-400">{model.description}</p> : null}
+          {model.description ? <p className="mt-0.5 truncate text-xs text-muted-foreground/80">{model.description}</p> : null}
         </div>
-        {selected ? <Check size={14} className="shrink-0 text-blue-500" /> : null}
+        {selected ? <Check size={14} className="shrink-0 text-primary" /> : null}
       </Button>
     );
     return model.upstream_provider_id ? (
@@ -98,7 +98,7 @@ export function CodingModelSelector({
         type="button"
         variant="default"
         size="sm"
-        className="justify-start border border-dashed border-input bg-muted font-medium text-muted-foreground shadow-none hover:border-[#bfdbfe] hover:bg-[#eff6ff]/70 hover:shadow-none"
+        className="justify-start border border-dashed border-input bg-muted font-medium text-muted-foreground shadow-none hover:border-primary/30 hover:bg-primary/10 hover:shadow-none"
         onClick={onAuthorize}
         disabled={!botId}
       >
@@ -127,14 +127,14 @@ export function CodingModelSelector({
         className={cn(
           'flex h-auto min-h-0 w-full cursor-pointer items-center justify-between rounded-lg border border-input bg-background px-3 py-2 text-sm font-normal shadow-none transition-colors',
           disabled
-            ? 'cursor-not-allowed bg-slate-50 text-slate-400'
-            : 'hover:border-[#bfdbfe] focus:outline-none focus:ring-1 focus:ring-[#3b82f6]',
+            ? 'cursor-not-allowed bg-muted text-muted-foreground/80'
+            : 'hover:border-primary/30 focus:outline-none focus:ring-1 focus:ring-[#3b82f6]',
         )}
       >
         <span className="flex min-w-0 items-center gap-2">
           {React.createElement(getRuntimeIcon(selectedModel ? selectedRuntime : ''), {
             size: 14,
-            className: selectedModel ? 'text-blue-500' : 'text-slate-400',
+            className: selectedModel ? 'text-primary' : 'text-muted-foreground/80',
           })}
           {selectedModel ? (
             <>
@@ -144,9 +144,9 @@ export function CodingModelSelector({
               </span>
             </>
           ) : isResolvingInitialModel ? (
-            <span className="text-slate-400">模型列表加载中...</span>
+            <span className="text-muted-foreground/80">模型列表加载中...</span>
           ) : (
-            <span className="text-slate-400">请选择默认模型</span>
+            <span className="text-muted-foreground/80">请选择默认模型</span>
           )}
         </span>
         {selectedModel && !disabled ? (
@@ -163,20 +163,20 @@ export function CodingModelSelector({
               event.stopPropagation();
               onClear();
             }}
-            className="flex-shrink-0 rounded p-0.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+            className="flex-shrink-0 rounded p-0.5 text-muted-foreground/80 transition-colors hover:bg-muted hover:text-muted-foreground"
             aria-label="清空选择"
           >
             <X size={12} />
           </span>
         ) : (
-          <ChevronDown className={cn('h-4 w-4 text-slate-400 transition-transform', showDropdown && 'rotate-180')} />
+          <ChevronDown className={cn('h-4 w-4 text-muted-foreground/80 transition-transform', showDropdown && 'rotate-180')} />
         )}
       </Button>
       {showDropdown && !disabled ? (
         <div className="absolute z-50 mt-1 max-h-80 w-full overflow-hidden rounded-lg border border-input bg-background shadow-lg">
           {groupedEntries.length > 0 ? (
             <div className="flex max-h-80 min-h-[120px] overflow-hidden">
-              <div className="min-h-0 w-44 shrink-0 max-h-80 overflow-y-auto overscroll-contain border-r border-divider bg-slate-50/70">
+              <div className="min-h-0 w-44 shrink-0 max-h-80 overflow-y-auto overscroll-contain border-r border-divider bg-muted/70">
                 {groupedEntries.map(([runtime, runtimeModels]) => {
                   const active = activeRuntimeGroup === runtime;
                   const count = runtimeModels.filter((model) => !!model.id).length;
@@ -191,14 +191,14 @@ export function CodingModelSelector({
                       className={cn(
                         'h-auto min-h-0 w-full cursor-pointer justify-start rounded-none border-0 px-2.5 py-2 text-left text-xs font-semibold shadow-none transition-colors',
                         active
-                          ? 'bg-white text-blue-600 !font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-white hover:text-blue-600'
-                          : 'text-slate-600 hover:bg-white/70 hover:text-slate-600',
+                          ? 'bg-background text-primary !font-semibold shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-background hover:text-primary'
+                          : 'text-muted-foreground hover:bg-background/70 hover:text-muted-foreground',
                       )}
                     >
-                      <Icon size={13} className={active ? 'text-blue-500' : 'text-slate-400'} />
+                      <Icon size={13} className={active ? 'text-primary' : 'text-muted-foreground/80'} />
                       <span className="flex-1 whitespace-nowrap">{getCodingRuntimeGroupDisplayName(runtime)}</span>
-                      <span className="text-[10px] text-slate-400">{count || '需授权'}</span>
-                      <ChevronRight className="h-3 w-3 text-slate-300" />
+                      <span className="text-[10px] text-muted-foreground/80">{count || '需授权'}</span>
+                      <ChevronRight className="h-3 w-3 text-muted-foreground/80" />
                     </Button>
                   );
                 })}
@@ -214,7 +214,7 @@ export function CodingModelSelector({
           ) : hasCodefuseAuthPlaceholder ? (
             authPanel
           ) : (
-            <div className="px-3 py-6 text-center text-sm text-slate-400">暂无可用模型</div>
+            <div className="px-3 py-6 text-center text-sm text-muted-foreground/80">暂无可用模型</div>
           )}
         </div>
       ) : null}

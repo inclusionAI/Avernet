@@ -180,7 +180,7 @@ export function BotSessionFilesPanel({
               aria-disabled={resourceJump.available ? undefined : true}
               onClick={resourceJump.available ? resourceJump.onJump : undefined}
               className={cn(
-                'h-6 w-6 text-zinc-400 hover:bg-muted hover:text-foreground',
+                'h-6 w-6 text-muted-foreground/80 hover:bg-muted hover:text-foreground',
                 !resourceJump.available && 'cursor-not-allowed opacity-40',
               )}
             />
@@ -192,7 +192,7 @@ export function BotSessionFilesPanel({
           size="sm"
           variant="ghost"
           onClick={onClose}
-          className="h-6 w-6 text-zinc-400 hover:bg-transparent hover:text-foreground"
+          className="h-6 w-6 text-muted-foreground/80 hover:bg-transparent hover:text-foreground"
         />
       </div>
 
@@ -269,7 +269,7 @@ export function BotSessionFilesPanel({
               icon={<Upload className="h-3.5 w-3.5" aria-hidden />}
               variant="outline"
               onClick={onUploadClick}
-              className="h-6 w-6 shrink-0 rounded-lg border-zinc-200 bg-background p-0 text-muted-foreground hover:bg-background hover:text-foreground"
+              className="h-6 w-6 shrink-0 rounded-lg border-border bg-background p-0 text-muted-foreground hover:bg-background hover:text-foreground"
             />
           </div>
 

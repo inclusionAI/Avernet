@@ -9,7 +9,7 @@ import { getRoutineScheduleLabel } from '@/services/botWorkshop/routineSchedule'
 import { Loader2 } from 'lucide-react';
 
 // artboard-035:卡片底部操作药丸 —— 白底、10px 圆角、浅投影、13px 中灰文字。
-const pillButtonClassName = 'h-7 rounded-[10px] px-3 text-[13px] text-zinc-600 shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
+const pillButtonClassName = 'h-7 rounded-[10px] px-3 text-[13px] text-muted-foreground shadow-[0_1px_2px_rgba(0,0,0,0.03)]';
 
 function formatRoutineDate(value?: string) {
   if (!value) return '—';
@@ -61,20 +61,20 @@ export function RoutineCard({
       {/* artboard-075/079:三字段一行等宽分布（justify-between 同时命中窄卡 8px 间距与宽卡 ~111px 分散），下次执行必现、缺值以 — 占位。 */}
       <dl className="mt-5 flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <dt className="text-xs leading-[18px] text-zinc-400">执行频率</dt>
+          <dt className="text-xs leading-[18px] text-muted-foreground/80">执行频率</dt>
           <dd className="m-0 mt-0.5 text-[13px] leading-5">{getRoutineScheduleLabel(item.cron)}</dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-xs leading-[18px] text-zinc-400">下次执行</dt>
+          <dt className="text-xs leading-[18px] text-muted-foreground/80">下次执行</dt>
           <dd className="m-0 mt-0.5 text-[13px] leading-5">{formatRoutineDate(item.nextRunAt)}</dd>
         </div>
         <div className="min-w-0">
-          <dt className="text-xs leading-[18px] text-zinc-400">执行配置</dt>
+          <dt className="text-xs leading-[18px] text-muted-foreground/80">执行配置</dt>
           <dd className="m-0 mt-0.5 truncate text-[13px] leading-5">模型：{item.model || '跟随 Bot 默认模型'}</dd>
         </div>
       </dl>
       <dl className="mt-4">
-        <dt className="text-xs leading-[18px] text-zinc-400">Prompt</dt>
+        <dt className="text-xs leading-[18px] text-muted-foreground/80">Prompt</dt>
         <dd className="m-0 mt-0.5 line-clamp-2 break-words text-[13px] leading-5">{item.command}</dd>
       </dl>
       {/* artboard-075/079:卡内内容与底部操作药丸之间有 #EEEEEE 分割线（宽随内容区）。 */}

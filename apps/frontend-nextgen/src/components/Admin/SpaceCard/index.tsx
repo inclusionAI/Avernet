@@ -50,7 +50,7 @@ export function SpaceCard({ space, isCurrent, onOpenDetail, onRequestJoin }: Spa
               aria-hidden
               className={cn(
                 'flex size-10 shrink-0 items-center justify-center rounded-xl font-medium',
-                personal ? 'bg-primary/10 text-[17px] text-primary' : 'bg-emerald-500/10 text-[17px] text-emerald-600',
+                personal ? 'bg-primary/10 text-[17px] text-primary' : 'bg-emerald-500/10 text-[17px] text-success',
               )}
             >
               {personal ? 'P' : 'G'}
@@ -67,7 +67,7 @@ export function SpaceCard({ space, isCurrent, onOpenDetail, onRequestJoin }: Spa
         </div>
         <div className="flex h-14 shrink-0 items-center justify-end gap-2 border-t border-border/50 bg-primary/[0.035] px-5">
           {!personal && isMember && (
-            <span className="mr-auto rounded bg-emerald-500/10 px-2 text-xs leading-5 text-emerald-700">已加入</span>
+            <span className="mr-auto rounded bg-emerald-500/10 px-2 text-xs leading-5 text-success">已加入</span>
           )}
           {isCurrent && <span className="rounded bg-primary/10 px-2 text-xs leading-5 text-primary">当前空间</span>}
           {joinable && (

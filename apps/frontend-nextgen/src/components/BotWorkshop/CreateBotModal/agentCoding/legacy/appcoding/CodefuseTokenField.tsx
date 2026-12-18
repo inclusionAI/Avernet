@@ -25,14 +25,14 @@ export const CodefuseTokenField: React.FC<CodefuseTokenFieldProps> = ({
   const codefuseTokenUrl = getCapabilities().getAgentCodingInternalResources().value.codefuseTokenUrl;
   return (
     <div className="space-y-1.5">
-      <label className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+      <label className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
         <KeyRound size={12} className="text-[#2563eb]" />
         授权 Token
-        <span className="ml-0.5 text-red-500">*</span>
+        <span className="ml-0.5 text-destructive">*</span>
         <CreateBotTooltipProvider delayDuration={200}>
           <CreateBotTooltip>
             <CreateBotTooltipTrigger asChild>
-              <HelpCircle className="h-3.5 w-3.5 cursor-help text-slate-400" />
+              <HelpCircle className="h-3.5 w-3.5 cursor-help text-muted-foreground/80" />
             </CreateBotTooltipTrigger>
             <CreateBotTooltipContent side="top">
               <p className="max-w-[220px]">
@@ -42,7 +42,7 @@ export const CodefuseTokenField: React.FC<CodefuseTokenFieldProps> = ({
                     href={codefuseTokenUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="mx-0.5 text-blue-500 hover:text-blue-600 hover:underline"
+                    className="mx-0.5 text-primary hover:text-primary hover:underline"
                   >
                     CodeFuse 授权页面
                   </a>
@@ -62,8 +62,8 @@ export const CodefuseTokenField: React.FC<CodefuseTokenFieldProps> = ({
         aria-invalid={Boolean(validationError)}
         disabled={disabled}
         className={cn(
-          'w-full rounded-lg border px-3 py-1.5 font-mono text-sm placeholder:text-slate-300 focus:border-transparent focus:outline-none focus:ring-1 disabled:bg-slate-50 disabled:text-slate-400',
-          validationError ? 'border-amber-300 focus:ring-amber-200' : 'border-slate-200 focus:ring-slate-300',
+          'w-full rounded-lg border px-3 py-1.5 font-mono text-sm placeholder:text-muted-foreground/80 focus:border-transparent focus:outline-none focus:ring-1 disabled:bg-muted disabled:text-muted-foreground/80',
+          validationError ? 'border-warning/40 focus:ring-amber-200' : 'border-border focus:ring-ring/40',
         )}
       />
     </div>

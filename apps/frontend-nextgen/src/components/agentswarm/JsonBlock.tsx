@@ -20,8 +20,8 @@ interface Token {
 
 const TOKEN_CLASS: Record<TokenKind, string> = {
   key: 'text-sky-700 dark:text-sky-300',
-  string: 'text-emerald-700 dark:text-emerald-300',
-  number: 'text-amber-700 dark:text-amber-300',
+  string: 'text-success dark:text-emerald-300',
+  number: 'text-warning dark:text-amber-300',
   literal: 'text-purple-700 dark:text-purple-300',
   punct: 'text-muted-foreground',
 };

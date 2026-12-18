@@ -27,12 +27,12 @@ interface AppCodingAdvancedConfigProps {
 export function AppCodingAdvancedConfig(props: AppCodingAdvancedConfigProps) {
   return (
     <Collapsible defaultOpen={false}>
-      <CollapsibleTrigger className="group flex h-auto min-h-0 w-full cursor-pointer items-center justify-start gap-1.5 rounded-none border-0 bg-transparent px-0 py-1 text-left text-xs font-semibold text-slate-600 shadow-none transition-colors hover:bg-transparent hover:text-slate-700">
-        <Settings2 size={13} className="text-slate-400 transition-colors group-hover:text-slate-500" />
+      <CollapsibleTrigger className="group flex h-auto min-h-0 w-full cursor-pointer items-center justify-start gap-1.5 rounded-none border-0 bg-transparent px-0 py-1 text-left text-xs font-semibold text-muted-foreground shadow-none transition-colors hover:bg-transparent hover:text-foreground">
+        <Settings2 size={13} className="text-muted-foreground/80 transition-colors group-hover:text-muted-foreground" />
         <span>高级配置</span>
         <ChevronDown
           size={12}
-          className="text-slate-400 transition-transform duration-200 group-data-[state=open]:rotate-180"
+          className="text-muted-foreground/80 transition-transform duration-200 group-data-[state=open]:rotate-180"
         />
       </CollapsibleTrigger>
       <CollapsibleContent>

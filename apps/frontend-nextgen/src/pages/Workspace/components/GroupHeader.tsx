@@ -162,13 +162,13 @@ export function GroupHeader({
                   <span className="@max-[32.5rem]/group-header:hidden flex shrink-0 items-center gap-2">
                     <span aria-hidden className="h-3 w-px bg-foreground/10" />
                     <span className="flex items-center gap-1" aria-label={`${memberCount} ${memberCountLabel}`}>
-                      <Users className="h-3 w-3 text-zinc-400" aria-hidden />
-                      <span className="text-xs leading-4 text-zinc-400">{memberCount}</span>
+                      <Users className="h-3 w-3 text-muted-foreground/80" aria-hidden />
+                      <span className="text-xs leading-4 text-muted-foreground/80">{memberCount}</span>
                     </span>
                     {bots > 0 ? (
                       <span className="flex items-center gap-1" aria-label={`${bots} Bot`}>
-                        <Bot className="h-3 w-3 text-zinc-400" aria-hidden />
-                        <span className="text-xs leading-4 text-zinc-400">{bots}</span>
+                        <Bot className="h-3 w-3 text-muted-foreground/80" aria-hidden />
+                        <span className="text-xs leading-4 text-muted-foreground/80">{bots}</span>
                       </span>
                     ) : null}
                   </span>

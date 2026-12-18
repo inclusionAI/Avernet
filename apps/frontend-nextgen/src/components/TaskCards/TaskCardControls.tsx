@@ -11,23 +11,23 @@ import { Check, X } from 'lucide-react';
 export const taskCardEditBtnClass = (isDisabled: boolean) =>
   cn(
     'inline-flex items-center gap-0.5 px-1 py-0.5 rounded-md text-[9px] transition-all duration-300 leading-none h-auto w-auto border-transparent font-normal disabled:opacity-100',
-    isDisabled ? 'text-gray-300 cursor-not-allowed' : 'text-blue-500 hover:bg-blue-50 hover:scale-105 active:scale-95',
+    isDisabled ? 'text-muted-foreground/80 cursor-not-allowed' : 'text-primary hover:bg-primary/10 hover:scale-105 active:scale-95',
   );
 
 export const taskCardConfirmBtnClass =
   'inline-flex items-center justify-center gap-0.5 px-2.5 py-1 rounded-md bg-blue-500 text-white text-[9px] font-medium hover:bg-blue-600 hover:scale-105 active:scale-95 transition-all duration-300 leading-none h-auto border-transparent';
 
 export const taskCardCancelBtnClass =
-  'inline-flex items-center justify-center gap-0.5 px-2.5 py-1 rounded-md bg-muted text-gray-500 text-[9px] font-medium hover:bg-muted/80 hover:scale-105 active:scale-95 transition-all duration-300 leading-none h-auto border-transparent';
+  'inline-flex items-center justify-center gap-0.5 px-2.5 py-1 rounded-md bg-muted text-muted-foreground text-[9px] font-medium hover:bg-muted/80 hover:scale-105 active:scale-95 transition-all duration-300 leading-none h-auto border-transparent';
 
 export const taskCardTextareaClass =
-  'min-h-0 w-full p-1.5 rounded-lg border-blue-200 px-1.5 text-[11px] text-gray-700 resize-none focus-visible:border-blue-300 focus-visible:ring-2 focus-visible:ring-blue-300/50';
+  'min-h-0 w-full p-1.5 rounded-lg border-primary/20 px-1.5 text-[11px] text-foreground resize-none focus-visible:border-primary/30 focus-visible:ring-2 focus-visible:ring-primary/40/50';
 
 export const taskCardDiscardBtnClass =
-  'flex-1 inline-flex items-center justify-center gap-0.5 h-7 px-1.5 py-1 rounded-lg border border-red-200 text-red-500 text-[11px] font-medium hover:bg-red-50 hover:scale-105 active:scale-95 transition-all duration-300 leading-none';
+  'flex-1 inline-flex items-center justify-center gap-0.5 h-7 px-1.5 py-1 rounded-lg border border-destructive/30 text-destructive text-[11px] font-medium hover:bg-destructive/10 hover:scale-105 active:scale-95 transition-all duration-300 leading-none';
 
 export const taskCardSaveBtnClass =
-  'flex-1 inline-flex items-center justify-center gap-0.5 h-7 px-1.5 py-1 rounded-lg border border-gray-200 text-gray-500 text-[11px] font-medium hover:bg-muted/50 hover:scale-105 active:scale-95 transition-all duration-300 leading-none';
+  'flex-1 inline-flex items-center justify-center gap-0.5 h-7 px-1.5 py-1 rounded-lg border border-border text-muted-foreground text-[11px] font-medium hover:bg-muted/50 hover:scale-105 active:scale-95 transition-all duration-300 leading-none';
 
 export const taskCardExecuteBtnClass =
   'flex-1 inline-flex items-center justify-center gap-0.5 h-7 px-1.5 py-1 rounded-lg bg-blue-500 text-white text-[11px] font-medium hover:bg-blue-600 hover:scale-105 active:scale-95 transition-all duration-300 shadow-sm leading-none border-transparent';

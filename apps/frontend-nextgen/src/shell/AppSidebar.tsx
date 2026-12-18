@@ -12,6 +12,7 @@ import type { NavigationItem } from './navigation';
 import { LegacyVersionSwitch } from './LegacyVersionSwitch';
 import { SidebarNavList } from './SidebarNavList';
 import { SidebarUserFooter } from './SidebarUserFooter';
+import { ThemeToggle } from './ThemeToggle';
 
 interface AppSidebarProps {
   activePath: string;
@@ -115,6 +116,7 @@ export function AppSidebar({
           <LegacyVersionSwitch collapsed />
           <AccountBadge currentUser={currentUser} collapsed />
           {GuideEntry ? <GuideEntry /> : null}
+          <ThemeToggle collapsed />
           <HelpMenu variant="more" />
         </div>
       ) : (

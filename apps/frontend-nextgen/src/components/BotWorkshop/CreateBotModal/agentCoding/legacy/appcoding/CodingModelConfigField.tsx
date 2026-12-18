@@ -248,15 +248,15 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
 
   return (
     <div className="space-y-1.5">
-      <label className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+      <label className="flex items-center gap-1 text-xs font-semibold text-muted-foreground">
         {label}
         {required ? (
-          <span className="ml-0.5 text-red-500">*</span>
+          <span className="ml-0.5 text-destructive">*</span>
         ) : (
-          <span className="font-normal text-slate-400">（可选）</span>
+          <span className="font-normal text-muted-foreground/80">（可选）</span>
         )}
         {cfuseModelsLoading || modelsLoading ? (
-          <span className="text-[10px] text-slate-400">加载模型列表...</span>
+          <span className="text-[10px] text-muted-foreground/80">加载模型列表...</span>
         ) : null}
       </label>
       <CodingModelSelector

@@ -45,14 +45,14 @@ export const CodeRepoListField: React.FC<CodeRepoListFieldProps> = ({
   const displayItems = items.length ? items : [{ repo_url: '' }];
   const normalizedTenant: CodeRepositoryTenant = tenant === 'xiaojin' ? 'xiaojin' : 'ant';
   const labelNode = label ? (
-    <label className="block text-xs font-semibold text-slate-600">
+    <label className="block text-xs font-semibold text-muted-foreground">
       {label}
       {required ? (
-        <span className="ml-0.5 text-red-500">*</span>
+        <span className="ml-0.5 text-destructive">*</span>
       ) : (
-        <span className="ml-1 font-normal text-slate-400">（可选）</span>
+        <span className="ml-1 font-normal text-muted-foreground/80">（可选）</span>
       )}
-      {allowMultiple && <span className="ml-1 font-normal text-slate-400">（可添加多个）</span>}
+      {allowMultiple && <span className="ml-1 font-normal text-muted-foreground/80">（可添加多个）</span>}
     </label>
   ) : null;
 
@@ -107,7 +107,7 @@ export const CodeRepoListField: React.FC<CodeRepoListFieldProps> = ({
           </div>
         );
       })}
-      {description && <p className="text-[11px] leading-relaxed text-slate-400">{description}</p>}
+      {description && <p className="text-[11px] leading-relaxed text-muted-foreground/80">{description}</p>}
       {allowMultiple && !removeDisabled && (
         <Button
           type="button"

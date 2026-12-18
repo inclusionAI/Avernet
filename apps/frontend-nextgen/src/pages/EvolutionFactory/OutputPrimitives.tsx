@@ -28,10 +28,10 @@ export const present = (v: JsonObject) => Object.keys(v).length > 0;
 export const text = displayValue;
 export const delta = (v: unknown) => (typeof v === 'number' && v > 0 ? `+${text(v)}` : text(v));
 const tones = {
-  blue: 'border-blue-200/70 bg-blue-50/60 dark:border-blue-800 dark:bg-blue-950/20',
-  violet: 'border-violet-200/70 bg-violet-50/60 dark:border-violet-800 dark:bg-violet-950/20',
-  green: 'border-emerald-200/70 bg-emerald-50/60 dark:border-emerald-800 dark:bg-emerald-950/20',
-  amber: 'border-amber-200/70 bg-amber-50/60 dark:border-amber-800 dark:bg-amber-950/20',
+  blue: 'border-primary/20 bg-primary/10 dark:border-blue-800 dark:bg-blue-950/20',
+  violet: 'border-primary/20 bg-primary/10 dark:border-violet-800 dark:bg-violet-950/20',
+  green: 'border-emerald-200/70 bg-success/10 dark:border-emerald-800 dark:bg-emerald-950/20',
+  amber: 'border-warning/40 bg-warning/10 dark:border-amber-800 dark:bg-amber-950/20',
 };
 export function ResultCard({
   title,

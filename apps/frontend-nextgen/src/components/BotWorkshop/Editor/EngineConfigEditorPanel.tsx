@@ -146,7 +146,7 @@ export function EngineConfigEditorPanel({
               </div>
             </PopoverTrigger>
             <PopoverContent
-              className="w-[560px] overflow-hidden border-slate-200 bg-white p-0 text-slate-800"
+              className="w-[560px] overflow-hidden border-border bg-background p-0 text-foreground"
               side="top"
               align="end"
               sideOffset={8}

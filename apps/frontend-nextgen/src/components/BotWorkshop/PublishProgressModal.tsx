@@ -424,7 +424,7 @@ export function PublishProgressModal({
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="min-w-[64px] justify-center font-bold text-blue-600 hover:text-blue-600"
+                              className="min-w-[64px] justify-center font-bold text-primary hover:text-primary"
                               disabled={deviceRetryPending}
                               onClick={() => {
                                 setRollbackError(undefined);
@@ -448,7 +448,7 @@ export function PublishProgressModal({
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className={`min-w-[64px] justify-center text-blue-600 hover:text-blue-600 ${
+                                className={`min-w-[64px] justify-center text-primary hover:text-primary ${
                                   restartPublishEnabled ? 'font-bold' : ''
                                 }`}
                                 disabled={!restartPublishEnabled}
