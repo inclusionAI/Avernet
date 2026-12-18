@@ -59,6 +59,15 @@ class CollaborationWorker:
             )
             if work is None:
                 break
+            # Persisted SENDING is durable; identify the in-process owner so a
+            # lost background task can be traced to its worker instance.
+            runtime_event(
+                "dsl.worker.operation_claimed",
+                collet_id=collet_id,
+                kind=work["kind"],
+                operation_id=work["operation_id"],
+                worker_id=self.worker_id,
+            )
             with (
                 worker_skill_scope(work["scope_snapshot"].get("task_recruitment")),
                 runtime_span(
@@ -95,6 +104,15 @@ class CollaborationWorker:
                                     work["payload"],
                                     refresh=False,
                                 )
+                except asyncio.CancelledError:
+                    await asyncio.to_thread(
+                        self.store.mutate,
+                        collet_id,
+                        actor,
+                        "dispatch",
+                        lambda s: self._unknown(s, work),
+                    )
+                    raise
                 except Exception:
                     # Preflight is side-effect free: no provider call has occurred.
                     await asyncio.to_thread(
@@ -377,6 +395,7 @@ class CollaborationWorker:
                 continue
             op["status"], op["started"] = "SENDING", now
             op["fence"] += 1
+            op["lease_owner"] = self.worker_id
             return {
                 "kind": op["kind"],
                 "operation_id": op["id"],
