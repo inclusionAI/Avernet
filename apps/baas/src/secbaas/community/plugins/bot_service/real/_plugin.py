@@ -54,6 +54,14 @@ from secbaas.community.spi.bot_service import (
     Result,
 )
 
+from ._binding_http import (
+    _BINDING_MAX_ATTEMPTS,
+    _BINDING_RETRY_DEADLINE_SECONDS,
+    _raise_for_http_error,
+    _request_binding_once,
+    _retry_binding_or_raise,
+    _validation_error_to_paas,
+)
 from ._principal_signer import CallerPrincipalSigner
 
 logger = get_logger("plugin-bot-service")
@@ -69,8 +77,8 @@ _SUPPORTED_RUNTIME_ENGINE_TYPES = frozenset(
     }
 )
 _CLAUDE_CODE_NORMAL_TEMPLATE = "normalCC"
-_BINDING_MAX_ATTEMPTS = 2
-_BINDING_RETRY_DELAY_SECONDS = 0.1
+
+
 _CALLER_POLL_INITIAL_DELAY_SECONDS = 1.0
 _CALLER_POLL_BACKOFF_FACTOR = 1.5
 _CALLER_POLL_MAX_DELAY_SECONDS = 5.0
@@ -90,55 +98,6 @@ def resolve_claude_code_engine(active_engine: str, template_type: str | None) ->
     if tt and tt != _CLAUDE_CODE_NORMAL_TEMPLATE:
         return "aicoding"
     return "claude_code"
-
-
-def _validation_error_to_paas(e: ValidationError) -> PaasError:
-    """Map an envelope-validation failure to PaasError.
-
-    只透出字段路径（loc）不透出字段值——避免把 Principal / 连接 token 等
-    敏感内容带进异常消息和日志。
-    """
-    errors = e.errors()
-    first_loc = errors[0]["loc"] if errors else ()
-    return PaasError(
-        ErrorCode.PLATFORM_ERROR,
-        f"AgentClaw response does not match the envelope contract "
-        f"({len(errors)} error(s), first at {first_loc})",
-    )
-
-
-async def _raise_for_http_error(
-    response: aiohttp.ClientResponse,
-) -> None:
-    """Map HTTP status to PaasError. Raises on 4xx / 5xx."""
-    if response.status < 400:
-        return
-    try:
-        body: dict[str, Any] = await response.json()
-        message = body.get("message", body.get("error", ""))
-    except Exception:
-        message = await response.text()
-
-    if response.status in (401, 403):
-        raise PaasError(
-            ErrorCode.AUTH_FAILED,
-            f"auth failed (HTTP {response.status}): {message}",
-        )
-    if response.status == 429:
-        raise PaasError(
-            ErrorCode.RATE_LIMITED,
-            f"rate limited: {message}",
-        )
-    if 400 <= response.status < 500:
-        raise PaasError(
-            ErrorCode.CONFIG_INVALID,
-            f"client error (HTTP {response.status}): {message}",
-        )
-    if response.status >= 500:
-        raise PaasError(
-            ErrorCode.PLATFORM_ERROR,
-            f"server error (HTTP {response.status}): {message}",
-        )
 
 
 class AiohttpBotServicePlugin(BotServicePlugin):
@@ -183,6 +142,7 @@ class AiohttpBotServicePlugin(BotServicePlugin):
         self._paas_service_facade = paas_service_facade
         self._caller_token_domains = tuple(caller_token_domains)
         self._session: aiohttp.ClientSession | None = None
+        self._session_lock = asyncio.Lock()
 
     # ───────────────────────── report (fire-and-forget) ─────────────────────────
 
@@ -278,8 +238,11 @@ class AiohttpBotServicePlugin(BotServicePlugin):
     ) -> BotBindingData:
         """GET /api/service-bot/publish/{bot_id}/binding with error propagation.
 
-        Returns the validated typed ``data`` (BotBindingData).
-        Raises PaasError on transport failure, HTTP error, or envelope failure.
+        Returns the validated typed ``data`` (BotBindingData). Raises
+        PaasError on transport failure, HTTP error, or envelope failure.
+        单次请求与瞬时错误退避重试拆分到 _binding_http helper；整体
+        预算 _BINDING_RETRY_DEADLINE_SECONDS 保证重试链路时长有上界，
+        预算耗尽即停止重试并给出可归因错误（P2）。
         """
         url = f"{self._base_url.rstrip('/')}/api/service-bot/publish/{bot_id}/binding"
         params: dict[str, str] = {"owner_id": owner_id, "stage": stage}
@@ -287,42 +250,38 @@ class AiohttpBotServicePlugin(BotServicePlugin):
             params["default_tag"] = default_tag
         headers: dict[str, str] = {}
         get_http_header_plugin().inject_header(headers)
-
+        deadline = time.monotonic() + _BINDING_RETRY_DEADLINE_SECONDS
         for attempt in range(1, _BINDING_MAX_ATTEMPTS + 1):
+            remaining = deadline - time.monotonic()
             try:
                 session = await self._get_session()
-                async with session.get(url, params=params, headers=headers) as resp:
-                    await _raise_for_http_error(resp)
-                    raw: Any = await resp.json()
-                    logger.debug(
-                        "[bot-service] get_binding url=%s params=%s status=%d",
-                        url,
-                        params,
-                        resp.status,
-                    )
-                try:
-                    result = Result[BotBindingData].model_validate(raw)
-                except ValidationError as e:
-                    raise _validation_error_to_paas(e) from e
+                result = await _request_binding_once(
+                    session, url, params, headers, min(self._timeout, remaining)
+                )
                 return self._check_binding_envelope(result)
-            except BaseException as exc:
-                if isinstance(exc, PaasError):
-                    raise
-                if attempt < _BINDING_MAX_ATTEMPTS:
-                    logger.warning(
-                        "[bot-service] get_binding transient request error; "
-                        "retrying attempt=%d/%d bot_id=%s stage=%s error=%s",
-                        attempt,
-                        _BINDING_MAX_ATTEMPTS,
-                        bot_id,
-                        stage,
-                        type(exc).__name__,
-                    )
-                    await asyncio.sleep(_BINDING_RETRY_DELAY_SECONDS)
-                    continue
+            except PaasError:
+                raise
+            except asyncio.CancelledError:
+                # 任务取消必须立即上抛，不能当成瞬时错误重试，
+                # 否则会把取消吞掉并拖住上层 deliver_message。
+                raise
+            except (aiohttp.ClientError, TimeoutError, ValueError) as exc:
+                await _retry_binding_or_raise(
+                    exc,
+                    attempt=attempt,
+                    budget_left=deadline - time.monotonic(),
+                    bot_id=bot_id,
+                    stage=stage,
+                )
+            except Exception as exc:
+                # 语义兜底：BASE 版 `except BaseException` 会把任何非
+                # PaasError 包装成 PLATFORM_UNAVAILABLE，调用方
+                # (_binding_resolver 等) 只按 PaasError 契约处理；此处对
+                # 非瞬时的意外异常不做重试，直接包装，保持可观测契约不变。
                 raise PaasError(
                     ErrorCode.PLATFORM_UNAVAILABLE,
-                    f"binding request failed: {exc}",
+                    f"binding request failed: {type(exc).__name__}: {exc} "
+                    f"(bot_id={bot_id}, stage={stage})",
                 ) from exc
 
         # 不可达兜底：最后一次 attempt 必然 raise；显式写出保证返回类型完备
@@ -844,15 +803,33 @@ class AiohttpBotServicePlugin(BotServicePlugin):
         await self.close()
         return False
 
-    async def _get_session(self) -> aiohttp.ClientSession:
-        """Get or create the aiohttp.ClientSession."""
-        if self._session is not None and not self._session.closed:
-            return self._session
-        session = aiohttp.ClientSession(
+    async def _create_session(self) -> aiohttp.ClientSession:
+        """Session 工厂接缝：生产路径直接构造 aiohttp.ClientSession。
+
+        独立成协程方法是为了给单测一个可注入 await 的位置：测试替换本
+        方法并 ``await asyncio.sleep(0)`` 制造临界区交错，才能真正校验
+        _get_session 双检锁（旧的无锁实现在该交错下会建出多个 session）。
+        """
+        return aiohttp.ClientSession(
             timeout=aiohttp.ClientTimeout(total=self._timeout),
         )
-        self._session = session
-        return session
+
+    async def _get_session(self) -> aiohttp.ClientSession:
+        """Get or create the aiohttp.ClientSession.
+
+        判空-创建-赋值序列用锁 + 双检保护：生产路径 _create_session 不
+        向事件循环让出，单事件循环下本就原子；加锁是防御性加固，保证
+        工厂未来引入真实 await（如惰性认证、SSL 上下文构建）时仍只会
+        创建一个 session，不会出现被覆盖后泄漏的 ClientSession。
+        """
+        if self._session is not None and not self._session.closed:
+            return self._session
+        async with self._session_lock:
+            if self._session is not None and not self._session.closed:
+                return self._session
+            session = await self._create_session()
+            self._session = session
+            return session
 
     @staticmethod
     def _check_caller_envelope(
