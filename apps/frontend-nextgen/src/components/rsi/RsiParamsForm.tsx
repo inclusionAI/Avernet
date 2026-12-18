@@ -1,4 +1,5 @@
 /** Dynamic form fields generated from a strategy's JSON Schema params_schema. */
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 
 interface JsonSchemaProperty {
   type?: string | string[];
@@ -13,6 +14,7 @@ interface ParamsSchema {
 }
 
 const inputCls = 'w-full rounded-md border border-input bg-background px-2 py-1 text-xs';
+const DEFAULT_SELECTION = 'default';
 
 function primaryType(prop: JsonSchemaProperty): string {
   if (Array.isArray(prop.type)) {
@@ -66,22 +68,32 @@ export function RsiParamsForm({
         }
 
         if (Array.isArray(prop.enum) && prop.enum.length > 0) {
+          const options = prop.enum.map(String);
+          const selectedIndex = typeof current === 'string' && current !== '' ? options.indexOf(current) : -1;
+          // Index values cannot collide with the default choice or Radix's reserved empty value.
           return (
-            <label key={key} className="block space-y-1 text-xs">
+            <div key={key} className="block space-y-1 text-xs">
               <span className="text-muted-foreground">{key}</span>
-              <select
-                className={inputCls}
-                value={typeof current === 'string' ? current : ''}
-                onChange={(e) => updateKey(key, e.target.value || undefined)}
+              <Select
+                value={selectedIndex === -1 ? DEFAULT_SELECTION : String(selectedIndex)}
+                disabled={disabled}
+                onValueChange={(selection) =>
+                  updateKey(key, selection === DEFAULT_SELECTION ? undefined : options[Number(selection)])
+                }
               >
-                <option value="">（默认）</option>
-                {prop.enum.map((opt) => (
-                  <option key={String(opt)} value={String(opt)}>
-                    {String(opt)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger aria-label={key}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT_SELECTION}>（默认）</SelectItem>
+                  {options.map((option, index) => (
+                    <SelectItem key={index} value={String(index)}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           );
         }
 
