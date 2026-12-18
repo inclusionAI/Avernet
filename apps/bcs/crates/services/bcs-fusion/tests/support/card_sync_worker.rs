@@ -57,6 +57,115 @@ impl A2aCatalogRepoPort for CardRows {
     }
 }
 
+struct PublishingControlPlane;
+#[async_trait]
+impl BotControlPlaneRepoPort for PublishingControlPlane {
+    async fn get_control_plane(&self, id: &str, _: &str) -> ServiceResult<Option<BotControlPlaneRecord>> {
+        assert_eq!(id, "no-card-rejected", "only the rejected Bot publishes");
+        Ok(Some(record(id, ActorKind::Bot)))
+    }
+    async fn list_control_plane_candidates(&self, _: BotCandidateReadQuery) -> ServiceResult<(Vec<BotCandidateReadRecord>, u64)> { panic!("unused") }
+    async fn search_control_plane_candidates(&self, _: BotSearchCandidateQuery) -> ServiceResult<(Vec<BotCandidateReadRecord>, u64)> { panic!("unused") }
+    async fn list_control_plane_by_creator(&self, _: BotControlPlaneOwnedQuery) -> ServiceResult<Vec<BotControlPlaneRecord>> { panic!("unused") }
+    async fn list_control_plane_by_task_modes(&self, _: BotTaskModesQuery) -> ServiceResult<Vec<BotControlPlaneRecord>> { panic!("unused") }
+    async fn patch_control_plane(&self, _: &str, _: &str, _: BotControlPlanePatch) -> ServiceResult<Option<BotControlPlaneRecord>> { panic!("unused") }
+}
+
+struct PublishingCardRows;
+#[async_trait]
+impl A2aCatalogRepoPort for PublishingCardRows {
+    async fn catalog_snapshot(&self, id: &str) -> ServiceResult<Option<CatalogCardSnapshot>> {
+        assert_eq!(id, "no-card-rejected", "only the rejected Bot publishes");
+        // A live row without a committed Card keeps the generic projection:
+        // the write must be a PUT, not a DELETE.
+        Ok(Some(CatalogCardSnapshot {
+            agent_card: None,
+            catalog_labels: Default::default(),
+        }))
+    }
+}
+
+/// Serve `status` for every request and report the collected request lines.
+///
+/// The accept loop spawns eagerly: a bound-but-unpolled listener would park
+/// connections in the backlog until the client times out instead of being
+/// refused, so the server must be live before the first request is made.
+fn rejecting_server(
+    listener: tokio::net::TcpListener,
+    status: &'static str,
+) -> tokio::sync::oneshot::Receiver<Vec<String>> {
+    use tokio::sync::mpsc;
+    let (tx, mut rx) = mpsc::channel::<String>(16);
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else { break };
+            let mut bytes = Vec::new();
+            while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                let mut chunk = [0u8; 1024];
+                let size = socket.read(&mut chunk).await.unwrap();
+                assert!(size > 0, "request ended without headers");
+                bytes.extend_from_slice(&chunk[..size]);
+            }
+            let line = String::from_utf8(bytes).unwrap().lines().next().unwrap().to_string();
+            let response = format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            socket.write_all(response.as_bytes()).await.unwrap();
+            if tx.send(line).await.is_err() { break; }
+        }
+    });
+    let (done, receiver) = tokio::sync::oneshot::channel::<Vec<String>>();
+    tokio::spawn(async move {
+        let mut requests = Vec::new();
+        // The retry backoff between attempts stays far below this idle
+        // window, so collection stops once the caller goes quiet.
+        while let Ok(line) = tokio::time::timeout(Duration::from_millis(250), rx.recv()).await {
+            match line {
+                Some(line) => requests.push(line),
+                None => break,
+            }
+        }
+        let _ = done.send(requests);
+    });
+    receiver
+}
+
+/// A permanent Fuse rejection (HTTP 400) must not burn the retry budget: the
+/// Card is published once, then the worker waits for the next change.
+#[tokio::test]
+async fn permanent_rejection_publishes_once_and_waits_for_next_change() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = rejecting_server(listener, "400 Bad Request");
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(PublishingControlPlane),
+        Some(Arc::new(PublishingCardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("no-card-rejected");
+    // The obsolete behavior retried the same rejection ten times; the idle
+    // window is wide enough for all those retries to arrive before asserting.
+    let requests = server.await.expect("collected requests");
+    assert_eq!(requests, ["PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"]);
+    worker.shutdown().await.unwrap();
+}
+
+/// Transient failures keep the full bounded retry window before giving up.
+#[tokio::test]
+async fn transient_failures_still_retry_to_exhaustion() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = rejecting_server(listener, "503 Service Unavailable");
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(PublishingControlPlane),
+        Some(Arc::new(PublishingCardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("no-card-rejected");
+    let requests = server.await.expect("collected requests");
+    assert_eq!(requests.len(), 10, "transient failures must keep the retry budget");
+    assert!(requests.iter().all(|line| line == "PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"));
+    worker.shutdown().await.unwrap();
+}
+
 #[tokio::test]
 async fn worker_deletes_missing_human_and_soft_deleted_even_with_stale_control_plane() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -91,5 +200,23 @@ async fn worker_deletes_missing_human_and_soft_deleted_even_with_stale_control_p
         "DELETE /api/v2/agent-cards/converted-human HTTP/1.1",
         "DELETE /api/v2/agent-cards/absent HTTP/1.1",
     ]);
+    worker.shutdown().await.unwrap();
+}
+
+/// An unauthorized verdict is the auth-deny case for Card writes: permanent,
+/// never retried, and surfaced once like every other deterministic rejection.
+#[tokio::test]
+async fn unauthorized_rejection_is_permanent_and_not_retried() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = rejecting_server(listener, "401 Unauthorized");
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(PublishingControlPlane),
+        Some(Arc::new(PublishingCardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("no-card-rejected");
+    let requests = server.await.expect("collected requests");
+    assert_eq!(requests, ["PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"]);
     worker.shutdown().await.unwrap();
 }
