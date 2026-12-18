@@ -1,0 +1,24 @@
+.aci/bcn/bcn-oneid-sdk-build.aci.yml
+  h_63fb2d0a97db37 1-68
+apps/agentclawscs/docker/bcn/Dockerfile.oneid-sdk
+  h_63fb2d0a97db37 1-6
+apps/bcs-internal/.aci/bcs-pre-deploy.aci.yml
+  h_63fb2d0a97db37 9,56-69,108-113,151-158
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/CONTEXT.md
+  h_63fb2d0a97db37 45-53
+apps/bcs-internal/scripts/fetch-bcn-oneid-sdk.sh
+  h_63fb2d0a97db37 1-31
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  h_63fb2d0a97db37 17,121-159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fa0ddbb68af966e26b868f510a882aac8cc195f1",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}
