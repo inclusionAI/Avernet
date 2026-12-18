@@ -70,7 +70,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
     );
     expect(mockedListExecutableWorkflows).toHaveBeenCalledTimes(3);
     mockedListExecutableWorkflows.mock.calls.forEach(([args], index) => {
-      expect(args).toEqual({ botRef, page: index + 1, pageSize: 50, signal });
+      expect(args).toEqual({ botRef, page: index + 1, pageSize: 50, signal, purpose: 'configuration' });
       expect(args.signal).toBe(signal);
     });
     expect(listWorkflows).not.toHaveBeenCalled();

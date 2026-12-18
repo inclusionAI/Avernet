@@ -6,20 +6,45 @@ import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/se
 import { apiLog } from "@avernet/workflow/server/routes/internal-logger";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 
-const VALID_PERMISSIONS = new Set(["view", "execute", "edit"]);
+function isConcreteId(id: unknown): id is string {
+  return typeof id === "string" && id.length > 0 && id === id.trim() && id !== "*";
+}
 
 export function createInternalBotWorkflowPermissionsRouter(botPermRepo: BotWorkflowPermissionRepository | null): Router {
   const router = Router();
 
   /** POST /check — check if a bot has a specific permission on a workflow */
   router.post("/check", asyncHandler(async (req: Request, res: Response) => {
-    const { botId, botOwnerId, workflowId, permission } = req.body as {
+    const { botId, botOwnerId, workflowId, permission } = (req.body ?? {}) as {
       botId?: string;
       botOwnerId?: string;
       workflowId?: string;
       permission?: string;
     };
     apiLog("READ", "/bot-workflow-permissions/check", { botId, botOwnerId, workflowId, permission });
+
+    if (permission === "execute") {
+      // Legacy ClawMind treats both HTTP errors and hasRecords=false as a
+      // signal to try allowedBots. Only a confirmed empty policy permits that.
+      try {
+        if (!botPermRepo || !isConcreteId(botId) || !isConcreteId(botOwnerId) || !isConcreteId(workflowId)) {
+          throw new Error("Execute permission cannot be established");
+        }
+        const { allowed, hasRecords } = await botPermRepo.checkExecutePermission(botId, botOwnerId, workflowId);
+        if (typeof allowed !== "boolean" || typeof hasRecords !== "boolean" || (allowed && !hasRecords)) {
+          throw new Error("Invalid execute decision");
+        }
+        apiLog("READ", "/bot-workflow-permissions/check", { botId, botOwnerId, workflowId, permission, status: 200, allowed, hasRecords });
+        res.json({ allowed, hasRecords });
+      } catch {
+        // Keep the dependency failure observable without exposing SQL or
+        // letting legacy engines mistake a non-2xx response for no policy.
+        const code = "EXECUTE_PERMISSION_UNAVAILABLE";
+        apiLog("READ", "/bot-workflow-permissions/check", { botId, botOwnerId, workflowId, permission, status: 500, error: code }, undefined, res);
+        res.json({ allowed: false, hasRecords: true, code });
+      }
+      return;
+    }
 
     if (!botPermRepo) {
       apiLog("READ", "/bot-workflow-permissions/check", { botId, botOwnerId, workflowId, permission, status: 503, error: "Database not configured" }, undefined, res);
@@ -34,13 +59,13 @@ export function createInternalBotWorkflowPermissionsRouter(botPermRepo: BotWorkf
         return;
       }
 
-      if (!VALID_PERMISSIONS.has(permission)) {
+      if (permission !== "view" && permission !== "edit") {
         apiLog("READ", "/bot-workflow-permissions/check", { botId, botOwnerId, workflowId, permission, status: 400, error: "Invalid permission value" });
         res.status(400).json({ success: false, error: "Bad Request", message: "permission must be one of: view, execute, edit" });
         return;
       }
 
-      const allowed = await botPermRepo.checkPermission(botId, botOwnerId, workflowId, permission as "view" | "execute" | "edit");
+      const allowed = await botPermRepo.checkPermission(botId, botOwnerId, workflowId, permission);
       // Check if any permission records exist for this workflow (used by engine for fallback logic)
       const hasRecords = await botPermRepo.hasRecordsForWorkflow(workflowId);
       apiLog("READ", "/bot-workflow-permissions/check", { botId, botOwnerId, workflowId, permission, status: 200, allowed, hasRecords });

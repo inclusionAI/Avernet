@@ -201,6 +201,34 @@ returns a full live collection revision; callers repeat it on subsequent pages,
 and a changed collection returns `409 COLLECTION_CHANGED` rather than serving
 a stale authorization snapshot.
 
+## Executable discovery and Bot configuration
+
+`GET /api/workflows/executable?botRef=<botId>:<ownerId>` keeps the
+`chat-executable-workflows/v1` response and the verified user/target execute
+intersection. For chat, an explicitly disabled exact Bot/owner grant in the
+server environment excludes that workflow before pagination, including when
+another matching grant is a wildcard. Other Bots and environments are unaffected.
+Legacy rows without a binding flag retain their previous behavior.
+
+Bot configuration uses the same endpoint with `purpose=configuration` to
+show disabled workflows that can be re-enabled. The target directory must
+positively attest to current configuration membership (`configurationVerified`)
+for both the target and its inherited grant sources. This does not add grants or
+confer permission to edit a binding or start a run. No other purpose is valid.
+Deploy the reader before the editor; an old reader rejects the new parameter.
+The editor must not fall back to the unrestricted list on failure. Neither
+purpose is execution authorization: check the current grant at launch.
+
+`POST /api/internal/bot-workflow-permissions/check` with `permission: "execute"`
+reads grants and policy existence together. An exact current disablement takes
+precedence over owner and wildcard grants (`allowed: false, hasRecords: true`).
+Only a confirmed empty policy permits the caller's legacy YAML fallback.
+For legacy clients that fall back on HTTP errors, an indeterminate execute
+decision from this handler returns a denial with `hasRecords: true` and
+`code: "EXECUTE_PERMISSION_UNAVAILABLE"`. This cannot protect clients that
+fall back on a transport outage before a reply reaches them. View and edit
+checks are separate; a disabled binding does not revoke those permissions.
+
 ## Per-Bot workflow version configuration (phase 1)
 
 ### Compatibility boundary
@@ -214,15 +242,14 @@ binding columns. Keep the existing ingress protections on these routes.
 
 In ClawWeb, the existing Permissions view uses the legacy API. Opening the new
 permissions-and-versions view explicitly switches to the separate API. This
-UI falls back to the legacy ACL API when a management request fails. The
-Nextgen editor is unchanged by this ClawWeb change.
+UI can fall back to the legacy ACL API. The Bot editor never uses this fallback.
 
 ### Binding-management contract
 
-Let `B = /api/workflows/:workflowId/binding-management`. Every operation below
-requires a host-verified workflow editor or platform administrator. The router
-fails closed if the host does not verify the identity (`401`) or the user lacks
-edit permission (`403`). Client-supplied identity or role fields do not grant
+Let `B = /api/workflows/:workflowId/binding-management`. Unscoped ACL reads
+and ACL administration require a verified workflow editor or platform
+administrator. The router fails closed on an unverified identity (`401`) or
+insufficient authority (`403`). Client-supplied identity or role fields do not grant
 access. Direct grants and live inherited Bot memberships use exact identifiers;
 without an exact membership directory, inherited grants are not accepted by
 these routes. Enterprise collaborator grants must reference the active Bot's
@@ -230,6 +257,19 @@ physical primary key in the current tenant and match its environment exactly;
 the same Bot ID and owner in another tenant or environment do not count.
 Responses are not cacheable. The public runner supplies no
 principal for binding management.
+
+On hosts with a `WorkflowBindingTargets` directory the Bot editor sends
+`botRef=<botId>:<ownerId>` on `GET B/permissions`, `GET B/releases` and
+`PUT B/permissions/:permissionId/version-config`. A scoped read requires live
+membership and an exact executable physical grant in the host environment.
+It cannot enumerate other grants. The one permission row carries the verified
+`botType` (`personal` or `service`) and `canManageBinding` boolean. Only the Bot
+owner or an administrator collaborator may save; a workflow editor or platform
+administrator cannot bypass this by omitting `botRef`. The host rechecks the
+grant, role and type under the write transaction. Without a directory, a
+scoped request returns 503 and unscoped calls retain the old editor contract.
+Deploy matching host and public packages before the new frontend. A missing
+capability or malformed response must not enable editing.
 
 For the enterprise browser route, both frontends send the management-only
 `X-ClawWeb-Binding-Management: 1` header. Credentialed browser writes require
@@ -251,8 +291,20 @@ workflow permissions.
 | `PUT B/permissions/:permissionId/version-config` | Writes version configuration on an exact Bot + Owner row, not its access flags. Requires `expectedRevision` (null or the string read from the row); stale writes return `409 BINDING_CHANGED`. |
 
 A legacy save in another environment can create a second grant for the same
-Bot and owner. Both rows remain visible and editable by ID; neither is an
-implicit override of the other.
+Bot and owner. The management list shows both; scoped access only selects the
+current environment. A newly created exact grant via `POST B/permissions` on
+a host with Bot-side activation starts disabled. Existing all-NULL rows and
+legacy ACL writes are not migrated.
+
+Personal Bots can follow or lock. For service Bots, an enabled follow is only
+valid before first publication. The standard editor activation transaction
+locks eligible explicitly enabled draft followers of confirmed service Bots
+to the first deployment ID and advances their revisions. Subsequent releases
+never replace an existing lock. An explicit service follow skipped during
+activation (for example, another environment or a revoked grant) is not a
+license to execute a later default: a Bot manager must first lock a release.
+This does not publish a Bot, advance its
+runtime stage, or turn on the optional launch protocol.
 
 **Default rule:** An executable workflow without a version policy follows the
 latest effective workflow YAML, exactly like `follow`. Read the active release
@@ -275,14 +327,14 @@ outside the latest page is not a broken lock.
   application account will not apply binding v171 on startup. SQLite applies it through
   the normal migration runner. The migration adds four nullable columns to the existing ACL
   table, without rewriting permissions or backfilling a version for old Bots.
-- A version save changes stored configuration, not a workflow definition,
-  deployment default, running instance, executable version or execution permission.
+- A version save changes stored configuration and gates new launches, not a
+  workflow definition, deployment default, running instance or ACL grant.
   Creating, deleting, or explicitly editing a permission **is** an ACL change;
   those access flags intentionally remain shared with existing clients.
 - Legacy binaries can continue using the old API and schema columns. On rollback,
   keep the nullable columns and return to the legacy UI/API; do not roll back or
-  republish running workflows. No traffic splitting or runtime dispatch changes
-  are part of this phase.
+  republish running workflows. Old binaries may ignore explicit disablement;
+  prevent new traffic to them for scopes that rely on the activation gate.
 
 ## Instance-linked fixed-version rollout (foundation)
 

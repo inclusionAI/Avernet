@@ -54,11 +54,13 @@ function fingerprint(launch: Launch, e: Evidence): string {
 function followSource(grant: Grant): LaunchFollow['source'] | undefined {
   if (grant.primary_release_id !== null || grant.previous_release_id !== null) return;
   if (grant.version_mode === null && grant.binding_enabled === null && grant.binding_revision === null) return 'unconfigured';
-  if (grant.version_mode === 'follow' && (grant.binding_enabled === 0 || grant.binding_enabled === 1)
+  if (grant.version_mode === 'follow' && grant.binding_enabled === 1
     && isRolloutDecimalId(grant.binding_revision)) return 'configured';
 }
 
-function validBinding(d: Descriptor): boolean {
+// Older hosts admitted disabled follow grants. Their frozen evidence is valid
+// for replay and bind, never for authorizing a new launch.
+function validStoredBinding(d: Descriptor): boolean {
   if (d.follow === undefined) return isRolloutDecimalId(d.bindingRevision);
   if (!d.follow || !isRolloutDecimalId(d.follow.activeId)) return false;
   if (d.follow.bindingEnabled === null) return d.bindingRevision === 'unconfigured';
@@ -75,11 +77,22 @@ async function candidateFor(tx: IDatabase, host: WorkflowLaunchHost, launch: Lau
   // SQL collation, inherited grants and wildcard identities are not authority.
   if (!grant || grant.permission_id !== permissionId || grant.bot_id !== scope.botId || grant.bot_owner_id !== scope.ownerId
     || grant.workflow_id !== workflowId || grant.env !== scope.env || grant.can_execute !== 1) throw denied();
+  // Admission reads the grant under lock. Disabling it invalidates even a
+  // previously prepared candidate with the same revision and release.
+  if (grant.binding_enabled === 0) {
+    throw new WorkflowLaunchError(409, write ? 'LAUNCH_CANDIDATE_CHANGED' : 'STABLE_BINDING_REQUIRED');
+  }
   const side = await selectLaunchSide(tx, { permissionId, botId: scope.botId, ownerId: scope.ownerId, workflowId, env: scope.env },
     scope.tenantId, grant, generation, authority.process, write, host.admitFollow === true);
   // Only a confirmed *executable* grant can mean follow. Never reinterpret a
   // partially corrupted lock, missing authorization, or failed query as a default.
   const source = side === null ? followSource(grant) : undefined;
+  // A revoked or foreign-environment grant may have missed first-publication
+  // pinning. Do not let a restored service follower float to a later release.
+  if (source === 'configured' && (authority.process || host.canFollowPublished)
+    && await host.canFollowPublished?.(tx) !== true) {
+    throw new WorkflowLaunchError(409, write ? 'LAUNCH_CANDIDATE_CHANGED' : 'STABLE_BINDING_REQUIRED');
+  }
   const resolveCommit: WorkflowLaunchHost['resolveCommit'] = (db, row) => host.resolveCommit(db, row);
   let published: BoundWorkflowRelease;
   let bindingRevision: string;
@@ -116,7 +129,7 @@ function decodeAdmission(launch: Launch, row: AdmissionRow) {
   const { scope } = launch;
   if (!d || d.tenantId !== scope.tenantId || d.env !== scope.env || d.botId !== scope.botId
     || d.ownerId !== scope.ownerId || d.workflowId !== scope.workflowId || !isRolloutDecimalId(d.permissionId)
-    || !identifier(d.generation) || !isRolloutDecimalId(d.releaseId) || !validBinding(d)
+    || !identifier(d.generation) || !isRolloutDecimalId(d.releaseId) || !validStoredBinding(d)
     || !digest(d.packDigest) || !digest(d.workflowDigest) || d.candidateHash !== fingerprint(launch, d)) throw unavailable();
   const receipt: LaunchReceipt = { kind: 'admitted', created: false, admissionId: row.admission_id,
     releaseId: d.releaseId, bindingRevision: d.bindingRevision, flowId: row.flow_id };

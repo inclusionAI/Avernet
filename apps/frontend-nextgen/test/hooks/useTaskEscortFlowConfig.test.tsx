@@ -18,7 +18,7 @@ jest.mock('@/services/taskEscort', () => ({
 }));
 
 const mockedService = taskEscortService as jest.Mocked<typeof taskEscortService>;
-const options = { botOwnerId: 'space-1', botId: 'bot-1', bindingOwnerId: 'owner-1', enabled: true };
+const options = { editable: true, botOwnerId: 'space-1', botId: 'bot-1', bindingOwnerId: 'owner-1', enabled: true };
 const user = { userId: 'viewer-1', displayName: 'Viewer', provider: 'test' };
 const workflow = { workflowId: 'risk-processor', title: '风险处理器', packId: null, updatedAt: 1 };
 const spec = { id: workflow.workflowId, version: '1', title: workflow.title, nodes: [] };
