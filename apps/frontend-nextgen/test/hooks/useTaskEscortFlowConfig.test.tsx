@@ -44,10 +44,6 @@ describe('useTaskEscortFlowConfig', () => {
     mockedService.saveWorkflowSpec.mockResolvedValue(spec);
   });
 
-  afterEach(() => {
-    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
-  });
-
   test('uses the persisted owner, not the space, and preserves the existing save payload', async () => {
     mockedService.listExecutableWorkflowsForBot.mockResolvedValue([workflow]);
     const { result } = renderHook(() => useTaskEscortFlowConfig(options));
@@ -72,6 +68,7 @@ describe('useTaskEscortFlowConfig', () => {
       expect(await saved).toEqual({ ok: true });
     });
     expect(mockedService.saveWorkflowSpec).toHaveBeenCalledWith(workflow.workflowId, spec, 'space-1', 'bot-1');
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('normalizes a compound Bot identity without appending the owner twice', async () => {
@@ -80,6 +77,7 @@ describe('useTaskEscortFlowConfig', () => {
     expect(mockedService.listExecutableWorkflowsForBot).toHaveBeenCalledTimes(1);
     expect(mockedService.listExecutableWorkflowsForBot).toHaveBeenCalledWith('bot-1:owner-1', expect.any(AbortSignal));
     expect(result.current.error).toBeNull();
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -94,6 +92,7 @@ describe('useTaskEscortFlowConfig', () => {
     expect(result.current.isLoadingList).toBe(false);
     expect(result.current.error).toMatch(/Bot/);
     expect(mockedService.listExecutableWorkflowsForBot).not.toHaveBeenCalled();
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('invalidates the first Bot scope across A → B → A, even if aborted lists resolve', async () => {
@@ -121,6 +120,7 @@ describe('useTaskEscortFlowConfig', () => {
       listB.resolve([otherWorkflow]);
     });
     expect(result.current.workflows).toEqual([workflow]);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('does not put a late spec back after authentication is lost and regained', async () => {
@@ -148,6 +148,7 @@ describe('useTaskEscortFlowConfig', () => {
     await waitFor(() => expect(result.current.spec).toEqual(spec));
     await act(async () => oldSpec.resolve({ ...spec, title: 'old auth spec' }));
     expect(result.current.spec).toEqual(spec);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('clears cached selection on an auth epoch change even when status is unchanged', async () => {
@@ -165,6 +166,7 @@ describe('useTaskEscortFlowConfig', () => {
     expect(result.current.isLoadingList).toBe(true);
     await act(async () => nextList.resolve([]));
     expect(result.current.isLoadingList).toBe(false);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('invalidates a cached spec even when auth status and epoch round-trip in one batch', async () => {
@@ -186,6 +188,7 @@ describe('useTaskEscortFlowConfig', () => {
     expect(result.current.workflows).toEqual([]);
     await act(async () => nextList.resolve([]));
     expect(result.current.isLoadingList).toBe(false);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('clears ACE workshop data across a batched human identity round-trip without sending the identity', async () => {
@@ -217,6 +220,7 @@ describe('useTaskEscortFlowConfig', () => {
     await act(async () => nextListA.resolve([]));
     await act(async () => listB.resolve([otherWorkflow]));
     expect(result.current.workflows).toEqual([]);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('restores an unsaved draft only after both refreshed discovery and detail succeed', async () => {
@@ -244,6 +248,7 @@ describe('useTaskEscortFlowConfig', () => {
     await act(async () => detail.resolve(spec));
     expect(result.current.spec).toEqual(draft);
     expect(result.current.selectedWorkflowId).toBe(workflow.workflowId);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('clears a cached draft if its detail read fails during refresh', async () => {
@@ -262,6 +267,7 @@ describe('useTaskEscortFlowConfig', () => {
     expect(result.current.selectedWorkflowId).toBeNull();
     expect(result.current.spec).toBeNull();
     expect(result.current.error).toBe('Detail no longer accessible');
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('reports a failed executable refresh without exposing the previous list or spec', async () => {
@@ -281,6 +287,7 @@ describe('useTaskEscortFlowConfig', () => {
     expect(result.current.error).toBe('Workflow list denied');
     act(() => result.current.selectWorkflow(workflow.workflowId));
     expect(mockedService.getWorkflow).toHaveBeenCalledTimes(1);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('aborts a superseded refresh and clears selection when the latest list omits the workflow', async () => {
@@ -318,6 +325,7 @@ describe('useTaskEscortFlowConfig', () => {
     expect(result.current.workflows).toEqual([otherWorkflow]);
     expect(result.current.selectedWorkflowId).toBeNull();
     expect(result.current.spec).toBeNull();
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test.each([true, false])(
@@ -355,6 +363,7 @@ describe('useTaskEscortFlowConfig', () => {
         ['bot-1:owner-1', expect.any(AbortSignal)],
       ]);
       expect(mockedService.getWorkflow).not.toHaveBeenCalled();
+      expect(mockedService.listWorkflows).not.toHaveBeenCalled();
     },
   );
 
@@ -373,6 +382,7 @@ describe('useTaskEscortFlowConfig', () => {
     expect(result.current.selectedWorkflowId).toBeNull();
     expect(result.current.spec).toBeNull();
     expect(result.current.isLoadingList).toBe(false);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 
   test('does not requery or select when an old-scope creation completes after a Bot switch', async () => {
@@ -395,5 +405,6 @@ describe('useTaskEscortFlowConfig', () => {
     expect(result.current.selectedWorkflowId).toBeNull();
     expect(result.current.spec).toBeNull();
     expect(result.current.isCreatingWorkflow).toBe(false);
+    expect(mockedService.listWorkflows).not.toHaveBeenCalled();
   });
 });

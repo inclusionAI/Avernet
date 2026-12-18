@@ -56,10 +56,6 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
     jest.mocked(listWorkflows).mockReset();
   });
 
-  afterEach(() => {
-    expect(listWorkflows).not.toHaveBeenCalled();
-  });
-
   test('collects all pages in order as harness workflow rows and forwards the exact bot ref and signal', async () => {
     const { signal } = new AbortController();
     const pages = [executablePage(1, 102), executablePage(2, 102), executablePage(3, 102)];
@@ -77,6 +73,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
       expect(args).toEqual({ botRef, page: index + 1, pageSize: 50, signal });
       expect(args.signal).toBe(signal);
     });
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('returns an empty list for the canonical empty first page', async () => {
@@ -85,6 +82,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
     await expect(taskEscortService.listExecutableWorkflowsForBot(botRef, new AbortController().signal))
       .resolves.toEqual([]);
     expect(mockedListExecutableWorkflows).toHaveBeenCalledTimes(1);
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -102,6 +100,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
     await expect(taskEscortService.listExecutableWorkflowsForBot(botRef, new AbortController().signal))
       .rejects.toThrow('可执行工作流列表已变化');
     expect(mockedListExecutableWorkflows).toHaveBeenCalledTimes(2);
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test.each([1, 3])('rejects a final page with %i rows when exactly 2 are expected', async (rowCount) => {
@@ -113,6 +112,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
 
     await expect(taskEscortService.listExecutableWorkflowsForBot(botRef, new AbortController().signal))
       .rejects.toThrow('可执行工作流列表已变化');
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('rejects a repeated workflow ID across pages rather than deduplicating', async () => {
@@ -124,6 +124,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
 
     await expect(taskEscortService.listExecutableWorkflowsForBot(botRef, new AbortController().signal))
       .rejects.toThrow('可执行工作流列表已变化');
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('propagates a later request failure instead of returning the collected rows', async () => {
@@ -132,6 +133,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
 
     await expect(taskEscortService.listExecutableWorkflowsForBot(botRef, new AbortController().signal))
       .rejects.toBe(error);
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('rejects an already aborted signal without issuing a request', async () => {
@@ -141,6 +143,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
     await expect(taskEscortService.listExecutableWorkflowsForBot(botRef, controller.signal))
       .rejects.toBe(controller.signal.reason);
     expect(mockedListExecutableWorkflows).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('discards even a complete list if the signal aborts while the final page is pending', async () => {
@@ -154,6 +157,7 @@ describe('taskEscortService.listExecutableWorkflowsForBot', () => {
     await expect(taskEscortService.listExecutableWorkflowsForBot(botRef, controller.signal))
       .rejects.toBe(reason);
     expect(mockedListExecutableWorkflows).toHaveBeenCalledTimes(2);
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 });
 
@@ -186,7 +190,6 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
   });
 
   afterEach(() => {
-    expect(listWorkflows).not.toHaveBeenCalled();
     useIdentityStore.getState().reset();
     useErrorNotifyStore.getState().reset();
   });
@@ -216,6 +219,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
       facade: { command: 'risk-processor', remark: '稳定版' },
     });
     expect(result.id).toBe('risk-processor');
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('rejects an existing workflow id before calling the backend', async () => {
@@ -231,6 +235,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
     expect(mockedRequest).not.toHaveBeenCalled();
     expect(mockedListFacadeBindings).not.toHaveBeenCalled();
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('rejects a readable existing spec even when it is missing from the executable list', async () => {
@@ -243,6 +248,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
     expect(mockedRequest).toHaveBeenCalledTimes(1);
     expect(mockedListFacadeBindings.mock.invocationCallOrder[0]).toBeLessThan(mockedRequest.mock.invocationCallOrder[0]);
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('checks edit permission after the legacy view denial and forwards the same caller signal', async () => {
@@ -264,6 +270,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
     }
     expect(useErrorNotifyStore.getState().queue[0]).toHaveProperty('cancelled', true);
     expect(mockedSaveWorkflow).toHaveBeenCalledTimes(1);
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -276,6 +283,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
 
     await expect(taskEscortService.createWorkflowFromYaml({ yaml }, [])).rejects.toMatchObject({ field: 'yaml' });
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test.each([401, 403, 404, 503])('blocks creation on an unrecognized preflight HTTP %i', async (status) => {
@@ -285,6 +293,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
     await expect(taskEscortService.createWorkflowFromYaml({ yaml }, [])).rejects.toBe(error);
     expect(mockedRequest).toHaveBeenCalledTimes(1);
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('does not save if the access check itself fails', async () => {
@@ -293,6 +302,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
 
     await expect(taskEscortService.createWorkflowFromYaml({ yaml }, [])).rejects.toBe(error);
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('encodes the YAML workflow ID as a single path segment', async () => {
@@ -306,6 +316,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
       '/openapi/v1/harnessflow/api/workflows/risk%2Fprocessor%3F%23', expect.anything(),
     );
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('does not check the ID or save if the scope changes during the facade lookup', async () => {
@@ -320,6 +331,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
       .rejects.toBe(reason);
     expect(mockedRequest).not.toHaveBeenCalled();
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('does not save if the scope changes while checking the ID', async () => {
@@ -333,6 +345,7 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
     await expect(taskEscortService.createWorkflowFromYaml({ yaml }, [], controller.signal))
       .rejects.toBe(reason);
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 
   test('rejects a command already bound to another workflow', async () => {
@@ -347,5 +360,6 @@ describe('taskEscortService.createWorkflowFromYaml', () => {
       message: '命令 "/risk-processor" 已绑定到工作流 "other-workflow"',
     });
     expect(mockedSaveWorkflow).not.toHaveBeenCalled();
+    expect(listWorkflows).not.toHaveBeenCalled();
   });
 });
