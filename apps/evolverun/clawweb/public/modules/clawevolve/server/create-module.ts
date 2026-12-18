@@ -47,6 +47,8 @@ export type ClawevolveModuleOptions = {
   /** Trusted composition-root selection; defaults to internalversion. */
   version?: "openversion" | "internalversion";
   db: IDatabase;
+  /** Optional reader for trace and observation queries in run archives. */
+  getLogDb?: () => Pick<IDatabase, "query">;
   /** Optional read-only Bot metadata connection for local Singlebox. */
   botDb?: Pick<IDatabase, "query">;
   dispatch?: EvolveRouterDeps["dispatch"];
@@ -183,6 +185,7 @@ export function createClawevolveModule(options: ClawevolveModuleOptions): Clawev
 
   const internalRouter = createInternalEvolveRouter({
     db,
+    getLogDb: options.getLogDb,
     evolveRepo: evolve,
     workflowRuntime: options.workflowRuntime,
   });
