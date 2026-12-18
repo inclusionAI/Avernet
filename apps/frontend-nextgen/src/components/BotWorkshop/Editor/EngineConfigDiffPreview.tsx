@@ -54,7 +54,7 @@ function DiffRow({
     return (
       <Button
         variant="ghost"
-        className="h-auto w-full justify-start gap-2 rounded-none border-0 bg-transparent px-1 py-1.5 font-normal text-muted-foreground/80 transition-colors hover:bg-muted hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary/40/60 focus-visible:ring-offset-0"
+        className="h-auto w-full justify-start gap-2 rounded-none border-0 bg-transparent px-1 py-1.5 font-normal text-muted-foreground/80 transition-colors hover:bg-muted hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-0"
         onClick={() => onExpand(index)}
       >
         <span className="w-4 flex-shrink-0 text-right text-[10px]">···</span>

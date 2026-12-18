@@ -77,7 +77,7 @@ test('正式运行(success)：重新发布按钮在回滚前面、蓝色、可�
   // enabled (granted + openclaw + success) → bold + blue.
   expect(restart).not.toBeDisabled();
   expect(restart.className).toContain('font-bold');
-  expect(restart.className).toContain('text-blue-600');
+  expect(restart.className).toContain('text-primary');
 });
 
 test('点击重新发布：弹确认框，确认后调 restartLifecycle(online)、停车后自动关闭弹窗', async () => {

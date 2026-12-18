@@ -82,8 +82,11 @@
   --destructive: 0 72.2% 50.6%;
   --destructive-foreground: 0 0% 98%;
 
-  --success: 142 71% 45%;
-  --warning: 38 92% 50%;
+  /* 亮色文本对比度（WCAG AA ≥4.5:1）：success #147638 白底 5.73:1 / success-15% 底 4.62:1，
+     warning #8e5c06 白底 5.70:1 / warning-15% 底 4.62:1。色相/饱和度保持不变，仅下调亮度；
+     暗色块沿用更亮的 45%/50% 值，保证深色底可读。 */
+  --success: 142 71% 27%;
+  --warning: 38 92% 29%;
   --info: 199 89% 48%;
   --star: 36 90% 53%; /* 收藏金 #F39E1C（dmore 全 16 画板星标 icon 实测）；与 --warning 警示橙（#F59F0A）语义分离，B1 精修 6.5 */
   --purple: 272 81% 56%; /* 管理角色标签紫（群主/主节点），purple-600 #9333ea */

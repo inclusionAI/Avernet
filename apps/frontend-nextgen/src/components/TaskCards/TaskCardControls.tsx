@@ -21,7 +21,7 @@ export const taskCardCancelBtnClass =
   'inline-flex items-center justify-center gap-0.5 px-2.5 py-1 rounded-md bg-muted text-muted-foreground text-[9px] font-medium hover:bg-muted/80 hover:scale-105 active:scale-95 transition-all duration-300 leading-none h-auto border-transparent';
 
 export const taskCardTextareaClass =
-  'min-h-0 w-full p-1.5 rounded-lg border-primary/20 px-1.5 text-[11px] text-foreground resize-none focus-visible:border-primary/30 focus-visible:ring-2 focus-visible:ring-primary/40/50';
+  'min-h-0 w-full p-1.5 rounded-lg border-primary/20 px-1.5 text-[11px] text-foreground resize-none focus-visible:border-primary/30 focus-visible:ring-2 focus-visible:ring-primary/50';
 
 export const taskCardDiscardBtnClass =
   'flex-1 inline-flex items-center justify-center gap-0.5 h-7 px-1.5 py-1 rounded-lg border border-destructive/30 text-destructive text-[11px] font-medium hover:bg-destructive/10 hover:scale-105 active:scale-95 transition-all duration-300 leading-none';

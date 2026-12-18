@@ -155,12 +155,12 @@ test('选中的文档以灰底呈现,不再使用品牌蓝(artboard-049)', async
   expect(unselected?.className).not.toContain('bg-foreground/10');
 });
 
-test('预览内容卡带 #D8D8D8 描边与白底(artboard-049)', async () => {
+test('预览内容卡带语义 border-border 描边与 bg-background 底色(artboard-049)', async () => {
   render(<IdentityConfigPanel files={files} editable getFile={async () => '# RULES'} onSave={jest.fn()} />);
 
   await screen.findByText('# RULES');
   const previewCard = document.querySelector('.app-scrollbar');
-  expect(previewCard?.className).toContain('border-[#D8D8D8]');
+  expect(previewCard?.className).toContain('border-border');
   expect(previewCard?.className).toContain('bg-background');
   expect(previewCard?.className).toContain('rounded-lg');
 });
