@@ -46,7 +46,7 @@ async function scene(mode, transformResponse, configure, attempt) {
     return transformResponse ? transformResponse(url, response) : response;
   };
   globalThis.fetch = fixture.fetch;
-  await act(() => root.render(createElement(UndercoverGamePanel, fixture.params)));
+  await act(async () => root.render(createElement(UndercoverGamePanel, fixture.params)));
   return fixture;
 }
 async function choose(label, value) {

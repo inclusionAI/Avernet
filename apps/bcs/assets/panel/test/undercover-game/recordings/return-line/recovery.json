@@ -1,0 +1,33 @@
+{
+  "umdSha256": "976e3668f31554b31e89b0d1ec8e34289e8ff5a9a37758393895b77377a93904",
+  "states": {"C":"completed","P":"pending","F":"failed","R":"running"},
+  "runs": [
+    {"round": 1,"phase": "speaking","refereeAttempt": 1,"status": "completed","nodes": {"collect": "C","speak_1": "C","speak_2": "C","speak_3": "C","speak_4": "C","speak_5": "C","speak_6": "C"}},
+    {"round": 1,"phase": "voting","refereeAttempt": 1,"status": "failed","nodes": {"tally": "P","vote_1": "C","vote_2": "C","vote_3": "C","vote_4": "R","vote_5": "C","vote_6": "F","vote_start": "C"}},
+    {"round": 1,"phase": "voting","refereeAttempt": 2,"status": "completed","nodes": {"tally": "C","vote_1": "C","vote_2": "C","vote_3": "C","vote_4": "C","vote_5": "C","vote_6": "C","vote_start": "C"}},
+    {"round": 1,"phase": "pk_speaking","refereeAttempt": 1,"status": "completed","nodes": {"collect": "C","speak_2": "C","speak_4": "C"}},
+    {"round": 1,"phase": "pk_voting","refereeAttempt": 1,"status": "completed","nodes": {"tally": "C","vote_1": "C","vote_2": "C","vote_3": "C","vote_4": "C","vote_5": "C","vote_6": "C","vote_start": "C"}},
+    {"round": 2,"phase": "speaking","refereeAttempt": 1,"status": "failed","nodes": {"collect": "P","speak_1": "C","speak_2": "C","speak_3": "C","speak_5": "F","speak_6": "P"}},
+    {"round": 2,"phase": "speaking","refereeAttempt": 2,"status": "completed","nodes": {"collect": "C","speak_1": "C","speak_2": "C","speak_3": "C","speak_5": "C","speak_6": "C"}},
+    {"round": 2,"phase": "voting","refereeAttempt": 1,"status": "completed","nodes": {"tally": "C","vote_1": "C","vote_2": "C","vote_3": "C","vote_5": "C","vote_6": "C","vote_start": "C"}}
+  ],
+  "browser": {
+    "refresh": {
+      "failedGraphRequests": 1,
+      "hiddenOnError": true,
+      "restoredAfterRefresh": true
+    },
+    "reopenedVote": {
+      "checkedBefore": 2,
+      "checkedAfter": 0,
+      "disabledUntilNewConfirmation": true,
+      "oldVoteSubmitted": false
+    },
+    "reopenedSpeech": {
+      "readBeforeFailure": 3,
+      "allNewPublishedClues": 5,
+      "previousCluesInNewFeed": 0,
+      "watchingAfterElimination": true
+    }
+  }
+}

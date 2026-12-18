@@ -62,4 +62,33 @@ for (const name of [
     }
   }
 }
-console.log('UMD contract passed: all bcsPanel components are available.');
+
+// Compile a tiny styled component with the same Vite config. This catches
+// accidental whitespace edits inside CSS strings and across interpolations.
+const { build } = await import('vite');
+const entry = resolve('src/quoted-style-check.ts');
+const sample = 'ROUND: NOW, NEXT';
+const repeated = 'display:flex;align-items:center;justify-content:center;'.repeat(8);
+const output = await build({
+  logLevel: 'silent',
+  plugins: [{
+    name: 'test-quoted-content',
+    resolveId(id) { if (resolve(id) === entry) return id.replaceAll('\\', '/'); },
+    load(id) {
+      if (resolve(id) === entry) return "import styled from 'styled-components';" +
+        'export const proof = styled.div`' + repeated + '&::after{content:"' + sample + '";}color:${"blue"};`;';
+    },
+  }],
+  build: {
+    lib: { entry },
+    write: false,
+    rollupOptions: { external: ['react', 'styled-components'], output: { globals: { 'styled-components': 'styled' } } },
+  },
+});
+const probe = { React, styled: { div: (strings, ...values) => String.raw({raw: strings}, ...values) } };
+vm.runInNewContext(output[0].output[0].code, probe, { timeout: 1000 });
+const proof = probe.bcsPanel.proof;
+if (!proof.includes('"' + sample + '"') || !proof.includes(repeated) || !proof.includes('color:blue')) {
+  throw new Error('The UMD build changed a CSS literal or an interpolation');
+}
+console.log('UMD contract passed: all bcsPanel components are available and styled content is preserved.');

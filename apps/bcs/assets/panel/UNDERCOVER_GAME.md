@@ -318,27 +318,15 @@ started after the last ballot completed.
 
 ## 回到现场 / Return Line
 
-After stepping away, the player needs to know what changed and whether an
-action is waiting. Choose **回到现场** in the room toolbar. The numbered line
-keeps the original seats even after elimination. **标记离席** hides the action
-dock. The timeline now shows only new public items, newest stage first.
-**看全部** and **只看新增** switch reading modes. **回到当前** clears the
-marker and moves focus back to the available input. The game clock keeps running.
-
-The marker lives in this mounted panel for this game and viewer. It holds public
-identifiers and a stage label, never words, speech text, ballot choices or a private
-instruction. Reloading starts with the current projection. The panel cannot
-recover a missed intermediate run or the time of an elimination. An empty
-record stays empty. It reads a live speech only from a matching completed
-node and attempt during that speech run. When voting starts it reads only
-the referee's published speech history. Previous tallies show aggregate counts.
-Active ballots expose completion only.
-
-**本轮协作** reuses the Seat Notebook's dependency groups and status labels.
-Only the tied seats speak in PK. Every survivor then votes among the tied
-seats, excluding themselves, without abstaining. When the referee reopens a phase, it changes
-the phase attempt (starting at 1) and voids the previous input. A node retry uses
-the graph's execution attempt (starting at 0). Neither implies a tie.
+Choose **回到现场** in the room toolbar. Mark **标记离席** before
+stepping away. The input closes, the clock keeps running and the timeline
+shows newly observed public items. The numbered seats stay in place even
+after elimination. Use **看全部** to check earlier clues and **只看新增**
+to return to the changes. **回到当前** clears the mark and focuses an
+available input. With automatic refresh on, it checks the pending action
+first. On narrow panels **看协作 ↓** jumps to the workflow and
+**回到进度 ↑** brings the seats back into view. Short panes under 520 px
+use one scrolling surface to keep the action reachable.
 
 ### Try it locally
 
@@ -351,16 +339,15 @@ npm exec vite -- --host 127.0.0.1 --port 4178
 ```
 
 Open the [wide preview](http://127.0.0.1:4178/test/undercover-game/visual-preview.html?theme=line&width=760&height=940)
-or the [320 px preview](http://127.0.0.1:4178/test/undercover-game/visual-preview.html?theme=line&width=320&height=720).
-Choose **回到现场**, mark **标记离席** during speech, then change the selector
-to **投票**. The four new items are the voting stage, two completed
-ballots and seat 6's newly published clue. The five previously visible speeches are
-omitted. Try **重新投票** after selecting a seat to check that the choice and
-confirmation reset. Use Tab to reach controls, arrows to choose a radio
-option, Space to confirm and Enter to submit. Escape dismisses the final
-verdict. Run `npm run verify` from the panel directory.
+or [320 px preview](http://127.0.0.1:4178/test/undercover-game/visual-preview.html?theme=line&width=320&height=640).
+Use **回到现场**, then **标记离席** during speech. Change the selector
+to **投票**. Expect four additions (one stage, two submitted ballots and
+seat 6's published clue). Return, select a seat and try **重新投票**.
+The previous selection and confirmation clear. Use Tab to move, arrows
+to select a radio option, Space to confirm and Enter to submit. Escape
+dismisses the verdict. Run `npm run verify` in the panel directory.
 
-Synthetic preview captures below use the same selector and need no bot.
+These screenshots use the preview fixture, with no running bots.
 
 [Speech](test/undercover-game/screenshots/return-line/speech.png) ·
 [Vote](test/undercover-game/screenshots/return-line/vote.png) ·
@@ -369,27 +356,74 @@ Synthetic preview captures below use the same selector and need no bot.
 [Final](test/undercover-game/screenshots/return-line/finished.png) ·
 [Narrow catch-up](test/undercover-game/screenshots/return-line/away-360.png)
 
+### What survives a reload
+
+Singlebox remounts a UMD panel when the phase payload changes. For this
+theme, a tab-local `sessionStorage` entry remembers the selection and
+numeric positions of public facts. Its key hashes the group, game and
+viewer. Leaving this theme removes the checkpoint. A separate flag keyed
+by the hashed scope and input identity blocks a rejected input across
+remounts, including after switching back to the room. These records contain
+no words, clues, drafts, choices or instructions. Without storage or Web
+Crypto the view still works within one mount. Refresh failures hide the
+action and label any older snapshot.
+
+During speech, only a matching completed node and attempt can supply a
+live clue. During a vote, the timeline uses published speech history,
+prior tallies and current completion states. It never displays live ballot
+targets. The referee's attempt starts at 1. An observed reopening invalidates
+that stage's read markers. A node retry starts from execution 0 and affects
+only that seat. A completion without a readable clue is only a placeholder.
+When the text arrives, it appears as new. Published history has no field
+for the speech attempt. If the panel misses an entire reopening, use
+**看全部** to check the folded seats.
+Absent runs and elimination timestamps cannot be reconstructed.
+
+The workflow shares Seat Notebook's topology and status logic in
+`Workflow.tsx`. Tied seats speak in PK. All survivors then vote among the
+tied players, excluding themselves, without abstaining. The host's explicit
+polling interval and manual mode take precedence. With defaults, a visible
+Return Line probes the graph every second for eight seconds after a change.
+An unchanged graph reuses the last projection between full reads. Hidden,
+stalled and terminal views fall back to the normal cadence and stop rules.
+
 ### Recorded game and workflow check
 
-The [82-second recording](test/undercover-game/recordings/return-line.mp4)
-shows one fresh game on local BCS 0.1.4-beta.3 at 1.3× with captions.
-A small React host mounted the production UMD panel. A driver ran the
-repository's referee commands and submitted their graphs to BCS. Five
-rule-based bot clients played over WebSockets. Browser automation operated
-seat 4 through the panel's HumanInput forms. This exercise covers the panel
-and BCS. It does not cover the desktop shell or external model inference.
+The [115-second recording](test/undercover-game/recordings/return-line.mp4)
+shows the official singlebox web frontend serving the production UMD from
+local BCS 0.1.4-beta.3. The driver used the repository referee commands,
+five rule-based WebSocket bots and a browser operating seat 4. No external
+model was used. After the opening view, the video crops to the sidebar,
+masks personal selections and adds a separate comparison on the left.
+Playback is 1.5×. The player reloads the page, returns to a vote, speaks
+in the 2–4 tie-break and watches round two after elimination.
 
-Mark the first speech run, return to speak and step away again. The first
-ballot ties 3–3. Seats 2 and 4 speak in PK, then all six vote. Seat 4 watches
-round two after elimination. The referee publishes the civilian win.
+Run `node test/undercover-game/recordings/return-line/audit.mjs` offline.
+The [sampler](test/undercover-game/recordings/return-line/sample.mjs)
+attempted a separate graph read followed by a DOM read every 250 ms.
+The last visible graph matched BCS in all six runs. The panel showed
+all 39 nodes running and then completed. All 73 dependency edges respected execution
+order. The three groups of ballots overlapped for 5980, 5249 and 7241 ms.
 
-For each of the six runs, the check waited for the panel to catch up with
-a separate graph read during execution and again at completion. All 78
-node statuses in those 12 snapshots agreed. The final timestamps satisfy
-all 73 dependency edges. The three groups of ballots overlapped for 3560,
-2897 and 1868 ms respectively. Tally began after the last ballot each time.
+Of 688 paired samples, 591 matched in full, 69 differed within a run,
+3 crossed runs and 25 had no visible workflow. These sequential reads
+can straddle a transition. Among 4,402 comparable node pairs, 4,264
+matched. The panel lagged in 138 pairs and never led in this sample.
+The gap between first observations of completion had a median of 266 ms,
+a 95th percentile of 1246 ms and a maximum of 2487 ms.
 
-Recheck those captured observations offline with
-`node test/undercover-game/recordings/return-line/audit.mjs`.
-The files contain local run aliases, node statuses, edges and timing only.
-They cannot reconstruct speeches, individual ballots or private instructions.
+In `snapshots.json`, each row gives the start offset in ms, graph read
+duration, total pair duration and both run/state pairs in the recorded ID
+orders. A missing panel, the room and a navigation gap use −1, 0 and −2.
+`run-timing.json` shifts BCS times to the first node start. Client graph
+read offsets use the observer clock.
+
+A [separate recovery game](test/undercover-game/recordings/return-line/recovery.json)
+used the same client and UMD. Briefly taking the browser offline hid the
+input until a fresh read. Test bots then reported errors on `vote_6` in
+round one and `speak_5` in round two. The referee reopened those phases
+with `open-vote --retry` and `open-round --retry`. The old ballot stayed
+unsent. The player saw all five replacement clues in the next vote as a
+spectator. Both new runs used referee attempt 2. The tie-break was a
+separate phase and no node needed an execution retry. HTTP 409 responses
+are covered separately by injected test fixtures.
