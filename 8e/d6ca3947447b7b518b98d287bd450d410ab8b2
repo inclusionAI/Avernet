@@ -22,6 +22,7 @@ apps/backend/docs/diagnostics/bot-runtime.md
     }
   },
   "trace_turns": {
+    "t_01a32ac8101674": 1,
     "t_20f6b309744282": 1,
     "t_74d3554e56e7c8": 1,
     "t_96222d716f9c7b": 1,
