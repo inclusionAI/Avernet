@@ -1,0 +1,89 @@
+autocoding/skills/teamclaw-verifier/scripts/collect_merge_facts.py
+  s_25b2ffeb648eb5::t_471378e66b3b8a 38
+  s_25b2ffeb648eb5::t_42fdbbd635865f 3,10-11,13-15,54-55,76,139-140
+autocoding/skills/teamclaw-verifier/scripts/publish_one.py
+  s_25b2ffeb648eb5::t_8de6a6c5b7b818 1-20,22-64,66-145
+  s_25b2ffeb648eb5::t_c1b8f322f73b6a 21,65
+autocoding/skills/teamclaw-verifier/tests/test_cli_and_report.py
+  s_25b2ffeb648eb5::t_471378e66b3b8a 38,70-71,90,103
+  s_25b2ffeb648eb5::t_540bc7a6ca5814 5-6,14
+autocoding/tools/verifier-dashboard/tests/test_verifier_dashboard.py
+  s_25b2ffeb648eb5::t_471378e66b3b8a 64-70
+autocoding/skills/teamclaw-verifier/scripts/verifier/unified_comment.py
+  s_25b2ffeb648eb5::t_471378e66b3b8a 82,91,267-268
+  s_25b2ffeb648eb5::t_419fb584ec05df 205-208,211-213,221-244,247-252,254-256,258-259,287,290-292
+  s_25b2ffeb648eb5::t_d5a6019eae7aac 43-44,209-210,246
+  s_25b2ffeb648eb5::t_15a26c1ad5eaef 8,111,116,118,121-122,124-125,197-203,245,253,257
+autocoding/skills/teamclaw-verifier/tests/test_concise_comment.py
+  s_25b2ffeb648eb5::t_471378e66b3b8a 34
+  s_25b2ffeb648eb5::t_44e1e7b9d782df 4,6,28,41,104
+autocoding/tools/verifier-dashboard/dashboard.py
+  s_25b2ffeb648eb5::t_471378e66b3b8a 49-55,81-82,94-95,97-100,303
+autocoding/skills/teamclaw-verifier/scripts/merge_consumer.py
+  s_25b2ffeb648eb5::t_419fb584ec05df 25-26
+  s_25b2ffeb648eb5::t_d84195bd754c98 4,12,14-22,24,27-28,89-98,123,126,182,187-188
+autocoding/skills/teamclaw-verifier/scripts/verifier/report.py
+  s_25b2ffeb648eb5::t_471378e66b3b8a 59,64,192,202
+  s_25b2ffeb648eb5::t_d5a6019eae7aac 160,169,197-198
+  s_25b2ffeb648eb5::t_7b0f0e09cc13b0 6,66-67,89-90,100,173-174
+autocoding/tools/verifier-dashboard/page.html
+  s_25b2ffeb648eb5::t_471378e66b3b8a 268,273-276,278,280
+autocoding/skills/teamclaw-pr-handoff-patrol/SKILL.md
+  s_25b2ffeb648eb5::t_1e694c6f1d4647 114-115
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/scheduled-patrol-prompt.md
+  s_25b2ffeb648eb5::t_4f2b149be74590 36-37
+autocoding/skills/teamclaw-pr-handoff-patrol/assets/verifier-files.json
+  s_25b2ffeb648eb5::t_886ec9326e2d0f 46
+autocoding/skills/teamclaw-pr-handoff-patrol/references/platforms.md
+  s_25b2ffeb648eb5::t_fb52ba82ca6ba8 101
+autocoding/skills/teamclaw-pr-handoff-patrol/references/unified-comment.md
+  s_25b2ffeb648eb5::t_beb4909bf01e39 29-37
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/collect_merge_facts.py
+  s_25b2ffeb648eb5::t_2cbd69e7538f8d 3,10-11,13-15,38,54-55,76,139-140
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/compose_unified_comment.py
+  s_25b2ffeb648eb5::t_9dc7409062eba0 2,4,7
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/merge_consumer.py
+  s_25b2ffeb648eb5::t_a45fef258708fd 4,12,14-22,24-28,89-98,123,126,182,187-188
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/publish_one.py
+  s_25b2ffeb648eb5::t_9a948f461f1803 1-145
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/report.py
+  s_25b2ffeb648eb5::t_910e1f207127bf 6,59,64,66-67,89-90,100,160,169,173-174,192,197-198,202
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/verifier/unified_comment.py
+  s_25b2ffeb648eb5::t_7567cbbc770ce8 8,43-44,82,91,111,116,118,121-122,124-125,197-203,205-213,221-259,267-268,287,290-292
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_cli_and_report.py
+  s_25b2ffeb648eb5::t_decc516cd91d83 5-6,14,38,70-71,90,103
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_concise_comment.py
+  s_25b2ffeb648eb5::t_ca70c1226cda4f 4,6,28,34,41,104
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_publish_edit.py
+  s_25b2ffeb648eb5::t_1bc332ef2f5561 1-80
+autocoding/skills/teamclaw-verifier/SKILL.md
+  s_25b2ffeb648eb5::t_287bf11d4ff235 56-57
+autocoding/skills/teamclaw-verifier/references/unified-comment.md
+  s_25b2ffeb648eb5::t_a2277c437547a9 29-37
+autocoding/skills/teamclaw-verifier/scripts/compose_unified_comment.py
+  s_25b2ffeb648eb5::t_ca2c016b54648b 2,4,7
+autocoding/skills/teamclaw-verifier/tests/test_publish_edit.py
+  s_25b2ffeb648eb5::t_7f00c93c2bf6f5 1-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1a79d955ba030714f0ba5795913b3bd8c3eaf83f",
+  "prompts": {},
+  "sessions": {
+    "s_25b2ffeb648eb5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28717-a5d4-71b1-88d7-9247686bd373",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_419fb584ec05df": 1,
+    "t_471378e66b3b8a": 1,
+    "t_8de6a6c5b7b818": 1,
+    "t_d5a6019eae7aac": 1
+  }
+}
