@@ -1,0 +1,74 @@
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  h_d4c664c87f7cc5 9-17
+apps/backend/src/agentclaw/community/core/evolution_runs/experience_exporter.py
+  h_d4c664c87f7cc5 48-50,173,183-184,192-193,209-210,212-213
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_driver.py
+  h_d4c664c87f7cc5 100,219,428-447
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_loop.py
+  h_d4c664c87f7cc5 71,108,156,286-289
+apps/backend/src/agentclaw/community/core/evolution_runs/mount_outputs.py
+  h_d4c664c87f7cc5 117-121
+apps/backend/src/agentclaw/community/core/task/README.md
+  h_d4c664c87f7cc5 262
+apps/backend/src/agentclaw/community/core/task/task_runner/client/open_api_bot_adapter.py
+  h_d4c664c87f7cc5 17,25,62,66,70,78-81,83,85,87,89,287,304,313,315,334-335,356-358,362
+apps/backend/src/agentclaw/community/core/task/task_runner/client/ports.py
+  h_d4c664c87f7cc5 5,18-30,99-100,113
+apps/backend/tests/community/contracts/test_mount_v1_e2e_driver.py
+  h_d4c664c87f7cc5 518,522
+apps/backend/tests/community/core/task/task_runner/integration/test_open_api_bot_adapter.py
+  h_d4c664c87f7cc5 12,33-52,267,269,271-272
+apps/evolution/README.md
+  h_d4c664c87f7cc5 29-49
+apps/evolution/examples/image-strategies/aicoding-rsi/aicoding_strategy.py
+  h_d4c664c87f7cc5 10,19-20,22-24,99-167,186-190,193-207,225-248,288,301-306,328,356-359,362-372,374,386-423,439-442,461-467,469-480,482-486,495-496,498-521,523,564-614
+apps/evolution/examples/image-strategies/aicoding-rsi/skills/optimizer/SKILL.md
+  h_d4c664c87f7cc5 1-12
+apps/evolution/examples/image-strategies/aicoding-rsi/strategy.json
+  h_d4c664c87f7cc5 12,19-22
+apps/evolution/examples/image-strategies/bot-goal-rsi/bot_goal_strategy.py
+  h_d4c664c87f7cc5 7,21,92,99-104,106-138,157-158,163-165
+apps/evolution/examples/image-strategies/bot-goal-rsi/skills/goal-analysis/SKILL.md
+  h_d4c664c87f7cc5 1-10
+apps/evolution/examples/image-strategies/bot-goal-rsi/strategy.json
+  h_d4c664c87f7cc5 9-11,20-21
+apps/evolution/src/avernet_evolution/core/evolution_strategy/catalog.py
+  h_d4c664c87f7cc5 56,181-188
+apps/evolution/src/avernet_evolution/core/evolution_strategy/image_manifest.py
+  h_d4c664c87f7cc5 16
+apps/evolution/src/avernet_evolution/core/evolution_strategy/local.py
+  h_d4c664c87f7cc5 49,480,509,536-538
+apps/evolution/src/avernet_evolution/core/evolution_strategy/protocols.py
+  h_d4c664c87f7cc5 110-131,195-196
+apps/evolution/src/avernet_evolution/core/evolution_strategy/storage.py
+  h_d4c664c87f7cc5 1-63
+apps/evolution/src/avernet_evolution/plugins/mount_attachments.py
+  h_d4c664c87f7cc5 1-57
+apps/evolution/src/avernet_evolution/plugins/mount_step.py
+  h_d4c664c87f7cc5 14,136,174-177,189-208,251,271-272
+apps/evolution/src/avernet_evolution/plugins/mount_subagents.py
+  h_d4c664c87f7cc5 1-121
+apps/evolution/src/avernet_evolution/plugins/skill_strategy.py
+  h_d4c664c87f7cc5 1-16
+apps/evolution/src/avernet_evolution/strategy_sdk.py
+  h_d4c664c87f7cc5 18-19,34-35
+apps/evolution/tests/contracts/test_mounted_capabilities.py
+  h_d4c664c87f7cc5 1-167
+apps/evolution/tests/unit/evolution_strategy/test_aicoding_rsi_strategy.py
+  h_d4c664c87f7cc5 34,39,117,275,316-526
+apps/evolution/tests/unit/evolution_strategy/test_bot_goal_rsi_strategy.py
+  h_d4c664c87f7cc5 6,22-23,103-148
+apps/evolution/tests/unit/evolution_strategy/test_ctx_v2.py
+  h_d4c664c87f7cc5 114,123-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1ea2046809f358841a41fd38305fa1a868aa0169",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

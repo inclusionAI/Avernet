@@ -1,0 +1,42 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/TASK-HANDOFF.md
+  h_059e888e5e4e82 60,68
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/product_status.py
+  h_059e888e5e4e82 11
+apps/backend/src/agentclaw/community/core/task/context_collab/l4_context_primitives/task_handoff.py
+  h_059e888e5e4e82 240,255-259
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  h_059e888e5e4e82 60-64
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_059e888e5e4e82 140-142
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/commands.py
+  h_059e888e5e4e82 133-152
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/interpreter.py
+  h_059e888e5e4e82 279-280,324
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_059e888e5e4e82 92,102,938
+apps/backend/src/agentclaw/community/core/task/todos/platform_auto_progress_projection_service.py
+  h_059e888e5e4e82 349-350
+apps/backend/src/agentclaw/community/core/task/todos/product_state_sync_service.py
+  h_059e888e5e4e82 496,525-529
+apps/backend/src/agentclaw/community/core/task/todos/progress_projection_service.py
+  h_059e888e5e4e82 63
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_dsl_projection.py
+  h_059e888e5e4e82 31,77-80,113-115,117-120
+apps/backend/src/agentclaw/community/core/task/todos/services/todo_product_progress_service.py
+  h_059e888e5e4e82 123-124
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_runtime.py
+  h_059e888e5e4e82 17-19,111-165
+apps/backend/tests/community/core/task/todos/test_todo_product_progress.py
+  h_059e888e5e4e82 330
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "27d2e79d2870cd085ef705e322f879691696dd3f",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

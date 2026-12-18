@@ -1,0 +1,21 @@
+apps/evolution/src/avernet_evolution/control_contract.py
+  s_7aff2db6fe4e83::t_a7e5e25acce158 91-109,113-117,121-135,139-143
+apps/gateway/configs/schemas/bots.openapi.json
+  s_7aff2db6fe4e83::t_72bbfb7eebd127 34101-34102,34109-34110,34117-34118,34122-34123,34127-34128,34143-34144,34152-34153,34165-34166,34170-34171,34300-34301,34308-34309,34315-34316,34320-34321,34325-34326,34330-34331,34335-34336,34347-34348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0170ef8cd397634cc7b142eb8419430e03b9a9e1",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

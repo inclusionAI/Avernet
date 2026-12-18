@@ -1,0 +1,29 @@
+apps/bcs/configs/bcs-config-example.toml
+  s_1f855e42b9a323::t_eb582ff671ea09 622-627
+apps/bcs/crates/bootstrap/bcs/src/config/agent_card_template.rs
+  s_1f855e42b9a323::t_1f554b0cf1e97a 30-72
+apps/bcs/crates/bootstrap/bcs/src/config/agent_card_template_tests.rs
+  s_1f855e42b9a323::t_14fb01e47c3f1c 1-113
+apps/bcs/crates/bootstrap/bcs/src/config/loading.rs
+  s_1f855e42b9a323::t_12db6a3ca70f04 140-142,191-193,345-348
+apps/bcs/crates/bootstrap/bcs/tests/integration_fuse_cards.rs
+  s_1f855e42b9a323::t_0456ce05aacbb6 315-329,361
+apps/bcs/docs/bcsfuse-catalog.md
+  s_1f855e42b9a323::t_208181387ec60c 80-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7bf97fe47a60db58d5dbae05429ea5597e1d084d",
+  "prompts": {},
+  "sessions": {
+    "s_1f855e42b9a323": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278d0-0f0e-7c10-83bf-86c46a09c3cf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

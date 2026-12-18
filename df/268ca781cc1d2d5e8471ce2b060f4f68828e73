@@ -1,11 +1,11 @@
 apps/bcs-internal/Cargo.lock
-  s_86020bb2dbe435::t_970cccb2517b96 553-554,711,716-717,720,722,726,733-734,738-739,742,744,773,3273
+  s_86020bb2dbe435::t_80291753defab0 553-554,711,716-717,720,722,726,733-734,738-739,742,744,773,3273
 apps/bcs-internal/crates/plugins/bcs-a2a-sofarpc/tests/conformance.rs
-  s_86020bb2dbe435::t_daf88e8d30f64d 99
+  s_86020bb2dbe435::t_482d09d99e3739 99
 apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/agent.rs
-  s_86020bb2dbe435::t_2b6f517a53d4e5 66,80,208
+  s_86020bb2dbe435::t_08762d4a7b9b56 66,80,208
 submodules/avernet
-  s_86020bb2dbe435::t_113ce5a274dbaf 1
+  s_86020bb2dbe435::t_fcce15fe049c36 1
 ---
 {
   "schema_version": "authorship/3.0.0",

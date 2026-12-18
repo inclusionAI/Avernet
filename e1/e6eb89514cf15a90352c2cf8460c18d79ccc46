@@ -1,0 +1,24 @@
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/chat_gateway_config.rs
+  s_08ecfb95a3f932::t_a655699b1ad94a 39-43,45-46
+submodules/avernet
+  s_08ecfb95a3f932::t_781b4b20ad47ea 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e1e6eb89514cf15a90352c2cf8460c18d79ccc46",
+  "prompts": {},
+  "sessions": {
+    "s_08ecfb95a3f932": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f11-7418-7293-ba83-3a8c38c209b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_a655699b1ad94a": 43
+  }
+}

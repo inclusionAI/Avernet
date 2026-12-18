@@ -1,0 +1,42 @@
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_2302644aa17e53::t_74d3554e56e7c8 18
+  s_67813adc69fada::t_af3cb2b74a3c06 17
+apps/backend/src/agentclaw/corp/core/default_env_bot/README.md
+  s_2302644aa17e53::t_f18cba58466e62 69-92
+  s_2302644aa17e53::t_20f6b309744282 52,59
+apps/backend/src/agentclaw/corp/plugins/prod/README.md
+  s_67813adc69fada::t_af3cb2b74a3c06 319-326
+  s_2302644aa17e53::t_96222d716f9c7b 378-422
+  s_67813adc69fada::t_d1d926dbd5afe3 377
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "00c74cb7c11497da0501646e75e587df1b59f011",
+  "prompts": {},
+  "sessions": {
+    "s_2302644aa17e53": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3e58a118-8c25-4a41-b3e1-f439179a566f",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    },
+    "s_67813adc69fada": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "71c1c7af-c40e-4140-b931-42a5f57616ac",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_20f6b309744282": 1,
+    "t_74d3554e56e7c8": 1,
+    "t_96222d716f9c7b": 1,
+    "t_af3cb2b74a3c06": 1,
+    "t_f18cba58466e62": 1
+  }
+}
