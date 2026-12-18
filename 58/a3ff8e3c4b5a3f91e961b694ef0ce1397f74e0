@@ -1,0 +1,52 @@
+apps/baas/src/secbaas/community/core/service/a2a/_run_executor.py
+  s_76792f64d7cfa3::t_e452a7757b887d 32-36,47-53,64-75,77-85,109-112
+  s_76792f64d7cfa3::t_94c0165e0be7c4 3-4,8,13
+  s_76792f64d7cfa3::t_26c51383f26206 14
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/route_registrar.py
+  s_76792f64d7cfa3::t_d41835d4827efc 61,69-72,87,103-104
+  s_76792f64d7cfa3::t_b5e83e92b7afc9 7,22
+  s_76792f64d7cfa3::t_9eb511c5faef18 102
+  s_76792f64d7cfa3::t_3cc836512cd610 83
+  s_76792f64d7cfa3::t_9957e704aee356 23
+apps/baas/src/secbaas/community/core/service/a2a/_gateway_service.py
+  s_76792f64d7cfa3::t_ace59f5575b741 4,9-10,30-37
+  s_76792f64d7cfa3::t_ec1d4159f33b35 38
+apps/baas/src/secbaas/community/core/service/a2a/_dispatch.py
+  s_76792f64d7cfa3::t_82752d589a5c27 69,71-75
+  s_76792f64d7cfa3::t_05f56ed59eea3f 17-18
+  s_76792f64d7cfa3::t_e3668901a0e62a 7
+  s_76792f64d7cfa3::t_c684b3c6e554d7 70
+apps/baas/src/secbaas/community/core/service/a2a/_request_executor_router.py
+  s_76792f64d7cfa3::t_f6a50a64da1145 6-8,29-33
+apps/baas/src/secbaas/community/core/service/a2a/_task_engine.py
+  s_76792f64d7cfa3::t_28f4cddf6377c8 90-94
+  s_76792f64d7cfa3::t_15550d10910425 9,22
+  s_76792f64d7cfa3::t_40d4fd7e6dad12 147,150-154,171-172
+  s_76792f64d7cfa3::t_a39ac82387bb8a 23
+  s_76792f64d7cfa3::t_d550309a6d6139 173
+apps/baas/src/secbaas/community/core/service/a2a/_http_target_resolver.py
+  s_76792f64d7cfa3::t_bcf0f5b7d1b924 59-63,78-84,87-95
+  s_76792f64d7cfa3::t_f2f96c2d7b2ef9 19,23
+  s_76792f64d7cfa3::t_128d761e601105 24
+apps/baas/tests/unit/core/service/a2a/test_a2a_domain.py
+  s_76792f64d7cfa3::t_3b4a25e6cf1e65 446-450
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "58a3ff8e3c4b5a3f91e961b694ef0ce1397f74e0",
+  "prompts": {},
+  "sessions": {
+    "s_76792f64d7cfa3": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "47a9da4a-7710-411b-86a6-ca2d0b6e41b3",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b46befff4888b3": 5
+  }
+}

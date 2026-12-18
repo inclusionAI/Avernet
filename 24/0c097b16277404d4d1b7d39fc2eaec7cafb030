@@ -1,0 +1,24 @@
+apps/backend/src/agentclaw/corp/configs/application-prepub.yaml
+  h_d4c664c87f7cc5 288,290-291
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  h_d4c664c87f7cc5 16,47,61-85,315-318,323-325,331-332,618,660,663
+apps/backend/tests/corp/plugins/prod/test_rsi_agent_relay.py
+  h_d4c664c87f7cc5 224-241,252,254,256-258,264,266,283-284
+apps/backend/tests/corp/plugins/prod/test_rsi_bot_eval.py
+  h_d4c664c87f7cc5 28,111,115,117-118,234
+apps/evolution/README.md
+  h_d4c664c87f7cc5 66,69
+apps/evolution/ci/rsi/check_mount_bundles.py
+  h_d4c664c87f7cc5 23,41-48,50-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "240c097b16277404d4d1b7d39fc2eaec7cafb030",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

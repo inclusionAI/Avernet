@@ -1,0 +1,36 @@
+autocoding/tools/verifier-dashboard/page.html
+  s_dfee81493e683f::t_202803c4bdac91 1-281
+autocoding/tools/verifier-dashboard/tests/test_sync.py
+  s_dfee81493e683f::t_202803c4bdac91 1-88
+autocoding/tools/verifier-dashboard/cron_run.sh
+  s_dfee81493e683f::t_3be201c187be2c 1-8
+autocoding/tools/verifier-dashboard/dashboard.py
+  s_dfee81493e683f::t_ab87f2341a6c6a 1-516
+autocoding/tools/verifier-dashboard/sources.py
+  s_dfee81493e683f::t_d798c208d73679 1-251
+autocoding/tools/verifier-dashboard/sync_cron.sh
+  s_dfee81493e683f::t_6e1331fa90bcf2 1-5
+autocoding/tools/verifier-dashboard/sync_to_oss.py
+  s_dfee81493e683f::t_92b8c60f6846a6 1-82
+autocoding/tools/verifier-dashboard/tests/test_verifier_dashboard.py
+  s_dfee81493e683f::t_d26b57e0c81a40 1-158
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e4ecf377d09e3f6eab1bbfedc0b1f925000b2304",
+  "prompts": {},
+  "sessions": {
+    "s_dfee81493e683f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2842b-1c4a-7b33-8195-f30a7e98a7ab",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_202803c4bdac91": 1
+  }
+}

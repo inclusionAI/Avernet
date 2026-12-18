@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/package.json
+  h_bb3ca6fb13c5df 20
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/workflow-rollout-authority.ts
+  h_bb3ca6fb13c5df 1,18-21
+apps/evolverun/clawweb/package-lock.json
+  h_bb3ca6fb13c5df 244,412,9182-9187
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7c1f2060b8fb9dceb314daee36b64a9d3c85a3c5",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
