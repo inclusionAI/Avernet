@@ -1,0 +1,40 @@
+apps/agentclawscs/docs/arch/README.md
+  s_e26b62a7014ae8::t_88d60b56f35e62 151-155
+  s_e26b62a7014ae8::t_1ea82daea5f0a5 166-168
+  s_e26b62a7014ae8::t_492bdabf274aa9 184-187
+apps/agentclawscs/docs/diagnostics/README.md
+  s_e26b62a7014ae8::t_08fcd02fd82023 21
+  s_e26b62a7014ae8::t_9c4c4c5e893fc5 19
+  s_e26b62a7014ae8::t_5a88b443a6f263 23
+apps/agentclawscs/docs/agents/existing-knowledge.md
+  s_e26b62a7014ae8::t_ddd2d922553a9a 202-204
+  s_e26b62a7014ae8::t_cf37a2624ae6aa 219-221
+  s_e26b62a7014ae8::t_bb3560aa87bebd 198-201,205-210,215,217-218,222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "8393c479baca4dcb78c102e02458138b902ab4ea",
+  "prompts": {},
+  "sessions": {
+    "s_e26b62a7014ae8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "da3d772a-43cf-48c0-8920-a848dc85b395",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_08fcd02fd82023": 1,
+    "t_1ea82daea5f0a5": 1,
+    "t_492bdabf274aa9": 1,
+    "t_5a88b443a6f263": 1,
+    "t_88d60b56f35e62": 1,
+    "t_9c4c4c5e893fc5": 1,
+    "t_bb3560aa87bebd": 1,
+    "t_cf37a2624ae6aa": 1,
+    "t_ddd2d922553a9a": 1
+  }
+}
