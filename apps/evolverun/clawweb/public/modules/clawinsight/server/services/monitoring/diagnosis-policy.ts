@@ -1,5 +1,11 @@
+/** Only an explicit current-turn filter can opt an existing TeClaw service into diagnosis. */
+export function validInputFilter(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= 1024;
+}
+
 /** Shared by the hourly TC reader and the effective roster returned to collectors. */
-export function supportsDiagnosis(engine: string, kind: string): boolean {
+export function supportsDiagnosis(engine: string, kind: string, filter?: unknown): boolean {
+  if (filter !== undefined) return engine === 'teclaw' && (kind === 'personal' || kind === 'service') && validInputFilter(filter);
   return (engine === 'openclaw' && (kind === 'personal' || kind === 'service'))
     || (engine === 'teclaw' && kind === 'personal');
 }

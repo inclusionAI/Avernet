@@ -42,14 +42,15 @@ function project(row: Detail, onInvalid: () => void) {
   let config;
   try { config = JSON.parse(row.config_json); } catch { return malformed(); }
   if (!config || typeof config !== 'object' || Array.isArray(config)) return malformed();
-  const { active_engine, bot_type, high_protection } = config;
+  const { active_engine, bot_type, high_protection, diagnosis_user_input_contains } = config;
   const team_key = config.team_key === undefined ? config.diagnosis_team_key : config.team_key;
   if (typeof active_engine !== 'string' || !active_engine || typeof bot_type !== 'string' || !bot_type) return malformed();
-  if (!supportsDiagnosis(active_engine, bot_type)) return disabled;
+  if (!supportsDiagnosis(active_engine, bot_type, diagnosis_user_input_contains)) return disabled;
   const engine = active_engine === 'openclaw' ? 'OC' : 'TE';
   if (typeof team_key !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(team_key)
     || typeof high_protection !== 'boolean') return malformed();
-  return { ...result, engine, bot_type, high_protection, team_key };
+  return { ...result, engine, bot_type, high_protection, team_key,
+    ...(diagnosis_user_input_contains === undefined ? {} : { diagnosis_user_input_contains }) };
 }
 
 export async function readDiagnosisScope(db: IDatabase, query: Record<string, unknown>) {
