@@ -641,7 +641,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       const failedExecutionId = executionId ?? value.execution?.executionId;
       const delay = retryable ? EXECUTION_RETRY_DELAYS_MS[failures - 1] : undefined;
       const summary = delay !== undefined ? `${reason}；已保存进度，${delay / 1000} 秒后重试 AIS 执行（第 ${failures} 次重试）`
-        : retryable ? `${reason}；AIS 执行重试次数已用尽（失败 ${failures} 次），原任务效果未确认` : reason;
+        : retryable ? `${reason}；AIS 执行重试次数已用尽（失败 ${failures} 次）` : reason;
       return { ...value, status: delay !== undefined ? "running" : "failed", version: value.version + 1,
         executionRetry: { failures, retryAt: delay !== undefined ? this.now() + delay : 0,
           ...(failedExecutionId ? { executionId: failedExecutionId } : {}) },
@@ -664,8 +664,11 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   }
 
   private failureJudgment(task: RecoveryStoredTask, summary: string): RecoveryJudgment {
+    // Planning has not applied a repair. Once application starts, the earlier observation can be stale.
+    const observed = task.judgment?.effect;
+    const effect = observed === "recovered" || (task.phase === "plan" && observed === "not_recovered") ? observed : "unknown";
     return { delivery: task.judgment?.delivery ?? "unconfirmed", response: task.judgment?.response ?? "unknown",
-      effect: task.judgment?.effect === "recovered" ? "recovered" : "unknown", summary, evidence_ids: task.evidence.map(item => item.evidence_id) };
+      effect, summary, evidence_ids: task.evidence.map(item => item.evidence_id) };
   }
 
   async maintenance(assertLease: () => void = () => {}): Promise<void> {
