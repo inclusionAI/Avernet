@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/public/modules/workflow/web/components/__tests__/PermissionPanel.test.tsx
+  h_bb3ca6fb13c5df 182-183,185
+apps/evolverun/clawweb/public/modules/workflow/web/components/binding-management/BindingEditor.tsx
+  h_bb3ca6fb13c5df 173
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9e0ceb5b6dbd580c8b63954e4fa8b0f4690802aa",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
