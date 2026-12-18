@@ -1,0 +1,14 @@
+apps/bcs/configs/bcs-config-example.toml
+  h_61281d7158529e 622
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b832c0a358e9bf4a31659ff82fb39988b891df87",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

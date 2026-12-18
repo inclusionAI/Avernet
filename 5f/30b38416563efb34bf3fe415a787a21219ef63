@@ -1,0 +1,27 @@
+apps/bcsfuse/configs/zbcsfuse/application-gray.yaml
+  s_bafa61f27b6c38::t_516ae5a5866511 31-33
+apps/bcsfuse/configs/zbcsfuse/application-prepub.yaml
+  s_bafa61f27b6c38::t_c77e609abb65fe 34
+apps/bcsfuse/configs/zbcsfuse/application-prod.yaml
+  s_bafa61f27b6c38::t_210d7fc82d977f 31-33
+apps/bcsfuse/docs/architecture/alipay-card-contract.md
+  s_bafa61f27b6c38::t_03f98d381f0a9a 71
+apps/bcsfuse/tests/deployment/test_zbcsfuse_config.py
+  s_bafa61f27b6c38::t_8c60a25f503773 444,449
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5f30b38416563efb34bf3fe415a787a21219ef63",
+  "prompts": {},
+  "sessions": {
+    "s_bafa61f27b6c38": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a287cf-8ddd-76b3-ae1a-ac847888609c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

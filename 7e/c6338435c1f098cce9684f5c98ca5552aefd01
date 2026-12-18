@@ -1,0 +1,24 @@
+apps/frontend-nextgen/src/components/Workspace/CodeBlock/CodeBlock.tsx
+  s_b1ff474e16fbaa::t_7af40260ceb420 1
+  s_b1ff474e16fbaa::t_5562908fd75e7c 124-126,128-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7ec6338435c1f098cce9684f5c98ca5552aefd01",
+  "prompts": {},
+  "sessions": {
+    "s_b1ff474e16fbaa": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "2310aeff-5b51-411c-bc5a-7fe7a5fb3eb2",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_5562908fd75e7c": 25,
+    "t_7af40260ceb420": 25
+  }
+}

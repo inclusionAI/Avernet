@@ -1,0 +1,80 @@
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/case.md
+  s_03a5ea943c0444::t_bd09e67fe72a66 1-27,29,34-40,43,58
+  s_03a5ea943c0444::t_d31d92623b655f 28,30-33,41-42,45-57
+  s_03a5ea943c0444::t_61c362fbbee330 44
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/issuer/KNOWLEDGE.md
+  s_03a5ea943c0444::t_61c362fbbee330 1
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/broker/IDENTITY.md
+  s_03a5ea943c0444::t_bd09e67fe72a66 1
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/issuer/IDENTITY.md
+  s_03a5ea943c0444::t_bd09e67fe72a66 1
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/issuer/AGENTS.md
+  s_03a5ea943c0444::t_61c362fbbee330 1
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/lead/KNOWLEDGE.md
+  s_03a5ea943c0444::t_bd09e67fe72a66 1
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct-tool/index.js
+  s_03a5ea943c0444::t_1e525d4f8d0bc7 29-30
+  s_03a5ea943c0444::t_85d6105acbcb09 36-43
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/broker/AGENTS.md
+  s_03a5ea943c0444::t_bd09e67fe72a66 1
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/broker/KNOWLEDGE.md
+  s_03a5ea943c0444::t_bd09e67fe72a66 1
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_strategies.py
+  s_03a5ea943c0444::t_cdf2e67124a4be 40-53
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/lead/AGENTS.md
+  s_03a5ea943c0444::t_bd09e67fe72a66 1
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct_runtime.py
+  s_03a5ea943c0444::t_1e525d4f8d0bc7 1,40,43-46,80,149,152,154-156,159-160
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/README.md
+  s_03a5ea943c0444::t_dabcae98418d84 43-46
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct_chat.py
+  s_03a5ea943c0444::t_85d6105acbcb09 149-150
+  s_03a5ea943c0444::t_1e525d4f8d0bc7 32-52,59-62,73-76,107,146-148,155
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/tests/test_direct.py
+  s_03a5ea943c0444::t_85d6105acbcb09 6,126,131,141-142,144
+  s_03a5ea943c0444::t_d31d92623b655f 180
+  s_03a5ea943c0444::t_b37bda002e98b1 164-179,181-183
+  s_03a5ea943c0444::t_e673c6b03e0c9d 2,8,13,107-125,127-130,132-140,143,145-163
+apps/evolverun/bench-case/bcn-bench-case/README.md
+  s_03a5ea943c0444::t_dabcae98418d84 42
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/lead/IDENTITY.md
+  s_03a5ea943c0444::t_bd09e67fe72a66 1
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/agents.py
+  s_03a5ea943c0444::t_1e525d4f8d0bc7 109,111-119,168-169
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/adapters/local/direct-tool/openclaw.plugin.json
+  s_03a5ea943c0444::t_1e525d4f8d0bc7 12-25,27
+apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain/profiles/bots.json
+  s_03a5ea943c0444::t_61c362fbbee330 22
+  s_03a5ea943c0444::t_bd09e67fe72a66 1-21,23-25
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/references/local.md
+  s_03a5ea943c0444::t_dabcae98418d84 63-73
+apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/SKILL.md
+  s_03a5ea943c0444::t_dabcae98418d84 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0466c5ffb95a2190ed1cf51706dd4b5a0ee7bb7f",
+  "prompts": {},
+  "sessions": {
+    "s_03a5ea943c0444": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ecd-99fd-7cf3-b05e-5c938dde58ef",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1e525d4f8d0bc7": 202,
+    "t_61c362fbbee330": 202,
+    "t_85d6105acbcb09": 202,
+    "t_b37bda002e98b1": 202,
+    "t_bd09e67fe72a66": 202,
+    "t_cdf2e67124a4be": 198,
+    "t_d31d92623b655f": 202,
+    "t_dabcae98418d84": 202,
+    "t_e673c6b03e0c9d": 202
+  }
+}
