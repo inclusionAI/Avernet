@@ -1,0 +1,21 @@
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker.py
+  s_d23d2dd74fff18::t_b73197af2f3159 62-70,107-115,398
+apps/backend/src/agentclaw/community/core/task/context_collab/runtime_logging.py
+  s_d23d2dd74fff18::t_13c2667421966a 54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5cee5b0b452dcb4ae5ccdfd89daf9c7d31193062",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
