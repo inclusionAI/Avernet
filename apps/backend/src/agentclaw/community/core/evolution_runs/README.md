@@ -6,6 +6,14 @@ The shared Genome read checks Bot-scoped provenance, not receipt size. After rea
 
 After completion the current human Bot owner can bind one irreversible approve/reject decision to the exact run, candidate, parent and reason. SQL CAS records it independently of the sandbox deadline. Approval requires improvement and the still-admitted image pair; it reuses the persisted authorization ID on retries. Only Genome starts and settles the Apply. A saved approval alone is not proof of delivery; rejection never starts delivery.
 
+## Mounted task index
+
+Strategy snapshots carry the full task history. The SQL repository locks and
+merges only the current run's attempts, retaining the last successful evidence
+on a failed retry. Judge artifact paths are relative to the run's
+`output/artifacts/` directory. Replaying an older snapshot must not prepend a
+new run prefix to another run's evidence.
+
 ## Mounted Bot evaluation
 
 For mounted submissions with host-held `bot_eval_cases`, the driver skips

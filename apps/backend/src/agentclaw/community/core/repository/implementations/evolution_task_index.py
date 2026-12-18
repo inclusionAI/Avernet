@@ -98,18 +98,41 @@ class SqlEvolutionTaskIndexRepository(EvolutionTaskIndexRepositoryProtocol):
             raise ValueError("analyses index tasks must be a mapping")
 
         prefix = artifact_prefix.rstrip("/")
+        # The strategy echoes the full input snapshot, including prior runs' URIs.
+        # Never let a stale snapshot overwrite another run's attempts.
+        current = {}
+        for task_key, entry in raw_tasks.items():
+            if not isinstance(entry, dict):
+                raise ValueError(f"invalid task index entry for {task_key!r}")
+            attempt = entry.get("attempt") or {}
+            completed = entry.get("last_completed") or {}
+            if not isinstance(attempt, dict) or not isinstance(completed, dict):
+                raise ValueError(f"invalid task index entry for {task_key!r}")
+            # An exported first failure has an explicit null ID. Only legacy
+            # entries with no run_id field at all inherit the current run.
+            if attempt.get("run_id", completed.get("run_id", run_id)) == run_id:
+                current[task_key] = entry
+        if not current:
+            return 0
         updated = 0
         with self.db.transactional_orm_session() as session:
             existing = {
                 row.task_key: row
-                for row in session.query(TaskIndexRow).filter_by(scope=scope).all()
+                for row in session.query(TaskIndexRow)
+                .filter_by(scope=scope)
+                .filter(TaskIndexRow.task_key.in_(current.keys()))
+                .order_by(TaskIndexRow.task_key)
+                .with_for_update()
+                .all()
             }
-            for task_key, entry in sorted(raw_tasks.items()):
-                if not isinstance(entry, dict):
-                    raise ValueError(f"invalid task index entry for {task_key!r}")
+            for task_key, entry in sorted(current.items()):
                 app, source_namespace, external_id = _split_task_key(task_key)
                 attempt = entry.get("attempt") or {}
                 last_completed = entry.get("last_completed")
+                if isinstance(last_completed, dict) and last_completed.get(
+                    "run_id"
+                ) not in (None, run_id):
+                    last_completed = None
                 status = str(
                     attempt.get("status")
                     or ("completed" if last_completed else "pending")

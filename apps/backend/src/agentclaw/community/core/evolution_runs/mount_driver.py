@@ -421,7 +421,7 @@ class MountRunDriver:
                 repo_scope=repo_scope,
                 requested_mode=spec.requested_mode,
                 current_conditions_sha256=spec.conditions_sha256,
-                artifact_prefix=f"{run_prefix}/output",
+                artifact_prefix=f"{run_prefix}/output/artifacts",
                 auto_bootstrap=spec.auto_bootstrap,
             )
 
