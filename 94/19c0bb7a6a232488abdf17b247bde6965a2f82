@@ -1,0 +1,61 @@
+apps/backend/src/agentclaw/community/adapters/http/task/product_profiles.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 45,305,316,339-342,359-364,366-367,477-480,483,510-518,521-523,531
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/pending_modes.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 23,36-37
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/TASK-HANDOFF.md
+  s_e479ea65138784::t_b114bbf41c680a 1,3-16,19,26-31,39-40,45-48
+  s_e479ea65138784::t_063b09af42bdbd 49
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_task_recruitment.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 31,94-95
+  s_e479ea65138784::t_a6c9d02f792c05 137-155
+apps/backend/specs/2026-12-16-handoff-task-scenario/uct-goal-prompts.md
+  s_e479ea65138784::t_8eefa0eabbde81 18,38,78,116,121,163,205,248,291,334
+  s_e479ea65138784::t_b114bbf41c680a 46,86,129,171,213,256,299,342
+apps/backend/specs/2026-12-16-handoff-task-scenario/plan.md
+  s_e479ea65138784::t_b114bbf41c680a 45,52,67,78,80,91,93,96,98,141,172,174,176,207,242
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/commands.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 321
+apps/backend/specs/2026-12-16-handoff-task-scenario/tasks.md
+  s_e479ea65138784::t_b114bbf41c680a 54,79,102-103
+apps/backend/specs/2026-12-16-handoff-task-scenario/spec.md
+  s_e479ea65138784::t_b114bbf41c680a 52
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/task_admission.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 4-7,14,20-24,36,44-47,51-52
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/candidate_scope.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 4,24-39,117-123,132,140-142
+  s_e479ea65138784::t_2319198da7f779 124-131,133-139,143
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/task_recruitment.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 1,37
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_task_scenario_http.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 69,183-186,195,210,236,255,264,268,310,319
+  s_e479ea65138784::t_0c9ab9c941af29 285-309,311-318,320-322
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/service.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 23,409,411,413,418-419
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker_skills.py
+  s_e479ea65138784::t_60ad2d8b0edcb3 31-34
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  s_e479ea65138784::t_b114bbf41c680a 188-191
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_duty_candidate_catalog.py
+  s_e479ea65138784::t_c302215a11a50e 17,173-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9419c0bb7a6a232488abdf17b247bde6965a2f82",
+  "prompts": {},
+  "sessions": {
+    "s_e479ea65138784": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281da-c828-79b1-9a29-702a22fc0374",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_60ad2d8b0edcb3": 34,
+    "t_8eefa0eabbde81": 35,
+    "t_b114bbf41c680a": 35
+  }
+}
