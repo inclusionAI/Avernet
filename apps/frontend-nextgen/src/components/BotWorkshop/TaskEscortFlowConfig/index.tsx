@@ -7,15 +7,18 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/u
 import { Spin } from '@/components/ui/Spin';
 import { useTaskEscortFlowConfig } from '@/hooks/useTaskEscortFlowConfig';
 import { dump as yamlDump } from 'js-yaml';
+import { toast } from 'sonner';
 import { Plus, RefreshCw, Save } from 'lucide-react';
 import React, { useCallback, useMemo, useState } from 'react';
 
 import CreateWorkflowFromYamlModal from './CreateWorkflowFromYamlModal';
 import { NodeEditorPanel } from './node-editor/NodeEditorPanel';
 import WorkflowDagView from './WorkflowDagView';
+import WorkflowBindingPanel from './WorkflowBindingPanel';
 
 interface FlowConfigProps {
   botOwnerId?: string;
+  bindingOwnerId?: string;
   botId?: string;
   enabled: boolean;
 }
@@ -37,7 +40,7 @@ function toText(value: unknown, fallback = ''): string {
   return fallback;
 }
 
-const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, enabled }) => {
+const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOwnerId, botId, enabled }) => {
   const {
     workflows,
     selectedWorkflowId,
@@ -62,6 +65,12 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, en
     setSelectedNodeId((prev) => (prev === nodeId ? null : nodeId));
   }, []);
 
+  const handleSaveSpec = useCallback(async () => {
+    const result = await saveSpec();
+    if (result.ok) toast.success('工作流配置保存成功');
+    else toast.error(`工作流配置保存失败：${result.message}`);
+  }, [saveSpec]);
+
   const handleSpecChange = useCallback(
     (nextSpec: TaskEscortWorkflowSpec) => {
       updateSpec(nextSpec);
@@ -74,18 +83,32 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, en
     return specToYaml(spec);
   }, [spec]);
 
-  const selectedWorkflow = useMemo(
-    () => workflows.find((w) => w.workflowId === selectedWorkflowId),
-    [workflows, selectedWorkflowId],
-  );
+  const selectionDisabled = isLoadingSpec || isCreatingWorkflow || isSaving;
+  const showSpec = !isLoadingSpec && spec?.id === selectedWorkflowId;
+  const selectedWorkflow = workflows.find((workflow) => workflow.workflowId === selectedWorkflowId);
+
+  function handleSelectWorkflow(workflowId: string) {
+    if (selectionDisabled || (workflowId === selectedWorkflowId && showSpec)) return;
+    setSelectedNodeId(null);
+    selectWorkflow(workflowId);
+  }
 
   return (
     <div className="flex flex-col gap-3">
+      <WorkflowBindingPanel
+        workflows={workflows}
+        selectedWorkflowId={selectedWorkflowId}
+        botId={botId}
+        botOwnerId={bindingOwnerId}
+        selectionDisabled={selectionDisabled}
+        onSelectWorkflow={handleSelectWorkflow}
+      />
+
       {/* Toolbar */}
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <Select value={selectedWorkflowId || undefined} onValueChange={(v) => selectWorkflow(v)}>
-            <SelectTrigger className="h-8 text-xs">
+          <Select value={selectedWorkflowId || undefined} onValueChange={selectWorkflow}>
+            <SelectTrigger aria-label="选择工作流" className="h-8 text-xs">
               {selectedWorkflowId ? (
                 <span className="truncate">{selectedWorkflow?.title || selectedWorkflowId}</span>
               ) : (
@@ -96,9 +119,9 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, en
               {workflows.length === 0 ? (
                 <div className="py-2 text-center text-xs text-[var(--color-muted)]">暂无工作流</div>
               ) : (
-                workflows.map((wf) => (
-                  <SelectItem key={wf.workflowId} value={wf.workflowId}>
-                    <span className="truncate">{wf.title || wf.workflowId}</span>
+                workflows.map((workflow) => (
+                  <SelectItem key={workflow.workflowId} value={workflow.workflowId}>
+                    <span className="truncate">{workflow.title || workflow.workflowId}</span>
                   </SelectItem>
                 ))
               )}
@@ -135,7 +158,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, en
       )}
 
       {/* Spec content */}
-      {selectedWorkflowId && spec && (
+      {showSpec && spec && (
         <div className="space-y-3">
           {/* View mode toggle */}
           <Card className="flex gap-1 rounded-lg bg-[var(--color-panel-muted)] p-1 shadow-none">
@@ -156,7 +179,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, en
               </div>
               <div className="flex items-center justify-between">
                 <div className="text-[10px] text-[var(--color-muted)]">{toText(spec.id)}</div>
-                <Button size="sm" loading={isSaving} onClick={saveSpec} leftIcon={<Save className="h-3.5 w-3.5" />}>
+                <Button size="sm" loading={isSaving} onClick={() => void handleSaveSpec()} leftIcon={<Save className="h-3.5 w-3.5" />}>
                   保存
                 </Button>
               </div>
@@ -195,7 +218,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, botId, en
       )}
 
       {/* Spec loading */}
-      {selectedWorkflowId && isLoadingSpec && !spec && <Spin tip="加载工作流定义…" />}
+      {selectedWorkflowId && isLoadingSpec && <Spin tip="加载工作流定义…" />}
 
       <CreateWorkflowFromYamlModal
         open={createOpen}

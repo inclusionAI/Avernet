@@ -20,6 +20,12 @@ export interface BackendRequestOptions {
   retryOnTransient?: boolean;
   /** Caller renders this request failure inline; auth gates still run normally. */
   suppressErrorNotification?: boolean;
+  /**
+   * A secondary service's HTTP 401 is handled inline as a BackendRequestError, without
+   * changing global login state or prompting reauth. Non-401 unauthenticated envelopes
+   * and 2xx ACE login bodies still follow the ordinary global auth policy.
+   */
+  handleHttp401Locally?: boolean;
   responseType?: 'json' | 'blob' | 'text';
   injectUserId?: boolean;
   /**
@@ -234,11 +240,13 @@ async function executeBackendRequest<T>(url: string, options: BackendRequestOpti
     // (spec: 会话过期/未登录场景统一导向登录引导——oauth 弹 ExternalLoginPromptModal、ace 弹
     // GatewayReauthModal 等待重登);oauth 已确认未登录后的其余失败也静默,登录前的接口错误提示是噪音。
     // 两者均仍抛错,调用方可感知失败。
-    const authDisposition = resolveAuthFailureDisposition({
-      status: response.status,
-      data: inspectData,
-      fromEpoch: requestAuthEpoch,
-    });
+    const authDisposition = options.handleHttp401Locally && response.status === 401
+      ? 'silent'
+      : resolveAuthFailureDisposition({
+          status: response.status,
+          data: inspectData,
+          fromEpoch: requestAuthEpoch,
+        });
     if (authDisposition === 'login-prompt-silent') {
       throw new AceLoginRedirectError();
     }
