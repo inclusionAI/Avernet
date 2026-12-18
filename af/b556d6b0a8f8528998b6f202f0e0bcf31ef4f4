@@ -1,0 +1,34 @@
+apps/frontend-nextgen/package.json
+  s_b1ff474e16fbaa::t_dc9fdb6ba3c6b6 71,89
+apps/frontend-nextgen/scripts/public-tests.list
+  s_b1ff474e16fbaa::t_c5f18a56d5b83e 548
+  s_b1ff474e16fbaa::t_dc9fdb6ba3c6b6 549-551
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "afb556d6b0a8f8528998b6f202f0e0bcf31ef4f4",
+  "prompts": {},
+  "sessions": {
+    "s_b1ff474e16fbaa": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "2310aeff-5b51-411c-bc5a-7fe7a5fb3eb2",
+        "model": "codefuse_official_channel/GLM-5.4-SPOT:glink_domestic"
+      },
+      "human_author": "fengtai <fengtai.xmy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_29a0d0f8f38aa2": 6,
+    "t_503bb6de4669ad": 6,
+    "t_5e11b276559776": 6,
+    "t_79318bb96cf17f": 6,
+    "t_a1d29a84a3eca6": 6,
+    "t_c5f18a56d5b83e": 18,
+    "t_cd7fbbf2251fe5": 6,
+    "t_dc9fdb6ba3c6b6": 18,
+    "t_de4fec738e4936": 6,
+    "t_eb7f93105a3869": 6
+  }
+}

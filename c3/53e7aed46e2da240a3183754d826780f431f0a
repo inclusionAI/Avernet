@@ -1,0 +1,23 @@
+apps/frontend-nextgen/src/services/botWorkshop/botEditorService.ts
+  s_d7f748c36e0be6::t_ab7779eca16a2e 375-377
+apps/frontend-nextgen/test/hooks/useBotEditor.test.tsx
+  s_d7f748c36e0be6::t_91c199b4871533 4,9,176-193
+apps/frontend-nextgen/test/services/botWorkshop/botEditorService.test.ts
+  s_d7f748c36e0be6::t_c226bc3674b5be 346-352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "c353e7aed46e2da240a3183754d826780f431f0a",
+  "prompts": {},
+  "sessions": {
+    "s_d7f748c36e0be6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d93-71ab-7cc1-a1c2-4c102a2cde40",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

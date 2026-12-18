@@ -1,0 +1,35 @@
+apps/baas/tests/unit/core/service/a2a/test_http_target_resolver.py
+  s_d09aece7bd0e2f::t_0a0f4f618fe386 156-186
+  s_d09aece7bd0e2f::t_8ba51af82eea3a 63,70
+  s_d09aece7bd0e2f::t_5cefb621bb1977 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a823a6ff21ec6c196d73baf92c9b4fc694237eb8",
+  "prompts": {},
+  "sessions": {
+    "s_d09aece7bd0e2f": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "c3f5f781-e123-491c-8a41-ee5af9b2f976",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_0a0f4f618fe386": 1,
+    "t_149443afbf01e4": 2,
+    "t_15083f1148103f": 2,
+    "t_3cc697adf658b3": 2,
+    "t_61a936096714e1": 2,
+    "t_765ff54f7f8150": 2,
+    "t_8ba51af82eea3a": 1,
+    "t_ab2cb62e13af9a": 2,
+    "t_c77f6841be1c25": 2,
+    "t_d1bfeece2e9f11": 2,
+    "t_f620b5569149e1": 2,
+    "t_f96f576063be33": 2
+  }
+}

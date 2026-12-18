@@ -1,0 +1,19 @@
+apps/backend/tests/community/endpoints/test_service_bot_rsync_excludes.py
+  s_06489be7a3ec43::t_b0a5b56443f248 25-26,92-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6701990093c40780b247786e18ddbf43186292b8",
+  "prompts": {},
+  "sessions": {
+    "s_06489be7a3ec43": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28370-d726-75c1-9c2b-de5ffc5398b3",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

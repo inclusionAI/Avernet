@@ -1,0 +1,53 @@
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/node-result-save-500-diagnostics.test.ts
+  s_d23d2dd74fff18::t_62c94eedd1199c 65-70,95
+  s_d23d2dd74fff18::t_8f9c3654cf2f34 89-93
+  s_d23d2dd74fff18::t_f54d5c85a05d30 1-64,71-88,94,96-105
+apps/baas/src/secbaas/community/core/repository/bot/_orm_repository.py
+  s_d23d2dd74fff18::t_f8db30eb7dc093 10
+apps/baas/src/secbaas/community/core/service/a2a/_gateway_service.py
+  s_d23d2dd74fff18::t_1e9fde5660552c 32,37
+apps/baas/src/secbaas/community/core/service/a2a/_http_target_resolver.py
+  s_d23d2dd74fff18::t_6cd7a78215658b 60,63,77,103
+apps/baas/tests/architecture/architecture-baseline.json
+  s_d23d2dd74fff18::t_857b73605bc297 185-186
+apps/baas/tests/unit/core/service/a2a/test_http_target_resolver.py
+  s_d23d2dd74fff18::t_56f7a9756250dd 98,100
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service.py
+  s_d23d2dd74fff18::t_d0551b22c0dd45 6210-6224,6228-6261,6263-6266,6268-6304
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service_coverage.py
+  s_d23d2dd74fff18::t_0aee1c92a1e454 4565
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/handler/impl.py
+  s_d23d2dd74fff18::t_414c5406d3f7d5 40-43,200,363-371,506-511,536-539,574-575,581-614
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_d23d2dd74fff18::t_cba97fae6428c7 475-532
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-management-delete.ts
+  s_d23d2dd74fff18::t_8023d40ecdd762 5-6,15-26,30-33,36,48
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliMarketPicker.tsx
+  s_d23d2dd74fff18::t_b33c6417949a22 1-2,9-11,31,37-38,42,53-68,84,93,110-124,130-133,136,146-154,157-218
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_d23d2dd74fff18::t_fdd0d05b3ed4f1 25,223-234
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.search.test.tsx
+  s_d23d2dd74fff18::t_e6cce8644a2206 141-199
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_d23d2dd74fff18::t_64943cb185f00d 7,27,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1727fe4923a6780917a241d4105507593b42d1d2",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_62c94eedd1199c": 2,
+    "t_8f9c3654cf2f34": 2
+  }
+}

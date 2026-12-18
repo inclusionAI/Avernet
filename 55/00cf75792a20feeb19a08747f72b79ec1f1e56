@@ -1,0 +1,18 @@
+apps/backend/specs/2026-12-16-handoff-task-scenario/plan.md
+  h_5b2ec9c12c4d18 13
+apps/backend/specs/2026-12-16-handoff-task-scenario/spec.md
+  h_5b2ec9c12c4d18 15
+apps/backend/specs/2026-12-16-handoff-task-scenario/uct-goal-prompts.md
+  h_5b2ec9c12c4d18 11,24,63,103,146,188,230,273,316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "5500cf75792a20feeb19a08747f72b79ec1f1e56",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
