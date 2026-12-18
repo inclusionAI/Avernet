@@ -6,6 +6,7 @@ apps/bcs/scripts/test_a2a_poll_cancel_readiness.py
 apps/bcs/crates/test-support/bcs-test-support/src/contract/chat_gateway.rs
   s_d9983e51f0a1b5::t_ae21760453cd89 69-71
   s_d9983e51f0a1b5::t_c393b2cb0c070a 1-5,7-14,16-20,22-26,28-32,34-54,56-68,72-97
+  s_41314b6a236331::t_81990375b54084 6,15,21,27,33,55,98
 apps/bcs/crates/services/bcs-bot/src/core/bot_delivery.rs
   s_d9983e51f0a1b5::t_aa7f9ef28517c9 62
   s_d9983e51f0a1b5::t_c393b2cb0c070a 38-42
@@ -26,12 +27,14 @@ apps/bcs/crates/services/bcs-message-flow/src/a2a_chat/mod.rs
   s_d9983e51f0a1b5::t_0a20bc1ff9212b 155
 apps/bcs/scripts/e2e-test/a2a_story.py
   s_d9983e51f0a1b5::t_ab49fe396d2563 2,26,38,56,61-69,72,74,87,103,132,242-250,257-259,285-287,290-296,298-307,329
+  s_41314b6a236331::t_d37d185ace2fca 14,22,330
 apps/bcs/crates/service-api/bcs-service-api/src/core/a2a_delivery.rs
   s_d9983e51f0a1b5::t_0a20bc1ff9212b 49,58
 apps/bcs/crates/services/bcs-chat-run-store/src/gateway_sql.rs
   s_d9983e51f0a1b5::t_cbe90cd072c4b5 76-82,84,93-102,126,139,141-149
   s_d9983e51f0a1b5::t_ae21760453cd89 5-8,30-35,40-41,112-115,117-123
   s_d9983e51f0a1b5::t_72d85bf1fa5e48 1-2,4,10-11,13-19,21-25,28-29,38-39,42,48-63,65-70,72-75,83,85-92,104-111,125,127,130-138,150
+  s_41314b6a236331::t_81990375b54084 3,9,12,20,26-27,36-37,43-47,64,71,103,116,124,128-129,140,151-152
 apps/bcs/crates/tools/bcs-admin/src/migrate_human_input_index_tests.rs
   s_d9983e51f0a1b5::t_683841a81faa30 40
 apps/bcs/scripts/e2e-test/README.md
@@ -180,6 +183,8 @@ apps/bcs/crates/services/bcs-db-migrations/CONTEXT.md
 apps/bcs/crates/services/bcs-chat-run-store/src/memory.rs
   s_d9983e51f0a1b5::t_cbe90cd072c4b5 319-321
   s_d9983e51f0a1b5::t_10a5cc72fda436 21-22,33-34,83,230,258,291-318,322-360
+apps/bcs/scripts/e2e-test/a2a_bcs_interfaces_story.py
+  s_41314b6a236331::t_81990375b54084 110-112
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -187,6 +192,14 @@ apps/bcs/crates/services/bcs-chat-run-store/src/memory.rs
   "base_commit_sha": "fce1ad3531c9f6f5e6489cf725d23d734a2b333e",
   "prompts": {},
   "sessions": {
+    "s_41314b6a236331": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a287d1-36e6-7dc2-aace-f5b8f1713a31",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
     "s_d9983e51f0a1b5": {
       "agent_id": {
         "tool": "codex",
@@ -208,6 +221,7 @@ apps/bcs/crates/services/bcs-chat-run-store/src/memory.rs
     "t_6ce76fe5228549": 22,
     "t_72d85bf1fa5e48": 22,
     "t_73c7f6cbd18859": 30,
+    "t_81990375b54084": 13,
     "t_8a4a5102eb5c99": 30,
     "t_95c8d124789fe1": 30,
     "t_987b5cf654acf1": 30,
@@ -220,6 +234,7 @@ apps/bcs/crates/services/bcs-chat-run-store/src/memory.rs
     "t_c393b2cb0c070a": 22,
     "t_c56bcaff7c1d47": 22,
     "t_cbe90cd072c4b5": 22,
+    "t_d37d185ace2fca": 13,
     "t_d8e7f29f663526": 30
   }
 }
