@@ -4,12 +4,18 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from secbaas.community.logger import get_logger
+
 _MAX_APPEND_ATTEMPTS = 8
+_WATERMARK_TTL_SECONDS = 120
+
+logger = get_logger("core-a2a")
 
 if TYPE_CHECKING:
     from secbaas.community.core.repository.bot_run_queue_chunk import (
         BotRunQueueChunkRepository,
     )
+    from secbaas.community.spi.cache import CachePlugin
 
 
 @dataclass(slots=True)
@@ -21,10 +27,20 @@ class A2aEvent:
 
 
 class A2aEventStore:
-    """Persist and replay A2A protocol frames in the existing chunk table."""
+    """Persist and replay A2A protocol frames in the existing chunk table.
 
-    def __init__(self, chunk_repository: BotRunQueueChunkRepository) -> None:
+    Every appended frame also publishes a ``run:{run_id}:seq`` watermark so
+    stream pollers can skip the chunk table until the sequence advances. The
+    watermark is best-effort: losing it only costs extra DB reads.
+    """
+
+    def __init__(
+        self,
+        chunk_repository: BotRunQueueChunkRepository,
+        cache_plugin: CachePlugin | None = None,
+    ) -> None:
         self._chunk_repository = chunk_repository
+        self._cache_plugin = cache_plugin
 
     def append(
         self,
@@ -59,11 +75,34 @@ class A2aEventStore:
                 ),
             )
             if inserted is not False:
+                self._publish_watermark(run_id, seq, chunk_type)
                 return None
 
         raise RuntimeError(
             f"could not allocate next A2A event sequence for run {run_id!r}"
         )
+
+    def watermark(self, run_id: str) -> str | None:
+        """Return the latest ``"seq:chunk_type"`` signal, or None if unavailable."""
+        if self._cache_plugin is None:
+            return None
+        try:
+            return self._cache_plugin.get(_watermark_key(run_id))
+        except Exception as e:
+            logger.warning("a2a watermark read failed run_id=%s: %s", run_id, e)
+            return None
+
+    def _publish_watermark(self, run_id: str, seq: int, chunk_type: str) -> None:
+        if self._cache_plugin is None:
+            return
+        try:
+            self._cache_plugin.set(
+                _watermark_key(run_id),
+                f"{seq}:{chunk_type}",
+                ttl_seconds=_WATERMARK_TTL_SECONDS,
+            )
+        except Exception as e:
+            logger.warning("a2a watermark write failed run_id=%s: %s", run_id, e)
 
     def read(
         self,
@@ -86,6 +125,10 @@ class A2aEventStore:
             )
             for chunk in chunks
         ]
+
+
+def _watermark_key(run_id: str) -> str:
+    return f"run:{run_id}:seq"
 
 
 def _decode(content: str | None) -> dict[str, Any]:

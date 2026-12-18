@@ -539,3 +539,18 @@ it('derives roster fields on every admin PUT without overriding legacy recovery 
   expect(JSON.parse(explicit.configJson)).toEqual({ active_engine: 'openclaw', bot_type: 'personal', high_protection: false, team_key: 'default' });
   expect(await recoveryExecutionConfiguration(request, app, configs)).toMatchObject({ teamKey: 'default', quotaPool: 'normal' });
 });
+
+it('validates a TeClaw input filter on admin writes and preserves recovery', async () => {
+  const item = { ...target, directoryId: 'row', activeEngine: 'teclaw', botType: 'service',
+    botName: 'test', ownerId: principal.staffId, ownerName: null };
+  const app = new AppConfigRepository(db);
+  await app.create({ config_key: 'session_recovery_teams', config_json: '{"teams":{"default":{}}}' });
+  const put = (phrase: unknown, activeEngine = 'teclaw') => replaceBotConfiguration(configs,
+    { ...item, activeEngine }, 'admin', { version: 0, diagnosisEnabled: true, recoveryEnabled: true,
+      configJson: JSON.stringify({ team_key: 'default', diagnosis_user_input_contains: phrase }) }, app);
+  for (const value of [null, 1, '', ' ', 'a'.repeat(1025)]) await expect(put(value)).rejects.toThrow(/输入过滤/);
+  await expect(put('run example', 'openclaw')).rejects.toThrow(/输入过滤/);
+  const saved = await put('run example');
+  expect(saved.recoveryEnabled).toBe(true);
+  expect(JSON.parse(saved.configJson)).toMatchObject({ diagnosis_user_input_contains: 'run example', bot_type: 'service' });
+});

@@ -21,8 +21,19 @@ class DistributedLockRepository(Protocol):
         """更新锁过期时间（用于续期）"""
         ...
 
-    def delete_lock(self, lock_name: str) -> bool:
-        """删除锁记录"""
+    def delete_lock(
+        self,
+        lock_name: str,
+        *,
+        expected_holder: str | None = None,
+    ) -> bool:
+        """删除锁记录。
+
+        传入 ``expected_holder`` 时按持有者守卫：仅删除
+        ``lock_holder == expected_holder`` 的行；行已被其他持有者 takeover
+        时删除为 no-op 返回 False，不偷删新持有者的锁行。
+        ``expected_holder=None`` 保持管理员 force_unlock 的按名删除语义。
+        """
         ...
 
     def try_acquire_lock(

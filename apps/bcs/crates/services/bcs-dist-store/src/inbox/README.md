@@ -20,7 +20,9 @@ can advance on collision. Neither supplies the message creation time.
    position and final decision. There is no shard-wide admission root, sequence
    journal, intent document or canonical document.
 3. Register the admission key in the Session schedule, then create the frozen
-   session spec and task/index records with create-once semantics.
+   session spec and task document with create-once semantics. `SpecReady`
+   proceeds directly to task creation. Older `ScopeIndexed` and `SessionIndexed`
+   records resume at the same step without accessing either task index.
 4. Record an append attempt by CAS, append with an explicit StreamID, then
    record the confirmed position by CAS. Only the selected position can be
    delivered. The v1 JSON
@@ -61,6 +63,11 @@ background completion. No later accepted input may depend on that retry:
   release a closed-generation Start; capacity pressure is never proof of completion.
 
 Neither path scans other Sessions or requires a shard journal.
+
+The current layout uses `admission(scope, input_id)` for retries. The old
+`admit`, journal root, intent and scan helpers and the `canonical_admission`
+alias have been removed. Membership uses the [instance lease](../coordination/README.md)
+instead of the old heartbeat copies. No historical keys are deleted on startup.
 
 ### Explicit Inbox IDs
 

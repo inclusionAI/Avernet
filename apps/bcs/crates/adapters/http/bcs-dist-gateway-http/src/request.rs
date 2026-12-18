@@ -92,14 +92,15 @@ impl Method {
     }
 }
 
-/// Parse the same envelope and parameter types as the local adapter. Invalid
-/// envelopes keep its normal error handling when there is no routable identity.
-/// Returns the Cell hint (a trusted home is added by the caller) and whether
-/// the method streams.
-pub(crate) fn classify_for_cell(body: &[u8], observer: &GatewayObserver) -> (Result<CellHint, InvalidIdentity>, bool) {
+pub(crate) enum CellRequest {
+    Route(CellHint, bool),
+    ListTasks { id: JsonRpcId, jsonrpc: String, args: Arguments<ListTasksRequest> },
+}
+
+pub(crate) fn classify_for_cell(body: &[u8], observer: &GatewayObserver) -> Result<CellRequest, InvalidIdentity> {
     let home = || Ok(CellHint::Home { trusted: None });
     let Ok(request) = serde_json::from_slice::<RpcRequest>(body) else {
-        return (home(), false);
+        return Ok(CellRequest::Route(home()?, false));
     };
     request.call.observe(observer);
     let streaming = matches!(request.call, Method::SendStreamingMessage(_) | Method::SubscribeToTask(_));
@@ -114,12 +115,10 @@ pub(crate) fn classify_for_cell(body: &[u8], observer: &GatewayObserver) -> (Res
         Method::GetTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
         Method::CancelTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
         Method::SubscribeToTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
-        Method::ListTasks(args) => args
-            .parse()
-            .ok()
-            .and_then(|request| request.context_id)
-            .map_or_else(home, |context| CellHint::from_ids(Some(&context), None)),
+        Method::ListTasks(args) => return Ok(CellRequest::ListTasks {
+            id: request.id, jsonrpc: request.jsonrpc, args,
+        }),
         Method::Other { .. } => home(),
     };
-    (hint, streaming)
+    Ok(CellRequest::Route(hint?, streaming))
 }

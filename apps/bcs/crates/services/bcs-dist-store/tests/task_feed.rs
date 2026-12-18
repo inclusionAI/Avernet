@@ -7,9 +7,8 @@ mod common;
 mod task_feed_support;
 use bcs_dist_model::*;
 use bcs_dist_store::task_feed::TaskFeedConfig;
-use bcs_service_api::port::repo::distributed::common::PageRequest;
 use bcs_service_api::port::repo::distributed::{session::*, task_feed::*};
-use bcs_store_api::{document::DocumentStorePlugin, stream::StreamStorePlugin, zset::*};
+use bcs_store_api::{document::DocumentStorePlugin, stream::StreamStorePlugin};
 use common::*;
 use futures::StreamExt;
 use std::{num::NonZeroU32, ops::Bound};
@@ -451,69 +450,6 @@ async fn archive_success_alone_does_not_expose_a_terminal_task() {
     ));
 }
 
-#[tokio::test]
-async fn sparse_task_list_pages_advance_scanned_members_and_bind_scope() {
-    let f = Fixture::new().await;
-    let key = f.layout.tasks(&scope()).unwrap();
-    f.storage
-        .add(
-            &key,
-            &[ZSetEntry {
-                member: format!("{SID}.000-missing"),
-                score: 0.0,
-            }],
-            ZAddMode::InsertOnly,
-        )
-        .await
-        .unwrap();
-    let filter = TaskFilter {
-        sid: None,
-        statuses: vec![],
-    };
-    let first = f
-        .feed
-        .list(
-            &scope(),
-            filter.clone(),
-            PageRequest {
-                after: None,
-                limit: NonZeroU32::MIN,
-            },
-        )
-        .await
-        .unwrap();
-    assert!(first.items.is_empty());
-    assert!(first.next.is_some());
-    let second = f
-        .feed
-        .list(
-            &scope(),
-            filter.clone(),
-            PageRequest {
-                after: first.next.clone(),
-                limit: NonZeroU32::MIN,
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(second.items.len(), 1);
-    let mut other = scope();
-    other.tenant = TenantId("other".into());
-    assert!(
-        f.feed
-            .list(
-                &other,
-                filter,
-                PageRequest {
-                    after: first.next,
-                    limit: NonZeroU32::MIN
-                }
-            )
-            .await
-            .is_err()
-    );
-}
-
 async fn append_referenced(f: &Fixture, count: usize, length: usize) -> TaskCursor {
     use bcs_service_api::port::repo::distributed::result::BlobStorePort;
     let RestoredTask::Live { cursor, .. } = f
@@ -812,44 +748,22 @@ async fn cas_episode_bounds_slow_io_before_the_first_write() {
 }
 
 #[tokio::test]
-async fn restore_and_list_enforce_the_whole_read_deadline() {
+async fn restore_enforces_the_whole_read_deadline() {
     use std::time::{Duration, Instant};
-    for list in [false, true] {
-        let f = Fixture::new().await;
-        let reader = f.with_config(TaskFeedConfig {
-            scan_duration: Duration::from_millis(30),
-            ..TaskFeedConfig::default()
-        });
-        let _pause = f.storage.pause_after(
-            "document.read",
-            &f.layout.task(&Tid(TID.into())).unwrap(),
-            1,
-        );
-        let started = Instant::now();
-        let result = if list {
-            reader
-                .list(
-                    &scope(),
-                    TaskFilter {
-                        sid: None,
-                        statuses: vec![],
-                    },
-                    PageRequest {
-                        limit: NonZeroU32::new(10).unwrap(),
-                        after: None,
-                    },
-                )
-                .await
-                .map(|_| ())
-        } else {
-            reader.restore(&scope(), &Tid(TID.into())).await.map(|_| ())
-        };
-        assert!(matches!(
-            result,
-            Err(bcs_service_api::port::repo::distributed::common::StoreError::NotApplied { .. })
-        ));
-        assert!(started.elapsed() < Duration::from_millis(300));
-    }
+    let f = Fixture::new().await;
+    let reader = f.with_config(TaskFeedConfig {
+        scan_duration: Duration::from_millis(30),
+        ..TaskFeedConfig::default()
+    });
+    let tid = Tid(TID.into());
+    let _pause = f.storage.pause_after("document.read", &f.layout.task(&tid).unwrap(), 1);
+    let started = Instant::now();
+    let result = reader.restore(&scope(), &tid).await;
+    assert!(matches!(
+        result,
+        Err(bcs_service_api::port::repo::distributed::common::StoreError::NotApplied { .. })
+    ));
+    assert!(started.elapsed() < Duration::from_millis(300));
 }
 
 #[tokio::test]

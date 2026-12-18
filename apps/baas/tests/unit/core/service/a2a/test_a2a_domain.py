@@ -291,6 +291,51 @@ def test_a2a_event_store_appends_and_reads_protocol_frames() -> None:
     assert events[0].payload["state"] == "COMPLETED"
 
 
+class RecordingCache:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+    def set(self, key: str, value: str, ttl_seconds: int) -> None:
+        self.values[key] = value
+
+    def close(self) -> None:
+        pass
+
+
+def test_a2a_event_store_publishes_watermark_after_each_append() -> None:
+    cache = RecordingCache()
+    store = A2aEventStore(FakeChunkRepository(), cache)
+
+    store.append("run-123", chunk_type="A2A_STATUS", payload={"state": "WORKING"})
+    store.append("run-123", chunk_type="A2A_DELTA", payload={"text": "hi"})
+    engine = A2aTaskEngine(FakeRunRepository(), FakeQueueRepository(), store)
+
+    assert cache.values == {"run:run-123:seq": "2:A2A_DELTA"}
+    assert store.watermark("run-123") == "2:A2A_DELTA"
+    assert engine.get_watermark("run-123") == "2:A2A_DELTA"
+
+
+def test_a2a_event_store_watermark_is_best_effort() -> None:
+    class BrokenCache:
+        def get(self, key: str) -> str | None:
+            raise RuntimeError("kv down")
+
+        def set(self, key: str, value: str, ttl_seconds: int) -> None:
+            raise RuntimeError("kv down")
+
+    without_cache = A2aEventStore(FakeChunkRepository())
+    assert without_cache.watermark("run-123") is None
+
+    store = A2aEventStore(FakeChunkRepository(), BrokenCache())
+    store.append("run-123", chunk_type="A2A_TERM", payload={"state": "COMPLETED"})
+
+    assert store.watermark("run-123") is None
+    assert [event.chunk_type for event in store.read("run-123")] == ["A2A_TERM"]
+
+
 def test_a2a_event_store_decodes_empty_non_dict_and_invalid_content() -> None:
     class FakeChunk:
         def __init__(self, content: str | None) -> None:

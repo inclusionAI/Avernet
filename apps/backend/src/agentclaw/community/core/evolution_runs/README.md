@@ -98,7 +98,10 @@ A state transition consumes the current random fence. Hard expiry, cancellation 
 
 ### Optional simulator delegation
 
-The deployment can admit a manual delegation for one Bot and its owner.
+A single Bot uses `smoke_entity` and `smoke_bot`. In pre/dev, deployments with
+`allow_all_bots_in_smoke_env` may instead set `smoke_bots` to a list of those
+address pairs. Ordinary and delegated runs share the configured dispatch scopes.
+Delegation requires the current owner and an exact address match.
 The registered release supplies the image digest. Submit freezes the Bot's
 business space and dispatch checks it again together with the owner and digest.
 A missing business space prevents delegation. Ordinary profiles retain their

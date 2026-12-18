@@ -33,6 +33,7 @@ function setup(
     states?: BotCliStateDto[];
     conflict?: number;
     deliveryReads?: Array<BotCliStateDto[] | Promise<BotCliStateDto[]>>;
+    memberReads?: Array<SetCliDto[] | Promise<SetCliDto[]>>;
     props?: Partial<CapabilitySetManagerProps>;
   } = {},
 ) {
@@ -40,6 +41,7 @@ function setup(
   let defaults = options.defaults ?? [];
   let states = options.states ?? [];
   const deliveryReads = [...(options.deliveryReads ?? [])];
+  const memberReads = [...(options.memberReads ?? [])];
   const requests: Array<{ url: URL; method: string; body?: BodyInit | null }> = [];
   globalThis.fetch = jest.fn(async (input, init) => {
     const url = new URL(String(input), window.location.origin);
@@ -48,7 +50,11 @@ function setup(
     if (url.pathname === marketPath && method === 'GET') {
       return response({ items: [member], total: 1, has_more: false });
     }
-    if (url.pathname === memberPath && method === 'GET') return response(members);
+    if (url.pathname === memberPath && method === 'GET') {
+      const read = memberReads.shift();
+      if (read) return response(await read);
+      return response(members);
+    }
     if (url.pathname === defaultPath && method === 'GET') return response(defaults);
     if (url.pathname === statusPath && method === 'GET') {
       states = (await deliveryReads.shift()) ?? states;
@@ -324,4 +330,56 @@ test.each([
     props: { ...permissions, cliOptions: { serviceBot: true } },
   });
   expect(await screen.findByRole('button', { name: 'Example CLI访问方式不可切换' })).toBeDisabled();
+});
+
+test('从市场添加 CLI 后、成员回读完成前不闪现「其他 CLI 交付」区块', async () => {
+  let releaseMembers!: (items: SetCliDto[]) => void;
+  const deferredMembers = new Promise<SetCliDto[]>((resolve) => {
+    releaseMembers = resolve;
+  });
+  const requests = setup({
+    memberReads: [Promise.resolve([] as SetCliDto[]), deferredMembers],
+    deliveryReads: [
+      [] as BotCliStateDto[],
+      [managedState({ installed: false, delivery_status: 'pending' })],
+    ],
+  });
+  fireEvent.click(screen.getByRole('button', { name: '添加 CLI' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(await within(dialog).findByRole('button', { name: '添加Example CLI' }));
+
+  // 写入已成功且新的交付状态已读回（pending），但成员回读仍被挂起——
+  // 该窗口内不应把「待分组」的新 CLI 渲染成「其他 CLI 交付」。
+  await waitFor(() =>
+    expect(requests.filter(({ url, method }) => url.pathname === statusPath && method === 'GET')).toHaveLength(2),
+  );
+  await waitFor(() =>
+    expect(requests.some(({ url, method }) => url.pathname === `${memberPath}/${member.cli_code}` && method === 'PUT')).toBe(true),
+  );
+  expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument();
+
+  releaseMembers([member]);
+  expect(await screen.findByRole('button', { name: '移除Example CLI' })).toBeInTheDocument();
+  expect(await screen.findByText('待安装')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument();
+});
+
+test('移除 CLI 必须经过二次确认弹框，未确认前不发 DELETE', async () => {
+  const requests = setup({ members: [member], states: [managedState()] });
+  fireEvent.click(await screen.findByRole('button', { name: '移除Example CLI' }));
+  const confirmDialog = await screen.findByRole('alertdialog');
+  expect(within(confirmDialog).getByRole('button', { name: '确认移除' })).toBeInTheDocument();
+  expect(requests.some(({ method }) => method === 'DELETE')).toBe(false);
+
+  fireEvent.click(within(confirmDialog).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  expect(requests.some(({ method }) => method === 'DELETE')).toBe(false);
+  expect(screen.getByRole('button', { name: '移除Example CLI' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '移除Example CLI' }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认移除' }));
+  await waitFor(() =>
+    expect(requests.some(({ method, url }) => method === 'DELETE' && url.pathname === `${memberPath}/${member.cli_code}`)).toBe(true),
+  );
+  await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
 });

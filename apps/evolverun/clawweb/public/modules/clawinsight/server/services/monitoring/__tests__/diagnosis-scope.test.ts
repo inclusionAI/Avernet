@@ -493,3 +493,25 @@ it('repairs inherited team metadata by owner while preserving the directory enti
   await db.exec("UPDATE ac_bots SET status='RELEASED',is_delete=1"); await tick();
   expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: false });
 });
+
+it('admits only the specifically filtered TeClaw service and withdraws it when the rule is removed', async () => {
+  await db.exec("UPDATE ac_bots SET active_engine='teclaw',bot_type='service'");
+  await tick(); expect(await current()).toBeNull();
+  const repo = new BotDiagnosisRecoveryConfigRepository(db);
+  const rule = { diagnosis_user_input_contains: 'run example workflow', private_field: 'hidden' };
+  await repo.replaceConfiguration(bot, { expectedVersion: 0, updatedBy: 'test', diagnosisEnabled: false,
+    recoveryEnabled: true, configJson: JSON.stringify(rule) });
+  await tick(); const full = await fetchScope();
+  expect(full.items).toEqual([expect.objectContaining({ engine: 'TE', bot_type: 'service',
+    diagnosis_user_input_contains: rule.diagnosis_user_input_contains })]);
+  expect(full.items[0]).not.toHaveProperty('private_field');
+  const delta = { ...query, mode: 'delta', since: full.nextSince };
+  for (const value of [null, ' ', 2, 'x'.repeat(1025), undefined]) {
+    const raw = JSON.stringify({ ...JSON.parse((await current())!.configJson), diagnosis_user_input_contains: value });
+    await db.exec('UPDATE ce_bot_diagnosis_recovery_config SET config_json=?,diagnosis_enabled=1,gmt_modified=?',
+      [raw, Date.parse(full.nextSince)/1000 - 1]);
+    expect((await fetchScope()).count).toBe(0);
+    expect((await fetchScope(delta)).items).toEqual([expect.objectContaining({ diagnosis_enabled: 0 })]);
+    await tick(); expect(await current()).toMatchObject({ diagnosisEnabled: false, recoveryEnabled: true });
+  }
+});

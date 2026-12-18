@@ -491,6 +491,61 @@ it("waits for an in-flight write lease and retains an abandoned write as unknown
   expect(task.evidence.some(item => item.tool_call_id === input.callId)).toBe(true);
   await expect(agent.apply(task, { actionId: "fix", clientRequestId: "new-write", purpose: "不能跳过未知写入" })).rejects.toMatchObject({ status: 409 });
 });
+it("keeps the observed negative effect when planning fails before any approved repair", async () => {
+  const task = await toPlan(await create());
+  const summary = "原目标没有收到报告，禁止重复投递，没有可执行的方案";
+  await agent.report(task, { kind: "blocked", phase: "plan", summary });
+  await flush();
+
+  expect(await current(task.taskId)).toMatchObject({
+    status: "failed", phase: "plan",
+    judgment: { delivery: "confirmed", response: "none", effect: "not_recovered", summary },
+  });
+  expect(callbacks.at(-1)).toMatchObject({ status: "failed", effect: "not_recovered" });
+  expect(runtime.sendMessage).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the effect unknown when direct planning fails without an observation", async () => {
+  const task = await create();
+  const read = await inspect(task);
+  await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
+    summary: "需要核实环境配置", evidence_ids: [read.evidenceId] });
+  await agent.report(await current(task.taskId), { kind: "blocked", phase: "plan", summary: "无法确认可行方案" });
+  await flush();
+
+  expect(await current(task.taskId)).toMatchObject({ status: "failed", phase: "plan", judgment: { effect: "unknown" } });
+  expect(callbacks.at(-1)).toMatchObject({ status: "failed", effect: "unknown" });
+});
+
+it.each([
+  ["environment", "unknown", 0],
+  ["observe", "not_recovered", 0],
+  ["environment", "unknown", -1000],
+  ["observe", "not_recovered", 1000],
+] as const)("planning after Owner feedback uses the current %s path for %s with clock shift %i", async (decision, effect, shift) => {
+  const task = await toPlan(await create());
+  await agent.report(task, { kind: "owner_handoff", phase: "plan", summary: "需要资料访问权限",
+    owner_request: { reason: "permission", instructions: "请开通资料访问权限" }, evidence_ids: task.judgment!.evidence_ids });
+  const waiting = await current(task.taskId);
+  await service.confirmOwner(task.taskId, waiting.ownerRequest!.requestId, actor, "已开通");
+  const read = await inspect(await current(task.taskId), "after-owner");
+  now += shift;
+  await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision,
+    summary: "已读取权限处理后的现场", evidence_ids: [read.evidenceId] });
+  if (decision === "environment") {
+    expect((await current(task.taskId)).judgment).toMatchObject({ delivery: "confirmed", response: "none", effect: "unknown" });
+  } else {
+    now -= shift;
+    await agent.report(await current(task.taskId), { kind: "observation", phase: "observe", judgment: {
+      delivery: "confirmed", response: "none", effect: "not_recovered", summary: "现场确认原任务仍受阻", evidence_ids: [read.evidenceId] } });
+  }
+  await agent.report(await current(task.taskId), { kind: "blocked", phase: "plan", summary: "无法形成可执行方案" });
+  await flush();
+
+  expect(await current(task.taskId)).toMatchObject({ status: "failed", phase: "plan", judgment: { effect } });
+  expect(callbacks.at(-1)).toMatchObject({ status: "failed", effect });
+});
+
 it("a failed plan cannot submit a second automatic plan", async () => {
   let task = await toPlan(await create("automatic")); await agent.report(task, { kind: "plan", phase: "plan", plan }); await agent.report(await current(task.taskId), { kind: "apply", phase: "apply", applicable: false, success: false, summary: "最新现场已变化，原方案不适用" }); task = await current(task.taskId); expect(task.status).toBe("failed"); await flush(); expect(callbacks.at(-1)!.effect).toBe("unknown"); await expect(service.plan(task.taskId, task.version, plan)).rejects.toMatchObject({ status: 409 });
 });

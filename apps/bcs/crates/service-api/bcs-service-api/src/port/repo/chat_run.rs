@@ -18,6 +18,26 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::{ChatResponseMode, ChatRunMetricCount};
+use crate::types::a2a_delivery::{A2aRunRecord, A2aRunState};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatGatewayRun {
+    pub run_id: String,
+    pub bot_id: String,
+    pub session_id: String,
+    pub remote_task_id: Option<String>,
+    pub context_id: Option<String>,
+    pub state: A2aRunState,
+    pub deadline_ms: u64,
+    pub managed: bool,
+}
+
+#[async_trait]
+pub trait ChatGatewayRepoPort: Send + Sync {
+    async fn gateway_run(&self, run_id: &str) -> crate::ServiceResult<Option<ChatGatewayRun>>;
+    async fn dist_session(&self, session: &str, bot: &str) -> crate::ServiceResult<Option<String>>;
+    async fn bind_gateway(&self, run: &A2aRunRecord, first_session: bool) -> crate::ServiceResult<()>;
+}
 
 /// Maximum accumulated content kept for a single run (1 MiB). Slicing past
 /// this uses char-boundary-safe truncation; see `ChatRunStore::append_delta`.

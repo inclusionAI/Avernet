@@ -60,6 +60,10 @@ class A2aTaskEngine:
             limit=limit,
         )
 
+    def get_watermark(self, run_id: str) -> str | None:
+        """Latest persisted frame signal for cheap poll gating."""
+        return self._event_store.watermark(run_id)
+
     async def wait_result(
         self,
         task_id: str,

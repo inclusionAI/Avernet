@@ -227,7 +227,7 @@ async fn stream_len(p: &Ports, key: &str) -> usize {
 }
 
 #[tokio::test]
-async fn send_get_and_list_return_the_stored_task() {
+async fn send_and_get_return_the_stored_task() {
     let p = ports();
     let app = app(&p);
     let sent = json_of(&app, send("msg-1", "hello", None, None, true)).await;
@@ -249,14 +249,9 @@ async fn send_get_and_list_return_the_stored_task() {
     assert_eq!(got["result"]["id"], tid.as_str());
     assert_eq!(error_code(&json_of(&app, rpc("GetTask", json!({ "id": format!("{sid}.none") }))).await), -32001);
 
-    json_of(&app, send("msg-2", "next", Some(&sid), None, true)).await;
-    let listed = json_of(&app, rpc("ListTasks", json!({ "contextId": sid, "pageSize": 1 }))).await;
-    assert_eq!(listed["result"]["tasks"].as_array().unwrap().len(), 1);
-    let token = listed["result"]["nextPageToken"].as_str().unwrap().to_owned();
-    assert!(!token.is_empty());
-    let rest = json_of(&app, rpc("ListTasks", json!({ "contextId": sid, "pageSize": 1, "pageToken": token }))).await;
-    assert_eq!(rest["result"]["tasks"].as_array().unwrap().len(), 1);
-    assert_eq!(error_code(&json_of(&app, rpc("ListTasks", json!({}))).await), -32602);
+    let second = json_of(&app, send("msg-2", "next", Some(&sid), None, true)).await;
+    assert_eq!(second["result"]["task"]["contextId"], sid);
+    assert_ne!(second["result"]["task"]["id"], tid);
 }
 
 #[tokio::test]
@@ -410,7 +405,6 @@ async fn the_task_feed_cursor_round_trips_through_sse_and_resumes_after_the_last
         TaskFeedStores {
             documents: p.model.clone(),
             streams: p.stream.clone(),
-            index: p.model.clone(),
             blobs: p.blobs.clone(),
             results: p.results.clone(),
         },
@@ -646,9 +640,6 @@ impl DistGatewayService for Failing {
     async fn cancel(&self, _: &GatewayCaller, _: CancelTask) -> Result<AdmissionReceipt, GatewayError> {
         Err(self.0.clone())
     }
-    async fn list_tasks(&self, _: &GatewayCaller, _: ListTasks) -> Result<TaskPage, GatewayError> {
-        Err(self.0.clone())
-    }
 }
 
 #[tokio::test]
@@ -783,13 +774,15 @@ async fn a_stream_on_a_task_that_already_waits_for_input_is_the_task_and_ends() 
 }
 
 #[tokio::test]
-async fn a_malformed_page_token_is_an_invalid_params_error() {
+async fn list_tasks_is_unsupported_with_or_without_a_session() {
     let p = ports();
     let app = app(&p);
-    let sent = json_of(&app, send("msg-1", "hello", None, None, true)).await;
-    let sid = sent["result"]["task"]["contextId"].as_str().unwrap().to_owned();
-    let listed = json_of(&app, rpc("ListTasks", json!({ "contextId": sid, "pageToken": "garbage" }))).await;
-    assert_eq!(error_code(&listed), -32602);
+    for params in [json!({}), json!({ "contextId": "s0042.session", "pageToken": "garbage" })] {
+        let reply = json_of(&app, rpc("ListTasks", params)).await;
+        assert_eq!(reply["id"], "r1");
+        assert_eq!(error_code(&reply), -32004);
+        assert_eq!(reply["error"]["message"], "ListTasks is not supported");
+    }
 }
 
 #[tokio::test]
@@ -814,7 +807,6 @@ async fn another_groups_url_does_not_reach_the_session() {
         ("GetTask", json!({ "id": tid })),
         ("CancelTask", json!({ "id": tid })),
         ("SubscribeToTask", json!({ "id": tid })),
-        ("ListTasks", json!({ "contextId": sid })),
         ("SendMessage", new_task.clone()),
         ("SendStreamingMessage", new_task.clone()),
     ] {
@@ -823,8 +815,6 @@ async fn another_groups_url_does_not_reach_the_session() {
     // Through its own group's URL the task is there, untouched.
     let got = json_of(&app, rpc("GetTask", json!({ "id": tid }))).await;
     assert_eq!(got["result"]["status"]["state"], "TASK_STATE_SUBMITTED");
-    let listed = json_of(&app, rpc("ListTasks", json!({ "contextId": sid }))).await;
-    assert_eq!(listed["result"]["tasks"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]

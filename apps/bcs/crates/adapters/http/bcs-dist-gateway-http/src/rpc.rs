@@ -2,11 +2,11 @@
 
 use crate::error::a2a_error;
 use crate::mapping::{self, TaskShape};
-use crate::request::{Method, RpcRequest};
+use crate::request::{Arguments, Method, RpcRequest};
 use crate::{AppState, GatewayEvent, GatewayObserver, GatewayOperation, cursor, stream};
 use a2a::{
     A2AError, CancelTaskRequest, GetTaskRequest, JsonRpcId, JsonRpcResponse,
-    ListTasksRequest, ListTasksResponse, Message, SendMessageRequest, SendMessageResponse,
+    ListTasksRequest, Message, SendMessageRequest, SendMessageResponse,
     SubscribeToTaskRequest, methods,
 };
 use axum::Json;
@@ -18,7 +18,6 @@ use bcs_dist_model::*;
 use bcs_service_api::application::dist_gateway::*;
 use futures::StreamExt;
 use serde_json::Value;
-use std::num::NonZeroU32;
 
 const VERSION_HEADER: &str = "a2a-version";
 const LAST_EVENT_ID: &str = "last-event-id";
@@ -41,9 +40,33 @@ fn result<T: serde::Serialize>(value: &T) -> Outcome {
         .map_err(|_| A2AError::internal("response encoding failed"))
 }
 
-fn error_response(observer: &GatewayObserver, status: StatusCode, id: JsonRpcId, error: &A2AError) -> Response {
+pub(crate) fn error_response(observer: &GatewayObserver, status: StatusCode, id: JsonRpcId, error: &A2AError) -> Response {
     observer.emit(GatewayEvent::RpcError(error.code));
     (status, Json(JsonRpcResponse::error(id, error.to_jsonrpc_error()))).into_response()
+}
+
+pub(crate) fn validate_envelope<'a>(
+    caller: Option<&'a GatewayCaller>,
+    jsonrpc: &str,
+    headers: &HeaderMap,
+) -> Result<&'a GatewayCaller, (StatusCode, A2AError)> {
+    let caller = caller.ok_or_else(|| (StatusCode::UNAUTHORIZED, A2AError::invalid_request("unauthenticated")))?;
+    if jsonrpc != "2.0" {
+        return Err((StatusCode::OK, A2AError::invalid_request("jsonrpc must be \"2.0\"")));
+    }
+    if let Some(version) = headers.get(VERSION_HEADER).and_then(|v| v.to_str().ok())
+        && version != a2a::VERSION
+    {
+        return Err((StatusCode::OK, A2AError::version_not_supported(version)));
+    }
+    Ok(caller)
+}
+
+pub(crate) fn list_tasks_error(args: Arguments<ListTasksRequest>) -> A2AError {
+    match args.parse() {
+        Ok(_) => A2AError::unsupported_operation("ListTasks is not supported"),
+        Err(error) => error,
+    }
 }
 
 pub(crate) async fn handle(
@@ -80,22 +103,14 @@ pub(crate) async fn admitted(
         }
     };
     let id = request.id.clone();
-    let Some(Extension(caller)) = caller else {
-        let error = A2AError::invalid_request("unauthenticated");
-        return error_response(&observer, StatusCode::UNAUTHORIZED, id, &error);
+    let caller = match validate_envelope(caller.as_deref(), &request.jsonrpc, &headers) {
+        Ok(caller) => caller,
+        Err((status, error)) => return error_response(&observer, status, id, &error),
     };
-    if request.jsonrpc != "2.0" {
-        return error_response(&observer, StatusCode::OK, id, &A2AError::invalid_request("jsonrpc must be \"2.0\""));
-    }
-    if let Some(version) = headers.get(VERSION_HEADER).and_then(|v| v.to_str().ok())
-        && version != a2a::VERSION
-    {
-        return error_response(&observer, StatusCode::OK, id, &A2AError::version_not_supported(version));
-    }
     let call = Call {
         observer: &observer,
         state: &state,
-        caller: &caller,
+        caller,
         target: if state.direct { SessionTarget::DirectAgent { agent: AgentId(id_or_group) } }
                 else { SessionTarget::Group { group: GroupId(id_or_group) } },
         id: id.clone(),
@@ -195,7 +210,7 @@ impl Call<'_> {
             Method::GetTask(args) => self.get(args.parse()?).await,
             Method::SubscribeToTask(args) => self.subscribe(args.parse()?, headers).await,
             Method::CancelTask(args) => self.cancel(args.parse()?).await,
-            Method::ListTasks(args) => self.list(args.parse()?).await,
+            Method::ListTasks(args) => Err(list_tasks_error(args)),
             Method::Other { method } => Err(match method.as_str() {
                 methods::CREATE_PUSH_CONFIG | methods::GET_PUSH_CONFIG
                 | methods::LIST_PUSH_CONFIGS | methods::DELETE_PUSH_CONFIG => A2AError::push_notification_not_supported(),
@@ -356,35 +371,6 @@ impl Call<'_> {
         };
         let view = self.service(GatewayOperation::Wait, gw.wait_task(self.caller, wait)).await?;
         result(&mapping::task(&view, TaskShape::FULL))
-    }
-
-    async fn list(&self, request: ListTasksRequest) -> Outcome {
-        let size = match request.page_size {
-            None => self.state.config.default_page_size,
-            Some(size) => u32::try_from(size).map_err(|_| A2AError::invalid_params("pageSize must be positive"))?,
-        };
-        let limit = NonZeroU32::new(size).ok_or_else(|| A2AError::invalid_params("pageSize must be positive"))?;
-        let list = ListTasks {
-            target: self.target.clone(),
-            session: request.context_id.map(Sid),
-            statuses: request.status.as_ref().and_then(mapping::status_filter).into_iter().collect(),
-            after: request.page_token.filter(|token| !token.is_empty()).map(PageToken),
-            limit,
-        };
-        let page = self.service(GatewayOperation::List, self.state.gateway.list_tasks(self.caller, list)).await?;
-        let shape = TaskShape {
-            history_length: Some(request.history_length.map_or(0, |n| usize::try_from(n).unwrap_or(0))),
-            artifacts: request.include_artifacts == Some(true),
-        };
-        let tasks: Vec<_> = page.tasks.iter().map(|view| mapping::task(view, shape)).collect();
-        let count = i32::try_from(tasks.len()).unwrap_or(i32::MAX);
-        result(&ListTasksResponse {
-            tasks,
-            next_page_token: page.next.map(|token| token.0).unwrap_or_default(),
-            page_size: count,
-            // The index is not counted; only this page's size is known.
-            total_size: count,
-        })
     }
 }
 

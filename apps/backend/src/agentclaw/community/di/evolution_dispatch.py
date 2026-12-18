@@ -7,7 +7,6 @@ from typing import Protocol
 from agentclaw.community.api.evolution_run_service import (
     EvolutionRunServiceProtocol,
     RunConflict,
-    key,
 )
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.bot_collaborator.protocols import (
@@ -114,9 +113,8 @@ class EvolutionDispatcher(LifecycleBase):
             p.get("model", ""),
         ) != c.approved_profiles().get(p["profile"]):
             raise PermissionError("unapproved profile")
-        b = BotAddressResolver(bots).resolve(
-            bot_id=c.smoke_bot, entity_id=c.smoke_entity
-        )
+        entity, bot_id = c.smoke_scopes()[row["scope"]]
+        b = BotAddressResolver(bots).resolve(bot_id=bot_id, entity_id=entity)
         if (b.entity_id, b.bot_id, b.current_owner_id) != tuple(
             p["bot"][k] for k in ("entity_id", "bot_id", "owner_id")
         ):
@@ -148,9 +146,11 @@ class EvolutionDispatcher(LifecycleBase):
         with avernet_tenant_scope(c.builtin_data_tenant):
             service = self.runs.get()
             journal = service.journal_port()
-            scope = key(c.smoke_env, c.builtin_data_tenant, c.smoke_entity, c.smoke_bot)
-            row = await asyncio.to_thread(journal.claim, scope)
-            if row is None:
+            for scope in c.smoke_scopes():
+                row = await asyncio.to_thread(journal.claim, scope)
+                if row is not None:
+                    break
+            else:
                 return False
             reason = "assignment_refused"
             try:

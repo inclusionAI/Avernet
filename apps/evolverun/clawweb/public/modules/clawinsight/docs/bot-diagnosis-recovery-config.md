@@ -435,9 +435,15 @@ Both environments use the same v158 lease identified by `prod`, `diagnosis-scope
 Only `prod` targets participate. Match `(bot_id, entity_id, env)` exactly. Apply these rules in order.
 
 1. Only confirmed deletion (`is_delete = 1`) turns off both diagnosis and recovery on an existing row. A `RECYCLED` or `RELEASED` Bot without confirmed deletion leaves the diagnosis roster and retains its recovery setting. These states never create a configuration.
-2. Support OpenClaw personal and service Bots and TeClaw personal Bots. For unsupported pairs, turn off diagnosis and preserve recovery even if the status is `FAILED`. Do not create new rows for them.
+2. Support OpenClaw personal and service Bots and TeClaw personal Bots by default. An existing TeClaw service Bot requires an explicit current-turn input filter to qualify. For unsupported pairs, turn off diagnosis and preserve recovery even if the status is `FAILED`. Do not create new rows for them.
 3. Enroll eligible `ACTIVE` Bots with diagnosis on, recovery off and the default team. Existing eligible rows regain diagnosis and retain their current recovery flag. For example, a recycled Bot with recovery enabled keeps that setting when it becomes active again. An existing disabled recovery setting stays disabled. The worker cannot reconstruct settings cleared by earlier releases. Leave unconfigured legacy recovery allowlist entries and handbook assignments for explicit migration. Only legacy handbook lookup uses `owner_id`. Directory identity and hashing always use `entity_id`.
 4. Keep the switches of supported Bots in other states unchanged. Repair missing roster metadata on existing valid configurations, including `{}`. Report missing or ambiguous identities without inferring a deletion. Preserve existing notification policy, unknown JSON fields and the last valid protection flag on team-policy errors.
+
+### Per-Bot input filter
+
+An administrator can add `diagnosis_user_input_contains` to the existing TeClaw Bot configuration JSON. It must be a nonblank literal of at most 1,024 UTF-16 code units. Keep the other configuration fields and the recovery switch intact. Configure the rule only after the collector supports it. An eligible active Bot with this setting regains diagnosis on the next reconciliation. A service Bot without a valid rule is excluded, including when the rule is removed. The worker never creates an unconfigured TeClaw service Bot. A stopped or deleted Bot follows the lifecycle rules above even when it has a filter.
+
+Full and delta reads include the configured literal only for enabled entries. The collector matches the current user request, independently of the trace source. It must reject unfiltered TeClaw services and treat a filter change as a new admission boundary. A malformed rule results in omission from the full list and a disabled delta entry. Existing notifications and recovery settings are not exposed in the roster.
 
 ### Read contract
 

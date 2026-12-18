@@ -1,4 +1,4 @@
-import { initialDiagnosisConfig, withDiagnosisMetadata } from './diagnosis-policy.js';
+import { initialDiagnosisConfig, withDiagnosisMetadata, validInputFilter } from './diagnosis-policy.js';
 import { diagnosisTeams } from "../repair/session-recovery/bot-configuration.js";
 import type { RecoveryAppConfigStore } from "../repair/session-recovery/configuration-contracts.js";
 import { MonitoringError } from './contracts.js';
@@ -44,13 +44,16 @@ export async function replaceBotConfiguration(store: BotDiagnosisRecoveryConfigS
     || typeof configJson !== 'string' || Buffer.byteLength(configJson) > 8192 || !validBotConfiguration(configJson)) {
     throw new MonitoringError('INVALID_EVENT', '配置参数或通知配置无效。');
   }
-  const { recovery_release: release, team_key } = JSON.parse(configJson);
+  const { recovery_release: release, team_key, diagnosis_user_input_contains: inputFilter } = JSON.parse(configJson);
   if (release !== undefined && !isRecoveryRelease(release)) {
     throw new MonitoringError('INVALID_EVENT', 'recovery_release 必须为 clawevolve-session-recovery-gray- 加 14 位时间戳。');
   }
   const engine = bot.activeEngine.trim().toLowerCase();
   const kind = bot.botType?.trim().toLowerCase();
   if (!engine || !kind) throw new MonitoringError('NOT_READY', 'Bot 目录缺少引擎或类型。');
+  if (inputFilter !== undefined && (engine !== 'teclaw' || !validInputFilter(inputFilter))) {
+    throw new MonitoringError('INVALID_EVENT', '输入过滤仅适用于 TeClaw，必须为非空字符串且不超过 1024 个字符。');
+  }
   let team;
   try { team = await (await diagnosisTeams(app, team_key === undefined)).resolve(bot, team_key); }
   catch { throw new MonitoringError('NOT_READY', '诊断自愈团队配置暂不可用，请检查团队配置。'); }

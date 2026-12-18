@@ -1,29 +1,15 @@
 """
 分布式锁服务层
 
-实现功能：
-1. 自动续期 - 通过后台线程定期更新过期时间
-2. 可重入锁 - 同一线程/持有者可以多次获取锁，维护重入计数
+1. 自动续期 - 后台线程定期更新过期时间
+2. 可重入锁 - 同一持有者可多次获取并维护重入计数
 3. 基于唯一索引 + SELECT/INSERT 实现分布式锁
 4. 防死锁 - 通过 expire_time 防止进程宕机导致的死锁
 
-使用示例：
-    lock_service = DistributedLockService(repository)
-
-    # 方式1：使用上下文管理器（推荐）
-    with lock_service.try_lock("my_lock", lock_holder="worker_1", expire_seconds=30) as lock:
+用法示例：
+    with lock_service.try_lock("my_lock", lock_holder="worker_1") as lock:
         if lock.acquired:
-            # 执行业务逻辑
-            pass
-
-    # 方式2：手动管理锁
-    lock = lock_service.acquire_lock("my_lock", lock_holder="worker_1", expire_seconds=30)
-    if lock.acquired:
-        try:
-            # 执行业务逻辑
-            pass
-        finally:
-            lock_service.release_lock("my_lock", lock_holder="worker_1")
+            ...  # 业务逻辑
 """
 
 import threading
@@ -36,6 +22,7 @@ from typing import Any
 
 from secbaas.community.core.repository.distributed_lock import (
     DistributedLockRepository,
+    is_lock_wait_timeout,
 )
 from secbaas.community.logger import get_logger
 
@@ -75,6 +62,11 @@ class DistributedLockService:
     4. 持有者验证：只有锁持有者才能释放锁
     """
 
+    # 释放路径 1205（并发行锁竞争，语义同加锁路径）：有界重试 → TTL 自愈，
+    # 不把正常锁竞争放大成 ERROR 告警。
+    RELEASE_LOCK_WAIT_RETRY_ATTEMPTS = 3
+    RELEASE_LOCK_WAIT_RETRY_BACKOFF_SECONDS = 0.5
+
     def __init__(
         self,
         repository: DistributedLockRepository,
@@ -96,11 +88,7 @@ class DistributedLockService:
         self._renew_lock = threading.Lock()
 
     def _generate_holder_id(self) -> str:
-        """生成唯一的锁持有者标识。
-
-        Returns:
-            格式: {hostname}_{pid}_{thread_id}_{uuid}
-        """
+        """生成唯一持有者标识，格式 ``{hostname}_{pid}_{thread_id}_{uuid}``."""
         import os
         import socket
 
@@ -113,12 +101,7 @@ class DistributedLockService:
         return holder_id
 
     def _start_renew_thread(self, context: LockContext) -> None:
-        """启动自动续期线程。
-
-        Args:
-            context: 锁上下文
-        """
-        # 如果续期间隔为0或负数，禁用自动续期
+        """启动自动续期线程（``_renew_interval_seconds<=0`` 时禁用）。"""
         if self._renew_interval_seconds <= 0:
             logger.info(
                 f"[start_renew_thread] Auto-renew disabled for lock '{context.lock_name}'"
@@ -133,12 +116,10 @@ class DistributedLockService:
                     break
 
                 try:
-                    # 计算新的过期时间
                     new_expire_time = datetime.now() + timedelta(
                         seconds=self._default_expire_seconds
                     )
 
-                    # 更新数据库中的过期时间
                     with self._renew_lock:
                         updated = self._repository.update_expire_time(
                             lock_name=context.lock_name,
@@ -172,11 +153,7 @@ class DistributedLockService:
         )
 
     def _stop_renew_thread(self, context: LockContext) -> None:
-        """停止自动续期线程。
-
-        Args:
-            context: 锁上下文
-        """
+        """停止自动续期线程（幂等，线程未运行时为 no-op）。"""
         if context.renew_thread and context.renew_thread.is_alive():
             context.stop_renew.set()
             context.renew_thread.join(timeout=2.0)
@@ -291,8 +268,8 @@ class DistributedLockService:
     ) -> bool:
         """内部方法：尝试获取锁。
 
-        委托仓储的 ``try_acquire_lock`` 在单一事务中完成原子加锁：
-        SELECT → DELETE expired → INSERT，唯一索引冲突视为并发竞争。
+        委托仓储 ``try_acquire_lock`` 原子加锁（SELECT → DELETE expired →
+        INSERT），唯一索引冲突视为并发竞争。
 
         Args:
             lock_name: 锁名称
@@ -361,60 +338,91 @@ class DistributedLockService:
                 # 还有重入，不真正释放
                 return True
 
-            # 真正释放锁
-            return self._release_lock_internal(lock_name, lock_holder)
+            # 续期线程与 DB 删除成败无关都应停止；停止后即退出 _local_lock
+            # 临界区，1205 有界重试与退避不再阻塞同进程其它锁操作。
+            self._stop_renew_thread(context)
 
-    def _release_lock_internal(self, lock_name: str, lock_holder: str) -> bool:
-        """内部方法：真正释放锁。
+        # 真正释放锁：DB 真值删除在临界区之外执行。
+        return self._release_lock_internal(lock_name, lock_holder, context)
 
-        注意：此方法应该在已持有 _local_lock 的情况下调用。
+    def _release_lock_internal(
+        self, lock_name: str, lock_holder: str, context: LockContext
+    ) -> bool:
+        """内部方法：真正释放锁（在 ``_local_lock`` 临界区之外调用）。
 
-        DB 真值优先：先删 DB 锁行，DB 成功后再清本地簿记。若 DB 删除抛异常
-        或返回 False（行已不存在），本地 ``LockContext`` 保留，便于上层重试或
-        由 watchdog（``BotRunRecoveryTask`` 的过期 session 锁对账）回收，
-        避免出现"本地簿记已删但 DB 锁行残留"导致的孤儿锁。
+        按 ``expected_holder`` 守卫删除 DB 锁行：行已被其他持有者
+        takeover 时删除为 no-op，不偷删新持有者的锁行。非 1205 异常：
+        ERROR 打点并保留本地 ``LockContext``，便于上层重试或 watchdog
+        回收，避免"本地簿记已删但 DB 锁行残留"的孤儿锁；1205 重试
+        耗尽：WARNING 结束并保留簿记，行由 expire_time TTL 自愈。
 
         Args:
             lock_name: 锁名称
             lock_holder: 锁持有者
+            context: 释放前在临界区内快照的本地锁上下文
 
         Returns:
             是否成功释放
         """
         try:
-            # 注意：调用者已经持有 _local_lock，这里不需要再获取
-            context = self._lock_contexts.get(lock_name)
-            # 续期线程无关 DB 删除成败都应停止，避免继续打 DB；
-            # 但本地 LockContext 在 DB 确认删除前保留。
-            if context is not None:
-                self._stop_renew_thread(context)
-
-            # 先删除数据库中的锁记录：DB 是真值，删除成功才认为锁被释放。
-            deleted = self._repository.delete_lock(lock_name)
-            if deleted:
-                # DB 删除成功后再清理本地簿记，避免提前清除导致重试失据。
-                if context is not None:
-                    del self._lock_contexts[lock_name]
-                logger.info(
-                    f"[_release_lock_internal] Lock '{lock_name}' released by '{lock_holder}'"
-                )
-            else:
-                # DB 行不存在：本地簿记已与 DB 不一致，清理簿记避免重试时误判持有。
-                if context is not None:
-                    del self._lock_contexts[lock_name]
-                logger.warning(
-                    f"[_release_lock_internal] Lock '{lock_name}' not found in database"
-                )
-
-            return deleted
-
+            outcome = self._delete_lock_guarded(lock_name, lock_holder)
         except Exception as e:
-            # DB 删除抛异常：保留本地 LockContext，便于上层重试或 watchdog 回收，
-            # 避免出现"本地簿记已删但 DB 锁行残留"的孤儿锁（Issue 2-A 修复）。
             logger.error(
                 f"[_release_lock_internal] Error releasing lock '{lock_name}': {e}"
             )
             return False
+
+        if outcome is None:
+            # 1205 重试耗尽：保留本地簿记，行由 expire_time TTL 自愈。
+            return False
+
+        # DB 真值已确认（已删除或行不存在/被接管）：清本地簿记；仅清除
+        # 本次释放快照的同一 context —— 重试窗口内本进程可能重新加锁
+        # 注册新簿记，不得误清。
+        with self._local_lock:
+            if self._lock_contexts.get(lock_name) is context:
+                del self._lock_contexts[lock_name]
+
+        if outcome:
+            logger.info(
+                f"[_release_lock_internal] Lock '{lock_name}' released by '{lock_holder}'"
+            )
+        else:
+            logger.warning(
+                f"[_release_lock_internal] Lock '{lock_name}' not found in database or taken over by another holder"
+            )
+        return outcome
+
+    def _delete_lock_guarded(self, lock_name: str, lock_holder: str) -> bool | None:
+        """按持有者守卫删除锁行；1205 视为瞬时竞争做有界重试。
+
+        返回 ``delete_lock`` 删除结果；1205 重试耗尽时返回 ``None``，
+        调用方保留本地簿记，行由 expire_time TTL 自愈。
+        """
+        attempts = self.RELEASE_LOCK_WAIT_RETRY_ATTEMPTS
+        for attempt in range(1, attempts + 1):
+            try:
+                return self._repository.delete_lock(
+                    lock_name, expected_holder=lock_holder
+                )
+            except Exception as e:
+                if not is_lock_wait_timeout(e):
+                    # 非 1205 的 DB 异常：维持既有语义，交由调用方 ERROR
+                    # 打点并保留本地 LockContext。
+                    raise
+                if attempt == attempts:
+                    logger.warning(
+                        f"[_delete_lock_guarded] Lock '{lock_name}' release "
+                        f"deferred: lock wait timeout after {attempts} "
+                        "attempts; DB row self-heals via expire_time"
+                    )
+                    return None
+                logger.warning(
+                    f"[_delete_lock_guarded] Lock '{lock_name}' release hit "
+                    f"lock wait timeout, retrying ({attempt}/{attempts - 1})"
+                )
+                time.sleep(self.RELEASE_LOCK_WAIT_RETRY_BACKOFF_SECONDS)
+        return None
 
     def is_lock_held(self, lock_name: str, lock_holder: str | None = None) -> bool:
         """检查锁是否被持有。
@@ -426,14 +434,12 @@ class DistributedLockService:
         Returns:
             是否被持有
         """
-        # 先检查本地上下文
         with self._local_lock:
             if lock_name in self._lock_contexts:
                 context = self._lock_contexts[lock_name]
                 if lock_holder is None or context.lock_holder == lock_holder:
                     return True
 
-        # 查询数据库
         record = self._repository.get_by_lock_name(lock_name)
         if record is None:
             return False
@@ -506,14 +512,8 @@ class DistributedLockService:
     ) -> Any:
         """上下文管理器方式获取锁。
 
-        使用示例：
-            with lock_service.try_lock("my_lock", expire_seconds=30) as lock:
-                if lock.acquired:
-                    # 执行业务逻辑
-                    pass
-                else:
-                    # 获取锁失败
-                    pass
+        用法：``with lock_service.try_lock("my_lock") as lock:``，
+        ``lock.acquired`` 表示是否获取成功。
 
         Args:
             lock_name: 锁名称

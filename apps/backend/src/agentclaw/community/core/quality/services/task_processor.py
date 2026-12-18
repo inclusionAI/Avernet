@@ -349,6 +349,18 @@ class TaskProcessor:
         if not task:
             raise ValueError(f"Task not found: {id}")
 
+        if task.status == target_status:
+            # A concurrent driver (router request + asyncio task driver both
+            # advance the same quality task) already released the environment
+            # and applied this transition. Re-running the teardown or the
+            # source-status assertion would fail a task that already reached
+            # its target state, so return it unchanged.
+            logger.info(
+                "[to_env_released] id=%s already at target status '%s', nothing to release",
+                id, target_status,
+            )
+            return task
+
         ext = dict(task.ext) if task.ext else {}
         if isinstance(ext.get("eval_env"), dict):
             # The caller owns this prebuilt Eval-zone Bot lifecycle and will
@@ -454,6 +466,16 @@ class TaskProcessor:
             raise ValueError(f"Task not found: {id}")
 
         if task.status != source_status:
+            if task.status == target:
+                # Same race as to_env_released: a concurrent driver already
+                # applied this exact transition. Treat it as done instead of
+                # raising, so a successfully completed task is not recorded
+                # as a processing failure.
+                logger.info(
+                    "[_transition_to] id=%s already at target status '%s', treating transition as applied",
+                    id, target,
+                )
+                return task
             raise ValueError(
                 f"Expected status '{source_status}', but task {id} has status '{task.status}'"
             )

@@ -8,6 +8,12 @@ Existing routers and `CellForwarder::forward_a2a` require no changes.
 Without an observer the adapter invokes no callback. A host can use
 `forward_a2a_observed` for an additional inbound protocol.
 
+The distributed Gateway recognizes `ListTasks` for protocol errors and
+observations. A valid authenticated request returns JSON-RPC error `-32004`
+(`UnsupportedOperation`) before Cell routing, forwarding or a service call.
+Use the admitted Task ID for `GetTask` or `SubscribeToTask`. The former
+`default_page_size` and `max_page` configuration fields have been removed.
+
 The callback runs synchronously. Keep it short and avoid blocking or recording
 untrusted IDs and error details verbatim. A callback unwind is isolated from
 the protocol result. No hook controls authentication, routing or retries.

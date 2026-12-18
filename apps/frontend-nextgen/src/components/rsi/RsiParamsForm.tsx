@@ -1,4 +1,5 @@
 /** Dynamic form fields generated from a strategy's JSON Schema params_schema. */
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 
 interface JsonSchemaProperty {
   type?: string | string[];
@@ -13,6 +14,8 @@ interface ParamsSchema {
 }
 
 const inputCls = 'w-full rounded-md border border-input bg-background px-2 py-1 text-xs';
+const DEFAULT_SELECTION = 'default';
+const ENUM_VALUE_PREFIX = 'enum:';
 
 function primaryType(prop: JsonSchemaProperty): string {
   if (Array.isArray(prop.type)) {
@@ -66,22 +69,41 @@ export function RsiParamsForm({
         }
 
         if (Array.isArray(prop.enum) && prop.enum.length > 0) {
+          // Radix caches option text by identity; keep string values stable across schema reorders.
+          const options = [...new Set(prop.enum.map(String))];
+          const selected =
+            typeof current === 'string' && current !== '' && options.includes(current)
+              ? `${ENUM_VALUE_PREFIX}${current}`
+              : DEFAULT_SELECTION;
           return (
-            <label key={key} className="block space-y-1 text-xs">
+            <div key={key} className="block space-y-1 text-xs">
               <span className="text-muted-foreground">{key}</span>
-              <select
-                className={inputCls}
-                value={typeof current === 'string' ? current : ''}
-                onChange={(e) => updateKey(key, e.target.value || undefined)}
+              {/* Reset the root on disable so an already-open portal closes immediately. */}
+              <Select
+                key={disabled ? 'disabled' : 'enabled'}
+                value={selected}
+                disabled={disabled}
+                onValueChange={(selection) => {
+                  if (disabled) return;
+                  updateKey(
+                    key,
+                    selection === DEFAULT_SELECTION ? undefined : selection.slice(ENUM_VALUE_PREFIX.length),
+                  );
+                }}
               >
-                <option value="">（默认）</option>
-                {prop.enum.map((opt) => (
-                  <option key={String(opt)} value={String(opt)}>
-                    {String(opt)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger aria-label={key}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT_SELECTION}>（默认）</SelectItem>
+                  {options.map((option) => (
+                    <SelectItem key={`${ENUM_VALUE_PREFIX}${option}`} value={`${ENUM_VALUE_PREFIX}${option}`}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           );
         }
 

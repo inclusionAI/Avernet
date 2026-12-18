@@ -33,7 +33,8 @@ async function nextConfig(row: Source, old: BotDiagnosisRecoveryConfig | null, p
   }
   if (row.deleted !== 0 || !row.engine || !row.kind) { stats.invalid++; return; }
   // Unsupported combinations retire even when TC reports FAILED or a transitional state.
-  const supported = supportsDiagnosis(row.engine, row.kind);
+  const obj = old && validBotConfiguration(old.configJson) ? JSON.parse(old.configJson) : null;
+  const supported = supportsDiagnosis(row.engine, row.kind, obj?.diagnosis_user_input_contains);
   const transitional = supported && row.status !== 'ACTIVE';
   if (transitional && !old) { stats.skipped++; return; }
   if (!old) {
@@ -51,8 +52,7 @@ async function nextConfig(row: Source, old: BotDiagnosisRecoveryConfig | null, p
     // Malformed metadata must not prevent removal or enable an unpublishable row.
     return supported ? undefined : { ...switches, configJson: old.configJson };
   };
-  if (!validBotConfiguration(old.configJson)) return invalid();
-  const obj = JSON.parse(old.configJson);
+  if (!obj) return invalid();
   let team;
   try { team = await policy.teams.resolve(row, obj.team_key); }
   catch {

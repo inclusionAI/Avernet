@@ -36,6 +36,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
       !item.legacyRuntime &&
       item.status &&
       !listedClis.has(item.code) &&
+      !cli.pendingCliCodes.has(item.code) &&
       (item.desired !== false || item.status === 'failed' || item.status === 'cancelled'),
   );
   const [updatingCliIdentity, setUpdatingCliIdentity] = useState<string>();

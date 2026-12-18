@@ -118,12 +118,6 @@ pub enum FollowItem {
     Gap,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskFilter {
-    pub sid: Option<Sid>,
-    pub statuses: Vec<TaskStatus>,
-}
-
 #[async_trait]
 pub trait TaskReaderPort: Send + Sync {
     /// Read the atomic published cut, including immutable identity and frozen
@@ -176,11 +170,4 @@ pub trait TaskReaderPort: Send + Sync {
         scope: TaskScope,
         after: TaskCursor,
     ) -> BoxStream<'static, Result<FollowItem, StoreError>>;
-    /// Includes live tasks and archived terminals, with bounded authorized paging.
-    async fn list(
-        &self,
-        scope: &TaskScope,
-        filter: TaskFilter,
-        page: PageRequest,
-    ) -> Result<Page<TaskView>, StoreError>;
 }

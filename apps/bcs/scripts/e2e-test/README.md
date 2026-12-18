@@ -108,24 +108,15 @@ checks its close reason. An error delivery must become `failed`, while a normal
 reply becomes `completed` and appears once in assistant history. The resulting
 changed-line percentage is established by the CI artifacts, not by these notes.
 
-## A2A gRPC
+## A2A delivery boundaries
 
-The caller companion runs the same A2A user story over the production gRPC mesh
-binding, with a loopback-only external peer. Its fixture and invocation are
-documented in the [caller companion guide](../../crates/bootstrap/bcs/tests/caller_channel/README.md).
-It cancels active tasks through public `chat.abort` before proceeding to polling
-and direct Bot-ID runs. HTTP journeys also retain the invalid-replacement automatic
-cleanup regression; gRPC coverage does not depend on that separate behavior.
-Its last step stops the mesh peer and sends once more: the refused connection
-must reach no agent and be reported as an unknown delivery outcome.
-
-The CI supervisor supplies a diagnostics directory inside its report tree:
-`bcs/grpc-binding/`. It retains `server.log`, `grpc-peer.log`,
-`network-traces.json` (written after graceful BCS shutdown), and `peer-state.json`
-(captured before cleanup). Peer diagnostics record method/task identities,
-Artifact append/final flags, states and observed cancellations, without request
-bodies, configuration or credentials. These files survive story failures and are
-included in the existing Singlebox artifact upload.
+The [Card story](a2a_story.py) exercises management and verifies that ordinary
+Bot and group messages reach the Provider webhook. The [custom binding story](custom_binding_story.py)
+checks that an installed Card binding receives no monolithic delivery. The
+[Connector tests](../../crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs)
+exercise distributed clients. The [gateway story](a2a_chat_gateway_story.py)
+covers a matching route, retry, recovery and cancellation with the historical
+execution tables unavailable.
 
 ## TC friend-auth-sync authorization
 

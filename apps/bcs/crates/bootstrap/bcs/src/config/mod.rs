@@ -18,7 +18,6 @@
 //! - `tests` — configuration tests (colocated at module scope).
 
 mod bot_authority;
-mod a2a_input;
 mod a2a_card_bcs_interfaces;
 mod agent_card_template;
 mod collaboration;
