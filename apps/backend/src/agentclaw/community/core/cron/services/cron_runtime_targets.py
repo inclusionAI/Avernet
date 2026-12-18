@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, replace
+from time import monotonic
 from typing import Any, Optional
 
 from agentclaw.community.core.cron.errors import CronApiTimeoutError
@@ -138,12 +139,27 @@ class CronRuntimeTargetMixin:
             return [target], []
 
         # 展开前先确认运行态 binding 可用。
+        started = monotonic()
         try:
             if device is None:
-                device = self._device_provider.get_device(
-                    binding_id=target.binding_id
+                logger.info(
+                    "cron.prepare.request operation=expand bot_id=%s binding_id=%s runtime_stage=%s",
+                    target.bot_id, target.binding_id, target.runtime_stage,
+                )
+                device = await asyncio.to_thread(
+                    self._device_provider.get_device, binding_id=target.binding_id,
+                )
+                logger.info(
+                    "cron.prepare.succeeded operation=expand bot_id=%s binding_id=%s runtime_stage=%s elapsed_ms=%.1f",
+                    target.bot_id, target.binding_id, target.runtime_stage,
+                    (monotonic() - started) * 1000,
                 )
         except Exception as e:
+            logger.warning(
+                "cron.prepare.failed operation=expand bot_id=%s binding_id=%s runtime_stage=%s elapsed_ms=%.1f exception_type=%s",
+                target.bot_id, target.binding_id, target.runtime_stage,
+                (monotonic() - started) * 1000, type(e).__name__,
+            )
             return [], [self._failed_target(target, "device_unavailable", str(e))]
 
         device_status = self._read_field(device, "status")
@@ -495,7 +511,27 @@ class CronRuntimeTargetMixin:
         params: Optional[dict],
     ) -> dict:
         """解析目标连接并转发一次 adapter 请求。"""
-        ctx = self._resolve_runtime_context(target)
+        started = monotonic()
+        logger.info(
+            "cron.prepare.request operation=targeted bot_id=%s binding_id=%s runtime_stage=%s method=%s path=%s",
+            target.bot_id, target.binding_id, target.runtime_stage, method, path,
+        )
+        try:
+            async with self._runtime_query_prepare_semaphore:
+                queue_ms = (monotonic() - started) * 1000
+                ctx = await asyncio.to_thread(self._resolve_runtime_context, target)
+        except Exception as e:
+            logger.warning(
+                "cron.prepare.failed operation=targeted bot_id=%s binding_id=%s runtime_stage=%s method=%s path=%s elapsed_ms=%.1f exception_type=%s",
+                target.bot_id, target.binding_id, target.runtime_stage, method, path,
+                (monotonic() - started) * 1000, type(e).__name__,
+            )
+            raise
+        logger.info(
+            "cron.prepare.succeeded operation=targeted bot_id=%s binding_id=%s runtime_stage=%s method=%s path=%s queue_ms=%.1f elapsed_ms=%.1f",
+            target.bot_id, target.binding_id, target.runtime_stage, method, path,
+            queue_ms, (monotonic() - started) * 1000,
+        )
         return await self._invoke_transport(
             ctx.conn_info,
             method=method,
