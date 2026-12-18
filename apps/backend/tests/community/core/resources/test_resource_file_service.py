@@ -1054,6 +1054,41 @@ async def test_checked_download_recovers_when_ctx_resolution_is_transient():
 
 
 @pytest.mark.asyncio
+async def test_checked_download_recovers_when_publish_stage_resolution_is_transient(monkeypatch):
+    """The publish stage (publish_id) resolves through ``resolve_for_binding``.
+
+    A transient failure while resolving the *stage* binding takes the same
+    bounded recovery as a transient read: the failed stage resolution is
+    repeated once (a fresh stage binding lookup + active-instance selection)
+    and the download proceeds when it succeeds.
+    """
+    ctx = MagicMock(provider="baas")
+    resolver = MagicMock()
+    resolver.resolve_for_binding = MagicMock(
+        side_effect=[DeviceConnectionUnavailableError("blip"), ctx]
+    )
+    dispatcher = MagicMock()
+    dispatcher.dispatch_addressed.return_value = _checked_fs(b"staged")
+    svc = ResourceFileService(
+        publish_repo=MagicMock(), bot_repo=MagicMock(),
+        resolver=resolver, device_fs_dispatcher=dispatcher,
+    )
+    # The publish record lookup is not the unit under test; pin a stage
+    # ``bind_id`` so the checked publish branch of ``_resolve_ctx`` runs.
+    monkeypatch.setattr(svc, "_stage_bind_id", MagicMock(return_value="1001"))
+
+    out = await svc.read_file(
+        **_COORDS, path="pub/report.zip", publish_id="55", checked=True,
+    )
+
+    assert out == b"staged"
+    # One failed stage resolution, one recovery resolution — same bound id.
+    assert resolver.resolve_for_binding.call_count == 2
+    bound_args = [call.args for call in resolver.resolve_for_binding.call_args_list]
+    assert bound_args == [(1001, "u1"), (1001, "u1")]
+
+
+@pytest.mark.asyncio
 async def test_checked_download_recovery_is_bounded_to_one_retry():
     dead_fs = _offline_spike(DeviceConnectionUnavailableError)
     resolver = MagicMock()
