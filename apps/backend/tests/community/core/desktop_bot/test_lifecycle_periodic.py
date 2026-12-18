@@ -63,8 +63,11 @@ def _make_lifecycle(
 
 
 def _make_bot(bot_id, status="ACTIVE", device_id="dev-1", owner_id="u001",
-              binding_id=1, ext=None, gmt_create=None):
+              binding_id=1, ext=None, gmt_create=None, id=None):
+    """Real rows come from ``to_dict()`` and always carry the primary key;
+    the scan's keyset pagination resumes from ``bots[-1]["id"]``."""
     return {
+        "id": id if id is not None else next(_BOT_ID_SEQ),
         "bot_id": bot_id,
         "device_id": device_id,
         "status": status,
@@ -73,6 +76,15 @@ def _make_bot(bot_id, status="ACTIVE", device_id="dev-1", owner_id="u001",
         "ext": ext or {},
         "gmt_create": gmt_create or datetime.now().isoformat(),
     }
+
+
+# Monotonic fake pks so keyset-resumption assertions can predict ids.
+_BOT_ID_SEQ = iter(range(1, 10**9))
+
+
+def _reset_bot_ids():
+    global _BOT_ID_SEQ
+    _BOT_ID_SEQ = iter(range(1, 10**9))
 
 
 class TestPeriodicScanAllBots:
@@ -140,6 +152,10 @@ class TestPeriodicScanAllBots:
         assert kwargs["bot_type"] == "desktop"
         assert list(kwargs["exclude_status_list"]) == ["RELEASED"]
         assert kwargs["page_size"] == _SCAN_BATCH_SIZE
+        # Keyset read: the first page starts from the beginning of the
+        # id cursor, and no offset page number is passed.
+        assert "page" not in kwargs
+        assert kwargs["after_id"] is None
 
     @pytest.mark.asyncio
     async def test_scan_never_calls_user_facing_search_bots(self):
@@ -164,10 +180,16 @@ class TestPeriodicScanAllBots:
 
     @pytest.mark.asyncio
     async def test_scan_paginates_large_bot_sets(self):
-        """When bots exceed BATCH_SIZE, scan fetches next page."""
+        """When bots exceed BATCH_SIZE, scan fetches next page via the
+        keyset cursor: the second read must resume exactly after the last
+        id of page one (no OFFSET page number)."""
         lifecycle, bot_repo, svc = _make_lifecycle()
-        page1 = [_make_bot(f"b{i}") for i in range(_SCAN_BATCH_SIZE)]
-        page2 = [_make_bot(f"b{_SCAN_BATCH_SIZE + i}") for i in range(3)]
+        _reset_bot_ids()
+        page1 = [_make_bot(f"b{i}", id=i + 1) for i in range(_SCAN_BATCH_SIZE)]
+        page2 = [
+            _make_bot(f"b{_SCAN_BATCH_SIZE + i}", id=_SCAN_BATCH_SIZE + i + 1)
+            for i in range(3)
+        ]
         bot_repo.search_bots_for_health_scan.side_effect = [
             page1,
             page2,
@@ -182,6 +204,11 @@ class TestPeriodicScanAllBots:
         # All bots from both pages checked
         assert svc.query_device_status.call_count == _SCAN_BATCH_SIZE + 3
         assert bot_repo.search_bots_for_health_scan.call_count == 2
+        first_kwargs = bot_repo.search_bots_for_health_scan.call_args_list[0].kwargs
+        second_kwargs = bot_repo.search_bots_for_health_scan.call_args_list[1].kwargs
+        assert first_kwargs["after_id"] is None
+        assert second_kwargs["after_id"] == page1[-1]["id"]
+        assert "page" not in first_kwargs and "page" not in second_kwargs
 
     @pytest.mark.asyncio
     async def test_scan_skips_recently_checked_bots(self):
@@ -287,6 +314,27 @@ class TestPeriodicLifecycle:
         assert lifecycle._running is True
         assert lifecycle._periodic_task is not None
         assert not lifecycle._periodic_task.done()
+
+        # Cleanup
+        await lifecycle.shutdown()
+
+    @pytest.mark.asyncio
+    async def test_startup_survives_recovery_read_failure(self, caplog):
+        """Recovery is best-effort: its read still goes through the
+        user-facing search_bots (the join+COUNT+sort shape the periodic
+        scan escaped, because recovery needs a PENDING inclusion filter).
+        A 4012-style failure there must be logged and skipped, not
+        fail-fast the whole process startup."""
+        lifecycle, bot_repo, _ = _make_lifecycle()
+        bot_repo.search_bots.side_effect = RuntimeError("4012 query timeout")
+        bot_repo.search_bots_for_health_scan.return_value = []
+
+        with caplog.at_level(logging.WARNING, logger="start"):
+            await lifecycle.startup()
+
+        assert lifecycle._running is True
+        assert lifecycle._periodic_task is not None
+        assert "PENDING recovery skipped" in caplog.text
 
         # Cleanup
         await lifecycle.shutdown()

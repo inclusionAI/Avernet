@@ -63,6 +63,9 @@ from agentclaw.community.core.repository.implementations.bot.reachability import
 from agentclaw.community.core.repository.implementations.bot.quota import (
     BotQuotaQueries,
 )
+from agentclaw.community.core.repository.implementations.bot.health_scan import (
+    BotHealthScanQueries,
+)
 from agentclaw.community.core.repository.implementations.bot.explicit_env import (
     BotExplicitEnvQueries,
 )
@@ -105,6 +108,7 @@ class BotRepository(
     BotDeviceProviderQueries,
     BotReachabilityQueries,
     BotQuotaQueries,
+    BotHealthScanQueries,
     BotExplicitEnvQueries,
     BotRepositoryProtocol,
 ):
@@ -918,38 +922,6 @@ class BotRepository(
                     item["publish"] = publish.to_dict() if publish else None
                     items.append(item)
             return total, items
-
-    def search_bots_for_health_scan(
-        self,
-        bot_type: str,
-        page: int = 1,
-        page_size: int = 50,
-        exclude_status_list: Optional[List[str]] = None,
-    ) -> List[Dict[str, Any]]:
-        """单表有界分页读取，生命周期健康扫描专用（见协议 docstring）。
-
-        刻意不复用 :meth:`search_bots`：那条路径每页都带
-        ``ac_bot_publish`` JOIN + ``COUNT(*)`` + 跨表 ``gmt_create``
-        排序，在 OB 上是全表扫描（线上曾因此每轮触发 4012 10s
-        查询超时），不允许进入每 2 分钟一轮的后台扫描。
-        """
-        env = get_current_env()
-        with self._db.orm_session() as db:
-            query = db.query(self.Model).filter(
-                self.Model.is_delete == 0,
-                self.Model.env == env,
-                self.Model.bot_type == bot_type,
-            )
-            if exclude_status_list:
-                query = query.filter(
-                    self.Model.status.notin_(exclude_status_list)
-                )
-            results = (
-                query.order_by(self.Model.id)
-                .offset((page - 1) * page_size)
-                .limit(page_size)
-            )
-            return [bot.to_dict() for bot in results]
 
     def list_active_bots_by_entity(
         self,

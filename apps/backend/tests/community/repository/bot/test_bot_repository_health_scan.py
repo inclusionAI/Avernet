@@ -7,7 +7,9 @@ Every 2-minute round blew the 10s max query timeout (MySQL 4012) and
 aborted the whole scan.
 
 This is the repo-level contract of the replacement read: single table,
-no count, PK-ordered pagination, RELEASED (and similar) excluded at SQL
+no count, PK-ordered keyset pagination (``id > after_id`` — the scan
+itself flips rows to RELEASED mid-round, which used to left-shift
+OFFSET pages and skip bots), RELEASED (and similar) excluded at SQL
 level.
 """
 
@@ -26,7 +28,6 @@ from agentclaw.community.core.service_bot.repository.models import (
 from agentclaw.community.core.devices.repository.models import EntityDeviceBinding
 from agentclaw.community.core.spaces.repository.models import SpaceModel
 from agentclaw.community.plugin_api.models import BotModel
-from agentclaw.community.utils.env_utils import get_current_env
 
 pytestmark = pytest.mark.integration
 
@@ -144,16 +145,57 @@ def test_soft_deleted_rows_hidden(repo):
 # ── pagination ─────────────────────────────────────────────────────
 
 
-def test_paginates_by_pk_in_stable_order(repo):
+def test_paginates_by_pk_keyset_in_stable_order(repo):
     _insert_desktop(repo, 5)
-    page1 = repo.search_bots_for_health_scan(bot_type="desktop", page=1, page_size=3)
-    page2 = repo.search_bots_for_health_scan(bot_type="desktop", page=2, page_size=3)
+    page1 = repo.search_bots_for_health_scan(bot_type="desktop", page_size=3)
     assert [r["bot_id"] for r in page1] == [
         "desk-active-0", "desk-active-1", "desk-active-2",
     ]
+    page2 = repo.search_bots_for_health_scan(
+        bot_type="desktop", page_size=3, after_id=page1[-1]["id"]
+    )
     assert [r["bot_id"] for r in page2] == ["desk-active-3", "desk-active-4"]
     # Monotonic across pages (the scan's while-loop depends on it).
     assert [r["id"] for r in page1] < [r["id"] for r in page2]
+    # Exhausted seek key → empty page, i.e. the loop terminates.
+    assert repo.search_bots_for_health_scan(
+        bot_type="desktop", page_size=3, after_id=page2[-1]["id"]
+    ) == []
+
+
+def test_mid_round_release_does_not_skip_remaining_rows(repo):
+    """The scan itself flips bots to RELEASED mid-round. With OFFSET paging
+    every release left-shifted the following pages, so rows could be skipped
+    until the next round; the keyset seek must resume exactly after the last
+    seen id, so a full walk still visits every remaining row."""
+    for i in range(4):  # ids 1..4 in insertion order
+        repo.insert(
+            _data(
+                bot_id=f"desk-active-{i}",
+                bot_name=f"desktop bot {i}",
+                bot_type="desktop",
+                device_id=f"dev-{i}",
+            )
+        )
+    excl = ["RELEASED"]
+
+    page1 = repo.search_bots_for_health_scan(
+        bot_type="desktop", page_size=2, exclude_status_list=excl
+    )
+    assert [r["id"] for r in page1] == [1, 2]
+
+    # id=1 flips to RELEASED between pages (the scan released it).
+    with repo._db.orm_session() as s:
+        s.query(BotModel).filter(BotModel.id == 1).update(
+            {BotModel.status: "RELEASED"}
+        )
+
+    page2 = repo.search_bots_for_health_scan(
+        bot_type="desktop", page_size=2, exclude_status_list=excl,
+        after_id=page1[-1]["id"],
+    )
+    # Keyset: rows right of id=2 are untouched — id=3, id=4 both surface.
+    assert [r["id"] for r in page2] == [3, 4]
 
 
 def test_exclusion_shrinks_pages_not_pagination(repo):
@@ -164,7 +206,7 @@ def test_exclusion_shrinks_pages_not_pagination(repo):
     _insert_desktop(repo, 4, status="ACTIVE")
     _insert_desktop(repo, 4, status="RELEASED")
     page1 = repo.search_bots_for_health_scan(
-        bot_type="desktop", page=1, page_size=3, exclude_status_list=["RELEASED"]
+        bot_type="desktop", page_size=3, exclude_status_list=["RELEASED"]
     )
     assert len(page1) == 3
     assert all(r["status"] == "ACTIVE" for r in page1)
@@ -211,3 +253,69 @@ def test_query_has_no_count_or_join(repo, db):
     assert "AC_BOT_PUBLISH" not in sql, sql
     assert "COUNT(" not in sql, sql
     assert " JOIN " not in f" {sql} ".replace("(", " ").replace(")", " "), sql
+
+
+def test_query_seeks_by_keyset_without_offset(repo, db):
+    """SQL-shape guard for the pagination style: pages resume via an
+    ``id > :after_id`` range predicate ordered by id. (SQLAlchemy always
+    emits ``LIMIT ? OFFSET ?`` on SQLite, so the keyset proof is that the
+    seek predicate is present and the OFFSET parameter stays bound to 0
+    on every page — an offset-paged second read would bind it non-zero.)"""
+    from sqlalchemy import event
+
+    _insert_desktop(repo, 3)
+    captured: dict[str, list] = {"statements": [], "params": []}
+    engine = db._factory.kw["bind"]
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _capture(conn, cursor, statement, parameters, context, executemany):
+        captured["statements"].append(statement)
+        captured["params"].append(parameters)
+
+    try:
+        after = repo.search_bots_for_health_scan(
+            bot_type="desktop", page_size=2,
+        )[-1]["id"]
+        repo.search_bots_for_health_scan(
+            bot_type="desktop", page_size=2, after_id=after
+        )
+    finally:
+        event.remove(engine, "before_cursor_execute", _capture)
+
+    seek_stmts = [
+        s for s in captured["statements"]
+        if s.lstrip().upper().startswith("SELECT")
+    ]
+    assert len(seek_stmts) == 2, seek_stmts
+    seek_sql = seek_stmts[1].upper()
+    assert ".ID >" in f" {seek_sql} ", seek_sql
+
+    second_params = captured["params"][1]
+    bound = (
+        set(second_params.values()) if hasattr(second_params, "values")
+        else set(second_params)
+    )
+    assert after in bound, f"seek key {after} not bound: {second_params}"
+    # The OFFSET parameter never advances across pages — keyset, not paging.
+    assert 0 in bound, f"offset advanced (not keyset): {second_params}"
+
+
+def test_health_scan_index_created_by_create_all(db):
+    """The operator migration has a create_all mirror: environments that
+    build ac_bots from the model (local/singlebox) must get the same
+    covering index prod applies out-of-band, or the bounded read degrades
+    back to a full scan there."""
+    from sqlalchemy import inspect
+
+    inspector = inspect(db._factory.kw["bind"])
+    index_names = {ix["name"] for ix in inspector.get_indexes("ac_bots")}
+    assert "idx_bots_health_scan" in index_names
+    # Column order must match the operator SQL exactly — tenant/env/type
+    # equality filters ahead of the ordered pk.
+    ix = next(
+        ix for ix in inspector.get_indexes("ac_bots")
+        if ix["name"] == "idx_bots_health_scan"
+    )
+    assert ix["column_names"] == [
+        "avernet_tenant", "env", "bot_type", "is_delete", "id",
+    ]
