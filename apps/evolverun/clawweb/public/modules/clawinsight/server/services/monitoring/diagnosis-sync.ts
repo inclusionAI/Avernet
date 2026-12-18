@@ -119,12 +119,17 @@ async function run(db: IDatabase, lease: DistributedLease) {
   return stats;
 }
 
-export async function reconcileDiagnosisScope(db: IDatabase) {
+type HostEnvironment = 'pre' | 'prod';
+
+export async function reconcileDiagnosisScope(db: IDatabase, hostEnv: HostEnvironment) {
   // Check before claiming the lease so disabled polls never consume the hourly window.
   const row = await new AppConfigRepository(db).findByKey('diagnosis_scope_runtime');
-  if (row?.enabled !== 1 || JSON.parse(row.config_json)?.enabled !== true) {
-    return { acquired: false } as const;
-  }
+  const config = row?.enabled === 1 ? JSON.parse(row.config_json) : null;
+  if (config?.enabled !== true) return { acquired: false } as const;
+  const { execution_env: executionEnv = 'pre' } = config;
+  if (executionEnv !== hostEnv) return { acquired: false } as const;
+
+  // The lease belongs to the production roster. Changing the executor must preserve its cooldown.
   return new DistributedLockService(new DistributedLockRepository(db)).withLease({
     environment: 'prod', scene: 'diagnosis-scope', tenantId: 'teamclaw', resourceKey: 'hourly',
     leaseMs: 60000, renewEveryMs: 15000, minIntervalMs: 3600000,
@@ -132,20 +137,20 @@ export async function reconcileDiagnosisScope(db: IDatabase) {
 }
 
 const started = new WeakSet<IDatabase>();
-export function startDiagnosisSync(db: IDatabase) {
+export function startDiagnosisSync(db: IDatabase, hostEnv: HostEnvironment) {
   if (started.has(db)) return;
   started.add(db);
   const tick = async () => {
     const begin = performance.now();
     try {
-      const result = await reconcileDiagnosisScope(db);
+      const result = await reconcileDiagnosisScope(db, hostEnv);
       if (result.acquired) {
-        const stats = { ...result.value, elapsedMs: Math.round(performance.now() - begin) };
+        const stats = { hostEnv, ...result.value, elapsedMs: Math.round(performance.now() - begin) };
         if (stats.invalid || stats.missing || stats.protected) console.warn('[diagnosis-scope] targets require review', stats);
         else console.info('[diagnosis-scope] hourly', stats);
       }
     } catch (error) {
-      console.error('[diagnosis-scope] hourly reconciliation failed', { reason: error instanceof Error ? error.name : 'unknown' });
+      console.error('[diagnosis-scope] hourly reconciliation failed', { hostEnv, reason: error instanceof Error ? error.name : 'unknown' });
     }
     setTimeout(tick, 60000).unref();
   };
