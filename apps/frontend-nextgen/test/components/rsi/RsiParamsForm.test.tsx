@@ -11,7 +11,7 @@ Element.prototype.scrollIntoView ??= () => undefined;
 
 const schema = {
   properties: {
-    mode: { type: 'string', enum: ['fast', 'slow', 'default', '0', 42, ''] },
+    mode: { type: 'string', enum: ['fast', 'slow', 'default', 'enum:default', '0', 42, '42', ''] },
   },
 };
 const field = () => screen.getByRole('combobox', { name: 'mode' });
@@ -51,6 +51,8 @@ test('keeps schema values controlled and distinct from the default selection', a
   view.rerender(<RsiParamsForm schema={schema} value={{ mode: 'default' }} onChange={onChange} />);
   expect(field()).toHaveTextContent('default');
 
+  await choose(user, 'enum:default');
+  expect(onChange).toHaveBeenLastCalledWith({ mode: 'enum:default' });
   await choose(user, '0');
   expect(onChange).toHaveBeenLastCalledWith({ mode: '0' });
   await choose(user, '42');
@@ -79,4 +81,44 @@ test('disables the picker and prevents opening its options', async () => {
   await user.click(field());
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   expect(onChange).not.toHaveBeenCalled();
+});
+
+test('typeahead selects the matching string after the enum is reordered', async () => {
+  const user = userEvent.setup();
+  const onChange = jest.fn();
+  const view = render(
+    <RsiParamsForm schema={{ properties: { mode: { enum: ['fast', 'slow'] } } }} value={{}} onChange={onChange} />,
+  );
+  view.rerender(
+    <RsiParamsForm schema={{ properties: { mode: { enum: ['slow', 'fast'] } } }} value={{}} onChange={onChange} />,
+  );
+  await user.tab();
+  expect(field()).toHaveFocus();
+  await user.keyboard('f');
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledWith({ mode: 'fast' });
+});
+
+test('closes an open picker when disabled and cannot change until re-enabled', async () => {
+  const user = userEvent.setup();
+  const onChange = jest.fn();
+  const value = { mode: 'slow' };
+  const view = render(<RsiParamsForm schema={schema} value={value} onChange={onChange} />);
+  await user.click(field());
+  const fastOption = await screen.findByRole('option', { name: 'fast' });
+  expect(fastOption).toBeVisible();
+
+  view.rerender(<RsiParamsForm schema={schema} value={value} onChange={onChange} disabled />);
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(fastOption).not.toBeInTheDocument();
+  expect(field()).toBeDisabled();
+  await user.click(field());
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(onChange).not.toHaveBeenCalled();
+
+  view.rerender(<RsiParamsForm schema={schema} value={value} onChange={onChange} />);
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  await choose(user, 'fast');
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange).toHaveBeenCalledWith({ mode: 'fast' });
 });

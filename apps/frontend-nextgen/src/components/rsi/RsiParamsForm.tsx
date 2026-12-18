@@ -15,6 +15,7 @@ interface ParamsSchema {
 
 const inputCls = 'w-full rounded-md border border-input bg-background px-2 py-1 text-xs';
 const DEFAULT_SELECTION = 'default';
+const ENUM_VALUE_PREFIX = 'enum:';
 
 function primaryType(prop: JsonSchemaProperty): string {
   if (Array.isArray(prop.type)) {
@@ -68,26 +69,35 @@ export function RsiParamsForm({
         }
 
         if (Array.isArray(prop.enum) && prop.enum.length > 0) {
-          const options = prop.enum.map(String);
-          const selectedIndex = typeof current === 'string' && current !== '' ? options.indexOf(current) : -1;
-          // Index values cannot collide with the default choice or Radix's reserved empty value.
+          // Radix caches option text by identity; keep string values stable across schema reorders.
+          const options = [...new Set(prop.enum.map(String))];
+          const selected =
+            typeof current === 'string' && current !== '' && options.includes(current)
+              ? `${ENUM_VALUE_PREFIX}${current}`
+              : DEFAULT_SELECTION;
           return (
             <div key={key} className="block space-y-1 text-xs">
               <span className="text-muted-foreground">{key}</span>
+              {/* Reset the root on disable so an already-open portal closes immediately. */}
               <Select
-                value={selectedIndex === -1 ? DEFAULT_SELECTION : String(selectedIndex)}
+                key={disabled ? 'disabled' : 'enabled'}
+                value={selected}
                 disabled={disabled}
-                onValueChange={(selection) =>
-                  updateKey(key, selection === DEFAULT_SELECTION ? undefined : options[Number(selection)])
-                }
+                onValueChange={(selection) => {
+                  if (disabled) return;
+                  updateKey(
+                    key,
+                    selection === DEFAULT_SELECTION ? undefined : selection.slice(ENUM_VALUE_PREFIX.length),
+                  );
+                }}
               >
                 <SelectTrigger aria-label={key}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={DEFAULT_SELECTION}>（默认）</SelectItem>
-                  {options.map((option, index) => (
-                    <SelectItem key={index} value={String(index)}>
+                  {options.map((option) => (
+                    <SelectItem key={`${ENUM_VALUE_PREFIX}${option}`} value={`${ENUM_VALUE_PREFIX}${option}`}>
                       {option}
                     </SelectItem>
                   ))}
