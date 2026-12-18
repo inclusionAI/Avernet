@@ -1,0 +1,46 @@
+apps/backend/tests/corp/core/devices/test_passport_recovery_target.py
+  s_fe35afe9fab783::t_eab9a00da5cfc5 281,291,344-369
+  s_fe35afe9fab783::t_b182dc21cd9235 245-280,282-290,292-343
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/passport_recovery.py
+  s_fe35afe9fab783::t_0677e4be139de6 30,42-53,72-74
+  s_fe35afe9fab783::t_d62f8c90d304b5 41
+apps/backend/tests/corp/core/devices/services/test_passport_recovery.py
+  s_fe35afe9fab783::t_2bf5595e92f072 233
+  s_fe35afe9fab783::t_38ce665eb31e40 458-478,480-482,484-485,487-491,493-497,499-508,510-512,515-517,521-524,528-551,553-595
+  s_fe35afe9fab783::t_eab9a00da5cfc5 552
+  s_fe35afe9fab783::t_d62f8c90d304b5 479,483,486,492,498,509,513-514,518-520,525-527,596-610
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery.py
+  s_fe35afe9fab783::t_0677e4be139de6 265,339-344,365-367,369-370,393-398,413,559-565,581,606-609
+  s_fe35afe9fab783::t_b34bc35eb7807b 610-611
+  s_fe35afe9fab783::t_d62f8c90d304b5 508-512,568
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery_target.py
+  s_fe35afe9fab783::t_ed73a743ed985d 8
+  s_fe35afe9fab783::t_0677e4be139de6 5,62-63,113-114,120-121,189-204,210-212,255-258,278-281,284
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_fe35afe9fab783::t_2bf5595e92f072 48-66,70
+  s_fe35afe9fab783::t_d62f8c90d304b5 67-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8bafa0e755fb39ccef76967f933fcf96c6f03f1b",
+  "prompts": {},
+  "sessions": {
+    "s_fe35afe9fab783": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27354-eb3a-7860-8388-ff5fcab8007b",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_0677e4be139de6": 1,
+    "t_2bf5595e92f072": 1,
+    "t_d3f22e6b13de14": 1,
+    "t_d62f8c90d304b5": 1,
+    "t_eab9a00da5cfc5": 1,
+    "t_ed73a743ed985d": 1
+  }
+}

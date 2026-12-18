@@ -1,0 +1,25 @@
+apps/gateway/configs/application-prepub.yaml
+  s_369d72b275548c::t_84954bcab6cb1a 10-12,36-39
+apps/gateway/src/gateway/enterprise/plugins/schema_catalog/oss.py
+  s_369d72b275548c::t_731b2011815894 26,35-36,109-111,129
+  s_369d72b275548c::t_84954bcab6cb1a 24,27-34,37-40,121,128
+apps/gateway/tests/test_oss_schema_catalog.py
+  s_369d72b275548c::t_67dbec2bcb0250 218,228-230
+  s_369d72b275548c::t_29587a813c08c4 43-45,217,219-227,231-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "8a6c120e267b0ae0b42bf8addc07b67ac274835a",
+  "prompts": {},
+  "sessions": {
+    "s_369d72b275548c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a20cd8-fbe1-78d3-b5c0-47fd76c46499",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  }
+}

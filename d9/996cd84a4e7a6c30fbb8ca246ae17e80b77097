@@ -1,0 +1,603 @@
+apps/backend/src/agentclaw/community/core/evolution_run/job_wire.py
+  s_59f556a9dda593::t_2f1e31ddb59d9b 2,5-10,12-14,16-20,22-23
+  s_59f556a9dda593::t_5c2644e656884c 1,3-4,11,15,21
+apps/backend/src/agentclaw/community/core/evolution_run/genome_registry_port.py
+  s_ce625daa72d1cc::t_60a810ff182329 19
+  s_ce625daa72d1cc::t_f2897d4fb7f74c 53-57
+  s_ce625daa72d1cc::t_fab281fe1e34fb 16-18
+  s_ce625daa72d1cc::t_92368a03d20973 20-22,50-52
+  s_ce625daa72d1cc::t_87bf1edc3956d9 58-60
+  s_0705537f96b990::t_0000849aaa112e 1-15,23-49,61-89
+apps/backend/src/agentclaw/community/core/evolution_run/context.py
+  s_ce625daa72d1cc::t_2e3ba6e44e1674 14
+  s_ce625daa72d1cc::t_1d202675bb66b2 205,217-219,226-228
+  s_ce625daa72d1cc::t_61846bba687236 385-386,410-435
+  s_ce625daa72d1cc::t_5927eadbb4656d 71,78,81,105-106,139-140,146,150,155,158,163-164,170,178,183-204,206-216,220-225,229-231,233-234,245,265-266,279,284,288-289,300-301,313-314,370
+  s_ce625daa72d1cc::t_b9e896c6dd7e3e 42-45
+  s_ce625daa72d1cc::t_a4f25daca63664 99-101
+  s_ce625daa72d1cc::t_93efd6f48fae48 339-353
+  s_ce625daa72d1cc::t_9b2f6edf3116e1 240
+  s_ce625daa72d1cc::t_a57d78561f2bd2 392
+  s_ce625daa72d1cc::t_aab6d3844159a8 11-13
+  s_ce625daa72d1cc::t_260948041c9603 15-17,39-41
+  s_ce625daa72d1cc::t_0b485f95a34e08 46-48,68-70
+  s_ce625daa72d1cc::t_b1e0e109d01ec3 72-77
+  s_ce625daa72d1cc::t_0b783945ab83e9 79-80
+  s_ce625daa72d1cc::t_ae699da3246e8b 82-84,96-98
+  s_ce625daa72d1cc::t_ba8cb77d33ab67 102-104
+  s_ce625daa72d1cc::t_0e946a537bf784 107-109,136-138
+  s_ce625daa72d1cc::t_a50dcf916fa948 141-145
+  s_ce625daa72d1cc::t_30952860c3cba3 147-149
+  s_ce625daa72d1cc::t_9ad11a50bc387e 151-154
+  s_ce625daa72d1cc::t_de5543c5e53dd5 156-157
+  s_ce625daa72d1cc::t_6f316d3adca530 159-162
+  s_ce625daa72d1cc::t_753ba70ca6dc2b 165-169
+  s_ce625daa72d1cc::t_65128b06fff886 171-173,175-177
+  s_ce625daa72d1cc::t_1195a82cc1e422 179-182
+  s_ce625daa72d1cc::t_9c224dddd11587 232
+  s_ce625daa72d1cc::t_f62c125506851b 235-239
+  s_ce625daa72d1cc::t_ed6497a5f5b346 241-244
+  s_ce625daa72d1cc::t_47962b211ff594 246-248,262-264
+  s_ce625daa72d1cc::t_a086398c1d5414 267-269,276-278
+  s_ce625daa72d1cc::t_a90ed7af311fa1 280-283
+  s_ce625daa72d1cc::t_affb0a0ce686e3 285-287
+  s_ce625daa72d1cc::t_1ef750c25343a9 290-292,297-299
+  s_ce625daa72d1cc::t_520ccb68cd153e 302-304,310-312
+  s_ce625daa72d1cc::t_9e2270dff02ea8 315-317,336-338
+  s_ce625daa72d1cc::t_e541011114d333 354-356,367-369
+  s_ce625daa72d1cc::t_a8bcd789f1bafd 371-373,382-384
+  s_ce625daa72d1cc::t_06482cfd13c0e9 387-391
+  s_ce625daa72d1cc::t_0c35a892b62e44 393-395,407-409
+  s_ce625daa72d1cc::t_6bc3388294a135 436
+  s_0705537f96b990::t_0000849aaa112e 1-10,18-38,49-67,85-95,110-135,174,249-261,270-275,293-296,305-309,318-335,357-366,374-381,396-406
+apps/backend/src/agentclaw/community/core/evolution_strategy/catalog.py
+  s_59f556a9dda593::t_04ccdc81222fea 1-214
+  s_59f556a9dda593::t_9c3095a8ae10f5 215-223
+apps/backend/src/agentclaw/community/core/evolution_strategy/__init__.py
+  s_59f556a9dda593::t_d27663487f21bd 1-76
+  s_59f556a9dda593::t_7a17af63937720 77-142
+apps/backend/tests/community/unit/evolution_run/test_runner.py
+  s_59f556a9dda593::t_01c431899a80a6 89
+  s_ce625daa72d1cc::t_bc4d699c311da4 47-80
+  s_59f556a9dda593::t_0e0d0ae926660d 122
+  s_59f556a9dda593::t_4ea8da55c0b2f6 1-14,17,19-26,32-46,81-88,90-109,115-121,123-129,135-150,156-163
+  s_59f556a9dda593::t_050c3d1dc5a486 110-114,130-134,151-155,164-177
+  s_59f556a9dda593::t_f305c73f6b7373 15-16,18,27-31
+apps/backend/src/agentclaw/community/core/evolution_run/app.py
+  s_ce625daa72d1cc::t_2295499c63ad47 59-60
+  s_59f556a9dda593::t_76c12611aba055 64
+  s_ce625daa72d1cc::t_c107efbdb740f8 90,142-147,186-187
+  s_ce625daa72d1cc::t_aeaf0415644c7e 176-177
+  s_ce625daa72d1cc::t_855f60cb88473f 56-58
+  s_ce625daa72d1cc::t_3ad12fb07389ad 91-93,139-141
+  s_ce625daa72d1cc::t_ce51a22dd21a4c 148-150,173-175
+  s_ce625daa72d1cc::t_a582cafaab258f 178-180,183-185
+  s_ce625daa72d1cc::t_00de995a0eeb93 188-190
+  s_0705537f96b990::t_0000849aaa112e 1-55,61-63,65-89,94-138,151-172,181-182,191-267
+apps/backend/tests/community/unit/evolution_run/test_worker_http.py
+  s_59f556a9dda593::t_57337f0f5d5741 17-18
+  s_59f556a9dda593::t_aa7c17e336c223 14-16
+  s_59f556a9dda593::t_cf2e3d0c61794a 19-21
+apps/backend/src/agentclaw/community/core/evolution_strategy/errors.py
+  s_59f556a9dda593::t_b85fc184c48dd1 28-51
+  s_59f556a9dda593::t_e483520e0e968a 25-27
+  s_0705537f96b990::t_0000849aaa112e 1-24
+apps/backend/src/agentclaw/community/adapters/bot_genome/real_bot_genome.py
+  s_ce625daa72d1cc::t_7411e87f64af22 51-59
+  s_ce625daa72d1cc::t_038521b12d5a50 23-24
+  s_ce625daa72d1cc::t_cb0714b4dad4f6 17-20
+  s_ce625daa72d1cc::t_b5a91a1ffd99f8 79-97
+  s_ce625daa72d1cc::t_288942d3aec9b7 14-16
+  s_ce625daa72d1cc::t_e1fee0bde97ccb 21-22
+  s_ce625daa72d1cc::t_80fdd82973c2f4 25-27,48-50
+  s_ce625daa72d1cc::t_d8f75e9d3e4fcc 60-62,76-78
+  s_ce625daa72d1cc::t_3d31e836d80f0c 98-100
+  s_0705537f96b990::t_0000849aaa112e 1-13,28-47,63-75,101-251
+apps/backend/src/agentclaw/community/plugins/evolution/sandbox_worker.py
+  s_59f556a9dda593::t_fb84b82b216a3c 5-66
+  s_59f556a9dda593::t_1e381bba7169a4 2-4
+apps/backend/tests/community/integration/test_real_rsi_chain.py
+  s_ce625daa72d1cc::t_100ce82e2cc7c5 33
+  s_ce625daa72d1cc::t_465298a70fe5bb 6,8-10,13-16,19-21,27,29,63-65,88-89,91-93,96-98,100,102-103,105,117,129-134,152,195-196,199,202-203
+  s_ce625daa72d1cc::t_bec4c1f2e163b3 1-5,7,11-12,17-18,22-26,28,30-32,34-62,66-87,90,94-95,99,101,104,106-116,118-128,135-151,153-194,197-198,200-201
+apps/backend/tests/community/framework/flow_coverage.py
+  s_59f556a9dda593::t_43c52f2ad1edcd 238-243,257
+  s_59f556a9dda593::t_f72389570785e5 244-256,258-262
+apps/backend/docs/bot-evolution/README.zh-CN.md
+  s_ce625daa72d1cc::t_da47f3851a7c5e 5-9
+apps/backend/tests/community/unit/evolution_run/test_sandbox.py
+  s_59f556a9dda593::t_9d65e7b11dbcc3 119
+  s_59f556a9dda593::t_0696a52e588982 40-52
+  s_ce625daa72d1cc::t_16e98eed10eeb1 153,168-173
+  s_59f556a9dda593::t_19e3f830586840 131-132,156-166
+  s_59f556a9dda593::t_c9707bd4bd44ec 37-39
+  s_59f556a9dda593::t_df6750d733ca9f 53-55,116-118
+  s_59f556a9dda593::t_255d95cc51d80c 120-122,128-130
+  s_ce625daa72d1cc::t_cc5b5b8454a4b0 174-176
+apps/backend/src/agentclaw/community/plugins/evolution/entrypoint.py
+  s_ce625daa72d1cc::t_5bdf6c723a4a96 1-81
+apps/backend/tests/community/unit/evolution_run/test_runs_jobs.py
+  s_ce625daa72d1cc::t_81f0ff440ad575 42,45,48,53,55,61,71,74,80,83,85,96-97,102,112,114,120,122,124-125,131,133-137,141,144-146,149,151-193,196,198,203,215,218-219
+  s_ce625daa72d1cc::t_1d4c7f6c65a6da 39-41
+  s_ce625daa72d1cc::t_bece04aba0e4da 43-44
+  s_ce625daa72d1cc::t_bed76686f937c7 46-47
+  s_ce625daa72d1cc::t_27436e61eb4034 49-52
+  s_ce625daa72d1cc::t_366931b01decdd 54
+  s_ce625daa72d1cc::t_92339ec6211781 56-60
+  s_ce625daa72d1cc::t_3bbbdd1bdad8d2 62-64,68-70
+  s_ce625daa72d1cc::t_01ee3f5732d440 72-73
+  s_ce625daa72d1cc::t_55f3a17a2c16e6 75-79
+  s_ce625daa72d1cc::t_44ba31b46622ac 81-82
+  s_ce625daa72d1cc::t_b98533fafe13c7 84
+  s_ce625daa72d1cc::t_c1349b73ba74fe 86-88,93-95
+  s_ce625daa72d1cc::t_280d38b55cfd60 98-101
+  s_ce625daa72d1cc::t_07c101757fc6a4 103-105,109-111
+  s_ce625daa72d1cc::t_70087829732d80 113
+  s_ce625daa72d1cc::t_fe4ce823f82a45 115-119
+  s_ce625daa72d1cc::t_7f3d42a69ad6e9 121
+  s_ce625daa72d1cc::t_b2d15e1e27f436 123
+  s_ce625daa72d1cc::t_cb4e178e892c6c 126-130
+  s_ce625daa72d1cc::t_e5da92a2ec6fcf 132
+  s_ce625daa72d1cc::t_8743aeb880e0b4 138-140
+  s_ce625daa72d1cc::t_39000993e50d3d 142-143
+  s_ce625daa72d1cc::t_fdc7915ec46f14 147-148
+  s_ce625daa72d1cc::t_3bd4a1d31ee535 150
+  s_ce625daa72d1cc::t_3871c889ec7c23 194-195
+  s_ce625daa72d1cc::t_3150393a67c9a1 197
+  s_ce625daa72d1cc::t_e17ae0249a231e 199-202
+  s_ce625daa72d1cc::t_a893e662efa610 204-206,212-214
+  s_ce625daa72d1cc::t_7e0a6212c6c303 216-217
+  s_ce625daa72d1cc::t_6bb83bbe7b1df7 220-222
+apps/backend/tests/community/unit/evolution_run/test_genome_registry_port.py
+  s_ce625daa72d1cc::t_16b357daf6443c 59-64
+  s_ce625daa72d1cc::t_52c0b0e0b0e03f 9
+  s_ce625daa72d1cc::t_bb0e19469d8191 30-36
+  s_59f556a9dda593::t_49739608b39bde 11
+  s_ce625daa72d1cc::t_9795c4e86912e4 6-8
+  s_ce625daa72d1cc::t_bffac51cb44018 37-39,56-58
+  s_ce625daa72d1cc::t_7f3c579a995b73 65-67
+apps/backend/tests/community/unit/evolution_run/test_http_router.py
+  s_59f556a9dda593::t_a7564d704f38e2 9
+  s_59f556a9dda593::t_a56f57dd016732 6-8
+  s_59f556a9dda593::t_43de9f8db68475 10-12
+apps/backend/src/agentclaw/community/core/evolution_strategy/local.py
+  s_59f556a9dda593::t_f9be3a8f229416 77,136-155,157-158,254
+  s_59f556a9dda593::t_fa96b59f5109b0 472-475
+  s_59f556a9dda593::t_a753fef0192acf 327-409,476
+  s_59f556a9dda593::t_ce595a65c2c441 103-124,130-132,134,162-163,172-173,183-184
+  s_ce625daa72d1cc::t_5c561e297f83d1 452-470
+  s_59f556a9dda593::t_a77dac027ad3cb 74-76
+  s_59f556a9dda593::t_5ad2ed8164038a 78-80,100-102
+  s_59f556a9dda593::t_4122f66f26b7d8 125-129
+  s_59f556a9dda593::t_f8981a41399359 133
+  s_59f556a9dda593::t_a7aa708c5c6431 135
+  s_59f556a9dda593::t_5a256bb95bf0e9 156
+  s_59f556a9dda593::t_6c341a9f49d0f5 159-161
+  s_59f556a9dda593::t_54838ed64fe488 164-166,169-171
+  s_59f556a9dda593::t_4c34eda414a5cb 174-176,180-182
+  s_59f556a9dda593::t_d2b7bb6227aa86 185-187,251-253
+  s_59f556a9dda593::t_fb3f5fa36f510c 255-257,324-326
+  s_59f556a9dda593::t_c0862734bf0054 477-479
+  s_0705537f96b990::t_0000849aaa112e 1-73,81-99,167-168,177-179,188-250,258-323,410-451,471,480-485
+apps/backend/src/agentclaw/community/adapters/bot_genome/README.md
+  s_ce625daa72d1cc::t_6987a32f344d11 1-16
+apps/backend/tests/community/unit/evolution_run/test_capabilities.py
+  s_ce625daa72d1cc::t_0fb9533dc1bdaf 1-135,137-263
+  s_ce625daa72d1cc::t_9f3c7ff7e314a4 136
+apps/backend/src/agentclaw/community/core/evolution_strategy/README.md
+  s_59f556a9dda593::t_54d74010820b08 6-154
+  s_59f556a9dda593::t_1b8c18e4839431 3-5
+  s_59f556a9dda593::t_eb21719eda2f3a 155-157
+  s_0705537f96b990::t_0000849aaa112e 1-2,158
+apps/backend/src/agentclaw/community/core/evolution_run/store.py
+  s_ce625daa72d1cc::t_b112e06d7e8f82 112,116,120-122,148,155,175-176,206,211,214,255,258-259,262-263,266,268,299,314-315,319,330-331,342,348-350,352,355-356,365,376,381,388,390,396-398,401,408,411-413,421,428,430-433,437,440,444-445,452,454-455,457,460-462,468-553,560-561,566,569,572,583-584,588,591,596,598,601-602,609,613-614,617,619,631,636-637,640,644,661,665,668,673,677-678,684,696,711,714-715,719,721,728,731,733-735
+  s_ce625daa72d1cc::t_1ad1951fab5b2b 109-111
+  s_ce625daa72d1cc::t_a9fee7c13f177f 113-115
+  s_ce625daa72d1cc::t_cb8bc23588ce09 117-119
+  s_ce625daa72d1cc::t_bdc7ab1d6467fe 123-125,145-147
+  s_ce625daa72d1cc::t_68d4e3b295d04d 149-154
+  s_ce625daa72d1cc::t_959ce7115d2d6d 156-158,172-174
+  s_ce625daa72d1cc::t_563f610266d8a3 177-179,203-205
+  s_ce625daa72d1cc::t_cd077de2f16fdd 207-210
+  s_ce625daa72d1cc::t_e024925a20ff3d 212-213
+  s_ce625daa72d1cc::t_12a6465225c22e 215-217,252-254
+  s_ce625daa72d1cc::t_601217684274c6 256-257
+  s_ce625daa72d1cc::t_82f8eb988c8fe3 260-261
+  s_ce625daa72d1cc::t_304b001e91ee86 264-265
+  s_ce625daa72d1cc::t_19873bdd05ef6a 267
+  s_ce625daa72d1cc::t_2b4e3792daf905 269-271,296-298
+  s_ce625daa72d1cc::t_d2fe8b48fbab12 300-302,311-313
+  s_ce625daa72d1cc::t_1949e72fbea289 316-318
+  s_ce625daa72d1cc::t_6b248a32b98d89 320-322,327-329
+  s_ce625daa72d1cc::t_b2ae36e32c9efb 332-334,339-341
+  s_ce625daa72d1cc::t_6b4b275fc5954d 343-347
+  s_ce625daa72d1cc::t_e8e812058844db 351
+  s_ce625daa72d1cc::t_d12120678b7f01 353-354
+  s_ce625daa72d1cc::t_75c1a56211c203 357-359,362-364
+  s_ce625daa72d1cc::t_f7bec0ff891688 366-368,373-375
+  s_ce625daa72d1cc::t_29d4c31b06956d 377-380
+  s_ce625daa72d1cc::t_898ec3add6162f 382-387
+  s_ce625daa72d1cc::t_4d4969afd0a9fb 389
+  s_ce625daa72d1cc::t_b865d8a7741408 391-395
+  s_ce625daa72d1cc::t_68dc34bda5985f 399-400
+  s_ce625daa72d1cc::t_2de03b3f9b6e8c 402-407
+  s_ce625daa72d1cc::t_2d1314c2de0d6e 409-410
+  s_ce625daa72d1cc::t_6cb2e4907a9251 414-416,418-420
+  s_ce625daa72d1cc::t_48ead1e72a61a0 422-427
+  s_ce625daa72d1cc::t_89d46ca6e74372 429
+  s_ce625daa72d1cc::t_43af84acacf31f 434-436
+  s_ce625daa72d1cc::t_03e8cf52205e05 438-439
+  s_ce625daa72d1cc::t_d5cf807bf9ae02 441-443
+  s_ce625daa72d1cc::t_6a58a2ad8ea42c 446-451
+  s_ce625daa72d1cc::t_bb31e6d0aa0608 453
+  s_ce625daa72d1cc::t_c440e877f158d0 456
+  s_ce625daa72d1cc::t_2108c72fe3a1ca 458-459
+  s_ce625daa72d1cc::t_9b55cacfc6cd3e 463-467
+  s_ce625daa72d1cc::t_9d584a0bec8dab 554-559
+  s_ce625daa72d1cc::t_de84d6c63792db 562-565
+  s_ce625daa72d1cc::t_101713d7c87017 567-568
+  s_ce625daa72d1cc::t_7e73bbf4138437 570-571
+  s_ce625daa72d1cc::t_540fcb0cfae1b6 573-575,580-582
+  s_ce625daa72d1cc::t_b9198e08da95db 585-587
+  s_ce625daa72d1cc::t_47a4623075d8c5 589-590
+  s_ce625daa72d1cc::t_4649ff33c38282 592-595
+  s_ce625daa72d1cc::t_3697c9c444d794 597
+  s_ce625daa72d1cc::t_986a4261de1fa6 599-600
+  s_ce625daa72d1cc::t_bd532022427ca3 603-608
+  s_ce625daa72d1cc::t_4791421a3355ea 610-612
+  s_ce625daa72d1cc::t_1a924be5e94f8e 615-616
+  s_ce625daa72d1cc::t_f6d21ab58b38e8 618
+  s_ce625daa72d1cc::t_bfa90748709560 620-622,628-630
+  s_ce625daa72d1cc::t_7becf2a34cbe13 632-635
+  s_ce625daa72d1cc::t_90ff2af61253fd 638-639
+  s_ce625daa72d1cc::t_ad25dec01c94a6 641-643
+  s_ce625daa72d1cc::t_e639cb97e3b5ea 645-647,658-660
+  s_ce625daa72d1cc::t_96903620de28ce 662-664
+  s_ce625daa72d1cc::t_efd4f2654ce29c 666-667
+  s_ce625daa72d1cc::t_9849d31c9d3e19 669-672
+  s_ce625daa72d1cc::t_e5356f33ea639b 674-676
+  s_ce625daa72d1cc::t_112ee770cd0762 679-683
+  s_ce625daa72d1cc::t_c5dc85267770ee 685-687,693-695
+  s_ce625daa72d1cc::t_956181beb6a739 697-699,708-710
+  s_ce625daa72d1cc::t_f476bd79bc4100 712-713
+  s_ce625daa72d1cc::t_ea48d47c52b4af 716-718
+  s_ce625daa72d1cc::t_96d2c41812b502 720
+  s_ce625daa72d1cc::t_40d41fd2bca220 722-727
+  s_ce625daa72d1cc::t_9e4d61e5d86b30 729-730
+  s_ce625daa72d1cc::t_a2a8d16c5e78ab 732
+  s_ce625daa72d1cc::t_7601fa0c72215b 736-738
+  s_0705537f96b990::t_0000849aaa112e 1-108,126-144,159-171,180-202,218-251,272-295,303-310,323-326,335-338,360-361,369-372,417,576-579,623-627,648-657,688-692,700-707,739-854
+apps/backend/src/agentclaw/community/core/evolution_strategy/strategies/correction_fixer.py
+  s_59f556a9dda593::t_e31792e466c93d 17
+  s_59f556a9dda593::t_437418e115a3f4 1-13,15-16,18-82,84-85,93-129,131-200
+  s_59f556a9dda593::t_219ffe5aa85672 14
+  s_59f556a9dda593::t_d2f997d43ea762 83,86-92
+  s_59f556a9dda593::t_52c2ac3e2412b1 130
+  s_59f556a9dda593::t_52941f29412eef 201-229
+apps/backend/src/agentclaw/community/core/evolution_run/container_host.py
+  s_59f556a9dda593::t_eaf79fa8710cc3 97-99,104-110
+  s_ce625daa72d1cc::t_ca8680936af5bf 22-25,45
+  s_59f556a9dda593::t_e734f3a15cb768 87
+  s_59f556a9dda593::t_98647b0348652d 41-42
+  s_59f556a9dda593::t_fd33f01e8aba21 12
+  s_ce625daa72d1cc::t_98b422b158c35b 100-103,111-112,115-116
+  s_59f556a9dda593::t_59db4387ca88a2 76-82,92
+  s_59f556a9dda593::t_d26462df2b6958 73,96,113-114,117
+  s_59f556a9dda593::t_ae29d4cd72ce05 9-11
+  s_59f556a9dda593::t_17de87d8808a11 74-75
+  s_59f556a9dda593::t_289425f0600d98 83-86
+  s_59f556a9dda593::t_b1f75250f8b057 88-91
+  s_59f556a9dda593::t_ed3ff808397e6e 93-95
+  s_59f556a9dda593::t_aa34dced73dac1 118-120
+  s_0705537f96b990::t_0000849aaa112e 1-8,13-21,26-40,43-44,46-72,121-124
+apps/backend/tests/community/unit/evolution_run/test_runtime.py
+  s_59f556a9dda593::t_e5e0028e431a0d 239
+  s_59f556a9dda593::t_2659f21c651076 125
+  s_59f556a9dda593::t_6df0687e85dd61 191
+  s_59f556a9dda593::t_6b7a044f6e446b 122-124
+  s_59f556a9dda593::t_eca7edcb2ab55c 126-128,188-190
+  s_59f556a9dda593::t_ffb69c31c24197 192-194,236-238
+  s_59f556a9dda593::t_762c9c8d4a72e0 240-242
+apps/backend/src/agentclaw/community/core/evolution_run/worker.py
+  s_ce625daa72d1cc::t_c00517041317de 16-18
+  s_ce625daa72d1cc::t_d4e486da8a89e3 28,32-34,39,45,52,55-204,208
+  s_ce625daa72d1cc::t_8fa12f4aef556c 253-258
+  s_ce625daa72d1cc::t_9f77a62991c896 13-15
+  s_ce625daa72d1cc::t_11c3a42642ca87 19-21,25-27
+  s_ce625daa72d1cc::t_148c7c1c9196cb 29-31
+  s_ce625daa72d1cc::t_03a8a945d7bd15 35-38
+  s_ce625daa72d1cc::t_ab762540243a33 40-44
+  s_ce625daa72d1cc::t_021129918894b5 46-51
+  s_ce625daa72d1cc::t_a1e379a1b235fb 53-54
+  s_ce625daa72d1cc::t_0118a20d7073d4 205-207
+  s_ce625daa72d1cc::t_4c1dc7245b6265 209-211,250-252
+  s_ce625daa72d1cc::t_5fb4a2d64a2486 259-261
+  s_0705537f96b990::t_0000849aaa112e 1-12,22-24,212-249,262-301
+apps/backend/tests/community/unit/evolution_run/test_runtime_module.py
+  s_59f556a9dda593::t_e6575e8c8b295b 22
+  s_59f556a9dda593::t_81396b84e8f6c3 16
+  s_59f556a9dda593::t_c8dcf11f2b2bb0 100-130
+  s_59f556a9dda593::t_1bcb817b3bad5d 1-15,17-21,23-99
+apps/backend/src/agentclaw/community/core/evolution_strategy/params_schema.py
+  s_59f556a9dda593::t_6b662d61b2adcb 1-34
+  s_59f556a9dda593::t_2cf5e7c1e5c980 35-38
+apps/backend/src/agentclaw/community/plugins/evolution/job_http.py
+  s_59f556a9dda593::t_b6d5acfe37b7a1 1-103
+  s_ce625daa72d1cc::t_9b5f50758928e9 104-197
+apps/backend/tests/community/unit/evolution_strategy/test_registration.py
+  s_59f556a9dda593::t_189f486dde5ea5 1-136
+apps/backend/tests/community/unit/evolution_strategy/test_conformance.py
+  s_59f556a9dda593::t_88b75133257f0d 1-123,127,130,132-143
+  s_59f556a9dda593::t_4f4c5c1126602d 124-126,128-129,131
+apps/backend/src/agentclaw/community/core/evolution_run/__init__.py
+  s_59f556a9dda593::t_de14e678bf4fc7 63
+  s_59f556a9dda593::t_6f883bcc3dcff8 149
+  s_59f556a9dda593::t_6a086588588636 60-62
+  s_59f556a9dda593::t_57a1ca8e10fef9 64-66,146-148
+  s_59f556a9dda593::t_08c2a815c91871 150-152
+  s_0705537f96b990::t_0000849aaa112e 1-59,67-145,153-154
+apps/backend/src/agentclaw/community/core/evolution_ledger/README.md
+  s_ce625daa72d1cc::t_e5f0e19576dfff 1-15,17-23
+  s_ce625daa72d1cc::t_07c123ed11fa97 16
+apps/backend/src/agentclaw/community/core/evolution_run/runner.py
+  s_59f556a9dda593::t_dda76aac6ffb31 31,33-39,43,53-56,58-59,66,68-72
+  s_ce625daa72d1cc::t_d835e4a793f2d0 42
+  s_59f556a9dda593::t_138ee5cd42d05a 1-30,32,40-41,44-52,57,60-65,67,73-83,85,90-119
+  s_ce625daa72d1cc::t_d4c26acfcc3b91 84,86-89
+apps/backend/src/agentclaw/community/core/evolution_run/job_service.py
+  s_ce625daa72d1cc::t_1d6f9e97c9c7e2 68-72
+  s_ce625daa72d1cc::t_8a4b0ac15b37bc 65-67
+  s_ce625daa72d1cc::t_b7e53b2676d8c5 73-74
+  s_0705537f96b990::t_0000849aaa112e 1-64
+apps/backend/src/agentclaw/community/di/modules/evolution_runtime_module.py
+  s_59f556a9dda593::t_99dbda77c95a6c 35,131-143,178,180-186,193,195-196,198,203,213,217,221-253
+  s_59f556a9dda593::t_1a1e1254c671e1 1-34,36-130,144-177,179,187,189-192,194,197,199-202,204-212,214-216,218-220,254
+  s_ce625daa72d1cc::t_7ff52565ab3bd5 188
+apps/backend/src/agentclaw/community/adapters/http/evolution_jobs/README.md
+  s_ce625daa72d1cc::t_6fd2581afd9cb5 1-12
+apps/backend/src/agentclaw/community/core/evolution_strategy/strategies/__init__.py
+  s_59f556a9dda593::t_2efeb8d16f6aa0 2-4
+  s_59f556a9dda593::t_0102fd1249ec9b 1
+apps/backend/src/agentclaw/community/adapters/http/evolution_jobs/router.py
+  s_59f556a9dda593::t_438225451d21b8 3-103,183-200
+  s_ce625daa72d1cc::t_48eb46bea9ffc1 104-182
+  s_59f556a9dda593::t_7e1200650dfb5e 1-2
+apps/backend/src/agentclaw/community/core/evolution_strategy/registry.py
+  s_59f556a9dda593::t_887431f3b90994 1-45,60-61,63-66,68-158
+  s_59f556a9dda593::t_b6054cce615ddf 46-57,59,67
+  s_59f556a9dda593::t_fbfdf3435d8642 58,62
+  s_59f556a9dda593::t_329d1f79fac74f 159-211
+apps/backend/tests/community/unit/evolution_run/conftest.py
+  s_59f556a9dda593::t_5ebcdd5113f89d 77-81
+  s_59f556a9dda593::t_1e0516be7e65eb 74-76
+  s_59f556a9dda593::t_51c76b3057dde9 82-84
+apps/backend/tests/community/unit/evolution_run/test_host.py
+  s_ce625daa72d1cc::t_c2a3abaf0eed89 54
+  s_ce625daa72d1cc::t_18fd73e7f0aa68 51-53
+  s_ce625daa72d1cc::t_b829233c4c17e2 55-57
+apps/backend/src/agentclaw/community/plugins/evolution/README.md
+  s_ce625daa72d1cc::t_299b6aa064d372 1-15,17
+  s_ce625daa72d1cc::t_0a0f32173e4f49 16
+apps/backend/src/agentclaw/community/core/evolution_run/job_protocol.py
+  s_ce625daa72d1cc::t_0302bcb62ba3b3 14-16
+  s_ce625daa72d1cc::t_a011ce4f8d9e6c 281,291
+  s_ce625daa72d1cc::t_e1e83c76faecf5 47,50,53,56-114
+  s_ce625daa72d1cc::t_7cb5646d2506a1 144,155,159,162,165,171,177,181,190,196-197,199,207,209-218,220-233,235-260,263-265,267-280,282-290,292-302,306-309,313-321,325-330,332-338,340-347,350,355
+  s_ce625daa72d1cc::t_1971af6af9c832 1,115-123,219,234,261-262,266,303-305,310-312,322-324,331,339
+  s_ce625daa72d1cc::t_3fe15b3d0f6d5a 128-133
+  s_ce625daa72d1cc::t_bb49f15175c3d2 2-4,11-13
+  s_ce625daa72d1cc::t_a10c94bab358e0 17-19,44-46
+  s_ce625daa72d1cc::t_ea3e995a4999b4 48-49
+  s_ce625daa72d1cc::t_685a0cedfd4f36 51-52
+  s_ce625daa72d1cc::t_136765816f0c4c 54-55
+  s_ce625daa72d1cc::t_5a03b8be3f9e7d 124-127
+  s_ce625daa72d1cc::t_5ae79624117df0 134-136,141-143
+  s_ce625daa72d1cc::t_8380663370046a 145-147,152-154
+  s_ce625daa72d1cc::t_3e3cbb325934e1 156-158
+  s_ce625daa72d1cc::t_26ccd76d1d5d95 160-161
+  s_ce625daa72d1cc::t_c03bd0afb795a2 163-164
+  s_ce625daa72d1cc::t_d97aec337cc8cb 166-170
+  s_ce625daa72d1cc::t_df17e35790d505 172-176
+  s_ce625daa72d1cc::t_2af94c4b4c511d 178-180
+  s_ce625daa72d1cc::t_6b8e206e5e3280 182-184,187-189
+  s_ce625daa72d1cc::t_dfbf967797f0c2 191-195
+  s_ce625daa72d1cc::t_ff295ce1725358 198
+  s_ce625daa72d1cc::t_9a2296b87c11a1 200-202,204-206
+  s_ce625daa72d1cc::t_797de68b9f8cbb 208
+  s_ce625daa72d1cc::t_b00f4fbd714a21 348-349
+  s_ce625daa72d1cc::t_e722ab6fc9c6a8 351-354
+  s_ce625daa72d1cc::t_c740f64f0183a4 356-358
+  s_0705537f96b990::t_0000849aaa112e 5-10,20-43,137-140,148-151,185-186,203,359-368
+apps/backend/src/agentclaw/community/core/evolution_run/host.py
+  s_ce625daa72d1cc::t_025591d4190b86 39-56
+  s_ce625daa72d1cc::t_d33e5c986622dc 86-87
+  s_ce625daa72d1cc::t_7f1fc2a056dd29 36-38
+  s_ce625daa72d1cc::t_f95e395574d38d 57-59,83-85
+  s_ce625daa72d1cc::t_b4780482e15b78 88-90
+  s_0705537f96b990::t_0000849aaa112e 1-35,60-82,91-152
+apps/backend/src/agentclaw/community/core/README.md
+  s_ce625daa72d1cc::t_e048305dde2b5d 38
+apps/backend/src/agentclaw/community/core/evolution_strategy/registration.py
+  s_59f556a9dda593::t_bf16a270a07882 1-271,273-274,276-278,280-337
+  s_59f556a9dda593::t_7a249890d48de2 272,275,279
+  s_59f556a9dda593::t_53df6813b3bf87 338-361
+apps/backend/src/agentclaw/community/core/evolution_run/README.md
+  s_ce625daa72d1cc::t_079bc97402cb5b 137-139
+  s_59f556a9dda593::t_6a0c608d606857 14,118-136,140-149
+  s_ce625daa72d1cc::t_3b36f0faf9fd0b 48-50
+  s_ce625daa72d1cc::t_439d105ccdeb64 156-158
+  s_ce625daa72d1cc::t_2cdc8de7062230 23
+  s_ce625daa72d1cc::t_a51b25d522b296 195-203
+  s_ce625daa72d1cc::t_c542e5f77bcba4 36
+  s_ce625daa72d1cc::t_523ef1ae31e0a4 76-77
+  s_ce625daa72d1cc::t_561b6aa5e5ee73 172-173
+  s_ce625daa72d1cc::t_5a583793495a28 31
+  s_59f556a9dda593::t_44276faeef33d9 4-10,34,37-47,70-72,79-117,150-155,159-171,174-186,188,214-215
+  s_ce625daa72d1cc::t_19a8d00b183b81 62-67
+  s_59f556a9dda593::t_a2a9e569699d5e 187,189-194
+  s_ce625daa72d1cc::t_ee542ce83900ee 73-75,78
+  s_59f556a9dda593::t_57250c20879c8c 1-3
+  s_59f556a9dda593::t_833b7028e03e78 11-13
+  s_ce625daa72d1cc::t_73b1ad81c3a433 24-26,28-30
+  s_ce625daa72d1cc::t_7865b6a5f85c90 51-53,59-61
+  s_59f556a9dda593::t_260866f7cf10b4 216-218
+  s_0705537f96b990::t_0000849aaa112e 15-22,27,32-33,35,54-58,68-69,204-213
+apps/backend/docs/bot-evolution/README.md
+  s_ce625daa72d1cc::t_9411316a48a359 5-11
+apps/backend/src/agentclaw/community/core/evolution_strategy/conformance.py
+  s_59f556a9dda593::t_fcb5c8c0a2892e 1-289
+  s_59f556a9dda593::t_5df814eeff3c2b 290-431
+apps/backend/src/agentclaw/community/adapters/http/app.py
+  s_59f556a9dda593::t_85effb099638b3 3-9
+  s_0705537f96b990::t_0000849aaa112e 81,894
+apps/backend/src/agentclaw/community/di/container.py
+  s_59f556a9dda593::t_ea2920f6b1b24c 256
+  s_59f556a9dda593::t_8f1550fd2468c8 155
+  s_59f556a9dda593::t_b07c5a33996c34 154
+  s_59f556a9dda593::t_8dc0a4eae1b429 255
+apps/backend/src/agentclaw/community/core/evolution_run/sandbox.py
+  s_59f556a9dda593::t_98e10cb3bc7215 105-117
+  s_59f556a9dda593::t_54b4df8a3bcbad 102-104
+  s_59f556a9dda593::t_bf0feca428feae 118
+  s_0705537f96b990::t_0000849aaa112e 1-101
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/task/bbs/schemas.py
+  s_59f556a9dda593::t_a136807a2cbd92 38
+apps/backend/src/agentclaw/community/adapters/http/agentswarm/schemas.py
+  s_59f556a9dda593::t_dee82cfc788f3c 5
+apps/backend/src/agentclaw/community/adapters/http/evolution_jobs/__init__.py
+  s_59f556a9dda593::t_91b7a9d30159ea 1
+apps/backend/src/agentclaw/community/adapters/http/harness/router.py
+  s_59f556a9dda593::t_586edbcca5560d 890,1000
+apps/backend/src/agentclaw/community/core/evolution_ledger/__init__.py
+  s_59f556a9dda593::t_3098af7bc37c70 1-31
+apps/backend/src/agentclaw/community/core/evolution_ledger/ledger.py
+  s_59f556a9dda593::t_49d55f2ced7441 1-321
+apps/backend/src/agentclaw/community/core/evolution_ledger/models.py
+  s_59f556a9dda593::t_4a1af06f4c0e13 1-107
+apps/backend/src/agentclaw/community/core/evolution_promote/README.md
+  s_59f556a9dda593::t_fa8e3733df4ca4 1-31
+apps/backend/src/agentclaw/community/core/evolution_promote/__init__.py
+  s_59f556a9dda593::t_ef3e2979c8c913 1-92
+apps/backend/src/agentclaw/community/core/evolution_promote/enums.py
+  s_59f556a9dda593::t_5e62227e98d9ec 1-117
+apps/backend/src/agentclaw/community/core/evolution_promote/errors.py
+  s_59f556a9dda593::t_ff9d68737ae105 1-56
+apps/backend/src/agentclaw/community/core/evolution_promote/floor.py
+  s_59f556a9dda593::t_c1257a02d3b62e 1-108
+apps/backend/src/agentclaw/community/core/evolution_promote/gate.py
+  s_59f556a9dda593::t_a017e9c75031c5 1-160
+apps/backend/src/agentclaw/community/core/evolution_promote/models.py
+  s_59f556a9dda593::t_3398d154933562 1-137
+apps/backend/src/agentclaw/community/core/evolution_promote/risk.py
+  s_59f556a9dda593::t_a2470f9d77a2c5 1-198
+apps/backend/src/agentclaw/community/core/evolution_promote/service.py
+  s_59f556a9dda593::t_c7e2cd5b2340c5 1-402
+apps/backend/src/agentclaw/community/core/evolution_run/api.py
+  s_59f556a9dda593::t_ea112d3fd5b7b7 1-196
+apps/backend/src/agentclaw/community/core/evolution_run/bindings.py
+  s_59f556a9dda593::t_aba3de95053aa2 1-155
+apps/backend/src/agentclaw/community/core/evolution_run/bindings_service.py
+  s_59f556a9dda593::t_bdaadc0b8a513d 1-244
+apps/backend/src/agentclaw/community/core/evolution_run/budget.py
+  s_59f556a9dda593::t_a42a7f83e0e951 1-104
+apps/backend/src/agentclaw/community/core/evolution_run/budget_service.py
+  s_59f556a9dda593::t_8b49ca6489c871 1-61
+apps/backend/src/agentclaw/community/core/evolution_run/cron.py
+  s_59f556a9dda593::t_12ef938f5af04f 1-91
+apps/backend/src/agentclaw/community/core/evolution_run/enums.py
+  s_59f556a9dda593::t_63a6a20ed8a6ca 1-98
+apps/backend/src/agentclaw/community/core/evolution_run/errors.py
+  s_59f556a9dda593::t_dabe548e9341bb 1-80
+apps/backend/src/agentclaw/community/core/evolution_run/models_helpers.py
+  s_59f556a9dda593::t_8fd1de7135abfb 1-15
+apps/backend/src/agentclaw/community/core/evolution_run/operation_service.py
+  s_59f556a9dda593::t_a6c146b9c36046 1-92
+apps/backend/src/agentclaw/community/core/evolution_run/ports.py
+  s_59f556a9dda593::t_a409a8db193e69 1-180
+apps/backend/src/agentclaw/community/core/evolution_run/records.py
+  s_59f556a9dda593::t_9f86d6dfa37625 1-163
+apps/backend/src/agentclaw/community/core/evolution_run/run_service.py
+  s_59f556a9dda593::t_60e2a6646a2db3 1-294
+apps/backend/src/agentclaw/community/core/evolution_run/scheduler.py
+  s_59f556a9dda593::t_75f92a6a8a22b2 1-158
+apps/backend/src/agentclaw/community/core/evolution_run/submission.py
+  s_59f556a9dda593::t_30845efdbe2138 1-100
+apps/backend/src/agentclaw/community/core/evolution_strategy/models.py
+  s_59f556a9dda593::t_89c76a42dfccee 1-146
+apps/backend/src/agentclaw/community/core/evolution_strategy/protocols.py
+  s_59f556a9dda593::t_b73f8dd0ede8b8 1-125
+apps/backend/src/agentclaw/community/core/evolution_strategy/strategies/identity_hardening.py
+  s_59f556a9dda593::t_8eb9224876dd6e 1-158
+apps/backend/src/agentclaw/community/core/evolution_verify/README.md
+  s_59f556a9dda593::t_e0dbecd3c100ee 1-28
+apps/backend/src/agentclaw/community/core/evolution_verify/__init__.py
+  s_59f556a9dda593::t_ce72d8a4dcc726 1-95
+apps/backend/src/agentclaw/community/core/evolution_verify/compare.py
+  s_59f556a9dda593::t_0e20f56d423058 1-106
+apps/backend/src/agentclaw/community/core/evolution_verify/enums.py
+  s_59f556a9dda593::t_4635722e22e21a 1-123
+apps/backend/src/agentclaw/community/core/evolution_verify/models.py
+  s_59f556a9dda593::t_be627d5f3946b9 1-229
+apps/backend/src/agentclaw/community/core/evolution_verify/policy.py
+  s_59f556a9dda593::t_3fab5870e948ba 1-155
+apps/backend/src/agentclaw/community/core/evolution_verify/service.py
+  s_59f556a9dda593::t_5d52e4163e3e2a 1-385
+apps/backend/src/agentclaw/community/di/modules/evolution_jobs_module.py
+  s_59f556a9dda593::t_345f51cc5b8e7f 1-60
+apps/backend/src/agentclaw/community/plugins/evolution/__init__.py
+  s_59f556a9dda593::t_89cdfcb9f7ee17 1
+apps/backend/tests/community/unit/evolution_run/test_api.py
+  s_59f556a9dda593::t_876dedb23d4fa0 1-66
+apps/backend/tests/community/unit/evolution_run/test_bindings.py
+  s_59f556a9dda593::t_51ae03293c3045 1-104
+apps/backend/tests/community/unit/evolution_run/test_budget_operations.py
+  s_59f556a9dda593::t_0b2bcdc035cebb 1-116
+apps/backend/tests/community/unit/evolution_run/test_ledger.py
+  s_59f556a9dda593::t_99793185a9ed2b 1-63
+apps/backend/tests/community/unit/evolution_run/test_promotion.py
+  s_59f556a9dda593::t_84c014d1606944 1-281
+apps/backend/tests/community/unit/evolution_run/test_scheduler.py
+  s_59f556a9dda593::t_350257219b6b03 1-153
+apps/backend/tests/community/unit/evolution_run/test_verification.py
+  s_59f556a9dda593::t_292f12dcab06a9 1-174
+apps/backend/tests/community/unit/evolution_run/test_worker.py
+  s_59f556a9dda593::t_5e2d0f667b6f24 1-137
+apps/backend/tests/community/unit/evolution_strategy/test_local.py
+  s_59f556a9dda593::t_fa708552f3bcb6 1-209
+apps/backend/tests/community/unit/evolution_strategy/test_models.py
+  s_59f556a9dda593::t_f302efec803a8b 1-101
+apps/backend/tests/community/unit/evolution_strategy/test_strategies.py
+  s_59f556a9dda593::t_d5edfb4bd5278b 1-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "d9996cd84a4e7a6c30fbb8ca246ae17e80b77097",
+  "prompts": {},
+  "sessions": {
+    "s_0705537f96b990": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1e42f-4ec8-7b32-ac55-18065c374bb6",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    },
+    "s_59f556a9dda593": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "1365a265-f496-4b56-a84a-2c35fab0d3e2",
+        "model": "claude-opus-5-5-medium"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    },
+    "s_ce625daa72d1cc": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "c5175a82-240b-44a0-8da2-abd680219eec",
+        "model": "claude-opus-5-5-medium"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

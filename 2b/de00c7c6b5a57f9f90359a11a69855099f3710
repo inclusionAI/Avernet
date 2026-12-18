@@ -1,0 +1,29 @@
+apps/backend/tests/corp/di/test_token_exchange_adapters.py
+  s_fc1557df5d7924::t_c3598e0950c99f 26-27,45
+apps/backend/tests/corp/di/test_jit_token_injection.py
+  s_fc1557df5d7924::t_c3598e0950c99f 119,167,197-200,204
+apps/backend/tests/corp/plugins/prod/test_token_exchange_jit.py
+  s_fc1557df5d7924::t_c3598e0950c99f 44
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/identity.py
+  s_fc1557df5d7924::t_c3598e0950c99f 166
+apps/backend/tests/corp/di/test_jit_teclaw_eligibility.py
+  s_fc1557df5d7924::t_c3598e0950c99f 52
+apps/backend/src/agentclaw/corp/di/token_exchange.py
+  s_fc1557df5d7924::t_c3598e0950c99f 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "2bde00c7c6b5a57f9f90359a11a69855099f3710",
+  "prompts": {},
+  "sessions": {
+    "s_fc1557df5d7924": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a1dde0-66b5-7650-8147-9dd4121d1f49",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

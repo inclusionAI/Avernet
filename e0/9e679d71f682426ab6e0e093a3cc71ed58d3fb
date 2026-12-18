@@ -1,0 +1,45 @@
+src/ecb/tests/application/task_benchmark/test_task_diagnosis.py
+  s_2717b8c0ceeb30::t_ef7af6c9e7ea15 2330-2365,2370-2371,3078-3121,3123-3128
+  s_2717b8c0ceeb30::t_57d8b3640516f8 2366-2369
+  s_2717b8c0ceeb30::t_cb8e34e462b55d 3129-3130
+  s_2717b8c0ceeb30::t_05a78a0fdbf856 3122
+src/ecb/ecb/application/task_benchmark/task_diagnosis/service.py
+  s_2717b8c0ceeb30::t_ca474951a6e53f 2024-2026
+  s_2717b8c0ceeb30::t_e3164bb2e9e460 1741-1747,1794-1798,1800-1807,1814,1819-1820,1860-1866,1876-1877,2021-2023,2027-2033
+  s_2717b8c0ceeb30::t_329460bcefb8f6 1799
+  s_2717b8c0ceeb30::t_7a1fdec68676d7 1962
+  s_2717b8c0ceeb30::t_dbf6e4fc563994 2034-2035
+src/ecb/tests/application/task_benchmark/test_lab_trends.py
+  s_2717b8c0ceeb30::t_ed2df2d03cb7f3 50,133-145,288-292,299-321
+  s_2717b8c0ceeb30::t_7a1fdec68676d7 202-207,293-298
+  s_2717b8c0ceeb30::t_57d8b3640516f8 323
+  s_2717b8c0ceeb30::t_2a755f87afc5a2 322
+src/ecb/ecb/application/task_benchmark/online_service.py
+  s_2717b8c0ceeb30::t_7ba13f3912ae34 1762-1764,3713-3716
+  s_2717b8c0ceeb30::t_7a1fdec68676d7 2516
+  s_2717b8c0ceeb30::t_d0d4fb6d9db146 8
+  s_2717b8c0ceeb30::t_03d65896e6157a 12
+  s_2717b8c0ceeb30::t_ad2c6aaf3784ae 2445-2515,2517-2518,2771
+  s_2717b8c0ceeb30::t_8422ff24691903 1742,1744-1746,1753,1755-1760,1767,1771,1863-1864,3697,3704-3711,3720
+  s_2717b8c0ceeb30::t_f3ae575c6b4c5e 1761
+src/ecb/ecb/infrastructure/task_benchmark/zdas_store.py
+  s_2717b8c0ceeb30::t_5a25ced78db4ad 889-896
+src/ecb/docs/task_benchmark/2026-11-24-dataset-duration-metrics.md
+  s_2717b8c0ceeb30::t_92d75781a6cbb3 13-17,24-25,27-28,33-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "e09e679d71f682426ab6e0e093a3cc71ed58d3fb",
+  "prompts": {},
+  "sessions": {
+    "s_2717b8c0ceeb30": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21ae9-7f63-77e1-a080-06afa53504d4",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

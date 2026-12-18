@@ -1,0 +1,16 @@
+apps/frontend-nextgen/specs/2026-11-13-collab-build-pruning/plan.md
+  h_79ce6ccbd9fd24 1-1240
+apps/frontend-nextgen/specs/2026-11-13-collab-build-pruning/spec.md
+  h_79ce6ccbd9fd24 1,3,7-64,71-160,164,166,169-173,176-372,375,378-410,414,424-493,495-512,514-518
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d0a0bbe7a703450bfeef2d081ea608b4198dddda",
+  "prompts": {},
+  "humans": {
+    "h_79ce6ccbd9fd24": {
+      "author": "章梧 <zhangwu.zh@antgroup.com>"
+    }
+  }
+}

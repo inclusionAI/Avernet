@@ -1,0 +1,14 @@
+apps/backend/tests/community/core/task/todos/collaboration/test_consumer_contract.py
+  h_7d0b9a8bece088 33-34,64-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e430f3e01147c14e657ec1e629a8ba4af7d4488c",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

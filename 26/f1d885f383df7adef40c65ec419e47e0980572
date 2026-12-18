@@ -1,0 +1,52 @@
+apps/backend/tests/community/core/task/task_dispatch/test_task_settings.py
+  s_470cc74f0bcc7d::t_283ca37054d18c 146-153,166-201
+  s_470cc74f0bcc7d::t_153b7414285302 11-12
+  s_470cc74f0bcc7d::t_ac22feda08ec35 154-165
+  s_470cc74f0bcc7d::t_b144604f798c68 202-203
+apps/backend/src/agentclaw/community/adapters/http/task/router.py
+  s_470cc74f0bcc7d::t_779f401f33f7cb 79-80,269,278
+  s_470cc74f0bcc7d::t_ac22feda08ec35 310-313
+apps/backend/tests/community/adapters/http/task/test_schemas.py
+  s_470cc74f0bcc7d::t_283ca37054d18c 542-550,556-557,575-580
+  s_470cc74f0bcc7d::t_3740d055280d82 581-582
+apps/backend/src/agentclaw/community/core/task/task_dispatch/task_settings.py
+  s_470cc74f0bcc7d::t_ac22feda08ec35 133,141,146-149
+  s_470cc74f0bcc7d::t_53ebfd800db1d3 242-244
+  s_470cc74f0bcc7d::t_28913f9fc55791 134-136,142-144
+  s_470cc74f0bcc7d::t_779f401f33f7cb 28-30,40,42,112,130-132,137-140,145,150-151,233-236,256
+  s_470cc74f0bcc7d::t_331222f5cca658 237
+apps/backend/src/agentclaw/community/adapters/http/task/schemas_settings.py
+  s_470cc74f0bcc7d::t_779f401f33f7cb 15,21-24,42-48
+apps/backend/tests/community/adapters/http/task/test_settings_router.py
+  s_470cc74f0bcc7d::t_3b4c8fcd8ae763 105
+  s_470cc74f0bcc7d::t_283ca37054d18c 18,103,134-153
+  s_470cc74f0bcc7d::t_2e745fc9da4498 41-42
+  s_470cc74f0bcc7d::t_670a55d0e7109a 154-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "26f1d885f383df7adef40c65ec419e47e0980572",
+  "prompts": {},
+  "sessions": {
+    "s_470cc74f0bcc7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ec7-7aa0-72b3-a4b0-47124bf0ff33",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_153b7414285302": 28,
+    "t_283ca37054d18c": 28,
+    "t_28913f9fc55791": 28,
+    "t_2e745fc9da4498": 28,
+    "t_3b4c8fcd8ae763": 28,
+    "t_53ebfd800db1d3": 28,
+    "t_779f401f33f7cb": 28,
+    "t_ac22feda08ec35": 28,
+    "t_b144604f798c68": 28
+  }
+}

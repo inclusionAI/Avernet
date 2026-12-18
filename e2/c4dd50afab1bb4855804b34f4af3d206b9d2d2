@@ -1,0 +1,46 @@
+apps/backend/specs/2026-12-16-handoff-task-scenario/evaluation.md
+  h_5b2ec9c12c4d18 1,3-15,19,23,53,55,63,65
+apps/backend/specs/2026-12-16-handoff-task-scenario/plan.md
+  h_5b2ec9c12c4d18 1,7-26,29,42,64,105,107,110,114,119-120,127,142,148,150-157,167,261,288,296
+apps/backend/specs/2026-12-16-handoff-task-scenario/spec.md
+  h_5b2ec9c12c4d18 1,3,11-16,19,21,49,51,53,57
+apps/backend/specs/2026-12-16-handoff-task-scenario/tasks.md
+  h_5b2ec9c12c4d18 7-13,30,35-36,39-41,43-44,47,119
+apps/backend/specs/2026-12-16-handoff-task-scenario/uct-goal-prompts.md
+  h_5b2ec9c12c4d18 9,11,16,18-20,24,34,37,43,45-47,49-52,68,82,88,90-92,94-97,113,126,130,136,138-140,142-145,161,177,183,185-187,189-192,208,224,230,232-234,236-239,255,272,278,280-282,284-287,303,320,326,328-330,332-335,351,368,374,376-378,380-383
+apps/backend/src/agentclaw/community/core/task/context_collab/collaboration.py
+  h_5b2ec9c12c4d18 114-116
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md
+  h_5b2ec9c12c4d18 25-37
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/candidates.py
+  h_5b2ec9c12c4d18 27,99-102,126-132
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/service.py
+  h_5b2ec9c12c4d18 9-16,318,324-327,331,526,545-547,550
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  h_5b2ec9c12c4d18 74-75
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md
+  h_5b2ec9c12c4d18 20-21,151-153
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  h_5b2ec9c12c4d18 80,596,601-608
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/task_admission.py
+  h_5b2ec9c12c4d18 6,33,39-40
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker.py
+  h_5b2ec9c12c4d18 19,62-71,431
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker_skills.py
+  h_5b2ec9c12c4d18 1-62
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/TASK-HANDOFF.md
+  h_5b2ec9c12c4d18 27-31
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_task_worker_paths.py
+  h_5b2ec9c12c4d18 1-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e2c4dd50afab1bb4855804b34f4af3d206b9d2d2",
+  "prompts": {},
+  "humans": {
+    "h_5b2ec9c12c4d18": {
+      "author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}

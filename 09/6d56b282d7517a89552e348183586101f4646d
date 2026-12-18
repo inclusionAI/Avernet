@@ -1,0 +1,40 @@
+apps/bcsfuse/docs/architecture/alipay-ard-search.md
+  s_2b966876331116::t_f5baa4f67a7e5b 27
+  s_2b966876331116::t_60c6a29c30ba6b 85
+apps/bcsfuse/docs/README.md
+  s_2b966876331116::t_00e00de81a6326 10
+apps/bcsfuse/docs/architecture/alipay-card-contract.md
+  s_2b966876331116::t_40930b06fc9f23 59-60
+apps/bcsfuse/docs/architecture/alipay-catalog.md
+  s_2b966876331116::t_9a0b5ecd1cf2bc 84,97
+apps/bcsfuse/docs/architecture/alipay-discover-tr.md
+  s_2b966876331116::t_742cf3f5b571b6 38,40
+apps/bcsfuse/docs/architecture/search-application-architecture.md
+  s_2b966876331116::t_887052c2fee506 25,30
+apps/bcsfuse/docs/deployment/zbcsfuse-platform-setup.md
+  s_2b966876331116::t_f15df88213db8a 61,67
+apps/bcsfuse/docs/diagnostics/README.md
+  s_2b966876331116::t_cccd359a9cbacf 12-13
+apps/bcsfuse/docs/flows/alipay-retrieval.md
+  s_2b966876331116::t_ad88684563b811 8-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "096d56b282d7517a89552e348183586101f4646d",
+  "prompts": {},
+  "sessions": {
+    "s_2b966876331116": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ed0d4932-778b-44f6-b73c-377a68053b87",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_60c6a29c30ba6b": 1,
+    "t_f5baa4f67a7e5b": 1
+  }
+}

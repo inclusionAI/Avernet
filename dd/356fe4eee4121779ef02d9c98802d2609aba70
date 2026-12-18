@@ -1,0 +1,19 @@
+submodules/avernet
+  s_aeba762e83e16e::t_db079ce8b8b3f0 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd356fe4eee4121779ef02d9c98802d2609aba70",
+  "prompts": {},
+  "sessions": {
+    "s_aeba762e83e16e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23afe-005c-7e93-8e86-48ec07e6ab85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  }
+}

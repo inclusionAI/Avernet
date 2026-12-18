@@ -1,0 +1,24 @@
+apps/bcsfuse/configs/zbcsfuse/application-gray.yaml
+  s_daf638e773a322::t_d19b125a7edaef 20-21
+apps/bcsfuse/configs/zbcsfuse/application-prod.yaml
+  s_daf638e773a322::t_d19b125a7edaef 20-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e6e04e5dde9fc32c4f799c1af2871d812341835b",
+  "prompts": {},
+  "sessions": {
+    "s_daf638e773a322": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2181a-8afc-7cf1-b1aa-4a41ae1828ab",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "墨馠 <mohan.wy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_d19b125a7edaef": 79
+  }
+}

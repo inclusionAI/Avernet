@@ -1,0 +1,38 @@
+engine/adapter/src/engine/community/openclaw/client/chat_dispatch.py
+  s_3b198be521bb7f::t_46d1df7cb221fd 52,55-56,73,110-115,117-125,129-145
+  s_3b198be521bb7f::t_bd912ee7318939 63-69
+engine/adapter/src/engine/community/openclaw/client/tests/test_dispatch_recovery.py
+  s_3b198be521bb7f::t_dc65a2ea7a5d81 30-32
+  s_3b198be521bb7f::t_f04f72573a78cf 8,18-27,33-62,66,68-82,85,88,92-95,98-99,102-120,123,126-139,196-204,206-210,231-275,278-279,282-283,289,291-293,296-297,300-313,317,320-323,326,330,332-334,349,351,353-354,356-365,367-374,393,397,399,401,404,407,410,413-422
+  s_3b198be521bb7f::t_7f5a1e97a327cd 337,339,341-345
+  s_3b198be521bb7f::t_3d2526aa9632e2 9,142,145-167,170,173-184,187,189-191,193-195
+  s_3b198be521bb7f::t_4e450f8c908b44 211-230
+  s_3b198be521bb7f::t_bd912ee7318939 377-392
+engine/adapter/src/engine/community/openclaw/client/chat_stream.py
+  s_3b198be521bb7f::t_48aec176f5aa79 131,303,391-392,469-476,530-533,701-705
+  s_3b198be521bb7f::t_525db0ac9cfc55 22,459-460,463-466,630,676,685-690,692-693,760-765,769-772
+  s_3b198be521bb7f::t_bd912ee7318939 616
+engine/adapter/src/engine/community/openclaw/client/README.md
+  s_3b198be521bb7f::t_4fd07c080dc8d2 40,53-69,77-82
+engine/adapter/src/engine/community/openclaw/client/chat_serialization.py
+  s_3b198be521bb7f::t_4f0358388c9eea 14,35,112-114,153-157,161-163,201,213-215,237-239,241,243,245-248
+  s_3b198be521bb7f::t_cebae62b913c0d 150-152
+  s_3b198be521bb7f::t_29aac6d8cd7fdf 148-149
+  s_3b198be521bb7f::t_dc65a2ea7a5d81 158-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8262a2666dfa95ae8f521dd35eb5945b1ad9ffdd",
+  "prompts": {},
+  "sessions": {
+    "s_3b198be521bb7f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a166c7-61d8-7221-aa2e-e6efde122735",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+    }
+  }
+}

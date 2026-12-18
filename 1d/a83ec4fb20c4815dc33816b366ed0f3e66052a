@@ -1,0 +1,39 @@
+apps/backend/src/agentclaw/community/core/apply_engine/README.md
+  s_a762cab78abcc0::t_6835ca2b8d93a8 119-124
+apps/backend/src/agentclaw/community/core/apply_engine/context.py
+  s_a762cab78abcc0::t_2b9763e09f9e5b 70,87,111,136-143
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/capabilities.py
+  s_a762cab78abcc0::t_c594a058ffe5ad 81,90,101,112
+apps/backend/src/agentclaw/community/core/apply_engine/materialisers/mcp.py
+  s_a762cab78abcc0::t_08f8768d2d5b5c 108,140
+apps/backend/src/agentclaw/community/core/apply_engine/run/context_builder.py
+  s_a762cab78abcc0::t_f269b8d6ff1605 47,64-65
+apps/backend/src/agentclaw/community/core/apply_engine/run/service.py
+  s_a762cab78abcc0::t_36b5daa78cb35b 265
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_auth_service.py
+  s_a762cab78abcc0::t_00ab06bddb8215 297-299,309,311-315,583-584,666-667
+apps/backend/tests/community/api/skill_center/test_skill_auth_router.py
+  s_a762cab78abcc0::t_f08baf5a60187c 265-266,288-306
+apps/backend/tests/community/contracts/gateway/schema_snapshots/MCPPermissionResponse.json
+  s_a762cab78abcc0::t_895ef8c14d8690 3-14
+apps/backend/tests/community/core/apply_engine/test_mcp_current_owner.py
+  s_a762cab78abcc0::t_7fc2cfff784440 1-2,7,13-16,18,20-32,43,46-66
+apps/backend/tests/community/core/skill_center/services/test_skill_auth_service_extended.py
+  s_a762cab78abcc0::t_2697687f581f94 471-499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1da83ec4fb20c4815dc33816b366ed0f3e66052a",
+  "prompts": {},
+  "sessions": {
+    "s_a762cab78abcc0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279cb-f434-7980-bc99-933a81260847",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
