@@ -1,5 +1,6 @@
 import { Badge } from '@/components/ui';
 import { codeBlockPlugin } from '@/components/Workspace/CodeBlock';
+import { ThinkingRow, ToolStepsBlock, toolStepsPlugin } from '@/components/Workspace/ToolSteps';
 import { MessageCopyAction, MessageInteractionToolbar } from '@/components/Workspace/MessageInteractionToolbar';
 import { MessageSenderLayout, MessageSenderMeta } from '@/components/Workspace/MessageSenderMeta';
 import type { GroupView, ParticipantSummaryView, ParticipantView } from '@/domain/collaboration';
@@ -107,8 +108,8 @@ export function GroupChatBubble({
             timestamp={undefined}
             blocks={getMessageBlocks(message, sessionId)}
             preset="openclaw"
-            markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin, codeBlockPlugin] }}
-            tool={{ defaultCollapsed: !isStreamingMessage }}
+            markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin, codeBlockPlugin, toolStepsPlugin] }}
+            renderers={{ thinking: ThinkingRow, tool_execution: ToolStepsBlock }}
             isStreaming={isStreamingMessage}
             actions={message.role === 'assistant' ? messageActions : undefined}
           />
