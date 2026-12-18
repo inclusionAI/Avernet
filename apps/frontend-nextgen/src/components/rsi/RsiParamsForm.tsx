@@ -1,4 +1,5 @@
 /** Dynamic form fields generated from a strategy's JSON Schema params_schema. */
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 
 interface JsonSchemaProperty {
   type?: string | string[];
@@ -55,32 +56,36 @@ export function RsiParamsForm({
         if (kind === 'boolean') {
           return (
             <label key={key} className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={Boolean(current)}
-                onChange={(e) => updateKey(key, e.target.checked)}
-              />
+              <input type="checkbox" checked={Boolean(current)} onChange={(e) => updateKey(key, e.target.checked)} />
               <span>{key}</span>
             </label>
           );
         }
 
         if (Array.isArray(prop.enum) && prop.enum.length > 0) {
+          // Use indices so the default item cannot collide with a schema value.
+          const options = prop.enum.map(String).filter(Boolean);
+          const selected = options.findIndex((option) => option === current);
           return (
             <label key={key} className="block space-y-1 text-xs">
               <span className="text-muted-foreground">{key}</span>
-              <select
-                className={inputCls}
-                value={typeof current === 'string' ? current : ''}
-                onChange={(e) => updateKey(key, e.target.value || undefined)}
+              <Select
+                disabled={disabled}
+                value={selected === -1 ? 'default' : String(selected)}
+                onValueChange={(choice) => updateKey(key, choice === 'default' ? undefined : options[Number(choice)])}
               >
-                <option value="">（默认）</option>
-                {prop.enum.map((opt) => (
-                  <option key={String(opt)} value={String(opt)}>
-                    {String(opt)}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label={key}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">（默认）</SelectItem>
+                  {options.map((option, index) => (
+                    <SelectItem key={option} value={String(index)}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
           );
         }
@@ -95,9 +100,7 @@ export function RsiParamsForm({
                 min={prop.minimum}
                 max={prop.maximum}
                 value={typeof current === 'number' ? current : ''}
-                onChange={(e) =>
-                  updateKey(key, e.target.value === '' ? undefined : Number(e.target.value))
-                }
+                onChange={(e) => updateKey(key, e.target.value === '' ? undefined : Number(e.target.value))}
               />
             </label>
           );
