@@ -28,7 +28,7 @@ function workflowSteps(graph: StateMachineRunGraph): StateMachineNode[][] | unde
   return steps;
 }
 
-function Workflow({ model, graph }: { model: UndercoverGameViewModel; graph?: StateMachineRunGraph }) {
+export function Workflow({ model, graph, timeline }: { model: UndercoverGameViewModel; graph?: StateMachineRunGraph; timeline?: boolean }) {
   const steps = graph && workflowSteps(graph);
   const { params } = model;
   const nodeLabel = (node: StateMachineNode) => {
@@ -38,14 +38,15 @@ function Workflow({ model, graph }: { model: UndercoverGameViewModel; graph?: St
     const actor = params.players.find(player => player.actorId === actorId);
     return actor ? actor.seatNumber + '号' : '协作节点';
   };
-  return <section className="workflow" data-region="notebook-workflow" aria-label="本轮协作流程">
-    <h3>本轮进度</h3>
+  return <section className="workflow" data-region={timeline ? 'workflow' : 'notebook-workflow'} aria-label="本轮协作流程">
+    <h3>{timeline ? '本轮协作' : '本轮进度'}</h3>
     {graph?.nodes.length ? <ol className="flow">
       {(steps ?? [graph.nodes]).map(step => <li className="step" key={step[0].node_id}>
         {steps && step.length > 1 && <small>并行</small>}
-        <ul>{step.map(node => <li className="node" data-node-status={node.status ?? 'pending'} key={node.node_id}>
+        <ul>{step.map(node => <li className="node" data-node-id={timeline ? node.node_id : undefined} data-node-status={node.status ?? 'pending'} key={node.node_id}>
           <b>{nodeLabel(node)}</b>
           <span>{statusText[node.status ?? 'pending'] ?? '未知状态'}</span>
+          {timeline && node.attempt != null && node.attempt > 0 && <small>重试 {node.attempt}</small>}
         </li>)}</ul>
       </li>)}
     </ol> : <p>等待当前运行的节点状态。</p>}
@@ -58,6 +59,14 @@ function Workflow({ model, graph }: { model: UndercoverGameViewModel; graph?: St
       })}</ul>
     </details>}
   </section>;
+}
+
+// Only the current speech run may expose a completed node's phase-local text.
+export function liveSpeech(seat: ActorViewModel, runId: string) {
+  const output = seat.latestOutput;
+  return seat.node?.status === 'completed' && output && !output.pending &&
+    output.runId === runId && output.nodeId === seat.node.node_id &&
+    output.attempt === (seat.node.attempt ?? 1) ? output.text : undefined;
 }
 
 type Seat = ActorViewModel & { actor: PlayerActor };
@@ -104,11 +113,8 @@ export function NotebookScene({ model, graph, finished }: NotebookProps) {
     <div className="spread">{spread.map((seat, index) => {
       if (!seat) return null;
       const entry = history?.speeches.find(speech => speech.actorId === seat.actor.actorId);
-      const output = seat.latestOutput;
-      // Raw speech is phase-local. Read only a completed player node from this exact speech run.
-      const live = !finished && !selectedRound && params.phase.includes('speak') && graph && seat.node?.status === 'completed'
-        && output && !output.pending && output.runId === params.runId && output.nodeId === seat.node.node_id
-        && output.attempt === (seat.node.attempt ?? 1) ? output.text : undefined;
+      const live = !finished && !selectedRound && params.phase.includes('speak') && graph
+        ? liveSpeech(seat, params.runId) : undefined;
       const clue = entry?.text ?? live;
       const waiting = !selectedRound && !finished && params.phase.includes('speak') && params.turnOrder.includes(seat.actor.actorId);
       return <article className="leaf" key={index}>
