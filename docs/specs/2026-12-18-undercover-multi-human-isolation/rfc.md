@@ -189,8 +189,10 @@ init（脚本子进程）
   注入泄露检测。
 - 副屏：`npm run verify` 覆盖类型检查、构建、UMD 契约、隐私和新增多人隔离
   用例；新增 `test/undercover-game/multi-human.mjs`。
-- BCS：`cargo test -p bcs-collaboration-runtime` 增加前端绑定、并发规则和
-  运行时 pending/respond 校验测试。
+- BCS：`cargo test -p bcs-collaboration-runtime` 的 `definition_validation`
+  36 项通过（含新增的前端绑定、并发规则测试），新增运行时绑定测试通过；
+  在本机 Windows 检出上整 crate 运行的 `fixed_loop_compiler` 有 2 项既有
+  CRLF/`include_str!` 环境失败，与本次改动无关。
 - **尚未完成**：真实 BCS + 模型的 2H+3B / 3H+3B 对局录像、3 局实机复盘、
   ≤2 分钟双副屏演示视频。当前提交只提供事实层和界面层自动化验证；相关待补
   项在 PR 描述中明确标注，不伪造为真实对局。

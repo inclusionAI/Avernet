@@ -803,7 +803,7 @@ fn rejects_frontend_human_input_with_bot_or_empty_assignee() {
     assert!(
         error
             .to_string()
-            .contains("frontend human_input node review assignee must be runtime_actor")
+            .contains("human_input node review assignee must be runtime_actor")
     );
 
     let mut empty = human_review_definition();
@@ -826,7 +826,6 @@ fn accepts_parallel_frontend_human_inputs_with_distinct_actors() {
 name: Parallel human review
 participants:
   driver:
-    bot_id: risk_driver_bot
     required: true
 runtime:
   kind: state_machine
