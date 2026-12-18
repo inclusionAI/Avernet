@@ -1,0 +1,28 @@
+apps/agentclawscs/conf/docker/Dockerfile
+  h_63fb2d0a97db37 29,37-38
+apps/agentclawscs/docker/bcn/Dockerfile
+  h_63fb2d0a97db37 15,23-24
+apps/agentclawscs/docker/bcs/Dockerfile
+  h_63fb2d0a97db37 26,34-35
+apps/agentclawscs/docker/bcs/validate-bcs-artifact.sh
+  h_63fb2d0a97db37 5,8,58-72
+apps/agentclawscs/docker/utils/install-oneid-sdk.py
+  h_63fb2d0a97db37 1-29
+apps/bcs-internal/.aci/bcs-pre-deploy.aci.yml
+  h_63fb2d0a97db37 9-10,49-59,79,94-97,99,128,130-135
+apps/bcs-internal/crates/plugins/bcs-app-identity-oneid/CONTEXT.md
+  h_63fb2d0a97db37 39,45-50
+apps/bcs-internal/tests/test_sofa_rpc_packaging.py
+  h_63fb2d0a97db37 1,9,16-26,49,69-119,132-133,211-215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e02e01c3981f85b617da5810f623f3c13099f90a",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}
