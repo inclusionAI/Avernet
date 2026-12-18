@@ -1,0 +1,51 @@
+apps/evolverun/clawweb/public/modules/workflow/server/routes/internal/__tests__/node-result-save-500-diagnostics.test.ts
+  s_d23d2dd74fff18::t_8f9c3654cf2f34 88-94
+  s_d23d2dd74fff18::t_87451d3a7cddfa 1-87,95-104
+apps/baas/src/secbaas/community/core/repository/bot/_orm_repository.py
+  s_d23d2dd74fff18::t_413a0fcd5e7c08 10
+apps/baas/src/secbaas/community/core/service/a2a/_gateway_service.py
+  s_d23d2dd74fff18::t_d4dc6dd812fc79 32,37
+apps/baas/src/secbaas/community/core/service/a2a/_http_target_resolver.py
+  s_d23d2dd74fff18::t_0f65bd62f4b76b 60,63,77,103
+apps/baas/tests/architecture/architecture-baseline.json
+  s_d23d2dd74fff18::t_caff2d8bcad7c6 185-186
+apps/baas/tests/unit/core/service/a2a/test_http_target_resolver.py
+  s_d23d2dd74fff18::t_6267ad8edd8067 98,100
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service.py
+  s_d23d2dd74fff18::t_d70558315ff7ea 6210-6224,6228-6261,6263-6266,6268-6304
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service_coverage.py
+  s_d23d2dd74fff18::t_f80e00d78f126f 4565
+apps/backend/src/agentclaw/community/core/agentswarm/runtime/handler/impl.py
+  s_d23d2dd74fff18::t_527b0654e48f7d 40-43,200,363-371,506-511,536-539,574-575,581-614
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_d23d2dd74fff18::t_ccb8ccd46086b8 475-532
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-management-delete.ts
+  s_d23d2dd74fff18::t_49e9c1732b9d07 5-6,15-26,30-33,36,48
+apps/frontend-nextgen/src/components/BotWorkshop/Editor/CliMarketPicker.tsx
+  s_d23d2dd74fff18::t_97369d64830db5 1-2,9-11,31,37-38,42,53-68,84,93,110-124,130-133,136,146-154,157-218
+apps/frontend-nextgen/src/hooks/useBotEditor.ts
+  s_d23d2dd74fff18::t_9d9bd4bd70eb1d 25,223-234
+apps/frontend-nextgen/test/components/BotWorkshop/CapabilityPickerModal.search.test.tsx
+  s_d23d2dd74fff18::t_873a1a578783c7 141-199
+apps/frontend-nextgen/test/pages/BotWorkshop/DebugChatStage.test.tsx
+  s_d23d2dd74fff18::t_cc94d7dd578982 7,27,30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "55e14d46adf883b387850a17214b5b308ef2e07e",
+  "prompts": {},
+  "sessions": {
+    "s_d23d2dd74fff18": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a13a79-4a70-7a40-84da-33a34fa4f69f",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_8f9c3654cf2f34": 2
+  }
+}
