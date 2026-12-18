@@ -1,0 +1,32 @@
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/repair-v2.test.ts
+  s_86020bb2dbe435::t_42603e9a710927 3
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/session-recovery-runtime.ts
+  s_86020bb2dbe435::t_053bde4fffe2e8 1,30,101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "95fccdc9d921b643ebbdc05ab393574a8f6f958c",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    },
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_86020bb2dbe435": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279f1-d237-7d01-8180-336815fdfc38",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

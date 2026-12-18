@@ -1,0 +1,30 @@
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/chat_a2a_gray_contract.rs
+  s_20af8616485672::t_989e030b7c6053 42,49
+apps/bcs/crates/plugin-api/bcs-auth-api/src/chain.rs
+  s_20af8616485672::t_9ef23c6b81e8a2 51-55,62-64
+  s_20af8616485672::t_989e030b7c6053 39-43,50,57-61,65-67,69
+apps/bcs/crates/plugins/bcs-auth-local/tests/chain_integration.rs
+  s_20af8616485672::t_9ef23c6b81e8a2 68-90
+apps/bcs/crates/adapters/http/bcs-http/src/routes/chat_a2a_gray.rs
+  s_20af8616485672::t_9ef23c6b81e8a2 36-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf4b8d1fea2afb6b3fc43afd6309648e344aca46",
+  "prompts": {},
+  "sessions": {
+    "s_20af8616485672": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a262fe-c281-72c0-b92f-7515dd1c6ccb",
+        "model": "lingyuan/gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_989e030b7c6053": 36,
+    "t_9ef23c6b81e8a2": 36
+  }
+}

@@ -1,0 +1,25 @@
+apps/baas/tests/architecture/architecture-baseline.json
+  s_56334170c0ea6d::t_eb8ffcfb681088 185-186
+apps/baas/src/secbaas/community/core/service/a2a/_http_target_resolver.py
+  s_56334170c0ea6d::t_183794f794db5f 60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ec04147132f85e0ddfac39dcd6d36f92e893ccc0",
+  "prompts": {},
+  "sessions": {
+    "s_56334170c0ea6d": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "48199080-ae2e-4566-a2ae-42d82cdd416c",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_183794f794db5f": 1,
+    "t_eb8ffcfb681088": 1
+  }
+}

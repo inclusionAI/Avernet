@@ -1,0 +1,39 @@
+apps/backend/docs/bot-evolution/evolution-run-integration.zh-CN.md
+  s_7aff2db6fe4e83::t_5d5cda8802760b 594
+apps/backend/docs/flows/bot-evolution-control.md
+  s_7aff2db6fe4e83::t_561c972e7207a6 145
+apps/backend/src/agentclaw/community/adapters/bot_genome/README.md
+  s_7aff2db6fe4e83::t_5a24ff62e96869 9-10
+apps/backend/src/agentclaw/community/core/repository/implementations/bot/content_store.py
+  s_7aff2db6fe4e83::t_1cc8eef52f1ed7 131
+apps/backend/src/agentclaw/community/di/evolution_acceptance/jobs_module.py
+  s_7aff2db6fe4e83::t_97199a8ace5aaf 19
+apps/backend/src/agentclaw/community/di/evolution_acceptance/runtime_module.py
+  s_7aff2db6fe4e83::t_7312f97abca213 26
+apps/backend/src/agentclaw/community/di/evolution_smoke.py
+  s_7aff2db6fe4e83::t_217b30a23de2d7 42
+apps/backend/src/agentclaw/community/plugins/evolution/README.md
+  s_7aff2db6fe4e83::t_17333bfe87704b 16-18
+apps/backend/tests/community/core/bot_genome/test_registry_service.py
+  s_7aff2db6fe4e83::t_3e6b4d93026aee 9,468-478
+apps/backend/tests/community/unit/evolution_run/test_genome_registry_port.py
+  s_7aff2db6fe4e83::t_063db732a5d743 13
+apps/backend/tests/community/unit/evolution_run/test_runtime_module.py
+  s_7aff2db6fe4e83::t_28ef7603c8b812 16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "87c010f23a1bf178c0ba30e9b0855b6d5d9bba7f",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

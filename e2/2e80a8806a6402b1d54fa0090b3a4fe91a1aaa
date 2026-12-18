@@ -1,48 +1,36 @@
-offline/teamclaw-support-eval/README.md
-  s_c3ece772cfb1b0::t_c82fc8b86ed32a 4
-offline/teamclaw-support-eval/SKILL.md
-  s_c3ece772cfb1b0::t_3f814223cf6973 3,17-19,26,34,37
-offline/teamclaw-support-eval/references/authoring.md
-  s_c3ece772cfb1b0::t_8f5e086f9d6f39 18,55,79,82,84,94,108,110
 offline/teamclaw-support-eval/references/batch-audit.md
-  s_c3ece772cfb1b0::t_8ff0b28848508a 18
+  s_31439a3c596ed1::t_c35d896df02ce9 18
 offline/teamclaw-support-eval/references/batch-report.md
-  s_c3ece772cfb1b0::t_4b1433eb02263e 1-14
-offline/teamclaw-support-eval/references/contract.md
-  s_c3ece772cfb1b0::t_723e9aa269fa01 11-12,65
+  s_31439a3c596ed1::t_d1414949477158 1-14
 offline/teamclaw-support-eval/references/difficulty.md
-  s_c3ece772cfb1b0::t_2a1498af623ff9 1-12
+  s_31439a3c596ed1::t_863c17daf8491e 1-12
 offline/teamclaw-support-eval/references/examples.jsonl
-  s_c3ece772cfb1b0::t_da04949013480c 1-3
+  s_31439a3c596ed1::t_e2135e1a76b08c 1-3
 offline/teamclaw-support-eval/references/mock-preparation.md
-  s_c3ece772cfb1b0::t_9900b7f7de4e37 5,7
-offline/teamclaw-support-eval/references/question-meta.v3.schema.json
-  s_c3ece772cfb1b0::t_da477d5d2f3fa5 1-204
+  s_31439a3c596ed1::t_2460baa054267a 5,7
 offline/teamclaw-support-eval/scripts/build_batch_report.py
-  s_c3ece772cfb1b0::t_283909ab6b0d7f 1-160
-offline/teamclaw-support-eval/scripts/validate_questions.py
-  s_c3ece772cfb1b0::t_9498dd02e1c4f2 48-49,63-67,71-73,135-137,146-152,242-245,252
+  s_31439a3c596ed1::t_4fe8a593e3f833 1-160
 offline/teamclaw-support-eval/tests/test_batch_report.py
-  s_c3ece772cfb1b0::t_858b17ea2172aa 1-85
+  s_31439a3c596ed1::t_7f44bd56c978b5 1-85
 ---
 {
   "schema_version": "authorship/3.0.0",
-  "git_ai_version": "1.7.8",
+  "git_ai_version": "1.7.9",
   "base_commit_sha": "e22e80a8806a6402b1d54fa0090b3a4fe91a1aaa",
   "prompts": {},
   "humans": {
-    "h_109ba21d0fda5e": {
-      "author": "卷瓜 <juangua.swj@antgroup.com>"
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
     }
   },
   "sessions": {
-    "s_c3ece772cfb1b0": {
+    "s_31439a3c596ed1": {
       "agent_id": {
         "tool": "codex",
-        "id": "01a09ddb-44c3-7291-a427-f725a1955ba0",
-        "model": "gpt-6.1-sol"
+        "id": "01a216be-957d-7142-96be-3dcdac37bba5",
+        "model": "gpt-6.2-astra"
       },
-      "human_author": "evilcoda <yipu.hj@antgroup.com>"
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
     }
   }
 }

@@ -1,0 +1,18 @@
+apps/evolution/examples/image-strategies/aicoding-rsi/aicoding_strategy.py
+  h_d4c664c87f7cc5 44-63,140,243-248,257,289
+apps/evolution/scripts/benchmark_bridge.py
+  h_d4c664c87f7cc5 1-439
+apps/evolution/tests/unit/evolution_verify/test_benchmark_bridge.py
+  h_d4c664c87f7cc5 1-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "352040b35f1fd5673738c2d5600e248ae7d0c3c6",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,37 @@
+apps/bcs/crates/adapters/http/bcs-http/src/routes/friends.rs
+  s_18cd00e9c69dfc::t_6ef65cd0a83528 351,355-367
+apps/bcs/crates/adapters/http/bcs-http/tests/cases/friends_actor_auth_contract.rs
+  s_18cd00e9c69dfc::t_3c39bf9a0e6dcc 561-564
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/mod.rs
+  s_95ae9f84548db7::t_d46cdc3a7bb268 6,38-75,103,119-120,122-123,131
+apps/bcs/crates/services/bcs-edge-permission-store/src/directed/transaction.rs
+  s_18cd00e9c69dfc::t_eaed0d417cc360 34-38,40-44,47-48,52-53,56,60-64,88-91,93-97,145-237
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_edges.rs
+  s_18cd00e9c69dfc::t_23b9528c0e24ac 70-119
+apps/bcs/scripts/e2e-test/stories_provider_collaboration.sh
+  s_18cd00e9c69dfc::t_e884fb52cde56e 158-163,170-174,179-191,193-220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ea71886a3fd2086f31ae1fd63fc9c95c9396e699",
+  "prompts": {},
+  "sessions": {
+    "s_18cd00e9c69dfc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27292-2781-7562-882b-2cd8a444ebcd",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    },
+    "s_95ae9f84548db7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2738c-76b2-7262-b94e-1be14e037970",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

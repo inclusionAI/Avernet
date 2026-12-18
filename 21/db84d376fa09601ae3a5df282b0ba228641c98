@@ -1,0 +1,20 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/closed-loop.test.ts
+  h_b601d8706f5d44 675-686
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/__tests__/engine-operations.test.ts
+  h_b601d8706f5d44 2,32-51
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/engine-operations.ts
+  h_b601d8706f5d44 3,55-59
+apps/evolverun/clawweb/public/shared/server/services/bot-runtime/internal/http-body.ts
+  h_b601d8706f5d44 2-22,27,32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "21db84d376fa09601ae3a5df282b0ba228641c98",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

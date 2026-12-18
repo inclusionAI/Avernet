@@ -1,0 +1,29 @@
+simulator/docs/bcs-e2e.md
+  s_3412f764dbe03b::t_b09dc635bb8917 353-357,362-367
+simulator/scripts/bcs-e2e/bcs_e2e_bootstrap.sh
+  s_3412f764dbe03b::t_ca8bf11d43c8a7 113,117-128
+simulator/scripts/bcs-e2e/bcs_e2e_env.sh
+  s_3412f764dbe03b::t_3545d81d0e2a9b 281-285
+simulator/scripts/tests/test_bcs_e2e_data.py
+  s_3412f764dbe03b::t_fd6f8b85af9bd3 17-20,30-31,37-39
+simulator/scripts/tests/test_bcs_e2e_profile.py
+  s_3412f764dbe03b::t_1306ebd6ec9a94 8,13,19,21-24,31,34-36
+simulator/modules/baas/config/application-dev.yaml
+  s_3412f764dbe03b::t_f9299765ada2b4 48,49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "67236ff2d7cc4825ba2552ac9ac4c89705c8a6cc",
+  "prompts": {},
+  "sessions": {
+    "s_3412f764dbe03b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278fc-b081-7bb1-9b1c-a6d523b51c3e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

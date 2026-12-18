@@ -1,0 +1,39 @@
+autocoding/tools/verifier-dashboard/sources.py
+  s_185374e5515444::t_6b58b2ea2b6b21 1-4,49,51,161-165,175-177,186-193,201-206,226-229,246-257,262-263,316-317,323-324,328-329,339-340,356,372,380,382
+  s_185374e5515444::t_9e9c55d7014549 6-7,86-88,94-96,99-100,168-172,218-225,264,273-279,336,346-352,357,360-365,413-417,420-422,424-425,447
+  s_185374e5515444::t_27498bba3620a5 89-93,166-167,173-174,178-185,194-200,207-217,230-245,258-261,318-320,322,326-327,330-335,337-338,341-345,353-354,359,366-371,373
+autocoding/tools/verifier-dashboard/page.html
+  s_185374e5515444::t_27498bba3620a5 219,280
+autocoding/tools/verifier-dashboard/tests/test_scopes.py
+  s_185374e5515444::t_27498bba3620a5 20-26,42,90-101,107-108,113
+  s_185374e5515444::t_9e9c55d7014549 130-189
+  s_185374e5515444::t_01a704a57e5063 190-220
+autocoding/tools/verifier-dashboard/tests/test_verifier_dashboard.py
+  s_185374e5515444::t_9e9c55d7014549 32,65-67,70-75,78-81,153
+autocoding/tools/verifier-dashboard/dashboard.py
+  s_185374e5515444::t_9e9c55d7014549 14,295
+  s_185374e5515444::t_27498bba3620a5 11,137-146,149-159,162-188,219,284,287-293,297,307,325,331,337-340,361-362,370,395
+  s_185374e5515444::t_01a704a57e5063 160-161
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0d02a57ed41f89c9d7d94e2ec75ce05f00f8868f",
+  "prompts": {},
+  "sessions": {
+    "s_185374e5515444": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a287c3-6e69-7532-926e-31b5f3f6a775",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01a704a57e5063": 1,
+    "t_27498bba3620a5": 1,
+    "t_6b58b2ea2b6b21": 1,
+    "t_9e9c55d7014549": 1
+  }
+}

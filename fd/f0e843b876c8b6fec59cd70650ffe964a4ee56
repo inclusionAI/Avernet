@@ -1,0 +1,18 @@
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  h_8cf115709f234f 401-403
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/tasks.py
+  h_8cf115709f234f 347
+apps/backend/tests/community/core/service_bot/services/test_operation_runner.py
+  h_8cf115709f234f 177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fdf0e843b876c8b6fec59cd70650ffe964a4ee56",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

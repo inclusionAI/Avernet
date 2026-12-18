@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/adapters/http/openapi_v1/evolution.py
+  h_7a798d84ef6599 62,244
+apps/backend/src/agentclaw/community/core/evolution_runs/README.md
+  h_7a798d84ef6599 72
+apps/backend/src/agentclaw/community/di/evolution_control_config.py
+  h_7a798d84ef6599 4,86,131,134,172
+apps/backend/tests/community/contracts/test_evolution_clawevolve.py
+  h_7a798d84ef6599 35,43,45,53,80-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "a630463df0bb2c54a8c3cba7ef2f49eeac99d2fb",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}
