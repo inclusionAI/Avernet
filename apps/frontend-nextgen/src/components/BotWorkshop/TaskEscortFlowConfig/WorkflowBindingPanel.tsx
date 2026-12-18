@@ -15,6 +15,7 @@ interface WorkflowBindingPanelProps {
   botOwnerId?: string;
   selectionDisabled?: boolean;
   onSelectWorkflow: (workflowId: string) => void;
+  runBindingSave?: (submit: () => Promise<boolean>) => Promise<boolean>;
 }
 
 function WorkflowBindingList({
@@ -24,6 +25,7 @@ function WorkflowBindingList({
   selectedWorkflowId,
   selectionDisabled,
   onSelectWorkflow,
+  runBindingSave,
 }: WorkflowBindingPanelProps) {
   const headingId = useId();
   const target = resolveWorkflowBindingTarget(botId, botOwnerId);
@@ -76,7 +78,10 @@ function WorkflowBindingList({
           hasExactTarget={Boolean(target)}
           state={state}
           onSelect={() => onSelectWorkflow(workflow.workflowId)}
-          onSave={(config) => save(workflow.workflowId, config)}
+          onSave={(config) => {
+            const submit = () => save(workflow.workflowId, config);
+            return runBindingSave ? runBindingSave(submit) : submit();
+          }}
         />
       ))}
     </section>
