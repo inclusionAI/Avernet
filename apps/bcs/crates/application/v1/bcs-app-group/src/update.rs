@@ -63,17 +63,29 @@ impl GroupServiceImpl {
         }
         if let Some(visibility) = patch.visibility {
             if visibility == GroupVisibility::Public {
+                // Collect every blocking participant before rejecting so the
+                // owner sees the full conflict set — which member blocks, its
+                // current visibility, and how to resolve it — instead of a
+                // generic dead end on the first offender.
+                let mut non_public: Vec<(String, Option<String>, String)> = Vec::new();
                 for participant in &group.participants {
                     if participant.actor_kind != ActorKind::Bot {
                         continue;
                     }
                     let bot = self.load_bot(&participant.bot_uuid).await?;
                     if bot.capabilities.visibility != "public" {
-                        return Err(ApplicationError::conflict(
-                            "non_public_participant",
-                            "All Bot participants must be public before Group visibility is public",
+                        non_public.push((
+                            bot.bot_uuid.clone(),
+                            bot.capabilities.name.clone(),
+                            bot.capabilities.visibility.clone(),
                         ));
                     }
+                }
+                if !non_public.is_empty() {
+                    return Err(ApplicationError::conflict(
+                        "non_public_participant",
+                        non_public_participant_detail(&non_public),
+                    ));
                 }
             }
             group.visibility = visibility_name(visibility).to_string();
