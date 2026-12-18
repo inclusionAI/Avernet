@@ -42,11 +42,15 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
 2. `BotHttpA2aTargetResolver` reuses the bot binding and
    `DefaultBotHttpConnInfoDispatcher` to derive the downstream A2A agent root.
 3. `A2aGatewayService` asks the selected `A2aGatewayPlugin` for an
-   `A2aRemoteClient`.
-4. The selected plugin sends the task and returns a text projection; the
-   gateway service closes client resources.
-5. `A2aRunExecutor` writes the terminal result to `bot_run` and emits
-   `A2A_TERM=COMPLETED` into `bot_run_queue_chunk`.
+   `A2aRemoteClient` and iterates `stream()`; the gateway service closes
+   client resources when the stream ends.
+4. `A2aRunExecutor` persists every text delta as an `A2A_DELTA` frame while the
+   downstream task is still running, so `SubscribeToTask` and the gateway's
+   own `SendStreamingMessage` can replay and forward incremental output.
+5. `A2aRunExecutor` writes the accumulated text to `bot_run` and emits
+   `A2A_TERM=COMPLETED`. A failed downstream stream emits
+   `A2A_TERM=FAILED` with a generic reason before the error propagates to the
+   worker safety net.
 
 ## Cancel
 

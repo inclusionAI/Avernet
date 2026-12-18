@@ -20,10 +20,14 @@ class A2aGatewayRequest:
 
 
 @dataclass(slots=True)
-class A2aGatewayResult:
-    """Projection of a completed A2A task produced by BaaS."""
+class A2aGatewayChunk:
+    """One incremental projection of a running A2A task produced by BaaS.
 
-    text: str
+    ``text`` carries a downstream text delta.  ``metadata`` carries transport
+    annotations that the run executor merges into the terminal projection.
+    """
+
+    text: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
