@@ -518,18 +518,24 @@ it("keeps the effect unknown when direct planning fails without an observation",
 });
 
 it.each([
-  ["environment", "unknown"],
-  ["observe", "not_recovered"],
-] as const)("planning after Owner feedback uses the current %s path for the effect", async (decision, effect) => {
+  ["environment", "unknown", 0],
+  ["observe", "not_recovered", 0],
+  ["environment", "unknown", -1000],
+  ["observe", "not_recovered", 1000],
+] as const)("planning after Owner feedback uses the current %s path for %s with clock shift %i", async (decision, effect, shift) => {
   const task = await toPlan(await create());
   await agent.report(task, { kind: "owner_handoff", phase: "plan", summary: "需要资料访问权限",
     owner_request: { reason: "permission", instructions: "请开通资料访问权限" }, evidence_ids: task.judgment!.evidence_ids });
   const waiting = await current(task.taskId);
   await service.confirmOwner(task.taskId, waiting.ownerRequest!.requestId, actor, "已开通");
   const read = await inspect(await current(task.taskId), "after-owner");
+  now += shift;
   await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision,
     summary: "已读取权限处理后的现场", evidence_ids: [read.evidenceId] });
-  if (decision === "observe") {
+  if (decision === "environment") {
+    expect((await current(task.taskId)).judgment).toMatchObject({ delivery: "confirmed", response: "none", effect: "unknown" });
+  } else {
+    now -= shift;
     await agent.report(await current(task.taskId), { kind: "observation", phase: "observe", judgment: {
       delivery: "confirmed", response: "none", effect: "not_recovered", summary: "现场确认原任务仍受阻", evidence_ids: [read.evidenceId] } });
   }
