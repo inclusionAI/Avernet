@@ -9,7 +9,7 @@ import { useTaskEscortFlowConfig } from '@/hooks/useTaskEscortFlowConfig';
 import { dump as yamlDump } from 'js-yaml';
 import { toast } from 'sonner';
 import { Plus, RefreshCw, Save } from 'lucide-react';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 
 import CreateWorkflowFromYamlModal from './CreateWorkflowFromYamlModal';
 import { NodeEditorPanel } from './node-editor/NodeEditorPanel';
@@ -60,6 +60,21 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
   const [viewMode, setViewMode] = useState<ViewMode>('dag');
   const [createOpen, setCreateOpen] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  // Reloading the executable list unmounts the binding panel and aborts its queue.
+  const bindingSaveCount = useRef(0);
+  const [isSavingBinding, setIsSavingBinding] = useState(false);
+
+  async function runBindingSave(submit: () => Promise<boolean>) {
+    if (createOpen || isCreatingWorkflow || isLoadingList) return false;
+    bindingSaveCount.current++;
+    setIsSavingBinding(true);
+    try {
+      return await submit();
+    } finally {
+      bindingSaveCount.current--;
+      setIsSavingBinding(bindingSaveCount.current > 0);
+    }
+  }
 
   const handleNodeClick = useCallback((nodeId: string) => {
     setSelectedNodeId((prev) => (prev === nodeId ? null : nodeId));
@@ -103,6 +118,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
           botOwnerId={bindingOwnerId}
           selectionDisabled={selectionDisabled}
           onSelectWorkflow={handleSelectWorkflow}
+          runBindingSave={runBindingSave}
         />
       )}
 
@@ -134,8 +150,10 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
           variant="secondary"
           size="icon"
           aria-label="从 YAML 创建工作流"
-          disabled={selectionDisabled}
-          onClick={() => setCreateOpen(true)}
+          disabled={selectionDisabled || isSavingBinding}
+          onClick={() => {
+            if (bindingSaveCount.current === 0) setCreateOpen(true);
+          }}
         >
           <Plus aria-hidden className="h-4 w-4" />
         </Button>
@@ -143,8 +161,10 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
           variant="secondary"
           size="sm"
           loading={isLoadingList}
-          disabled={isCreatingWorkflow || isSaving}
-          onClick={refreshList}
+          disabled={isCreatingWorkflow || isSaving || isSavingBinding}
+          onClick={() => {
+            if (bindingSaveCount.current === 0) void refreshList();
+          }}
           leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
         >
           刷新

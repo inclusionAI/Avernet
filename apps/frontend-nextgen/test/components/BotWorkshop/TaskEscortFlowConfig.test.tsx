@@ -4,7 +4,7 @@ import TaskEscortFlowConfig from '@/components/BotWorkshop/TaskEscortFlowConfig'
 import { useTaskEscortFlowConfig } from '@/hooks/useTaskEscortFlowConfig';
 import { BackendRequestError, backendRequest } from '@/services/backendApi/httpClient';
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 jest.mock('@/hooks/useTaskEscortFlowConfig');
@@ -66,6 +66,61 @@ test('executable workflows feed both the binding cards and selector without chan
     [`${dag}/${workflowId}`, { method: 'GET' }],
     [`${dag}/save`, { method: 'POST', data: { workflowId, spec, ...scope } }],
   ]);
+});
+
+test('does not refresh or start YAML creation while a binding write is awaiting confirmation', async () => {
+  const request = jest.mocked(backendRequest);
+  const workflowId = 'risk-processor';
+  const title = '风险处理器';
+  const route = `/api/workflows/${workflowId}/binding-management`;
+  const prior = {
+    id: 4, botId: 'bot-1', botOwnerId: 'owner-1', bindingEnabled: 1,
+    versionMode: 'follow', primaryReleaseId: null, bindingRevision: '10',
+  };
+  const saved = { ...prior, bindingEnabled: 0, bindingRevision: '11' };
+  let current = prior;
+  let finishSave!: () => void;
+  const saveGate = new Promise<void>((resolve) => { finishSave = resolve; });
+  request.mockImplementation(async (url, options) => {
+    if (url === '/api/workflows/executable') {
+      return {
+        schemaVersion: 'chat-executable-workflows/v1',
+        data: [{ workflowId, title, command: workflowId, packId: null, updatedAt: 1 }],
+        pagination: { page: 1, pageSize: 50, total: 1, totalPages: 1 },
+      };
+    }
+    if (url === `${route}/permissions`) return [current];
+    if (url === `${route}/releases`) return { workflowId, versions: [], active: null };
+    if (url === `${route}/permissions/4/version-config` && options?.method === 'PUT') {
+      await saveGate;
+      expect(options.signal?.aborted).toBe(false);
+      current = saved;
+      return { ...saved, ok: true, permissionId: saved.id };
+    }
+    throw new Error(`Unexpected request ${url}`);
+  });
+  mockedUseTaskEscortFlowConfig.mockImplementation(
+    jest.requireActual('@/hooks/useTaskEscortFlowConfig').useTaskEscortFlowConfig,
+  );
+  render(<TaskEscortFlowConfig botOwnerId="space-1" bindingOwnerId="owner-1" botId="bot-1" enabled />);
+  expect(await screen.findByText('已启用 1 / 1 个流程')).toBeInTheDocument();
+  const refresh = screen.getByRole('button', { name: '刷新' });
+  const create = screen.getByRole('button', { name: '从 YAML 创建工作流' });
+  fireEvent.click(screen.getByRole('switch', { name: `启用绑定：${title}` }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith(
+    `${route}/permissions/4/version-config`, expect.objectContaining({ method: 'PUT' }),
+  ));
+  expect(refresh).toBeDisabled();
+  expect(create).toBeDisabled();
+  fireEvent.click(refresh);
+  expect(request.mock.calls.filter(([url]) => url === '/api/workflows/executable')).toHaveLength(1);
+
+  await act(async () => finishSave());
+  expect(await screen.findByText('已启用 0 / 1 个流程')).toBeInTheDocument();
+  expect(refresh).toBeEnabled();
+  expect(create).toBeEnabled();
+  fireEvent.click(refresh);
+  await waitFor(() => expect(request.mock.calls.filter(([url]) => url === '/api/workflows/executable')).toHaveLength(2));
 });
 
 test('list failure shows a single error and never fetches legacy lists or binding cards', async () => {
