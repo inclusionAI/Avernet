@@ -1,0 +1,105 @@
+AGENTS.md
+  s_2c8dcfef2f2e88::t_b88b3b6f408dcf 15-16
+REVIEW.md
+  s_2c8dcfef2f2e88::t_aea1935a0b0996 1-17
+autocoding/AGENTS.md
+  s_2c8dcfef2f2e88::t_6c67d65702c7a2 5
+autocoding/README.md
+  s_2c8dcfef2f2e88::t_2de32eede7435a 9,11-12,14,30,83,86,139,143,162
+autocoding/skills/_shared/dima-labels.md
+  s_2c8dcfef2f2e88::t_a5c7c0c0eaddcf 1-6
+autocoding/skills/teamclaw-clarify/SKILL.md
+  s_2c8dcfef2f2e88::t_0f3c064497d100 3,6,8,10-14,16,18-24,26,28,30-35,37,39-43
+autocoding/skills/teamclaw-clarify/agents/openai.yaml
+  s_2c8dcfef2f2e88::t_11a584e4b7da3b 2-4
+autocoding/skills/teamclaw-clarify/references/cli-mcp-investigation.md
+  s_2c8dcfef2f2e88::t_2e094f0b1416cd 1-40
+autocoding/skills/teamclaw-clarify/references/dima-labels.md
+  s_2c8dcfef2f2e88::t_3406bc395653b9 1,3-6
+autocoding/skills/teamclaw-clarify/references/investigation.md
+  s_2c8dcfef2f2e88::t_4e1e6290c3574c 1,3-5
+autocoding/skills/teamclaw-clarify/references/no-fix.md
+  s_2c8dcfef2f2e88::t_5f1676c56051d9 1-10
+autocoding/skills/teamclaw-goal/tests/test_tier_profiles.py
+  s_2c8dcfef2f2e88::t_51f6bc3f0a4016 188,206,208-209,230,234-235
+autocoding/skills/teamclaw-implement/SKILL.md
+  s_2c8dcfef2f2e88::t_39f251395e009b 3,6,8,10-13,15,17-24,26,28-31,33,35-42
+autocoding/skills/teamclaw-implement/references/delivery.md
+  s_2c8dcfef2f2e88::t_7c952e7eee22d9 1,3-6
+autocoding/skills/teamclaw-implement/references/dima-labels.md
+  s_2c8dcfef2f2e88::t_806223016a9788 1,3-6
+autocoding/skills/teamclaw-implement/references/execution.md
+  s_2c8dcfef2f2e88::t_5b0048119de842 1-2
+autocoding/skills/teamclaw-implement/references/queue.md
+  s_2c8dcfef2f2e88::t_c2a0e5a82f6819 32,38
+autocoding/skills/teamclaw-implement/references/snapshot-protocol.md
+  s_2c8dcfef2f2e88::t_82bef893a1e30b 5,14,27
+autocoding/skills/teamclaw-implement/scripts/impl/core.py
+  s_2c8dcfef2f2e88::t_da00c4631abe15 74-75
+autocoding/skills/teamclaw-implement/scripts/impl/reporting.py
+  s_2c8dcfef2f2e88::t_92a81ec8a24e65 221-224,228,287-288,359
+autocoding/skills/teamclaw-implement/scripts/impl/runner.py
+  s_2c8dcfef2f2e88::t_03b4f3c7454647 10,50-51,54,58
+autocoding/skills/teamclaw-implement/scripts/implement.py
+  s_2c8dcfef2f2e88::t_3f74f6bc8652da 172
+autocoding/skills/teamclaw-implement/tests/test_execution.py
+  s_2c8dcfef2f2e88::t_95c11a0c8a67ad 189,313,356
+autocoding/skills/teamclaw-implement/tests/test_reporting.py
+  s_2c8dcfef2f2e88::t_59628d87f4091e 11,84,100-101,117,120-122,129,152,164,174,219,225-226,291,352,447,477,590-591,728-740
+autocoding/skills/teamclaw-implement/tests/test_snapshot_protocol.py
+  s_2c8dcfef2f2e88::t_26380f32b59420 1-2
+autocoding/skills/teamclaw-implement/tests/test_workflow_handoff.py
+  s_2c8dcfef2f2e88::t_2bc65a1694c59b 1,7-8,10-15,17-37
+autocoding/skills/teamclaw-plan/SKILL.md
+  s_2c8dcfef2f2e88::t_966ff94a1be320 3,6,8-11,13,15-18,20,22,24-26,28-29,31,33-36
+autocoding/skills/teamclaw-plan/agents/openai.yaml
+  s_2c8dcfef2f2e88::t_81ce82c52369b0 2-4
+autocoding/skills/teamclaw-plan/references/baseline-drift.md
+  s_2c8dcfef2f2e88::t_8c7ec05d3cc02a 20
+autocoding/skills/teamclaw-plan/references/delivery.md
+  s_2c8dcfef2f2e88::t_0937f08715edb9 1-2
+autocoding/skills/teamclaw-plan/references/dima-labels.md
+  s_2c8dcfef2f2e88::t_3a7940bd615cd7 1,3-6
+autocoding/skills/teamclaw-plan/references/grilling.md
+  s_2c8dcfef2f2e88::t_e7ba2f512addd1 19
+autocoding/skills/teamclaw-plan/references/narrow-review.md
+  s_2c8dcfef2f2e88::t_9cbfc0fc7ee577 3-4
+autocoding/skills/teamclaw-plan/references/plan-checker.md
+  s_2c8dcfef2f2e88::t_e965072a4e0fbd 3-4,9,11,26,67
+autocoding/skills/teamclaw-plan/references/review.md
+  s_2c8dcfef2f2e88::t_f5c5eecd09d67b 1,3-7
+autocoding/skills/teamclaw-plan/references/security-auditor.md
+  s_2c8dcfef2f2e88::t_e2b0c4f8e977a5 41,43
+autocoding/skills/teamclaw-plan/references/ui-checker.md
+  s_2c8dcfef2f2e88::t_95895055b64b10 33
+autocoding/skills/teamclaw-pr-debate/SKILL.md
+  s_2c8dcfef2f2e88::t_5c679ab9379e92 3,6-7
+autocoding/skills/teamclaw-workflow/SKILL.md
+  s_2c8dcfef2f2e88::t_ae31c692389895 3,6,8,10-14,16,18-23,25,27-29
+autocoding/skills/teamclaw-workflow/references/dima-labels.md
+  s_2c8dcfef2f2e88::t_d8a019e88fb5a2 1,3-6
+autocoding/tests/test_clarify_routing.py
+  s_2c8dcfef2f2e88::t_4040146540b3be 31-40,44,52
+autocoding/tests/test_installer.py
+  s_2c8dcfef2f2e88::t_8796480867fd0f 97
+autocoding/tests/test_stage_skills_standalone.py
+  s_2c8dcfef2f2e88::t_db997ce2282c91 20-34,37
+autocoding/tests/test_teamclaw_install.sh
+  s_2c8dcfef2f2e88::t_e2adcaf5ffa7d9 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f300dbf5797db13e7ccb2f598871f58bd45d6d94",
+  "prompts": {},
+  "sessions": {
+    "s_2c8dcfef2f2e88": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2887b-36ed-7072-9183-76f98cf8deb2",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}
