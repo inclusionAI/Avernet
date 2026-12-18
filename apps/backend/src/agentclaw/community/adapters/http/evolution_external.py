@@ -6,7 +6,6 @@ from typing import Annotated, Literal
 from agentclaw.community.api.evolution_run_service import (
     EvolutionRunServiceProtocol,
     RunConflict,
-    key,
 )
 from agentclaw.community.di import Injected
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
@@ -95,11 +94,8 @@ async def external_event(
     except ValidationError:
         raise HTTPException(422) from None
     with avernet_tenant_scope(config.builtin_data_tenant):
-        scopes = tuple(
-            key(config.smoke_env, config.builtin_data_tenant, entity, bot)
-            for entity, bot in config.delegated_targets()
-        )
         action = await run_in_threadpool(
-            receive, runs.get().journal_port(), scopes, run_id, event, config.delegation.profile
+            receive, runs.get().journal_port(), config.smoke_scopes(), run_id, event,
+            config.delegation.profile,
         )
     return {"action": action}

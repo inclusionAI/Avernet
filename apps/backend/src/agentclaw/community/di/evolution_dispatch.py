@@ -7,7 +7,6 @@ from typing import Protocol
 from agentclaw.community.api.evolution_run_service import (
     EvolutionRunServiceProtocol,
     RunConflict,
-    key,
 )
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.bot_collaborator.protocols import (
@@ -114,19 +113,14 @@ class EvolutionDispatcher(LifecycleBase):
             p.get("model", ""),
         ) != c.approved_profiles().get(p["profile"]):
             raise PermissionError("unapproved profile")
-        entity, bot_id = c.smoke_entity, c.smoke_bot
-        if p.get("executor"):
-            entity, bot_id = p["bot"]["entity_id"], p["bot"]["bot_id"]
-            if row["scope"] != key(c.smoke_env, c.builtin_data_tenant, entity, bot_id):
-                raise PermissionError("delegated Bot scope changed")
+        entity, bot_id = c.smoke_scopes()[row["scope"]]
         b = BotAddressResolver(bots).resolve(bot_id=bot_id, entity_id=entity)
         if (b.entity_id, b.bot_id, b.current_owner_id) != tuple(
             p["bot"][k] for k in ("entity_id", "bot_id", "owner_id")
         ):
             raise PermissionError("Bot identity changed")
         if p.get("executor") and (
-            p["space"] != str(b.bot.get("space_id"))
-            or not c.native_allowed(c.smoke_env, c.builtin_data_tenant, b, p["operator"])
+            p["space"] != str(b.bot.get("space_id")) or p["operator"] != b.current_owner_id
         ):
             raise PermissionError("delegated Bot scope changed")
         resolve = (
@@ -152,13 +146,11 @@ class EvolutionDispatcher(LifecycleBase):
         with avernet_tenant_scope(c.builtin_data_tenant):
             service = self.runs.get()
             journal = service.journal_port()
-            scope = key(c.smoke_env, c.builtin_data_tenant, c.smoke_entity, c.smoke_bot)
-            extra = tuple(
-                key(c.smoke_env, c.builtin_data_tenant, entity, bot)
-                for entity, bot in c.delegated_targets()[1:]
-            ) if c.delegation else ()
-            row = await asyncio.to_thread(journal.claim, scope, delegated_scopes=extra)
-            if row is None:
+            for scope in c.smoke_scopes():
+                row = await asyncio.to_thread(journal.claim, scope)
+                if row is not None:
+                    break
+            else:
                 return False
             reason = "assignment_refused"
             try:

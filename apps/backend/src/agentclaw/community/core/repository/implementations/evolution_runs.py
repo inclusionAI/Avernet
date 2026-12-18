@@ -54,9 +54,9 @@ class SqlRunJournal(RunJournal):
             return prior
         return rid
 
-    def _expire(self, s, scope, *, delegated_scopes=()):
+    def _expire(self, s, scope):
         s.query(Run).filter(
-            Run.scope.in_((scope, *delegated_scopes)),
+            Run.scope == scope,
             Run.deadline <= int(time()),
             Run.state.in_(["queued", "running", "committing"]),
         ).update(
@@ -80,18 +80,12 @@ class SqlRunJournal(RunJournal):
                 .limit(size)
             ]
 
-    def claim(self, scope, *, delegated_scopes=()):
+    def claim(self, scope):
         with self.db.transactional_orm_session() as s:
-            self._expire(s, scope, delegated_scopes=delegated_scopes)
-            admitted = Run.scope == scope
-            if delegated_scopes:
-                extra = Run.scope.in_(delegated_scopes) & (
-                    Run.payload["executor"].as_string() == "delegated"
-                )
-                admitted = admitted | extra
+            self._expire(s, scope)
             r = (
                 s.query(Run)
-                .filter(admitted, Run.state == "queued")
+                .filter_by(scope=scope, state="queued")
                 .order_by(Run.created, Run.id)
                 .first()
             )

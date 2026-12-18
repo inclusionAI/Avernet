@@ -74,11 +74,17 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         catalog_source="backend",
         builtin_data_tenant=DEFAULT_AVERNET_TENANT,
         smoke_env=get_current_env(),
-        smoke_bot="original-bot" if scenario == "extra_bot" else BOT,
-        allow_all_bots_in_smoke_env=scenario == "extra_bot",
-        delegated_bots=[{"entity_id": ENTITY, "bot_id": BOT}] if scenario == "extra_bot" else (),
+        smoke_bot=BOT,
         smoke_entity=ENTITY,
     )
+    if scenario == "extra_bot":
+        config = replace(
+            config, smoke_entity="", smoke_bot="", allow_all_bots_in_smoke_env=True,
+            smoke_bots=[
+                {"smoke_entity": "origin", "smoke_bot": "original"},
+                {"smoke_entity": ENTITY, "smoke_bot": BOT},
+            ],
+        )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     client = TestClient(app_with_testing_modules)
 
@@ -292,10 +298,12 @@ def test_extra_delegated_bot_scope():
         builtin_data_tenant="team",
         catalog_source="backend",
         smoke_env="pre",
-        smoke_bot="original",
-        smoke_entity="origin",
         allow_all_bots_in_smoke_env=True,
-        delegated_bots=[{"entity_id": "entity", "bot_id": b} for b in ("one", "two")],
+        smoke_bots=[
+            {"smoke_entity": "origin", "smoke_bot": "original"},
+            {"smoke_entity": "entity", "smoke_bot": "one"},
+            {"smoke_entity": "entity", "smoke_bot": "two"},
+        ],
         delegation=delegated_policy(b"b" * 32),
     )
     original = SimpleNamespace(bot_id="original", entity_id="origin", current_owner_id="first")
@@ -313,15 +321,6 @@ def test_extra_delegated_bot_scope():
     with pytest.raises(ValueError):
         replace(config, smoke_env="prod", allow_all_bots_in_smoke_env=False)
     with pytest.raises(ValueError):
-        replace(config, delegated_bots=[{"bot_id": "one"}])
-
-
-def test_extra_scopes_only_claim_configured_delegations(world):
-    journal = world.get(EvolutionRunServiceProtocol).journal_port()
-    ordinary = journal.submit("second", "ordinary", "a", {}, 600)
-    other = journal.submit("third", "outside", "b", {"executor": "delegated"}, 600)
-    eligible = journal.submit("second", "inside", "c", {"executor": "delegated"}, 600)
-    assert journal.claim("first", delegated_scopes=("second",))["id"] == eligible
-    assert journal.claim("first", delegated_scopes=("second",)) is None
-    assert journal.get("second", ordinary)["state"] == "queued"
-    assert journal.get("third", other)["state"] == "queued"
+        replace(config, smoke_bots=[{"smoke_bot": "one"}])
+    with pytest.raises(ValueError):
+        replace(config, smoke_entity="origin", smoke_bot="original")
