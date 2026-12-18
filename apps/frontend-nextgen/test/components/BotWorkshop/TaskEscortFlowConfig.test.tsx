@@ -80,6 +80,7 @@ test('does not refresh or start YAML creation while a binding write is awaiting 
   const saved = { ...prior, bindingEnabled: 0, bindingRevision: '11' };
   let current = prior;
   let finishSave!: () => void;
+  let saveSignal: AbortSignal | undefined;
   const saveGate = new Promise<void>((resolve) => { finishSave = resolve; });
   request.mockImplementation(async (url, options) => {
     if (url === '/api/workflows/executable') {
@@ -92,8 +93,8 @@ test('does not refresh or start YAML creation while a binding write is awaiting 
     if (url === `${route}/permissions`) return [current];
     if (url === `${route}/releases`) return { workflowId, versions: [], active: null };
     if (url === `${route}/permissions/4/version-config` && options?.method === 'PUT') {
+      saveSignal = options.signal;
       await saveGate;
-      expect(options.signal?.aborted).toBe(false);
       current = saved;
       return { ...saved, ok: true, permissionId: saved.id };
     }
@@ -117,6 +118,7 @@ test('does not refresh or start YAML creation while a binding write is awaiting 
 
   await act(async () => finishSave());
   expect(await screen.findByText('已启用 0 / 1 个流程')).toBeInTheDocument();
+  expect(saveSignal?.aborted).toBe(false);
   expect(refresh).toBeEnabled();
   expect(create).toBeEnabled();
   fireEvent.click(refresh);
