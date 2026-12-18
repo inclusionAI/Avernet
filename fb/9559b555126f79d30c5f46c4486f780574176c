@@ -1,0 +1,20 @@
+offline/agent-synthesis/README.md
+  h_6e282997fdde87 16-34
+offline/agent-synthesis/agent_synthesis/bot_nas_fixture.py
+  h_6e282997fdde87 19-20,55-56,65-77,147-160
+offline/agent-synthesis/agent_synthesis/openclaw_session.py
+  h_6e282997fdde87 1-141
+offline/agent-synthesis/agent_synthesis/tests/test_openclaw_session.py
+  h_6e282997fdde87 1-172
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fb9559b555126f79d30c5f46c4486f780574176c",
+  "prompts": {},
+  "humans": {
+    "h_6e282997fdde87": {
+      "author": "江绅 <zhaosen.lzs@antgroup.com>"
+    }
+  }
+}

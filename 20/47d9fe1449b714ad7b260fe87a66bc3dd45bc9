@@ -1,0 +1,46 @@
+apps/agentclawscs/AGENTS.md
+  s_d870873a63758b::t_03ea2d1730e0cd 39-40
+apps/agentclawscs/docs/diagnostics/README.md
+  s_d870873a63758b::t_2a415b31b3a58d 16-18
+apps/agentclawscs/docs/arch/deployment-runtime.md
+  s_d870873a63758b::t_1c9dc23a05553d 36-37,39-41,46,48-64
+  s_d870873a63758b::t_b214c7b3f861ca 125-133,135-136
+  s_d870873a63758b::t_83a5ebaaec447a 3-8
+  s_d870873a63758b::t_bf986b9db35429 145-149
+  s_d870873a63758b::t_bb2edf23411c4d 138,140-142,144
+apps/agentclawscs/docs/agents/existing-knowledge.md
+  s_d870873a63758b::t_82126ff9c2d980 156-163,166-169
+  s_d870873a63758b::t_b16bf2a59cfb98 202
+apps/agentclawscs/docs/arch/README.md
+  s_d870873a63758b::t_b27af29191521e 60-62
+  s_d870873a63758b::t_c6ec5878408491 82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2047d9fe1449b714ad7b260fe87a66bc3dd45bc9",
+  "prompts": {},
+  "sessions": {
+    "s_d870873a63758b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "100867d1-8d50-4978-bec2-fbfb709af68c",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_03ea2d1730e0cd": 1,
+    "t_1c9dc23a05553d": 1,
+    "t_2a415b31b3a58d": 1,
+    "t_82126ff9c2d980": 1,
+    "t_83a5ebaaec447a": 1,
+    "t_b16bf2a59cfb98": 1,
+    "t_b214c7b3f861ca": 1,
+    "t_b27af29191521e": 1,
+    "t_bb2edf23411c4d": 1,
+    "t_bf986b9db35429": 1,
+    "t_c6ec5878408491": 1
+  }
+}
