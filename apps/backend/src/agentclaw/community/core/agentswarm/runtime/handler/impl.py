@@ -37,6 +37,10 @@ logger = get_logger("agentswarm")
 # pre-existing import of _SliceLost from this module keeps working.
 _SliceLost = SliceLost
 
+# Ceiling for the no-decision retry ladder: a provider outage is worth a few
+# paced re-asks, not an unbounded sleep against the slice budget.
+_NO_DECISION_BACKOFF_CAP = 30.0
+
 
 class SwarmRunHandler:
 
@@ -193,6 +197,7 @@ class SwarmRunHandler:
                                          claim_epoch: int,
                                          ref: dict[str, Any]) -> str:
         """D40 terminal for a run looping on a resultless slice_lost ref."""
+        self.set_slice_lost(True, run_id)
         detail = (
             f"slice_lost reclaim circuit breaker: resultless agent "
             f"agent_id={ref.get('agent_id')} name={ref.get('name')} "
@@ -355,6 +360,15 @@ class SwarmRunHandler:
                         run_id, tenant, term, outcome, claim_epoch,
                     )
                 if term is not None:
+                    # D20 bounds one turn's repair, not the run. A turn whose
+                    # repairs were spent is a transient orchestrator/provider
+                    # failure — the PRE failure mode was three unparseable
+                    # replies in a row — and terminating here destroys the
+                    # results its siblings already produced (and kills the
+                    # ones still provisioning). Re-ask first, bounded.
+                    if (term is TerminationReason.NO_DECISION
+                            and await self._retry_after_no_decision(state, deadline)):
+                        continue
                     return await self._finalize(run_id, tenant, term, outcome, claim_epoch)
 
                 if outcome.get("wait_refs") is not None:
@@ -489,6 +503,12 @@ class SwarmRunHandler:
 
     async def _finalize(self, run_id: RunId, tenant: TenantId, term: TerminationReason,
                         outcome: dict[str, Any], claim_epoch: int) -> str:
+        # Stop the pool first, exactly as _finalize_cancelled does: an attempt
+        # whose failure lands after this point must not start the next one.
+        # Without this a retry minted a persona seconds after the run had
+        # already ended (live-proven on PRE: attempt 2 of a killed agent
+        # materialized 10 s past FINISH and sat ACTIVE until the reaper).
+        self.set_slice_lost(True, run_id)
         await self._close_unfinished_agents(run_id, tenant, claim_epoch, term)
         ok = await run_blocking(
             self._run_repo.update_status,
@@ -513,6 +533,10 @@ class SwarmRunHandler:
     async def _finalize_failure(self, run_id: RunId, tenant: TenantId,
                                 term: TerminationReason, outcome: dict[str, Any],
                                 claim_epoch: int) -> str:
+        # Same pool stop as _finalize: the failure that triggered this path is
+        # the first agent to exhaust its attempts, and its siblings' retries
+        # must not outlive the run.
+        self.set_slice_lost(True, run_id)
         ok = await run_blocking(
             self._run_repo.update_status,
             run_id, tenant,
@@ -547,11 +571,46 @@ class SwarmRunHandler:
         if run_id is None or tenant is None or self._slice_lost.is_set():
             return
         self.store.record_llm_exchange(run_id, tenant, user_prompt,
-                                       decision_dict, token_usage)
+                                       decision_dict, token_usage,
+                                       raw_text=response_text)
 
     def _check_lost(self) -> None:
         if self._slice_lost.is_set():
             raise _SliceLost()
+
+    async def _retry_after_no_decision(self, state: RunState,
+                                       deadline: float) -> bool:
+        """Re-ask a turn whose repair budget was spent, or give up.
+
+        Returns True when the caller should loop again instead of
+        finalizing. ``NO_DECISION`` describes one turn (the provider
+        answered three times with something the parser could not decode);
+        it is not the run's verdict, and finalizing on it also kills the
+        siblings still provisioning. Bounded per slice by
+        ``orchestration.no_decision_retry_max`` and always inside the
+        slice deadline, so a provider that is genuinely gone still ends
+        the run — just with the backoff spent first.
+        """
+        cfg = self._config.orchestration
+        if state.no_decision_retries >= cfg.no_decision_retry_max:
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        state.no_decision_retries += 1
+        delay = min(
+            cfg.no_decision_retry_backoff * (2 ** (state.no_decision_retries - 1)),
+            _NO_DECISION_BACKOFF_CAP,
+            remaining,
+        )
+        logger.warning(
+            "[agentswarm][swarm] no_decision retry %d/%d run=%s backoff=%.1fs",
+            state.no_decision_retries, cfg.no_decision_retry_max,
+            state.run.run_id, delay,
+        )
+        if delay > 0:
+            await asyncio.sleep(delay)
+        return True
 
     async def _dispatch_spawn(self, run: Run, state: RunState,
                               envelopes: list[Any], done_pairs: set[tuple[str, str]]) -> None:

@@ -1,0 +1,29 @@
+{
+  "sdk": 1,
+  "id": "examples/bot-goal-rsi",
+  "version": "1.0.0",
+  "entrypoint": "bot_goal_strategy:Strategy",
+  "needs": {
+    "candidates@1": {},
+    "models@1": {},
+    "storage@1": {},
+    "state.kv@1": {},
+    "agents.isolated@1": {},
+    "experience.sessions@1": {},
+    "experience.feedback@1": {}
+  },
+  "params_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["goal"],
+    "properties": {
+      "max_agent_calls": { "type": "integer", "minimum": 1, "maximum": 64 },
+      "agent_backend": { "type": "string", "enum": ["local", "host"] },
+      "goal": { "type": "string", "minLength": 1, "maxLength": 4000 },
+      "days": { "type": "integer", "minimum": 1, "maximum": 90 },
+      "limit": { "type": "integer", "minimum": 1, "maximum": 500 },
+      "target_path": { "type": "string", "minLength": 1, "maxLength": 200 },
+      "analysis_only": { "type": "boolean" }
+    }
+  }
+}

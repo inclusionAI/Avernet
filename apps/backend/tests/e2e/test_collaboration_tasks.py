@@ -195,9 +195,9 @@ def test_risk_admission(bot_path, api, sim_api, e2e_recorder):
     ],
     summary="Compare the trunk and full history of an existing collaboration and reject an invalid append without advancing its version",
 )
-def test_context_version(api, baseline, sim_api, e2e_recorder):
+def test_context_version(api, collaboration_context, sim_api, e2e_recorder):
     root = "/openapi/v1/collaboration/task/context_collab"
-    cid = baseline("SIM_COLLAB_CONTEXT_ID")
+    cid = collaboration_context
     path = root + "/" + cid
     before = api("GET", path)
     trunk = api("GET", path, trunk_events=True)
@@ -247,9 +247,8 @@ def test_context_version(api, baseline, sim_api, e2e_recorder):
     covers=["POST /openapi/v1/collaboration/tasks/config/match"],
     summary="Match a known routing value and refuse a different candidate without exposing the stored rule",
 )
-def test_routing_match(api, sim_api, baseline, e2e_recorder):
-    name = baseline("SIM_COLLAB_MATCH_CONFIG")
-    value = baseline("SIM_COLLAB_MATCH_VALUE")
+def test_routing_match(api, sim_api, routing_rule, e2e_recorder):
+    name, value = routing_rule
     path = "/openapi/v1/collaboration/tasks/config/match"
     for candidate, expected in ((value, True), ("absent-" + sim_api.run_id, False)):
         result = api("POST", path, body={"config_name": name, "value": candidate})

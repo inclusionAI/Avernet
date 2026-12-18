@@ -38,6 +38,13 @@ Admission, queue deduplication, polling bounds, protected states and provider
 acceptance versus physical destruction are specified in the
 [retirement contract](../../../../../docs/openapi-v1/admin-bot-retirement.md).
 
+## Legacy build scheduling
+
+The synchronous build runs OpenClaw stage generation with `asyncio.run()`.
+`POST /api/service-bot/build` awaits that build in a worker thread so the
+request loop stays available. Check the nested build result and both
+configuration flags even when the HTTP envelope reports success.
+
 ## Container-list request scheduling
 
 `GET /openapi/v1/bots/{bot_id}/containers` awaits the synchronous publication
@@ -127,8 +134,14 @@ copies `<bot-data>/cli/draft/{engine}/` as an opaque directory into
 `<bot-data>/{version}/{engine}/cli/`. Missing and empty draft directories are
 skipped. Build rejects symbolic links, special files and trees whose regular
 files total more than 500 MiB. It stages the full directory on the same
-filesystem and publishes it with one rename or directory exchange. A failed
-copy or unsupported exchange leaves the previous CLI directory in place.
+filesystem. An identical tree (including empty directories and file bytes)
+keeps the existing version in place. Otherwise Build prefers a rename or atomic
+directory exchange. On mounts without exchange support, Build moves the old
+tree to a same-mount backup and installs the staged tree in a second rename.
+Readers may briefly see no directory. A staging failure leaves the old tree
+untouched. If installation fails, Build attempts to restore the backup and
+reports failure. If restoration also fails, it retains the backup in the
+version root (outside the engine directory swept by retry `rsync`) for recovery.
 The Engine Adapter and Bootloader own the snapshot format and checksum
 validation. Verify, Online and Caller use the same versioned migration path
 for Engine-owned restoration. See the [CLI Phase 1 spec](../../../../../../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md).

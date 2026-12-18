@@ -3,6 +3,8 @@
 import re
 from dataclasses import dataclass
 
+from agentclaw.community.core.evolution_bindings.delegation import Delegation
+
 
 @dataclass(frozen=True)
 class PublisherScope:
@@ -50,6 +52,7 @@ class EvolutionControlConfig:
     smoke_env: str = ""
     smoke_entity: str = ""
     smoke_bot: str = ""
+    allow_all_bots_in_smoke_env: bool = False
     smoke_strategy_image: str = ""
     smoke_evaluator_image: str = ""
 
@@ -57,14 +60,11 @@ class EvolutionControlConfig:
     meeting_evaluator_image: str = ""
     meeting_model: str = ""
 
-    clawevolve_image: str = ""
-    clawevolve_callback_sha256: str = ""
-    clawevolve_space: str = ""
-    clawevolve_enabled: bool = False
+    delegation: Delegation | None = None
 
     def native_allowed(self, env, tenant, bot, user_id) -> bool:
         return bool(
-            self.clawevolve_enabled
+            self.delegation
             and user_id
             and user_id == bot.current_owner_id
             and (env, tenant, bot.entity_id, bot.bot_id)
@@ -82,8 +82,6 @@ class EvolutionControlConfig:
         pairs = {}
         if self.smoke_strategy_image:
             pairs[PERSONA] = (self.smoke_strategy_image, self.smoke_evaluator_image, "")
-        if self.clawevolve_enabled:
-            pairs["clawevolve-delegate@1"] = (self.clawevolve_image, "", "")
         if self.meeting_model:
             pairs[MEETING] = (
                 self.meeting_strategy_image,
@@ -124,17 +122,18 @@ class EvolutionControlConfig:
             raise ValueError(
                 "strategy and evaluator publishers require separate credentials"
             )
-        if self.clawevolve_enabled:
-            from avernet_evolution.image_identity import pinned_image
+        if self.delegation:
+            from avernet_evolution.smoke_profiles import MEETING, PERSONA
 
-            pinned_image(self.clawevolve_image)
-            if not re.fullmatch("[a-f0-9]{64}", self.clawevolve_callback_sha256):
-                raise ValueError("Missing callback identity")
-        if self.clawevolve_enabled and not self.clawevolve_space.strip():
-            raise ValueError("missing ClawEvolve space")
+            if len(self.delegation.callback_key) != 32 or self.delegation.profile in (MEETING, PERSONA):
+                raise ValueError("invalid delegation scope")
+        if self.allow_all_bots_in_smoke_env and self.smoke_env not in {"dev", "pre"}:
+            raise ValueError(
+                "allow_all_bots_in_smoke_env is only allowed when smoke_env is dev or pre"
+            )
         if any(
             (
-                self.clawevolve_space,
+                self.delegation,
                 self.smoke_env,
                 self.smoke_bot,
                 self.smoke_entity,
@@ -154,7 +153,7 @@ class EvolutionControlConfig:
                     self.smoke_env in {"dev", "pre"}
                     or (
                         self.smoke_env == "prod"
-                        and self.clawevolve_enabled
+                        and self.delegation
                         and not any((self.smoke_strategy_image, self.smoke_evaluator_image,
                                      self.meeting_strategy_image, self.meeting_evaluator_image,
                                      self.meeting_model))
@@ -164,7 +163,7 @@ class EvolutionControlConfig:
                 and self.smoke_entity
             ):
                 raise ValueError("incomplete or invalid offline RSI smoke lane")
-            if self.clawevolve_space and not any(
+            if self.delegation and not any(
                 (
                     self.smoke_strategy_image,
                     self.smoke_evaluator_image,

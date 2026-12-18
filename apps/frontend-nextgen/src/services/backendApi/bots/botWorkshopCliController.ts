@@ -8,6 +8,7 @@ export interface SetCliDto {
   name?: string | null;
   description?: string | null;
   command?: string | null;
+  version?: string | null;
 }
 
 export interface BotCliStateDto {

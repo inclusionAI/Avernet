@@ -57,9 +57,10 @@ class BotHttpA2aTargetResolver:
         )
         if binding is None:
             logger.warning(
-                "a2a target unavailable bot_id=%s session_id=%s reason=no_binding",
+                "a2a target unavailable bot_id=%s session_id=%s metadata=%s reason=no_binding",
                 bot_id,
                 session_id,
+                metadata,
             )
             raise BotNotAvailableError(bot_id)
 
@@ -73,7 +74,7 @@ class BotHttpA2aTargetResolver:
             else None,
         )
 
-        base_url = _agent_base_url(conn_info.http_url)
+        base_url = conn_info.http_url
         if not base_url:
             logger.warning(
                 "a2a target unavailable bot_id=%s session_id=%s reason=invalid_base_url "
@@ -99,7 +100,7 @@ class BotHttpA2aTargetResolver:
             metadata={
                 "device_id": conn_info.device_id,
                 "engine_type": binding.engine_type,
-                "target": conn_info.target,
+                "token": conn_info.token,
             },
         )
 

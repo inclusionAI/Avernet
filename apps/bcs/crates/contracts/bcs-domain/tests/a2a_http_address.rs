@@ -27,3 +27,19 @@ fn unsafe_and_non_http_interface_addresses_remain_rejected() {
         assert!(!http_interface_address_allowed(url), "{url}");
     }
 }
+
+#[test]
+fn chat_gateway_requires_an_explicit_http_or_https_origin_and_a_secret() {
+    use bcs_domain::a2a::ChatGatewayConfig;
+    let config = |url: &str| ChatGatewayConfig { base_url: url.into(), token_secret: "test-key".into() };
+    for origin in ["http://gateway.example.org", "http://gateway.example.org:8080/", "https://gateway.example.org"] {
+        assert!(config(origin).validate().is_ok(), "{origin}");
+    }
+    for invalid in ["gateway.example.org", "ftp://gateway.example.org", "http://user@gateway.example.org",
+        "http://gateway.example.org/rpc", "http://gateway.example.org?x", "http://gateway.example.org#fragment"] {
+        assert!(config(invalid).validate().is_err(), "{invalid}");
+    }
+    let mut missing_key = config("http://gateway.example.org");
+    missing_key.token_secret.clear();
+    assert!(missing_key.validate().is_err());
+}

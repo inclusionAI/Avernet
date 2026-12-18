@@ -16,6 +16,7 @@ import { prepareDeployCandidate, pushPreparedDeployment, type PreparedDeployment
 import { gitOidPattern, readPreparedPackMetadata, readPreparedRemoteRefs, preparedGitRunner, validPackGitId } from './pack-git-prepared.js';
 import { candidateProjection, legacyWorkflowDocument, PackOperationError, requestIdentity } from './pack-operation-service.js';
 import { assertNoUnresolvedLegacyPackOperation } from './legacy-pack-operation-guard.js';
+import { recordWorkflowPublication } from './workflow-publication-evidence.js';
 import { assertDeploymentTreePreserved } from './deploy-tree-guard.js';
 import { resolveActiveDeploymentGit, type ActiveDeploymentGitRecord } from './active-deployment-git.js';
 import { editorDraftToken } from './editor-draft-token.js';
@@ -314,6 +315,9 @@ export class AutoHealDeployService {
           if (binding.affectedRows !== 1) throw new Error('Facade write failed');
         }
       }
+      await recordWorkflowPublication(tx, { workflowId: row.workflow_id, packId: release.packId,
+        deployNumber: release.deployNumber, version: release.version, tagName: release.tagName,
+        specJson: projection.specJson, commit: release.releaseCommit });
     });
   }
 }

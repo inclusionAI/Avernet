@@ -1,31 +1,41 @@
 //! Opt-in Bot profile Card generation. No environment access or persistence.
 use crate::{ServiceError, ServiceResult};
+use bcs_domain::a2a_card_bcs_interfaces::{expand_url, valid_agent_runtime_template};
 use crate::types::a2a_bot::a2a_management::{self, ManagementCode, ManagementError};
 use serde_json::{Value, json};
 
-/// Deployment-selected RPC endpoint. Corporate addresses belong to the host.
+/// Deployment-selected runtime and business endpoints. Corporate addresses belong to the host.
 #[derive(Clone, Debug)]
 pub struct AgentCardTemplate {
-    url: String,
+    bcn_url: String,
+    baas_url: String,
 }
 
 impl AgentCardTemplate {
-    pub fn new(url: String) -> ServiceResult<Self> {
-        a2a_management::validate_card_url(&url)?;
-        Ok(Self { url })
+    pub fn new(bcn_url: String, baas_url: String) -> ServiceResult<Self> {
+        if !valid_agent_runtime_template(&bcn_url) {
+            return Err(ManagementError::new(ManagementCode::InvalidCard,
+                "bcn_url", "INVALID_RUNTIME_TEMPLATE").into());
+        }
+        a2a_management::validate_card_url(&baas_url)?;
+        Ok(Self { bcn_url, baas_url })
     }
 
     pub fn build(&self, bot_uuid: &str, name: &str, summary: Option<&str>) -> ServiceResult<Value> {
-        if bot_uuid.is_empty() || bot_uuid != bot_uuid.trim() || bot_uuid.chars().any(char::is_control) {
+        if matches!(bot_uuid, "" | "." | "..") || bot_uuid != bot_uuid.trim() || bot_uuid.chars().any(char::is_control) {
             return Err(ManagementError::new(ManagementCode::InvalidCard,
-                "supportedInterfaces[0].tenant", "INVALID_BOT_ID").into());
+                "supportedInterfaces[1].tenant", "INVALID_BOT_ID").into());
         }
         let card = json!({
             "name": name,
             "description": summary.unwrap_or(""),
             "version": "1.0.0",
             "supportedInterfaces": [{
-                "url": self.url,
+                "url": expand_url(&self.bcn_url, bot_uuid),
+                "protocolBinding": "JSONRPC",
+                "protocolVersion": "1.0",
+            }, {
+                "url": self.baas_url,
                 "protocolBinding": "JSONRPC",
                 "protocolVersion": "1.0",
                 "tenant": bot_uuid,

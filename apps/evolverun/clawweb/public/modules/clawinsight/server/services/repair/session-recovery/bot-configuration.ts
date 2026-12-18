@@ -3,14 +3,14 @@ import { logRepairEvent } from '../common/logging.js';
 import { parseRecoveryHandbookRoutes, recoveryHandbookForTeam, type RecoveryHandbookConfigStore, SESSION_RECOVERY_HANDBOOKS_KEY } from "./handbook.js";
 import type { RecoveryStoredTask } from "./task-contracts.js";
 import type { BotDiagnosisRecoveryConfig, BotDiagnosisRecoveryConfigStore } from '../../monitoring/bot-config-contracts.js';
-import { parseBotNotifications, validBotConfiguration } from '../../monitoring/bot-config-contracts.js';
+import { isRecoveryRelease, parseBotNotifications, validBotConfiguration } from '../../monitoring/bot-config-contracts.js';
 import type { MonitoringTarget } from '../../monitoring/contracts.js';
 import { targetKey } from '../../monitoring/target.js';
 import type { RecoveryRequest } from './contracts.js';
 import { SessionRecoveryError } from './errors.js';
 import { cardConfiguration, type RecoveryAppConfigStore, type RecoveryNotifications, type RecoveryCardConfiguration } from './configuration-contracts.js';
 import type { AgentControlPlaneEnvironment } from '../common/task-control-plane.js';
-import { legacyAllowedTargets, legacyRecoveryNotifications, legacyRecoveryCardConfiguration, legacyRecoveryHandbookConfiguration } from './legacy-configuration.js';
+import { legacyHandbookIndex, legacyAllowedTargets, legacyRecoveryNotifications, legacyRecoveryCardConfiguration, legacyRecoveryHandbookConfiguration } from './legacy-configuration.js';
 
 /** Recovery entity_id is the Owner, while configuration uses the directory entity. */
 export function recoveryConfigOwner(target: RecoveryRequest['target']) {
@@ -150,9 +150,40 @@ async function recoveryTeam(key: string, app?: RecoveryAppConfigStore, allowUnco
   return team as RecoveryTeam;
 }
 
-export async function validateRecoveryTeamConfiguration(raw: string, app?: RecoveryAppConfigStore): Promise<void> {
-  const key = botTeamKey(raw);
-  if (key) await recoveryTeam(key, app);
+/** Reuse recovery ownership and quota rules without assigning a recovery team on a roster write. */
+export async function diagnosisTeams(app?: RecoveryAppConfigStore, includeLegacy = true) {
+  const teams = await app?.findByKey(SESSION_RECOVERY_TEAMS_KEY).catch(() => undefined);
+  const cache = new Map<string, Promise<boolean>>();
+  let legacy: ReturnType<typeof legacyHandbookIndex> | undefined;
+  let legacyAvailable = includeLegacy;
+  if (includeLegacy) {
+    try {
+      const row = await app?.findByKey(SESSION_RECOVERY_HANDBOOKS_KEY);
+      if (row && row.enabled !== 0) {
+        if (row.enabled !== 1) configurationInvalid();
+        legacy = legacyHandbookIndex(row.config_json);
+      }
+    } catch { legacyAvailable = false; }
+  }
+  const inherited = (bot: MonitoringTarget & { ownerId: string }) => {
+    if (!legacyAvailable || (legacy && !bot.ownerId)) return configurationInvalid();
+    return legacy?.teamFor(bot.env, bot.botId, bot.ownerId);
+  };
+  return {
+    inherited,
+    async resolve(bot: MonitoringTarget & { ownerId: string }, explicit?: string) {
+      if (app && teams === undefined) return configurationInvalid();
+      const key = explicit ?? inherited(bot) ?? 'default';
+      const cacheKey = `${explicit === undefined ? 'legacy' : 'explicit'}:${key}`;
+      let high = cache.get(cacheKey);
+      if (!high) {
+        high = recoveryTeam(key, { findByKey: async () => teams ?? null }, explicit === undefined)
+          .then(team => team.high_protection === true);
+        cache.set(cacheKey, high);
+      }
+      return { key, high: await high };
+    },
+  };
 }
 
 type RecoveryTeamTarget = Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>;
@@ -198,11 +229,16 @@ export async function recoveryExecutionConfiguration(request: RecoveryRequest, a
     source = resolved?.config ? 'new' : 'legacy';
     const policy = await teamExecutionPolicy(request.target, resolved?.config ?? null, app);
     source = policy.source;
+    // Only the exact directory target owns the release. Never inherit it from a team or legacy roster.
+    const release: unknown = resolved?.config ? JSON.parse(resolved.config.configJson).recovery_release : undefined;
+    if (release !== undefined && !isRecoveryRelease(release)) {
+      throw new SessionRecoveryError(503, 'recovery_configuration_invalid', 'Bot 自愈灰度包配置无效');
+    }
     const { teamKey, team, routes } = policy;
     const handbookTeam = teamKey && Object.hasOwn(routes, teamKey) ? teamKey : null;
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, teamKey,
       status: 'resolved', reason: team?.llm?.api_key_mist_key ? 'team_model_credentials' : 'default_model_credentials' });
-    return { handbook: recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes),
+    return { recoveryRelease: release, handbook: recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes),
       modelApiKeyRef: team?.llm?.api_key_mist_key ?? null, teamKey: teamKey ?? 'default', quotaPool: policy.quotaPool };
   } catch (error) {
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, status: 'unavailable', reason: 'read_or_parse_failed' });

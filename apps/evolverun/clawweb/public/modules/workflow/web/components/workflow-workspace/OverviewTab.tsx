@@ -351,6 +351,8 @@ function OverviewContent({ workflow }: OverviewTabProps) {
     data: health,
     isError: isHealthError,
   } = useWorkflowHealth(workflowId, days === 'yesterday' ? 1 : days)
+  const score = health?.overallScore
+  const lowScore = score != null && score < 60
   const pageSize = 20
   const windowStart = days === 1
     ? startOfToday
@@ -506,7 +508,9 @@ function OverviewContent({ workflow }: OverviewTabProps) {
         ))}
       </div>
       <section aria-label="工作流关键指标" className="grid grid-cols-2 divide-x divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white lg:grid-cols-5 lg:divide-y-0">
-        <MetricCell label="健康度" value={health ? String(health.overallScore) : '—'} detail={health ? (health.overallScore >= 80 ? '运行稳定' : health.overallScore >= 60 ? '需要关注' : '建议优先处理') : '等待健康数据'} emphasis={health && health.overallScore < 60 ? 'danger' : 'default'} />
+        <MetricCell label="健康度" value={score != null ? String(score) : '—'}
+          detail={!health ? '等待健康数据' : score == null ? '评分数据不足' : score >= 80 ? '运行稳定' : score >= 60 ? '需要关注' : '建议优先处理'}
+          emphasis={lowScore ? 'danger' : 'default'} />
         <MetricCell label="运行成功率" value={currentSuccessRate} detail={`${rangeLabel} · 成功 / 终态`} />
         <MetricCell label="异常结束" value={hasMetrics ? String(stats.abnormalRuns) : '—'} detail="失败、终止或取消" emphasis={hasMetrics && stats.abnormalRuns > 0 ? 'danger' : 'default'} />
         <MetricCell label="节点耗时 P95" value={health ? formatDuration(health.p95DurationMs) : '—'} detail="最慢节点 P95 口径" />
@@ -548,7 +552,7 @@ function OverviewContent({ workflow }: OverviewTabProps) {
         <section className="rounded-xl border border-slate-200 bg-white p-4" aria-label="运行风险摘要">
           <div className="flex items-center justify-between">
             <div><h3 className="text-sm font-semibold text-slate-900">运行风险</h3><p className="mt-0.5 text-[11px] text-slate-400">优先关注影响成功率与耗时的节点</p></div>
-            <span className={`rounded-full px-2 py-1 text-[10px] font-medium ${health && health.overallScore < 60 ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'}`}>{health ? `${health.overallScore} 分` : '待计算'}</span>
+            <span className={`rounded-full px-2 py-1 text-[10px] font-medium ${lowScore ? 'bg-rose-50 text-rose-600' : 'bg-slate-100 text-slate-500'}`}>{score != null ? `${score} 分` : health ? '暂无评分' : '待计算'}</span>
           </div>
           <div className="mt-4 space-y-2">
             {[{ label: '耗时瓶颈', node: health?.bottleneckNode }, { label: '脆弱节点', node: health?.fragileNode }].map((item) => <button key={item.label} type="button" disabled={!item.node} onClick={() => { if (item.node) { setActiveSubTab('nodes'); setHighlightNodeId(item.node) } }} className="flex w-full items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-left disabled:cursor-default">

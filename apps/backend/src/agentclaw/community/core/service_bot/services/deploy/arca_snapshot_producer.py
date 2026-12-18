@@ -39,6 +39,7 @@ from agentclaw.community.core.service_bot.services.deploy.service_skills_manifes
     ServiceSkillsManifestBuilder,
     ServiceSkillsManifestError,
 )
+from agentclaw.community.log import get_logger
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from agentclaw.community.core.service_bot.services.bot_build_service import (
@@ -46,6 +47,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     )
 
 
+logger = get_logger()
+_FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _MAX_CLI_SNAPSHOT_BYTES = 500 * 1024 * 1024
 _DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 
@@ -298,6 +301,7 @@ def _raise_walk_error(error: OSError) -> None:
 
 def _copy_cli_snapshot(target: Path) -> None:
     """Publish the Engine-owned CLI directory without interpreting its contents."""
+    stage = "open_draft"
     try:
         with ExitStack() as draft_directories:
             # Open each component relative to the previous directory so neither
@@ -314,20 +318,43 @@ def _copy_cli_snapshot(target: Path) -> None:
                 if next(entries, None) is None:
                     return
 
+            stage = "prepare_destination"
             destination = target / "cli"
-            if target.is_symlink() or destination.is_symlink():
+            if target.parent.is_symlink() or target.is_symlink() or destination.is_symlink():
                 raise ValueError("invalid CLI snapshot destination")
-            with TemporaryDirectory(prefix=".cli-staging-", dir=target, ignore_cleanup_errors=True) as temporary:
-                staged = Path(temporary) / "cli"
+            with ExitStack() as cleanup:
+                temporary = TemporaryDirectory(
+                    prefix=f".{target.name}-cli-staging-", dir=target.parent, delete=False
+                )
+                cleanup.callback(temporary.cleanup)
+                staged = Path(temporary.name) / "cli"
                 staged.mkdir()
+                stage = "stage_draft"
                 _stage_cli_directory(directory, staged, _MAX_CLI_SNAPSHOT_BYTES)
-                if any(staged.iterdir()):
-                    _replace_cli_directory(staged, destination)
+                stage = "compare_destination"
+                if any(staged.iterdir()) and not _same_cli_snapshot(staged, destination):
+                    stage = "replace_destination"
+                    _replace_cli_directory(staged, destination, cleanup)
+                stage = "cleanup"
     except (OSError, ValueError, RecursionError) as error:
+        _log_cli_failure(stage, error)
+        cause = (
+            OSError(error.errno, os.strerror(error.errno))
+            if isinstance(error, OSError) and error.errno is not None
+            else None
+        )
         raise ServiceArtifactBuildError(
             ServiceArtifactBuildErrorCode.SNAPSHOT_INVALID,
             "无法复制草稿 CLI 快照，请检查引擎生成的快照后重试",
-        ) from error
+        ) from cause
+
+
+class _UnsafeCliEntry(ValueError):
+    """The draft contains a link or a non-regular file."""
+
+
+class _CliSizeLimitExceeded(ValueError):
+    """The draft exceeds the aggregate byte limit."""
 
 
 def _stage_cli_directory(source_fd: int, staged: Path, remaining: int) -> int:
@@ -346,32 +373,97 @@ def _stage_cli_directory(source_fd: int, staged: Path, remaining: int) -> int:
             elif stat.S_ISREG(mode):
                 remaining = _stage_cli_file(source_fd, entry.name, destination, remaining)
             else:
-                raise ValueError("CLI snapshot contains a symlink or special file")
+                raise _UnsafeCliEntry("CLI snapshot contains a symlink or special file")
     if os.fstat(source_fd).st_mtime_ns != source_before.st_mtime_ns:
         raise ValueError("CLI snapshot directory changed during copy")
     return remaining
 
 
 def _stage_cli_file(source_fd: int, name: str, destination: Path, remaining: int) -> int:
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(name, flags, dir_fd=source_fd), "rb") as source:
+    with os.fdopen(os.open(name, _FILE_FLAGS, dir_fd=source_fd), "rb") as source:
         source_stat = os.fstat(source.fileno())
         if not stat.S_ISREG(source_stat.st_mode):
-            raise ValueError("CLI snapshot contains a special file")
+            raise _UnsafeCliEntry("CLI snapshot contains a special file")
         if source_stat.st_size > remaining:
-            raise ValueError("CLI snapshot exceeds the total size limit")
+            raise _CliSizeLimitExceeded("CLI snapshot exceeds the total size limit")
         with destination.open("xb") as output:
             while chunk := source.read(min(1024 * 1024, remaining + 1)):
                 remaining -= len(chunk)
                 if remaining < 0:
-                    raise ValueError("CLI snapshot exceeds the total size limit")
+                    raise _CliSizeLimitExceeded("CLI snapshot exceeds the total size limit")
                 output.write(chunk)
         if os.fstat(source.fileno()).st_mtime_ns != source_stat.st_mtime_ns:
             raise ValueError("CLI snapshot file changed during copy")
     return remaining
 
 
-def _replace_cli_directory(staged: Path, destination: Path) -> None:
+def _log_cli_failure(stage: str, error: Exception) -> None:
+    logger.error(
+        "cli_snapshot_failed stage=%s errno=%s error_type=%s",
+        stage,
+        error.errno if isinstance(error, OSError) else None,
+        type(error).__name__,
+    )
+
+
+def _same_cli_snapshot(staged: Path, destination: Path) -> bool:
+    with ExitStack() as stack:
+        try:
+            current = os.open(destination, _DIRECTORY_FLAGS)
+        except FileNotFoundError:
+            return False
+        stack.callback(os.close, current)
+        current_stat = os.fstat(current)
+        expected = os.open(staged, _DIRECTORY_FLAGS)
+        stack.callback(os.close, expected)
+        if not _same_cli_directory(expected, current):
+            return False
+        try:
+            latest = os.stat(destination, follow_symlinks=False)
+        except FileNotFoundError:
+            return False
+        return (latest.st_dev, latest.st_ino) == (current_stat.st_dev, current_stat.st_ino)
+
+
+def _same_cli_directory(expected: int, current: int) -> bool:
+    before = os.fstat(current)
+    names = os.listdir(expected)
+    if set(names) != set(os.listdir(current)):
+        return False
+    for name in names:
+        left = os.stat(name, dir_fd=expected, follow_symlinks=False)
+        right = os.stat(name, dir_fd=current, follow_symlinks=False)
+        if stat.S_ISDIR(left.st_mode) and stat.S_ISDIR(right.st_mode):
+            with ExitStack() as stack:
+                child = os.open(name, _DIRECTORY_FLAGS, dir_fd=expected)
+                stack.callback(os.close, child)
+                peer = os.open(name, _DIRECTORY_FLAGS, dir_fd=current)
+                stack.callback(os.close, peer)
+                if not _same_cli_directory(child, peer):
+                    return False
+        elif stat.S_ISREG(left.st_mode) and stat.S_ISREG(right.st_mode):
+            if left.st_size != right.st_size or not _same_cli_file(expected, current, name):
+                return False
+        else:
+            return False
+    return os.fstat(current).st_mtime_ns == before.st_mtime_ns
+
+
+def _same_cli_file(expected: int, current: int, name: str) -> bool:
+    with (
+        os.fdopen(os.open(name, _FILE_FLAGS, dir_fd=expected), "rb") as source,
+        os.fdopen(os.open(name, _FILE_FLAGS, dir_fd=current), "rb") as published,
+    ):
+        before = os.fstat(published.fileno())
+        if not stat.S_ISREG(before.st_mode) or not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            return False
+        while chunk := source.read(1024 * 1024):
+            if published.read(len(chunk)) != chunk:
+                return False
+        return not published.read(1) and os.fstat(published.fileno()).st_mtime_ns == before.st_mtime_ns
+
+
+def _replace_cli_directory(staged: Path, destination: Path, cleanup: ExitStack) -> None:
     try:
         os.replace(staged, destination)
         return
@@ -379,12 +471,39 @@ def _replace_cli_directory(staged: Path, destination: Path) -> None:
         if error.errno not in {errno.EEXIST, errno.ENOTEMPTY} or not destination.is_dir():
             raise
 
-    # Ordinary rename can replace only an empty directory. If the filesystem
-    # cannot exchange two directories in one operation, leave the old tree intact.
+    try:
+        _exchange_cli_directories(staged, destination)
+        return
+    except OSError as error:
+        if error.errno not in {
+            errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP, errno.ENOTSUP, errno.EPERM, errno.EXDEV,
+        }:
+            raise
+
+    # Mounts without exchange support require two renames, with a short visibility gap.
+    backup = staged.parent / "backup"
+    try:
+        os.replace(destination, backup)
+        os.replace(staged, destination)
+    except BaseException:
+        if not destination.exists() and backup.exists():
+            try:
+                os.replace(backup, destination)
+            except OSError as rollback_error:
+                # The backup may be the only remaining copy. Keep it for recovery.
+                cleanup.pop_all()
+                _log_cli_failure("rollback_destination", rollback_error)
+        raise
+
+
+def _exchange_cli_directories(staged: Path, destination: Path) -> None:
     libc = ctypes.CDLL(None, use_errno=True)
     source, target = os.fsencode(staged), os.fsencode(destination)
     if sys.platform == "darwin":
-        result = libc.renamex_np(source, target, 0x2)  # RENAME_SWAP
+        renamex_np = getattr(libc, "renamex_np", None)
+        if renamex_np is None:
+            raise OSError(errno.ENOTSUP, "atomic directory exchange is unavailable")
+        result = renamex_np(source, target, 0x2)  # RENAME_SWAP
     else:
         renameat2 = getattr(libc, "renameat2", None)
         if renameat2 is None:

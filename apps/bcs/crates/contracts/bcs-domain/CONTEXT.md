@@ -8,6 +8,15 @@
 
 Caller subject reference tags are runtime-only Rust types, not serialized wire or database values. The provider-specific tags are now `PluginLineageRef` and `ExternalSubjectRef`. Consumers and deployment-specific plugins must rebuild against these names together; no wire or database migration is required.
 
+## Chat gateway destinations
+
+[A2A routing policy](src/a2a.rs) accepts an explicit HTTP or HTTPS origin
+and maps a Card interface with the same scheme, host and port to a canonical
+per-Bot URL or a shared RPC URL with a Bot tenant. `ChatGatewayConfig::accepts_interface`
+checks frozen destinations against the current configuration. See
+[chat gateway routing](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+for the accepted forms and recovery rules.
+
 ## A2A public management policy
 
 `a2a_management` defines pure Card/source validation and stable management errors;

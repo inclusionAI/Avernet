@@ -328,7 +328,11 @@ class TestHermesProvider:
         assert plan.skill_source_relpath == "skills"
         assert plan.skill_target_relpath == "skills"
         assert "workspace/skills-pool/skills-repo" in plan.rsync_excludes
-        assert all("skill-center" not in item for item in plan.rsync_excludes)
+        # Restore has no frozen delivery evidence. Its live mount still needs
+        # protection from --delete, without hiding the local package store.
+        assert "workspace/skills-pool/skill-center" in plan.rsync_excludes
+        assert "workspace/skills-pool" not in plan.rsync_excludes
+        assert "workspace/skills-pool/skills-local" not in plan.rsync_excludes
 
     def test_composition_registry_resolves_hermes_without_fallback(self):
         provider = create_engine_sandbox_registry(_workspace()).resolve("hermes")

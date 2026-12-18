@@ -54,6 +54,33 @@ Only workflow creation writes the initial permission grant. Editing through an
 inherited grant does not create a permanent user grant. Removing a collaborator
 therefore removes inherited access while preserving separately assigned grants.
 
+## Run overview statistics
+
+For a live run overview, `forRunScope` binds the exact workflow ID and the
+host-verified grant. A workflow-wide `"all"` grant omits only the Bot/Owner
+filter. After authorization, `forAuthorizedOverview` preserves a bound reader;
+use an unscoped repository there only for a verified workflow-wide grant.
+With either grant, health, daily trends, node statistics and error samples
+select visible production runs by
+`flow_runs.started_at` (at or after the rolling window cutoff, in Unix seconds).
+All four live HTTP endpoints default to the last seven days if `days` is omitted;
+pass one positive whole number to select another window (invalid values return
+400). Nodes count only if they match one of those runs, regardless of their own
+start time. Scoped statistics and error samples distinguish case-sensitive node
+IDs. Error timestamps still reflect node completion. Unscoped analytics and
+snapshot jobs retain their existing windows.
+
+If the scoped reader can see runs but no node measurements, `health` reports
+the success percentage among terminal runs (`null` if there are none). The overall score,
+node failure rate, P95 and retry rate are `null` rather than a measured zero.
+No new client parameters are required.
+
+Both trend tabs consume `success-trend`: one charts `successRate`, the other
+`totalRuns` (terminal runs only). Running, waiting, blocked and queued counts
+come from the scoped run list's `statusCounts`, not that trend or a page of
+run samples. Historical health snapshots and version comparisons remain
+workflow-wide reads; a Bot-scoped repository cannot make them scoped.
+
 ## Facade write throttling
 
 `POST /api/facades`, `PUT /api/facades/:command`, and
@@ -129,6 +156,38 @@ replace request authentication with client-supplied role flags. Lifecycle operat
 retain their existing authorization and safety policies. This rule does not change
 the space-membership boundary described below.
 
+## Discarding an unpublished database draft
+
+Creating or cloning a workflow can save `wf/<workflowId>` before there is any
+release. In the native management page, **Delete workflow** confirms a database
+operation, not removal of Git content or retirement of a running workflow.
+
+- The guarded `DELETE /api/workflows/:workflowId` without a query keeps its
+  original database-only contract: a Pack binding or any history returns
+  `409 WORKFLOW_RETIREMENT_REQUIRED`. Existing TeamClaw clients do not opt in.
+- The native page explicitly sends `?retainPack=true` with `X-Pack-Version-CSRF: 1`.
+  Other values or repeated parameters are invalid. The host still authenticates
+  the actor and checks the origin. The public runner accepts only its fixed local
+  developer identity with an exact edit grant. On hosts with verified platform
+  administrators, that role can replace the exact edit grant, not the safety checks.
+- In one transaction, the server checks the exact draft, legacy Pack operations,
+  and all history (including inactive or edit records). Explicit discard accepts
+  a same-ID or unbound draft only, with no recorded release version (NULL or 0),
+  no other draft or release using its Pack ID, and no run, schedule or webhook
+  trigger referencing the workflow. A conflict returns `409 WORKFLOW_RETIREMENT_REQUIRED`;
+  unresolved legacy operations return `409 LEGACY_PACK_OPERATION_UNRESOLVED`.
+  Failed checks are not evidence of missing records.
+- Success removes the draft, grants, command bindings, notification and callback
+  configurations, [automation policy and repair recipients](workflow-automation.md)
+  together. The server verifies the exact configuration keys and embedded workflow
+  identity under lock. The client requires `{ok: true, workflowId}` for the
+  requested ID and never automatically retries an unconfirmed delete.
+
+Git files, branches and tags are **not** read, modified or removed. The retained
+branch can prevent recreation with the same ID. This operation does not reconcile
+an uncertain Git push or prove the absence of tags; resolve uncertain saves and
+publishes before discarding a draft. It does not stop any runtime service.
+
 ## Space-bound workflow discovery
 
 `GET /api/workflows/space-accessible?spaceId=...` is a separate, stricter list
@@ -195,6 +254,11 @@ A legacy save in another environment can create a second grant for the same
 Bot and owner. Both rows remain visible and editable by ID; neither is an
 implicit override of the other.
 
+**Default rule:** An executable workflow without a version policy follows the
+latest effective workflow YAML, exactly like `follow`. Read the active release
+on each new launch; do not backfill an old ACL or rebind an existing Run.
+A missing permission or failed lookup is not proof of an unconfigured policy.
+
 `follow` uses the current default, not the highest version, and requires
 `primaryReleaseId: null`. `lock` takes the immutable release ID of a published
 deployment of this workflow, not an edit or rollback history row. A legacy ID
@@ -219,3 +283,67 @@ outside the latest page is not a broken lock.
   keep the nullable columns and return to the legacy UI/API; do not roll back or
   republish running workflows. No traffic splitting or runtime dispatch changes
   are part of this phase.
+
+## Instance-linked fixed-version rollout (foundation)
+
+This is separate from phase 1. The same Bot may serve requests through two Bot
+publication versions during a BaaS online rollout. The release selected for a
+**new** workflow run depends on the process that actually serves it, not on when
+the request arrived. Existing runs keep their admitted release and snapshot.
+
+- SQLite migration v173 adds nullable `bot_workflow_permissions.previous_release_id`.
+  For MySQL/ZDAS, [v173](../../../../scripts/sql/workflow-bindings-v173.mysql.sql)
+  is operator-managed after v171. Session maintenance owns v172. There is no
+  backfill or change to view/execute/edit permissions or to the `follow` and
+  `lock` requests or responses. The rollout-only
+  reader requires v173, reads the exact physical grant and scope, and preserves
+  permission IDs, release IDs and revisions as decimal strings. Keep the column
+  on binary rollback. Launch v1 requires it; legacy permission reads do not.
+- SQLite migration v174 creates `workflow_launch_admissions` without backfilling
+  existing runs. On MySQL/ZDAS, operators apply [v174](../../../../scripts/sql/workflow-bindings-v174.mysql.sql)
+  after v173 and verify the column definitions, binary collations, checks and
+  full unique keys. Startup neither applies nor records these managed migrations.
+  Retain the table and its rows on binary rollback.
+- `launch_hash` is the primary key for a scoped launch. `request_hash` is the
+  request fingerprint, and `admission_id` is unique. All three are required
+  64-character lowercase hex strings. `descriptor_json` contains only frozen
+  permission, revision, release, commit and evidence references, never raw
+  business input or secrets. A null `flow_id` means the admission awaits engine
+  binding; a bound flow ID is unique and case-sensitive (up to 128 ASCII
+  characters). `gmt_create` and `gmt_modified` use the normal database timestamps.
+- Apply [v175](../../../../scripts/sql/workflow-bindings-v175.mysql.sql) after v174
+  on managed databases. `workflow_instance_rollouts` keeps one current plan
+  per permission, including terminal process fences. It does not backfill grants.
+- `WorkflowRolloutLifecycle` validates host-confirmed transitions and updates
+  the ACL and plan in one transaction. `selectWorkflowInstanceRelease` only
+  selects a candidate for a new run, not an execution right.
+- The coordinator supplies the exact physical ACL row, binding revision,
+  and a frozen mapping from the previous and target Bot publications and their
+  BaaS online attempts to the two immutable workflow release IDs. The mapping
+  must be looked up uniquely from the binding, including Bot, Owner, workflow,
+  and environment; it must not be reconstructed from “latest publication”.
+- The host process-eligibility authority must verify the current serving
+  generation for the exact scope, online attempt, and binding revision. A
+  deployment status (including `success` or `upgraded`), device UUID, startup
+  version, historical success, or verification instance alone is not proof.
+  Do not bind client request fields directly to the selector input.
+
+| Coordinator phase | Actual eligible serving process | Candidate for a new run |
+| --- | --- | --- |
+| `rolling` | Frozen previous online attempt | `previous_release_id`, even for a brand-new request |
+| `rolling` | Frozen target online attempt | `primary_release_id` |
+| `draining` | Frozen target online attempt | `primary_release_id` |
+| `draining` | Previous attempt still reached by stale routing | Reject and re-route or retry; do not start the old or new release on it |
+| `closed` | Target attempt only | Current permission policy; former processes stay retired |
+| `rolling_back` | Neither | Stop new admissions until a verified recovery |
+| `restored` | Previous publication on a distinct restoration attempt only | Restored or subsequently edited policy |
+
+`draining` closes the old new-run gate before final cleanup. A verified stop
+can withdraw a closed target. Only the same verified target succeeding again
+may return to draining without a restoration attempt. A later explicit policy
+edit is not undone by withdrawal. Renaming a shared workflow detaches linked
+plans and requires explicit binding repair; old admissions retain their original keys.
+
+The [launch service](internal-version-contract.md#bot-workflow-launch-v1-opt-in)
+revalidates the grant, plan, process and immutable release at admission. Do not
+enroll a scope until its entry points use this path and recovery is verified.

@@ -1,4 +1,5 @@
 import { GenomeBaselinePanel } from '@/components/rsi/GenomeBaselinePanel';
+import { RsiParamsForm } from '@/components/rsi/RsiParamsForm';
 import { RsiRunList } from '@/components/rsi/RsiRunNavigation';
 import { RsiRunDetails } from '@/components/rsi/RsiRunDetails';
 import { Button } from '@/components/ui/Button';
@@ -29,6 +30,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const field = 'w-full rounded-md border border-input bg-background p-2 text-sm';
 // Radix reserves the empty string, and whitespace alone is not a valid binding ID or catalog reference.
 const EMPTY_SELECTION = ' ';
+const nativeStrategies = new Set(['clawevolve/bot-evolution@2.1.1', 'clawevolve/bot-evolution@2.1.2']);
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 function RsiPanelBody({ scope }: { scope: RsiScope }) {
@@ -42,10 +44,11 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const [chosenEvaluator, setChosenEvaluator] = useState('');
   const [meetingBudget, setMeetingBudget] = useState('');
   const [goal, setGoal] = useState('');
-  const native = chosenStrategy === 'clawevolve/bot-evolution@2.1.1';
+  const native = nativeStrategies.has(chosenStrategy);
   const meeting = !native && chosenEvaluator.startsWith('examples/meeting-ifeval@');
   const validMeeting = chosenStrategy.startsWith('examples/meeting-llm@') && Number.isFinite(Number(meetingBudget)) && Number(meetingBudget) > 0;
   const [bindingId, setBindingId] = useState('');
+  const [runParams, setRunParams] = useState<Record<string, unknown>>({});
   const [runs, setRuns] = useState<RsiRun[]>([]);
   const [total, setTotal] = useState(0);
   const [runId, setRunId] = useState('');
@@ -168,7 +171,10 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
     // 幂等键在重试间保持不变：建基线前后是同一次提交。
     await withBaselineRetry(async () => {
       try {
-        const result = await submitRsiRun(scope, attempt.bindingId, attempt.key);
+        const result =
+          Object.keys(runParams).length > 0
+            ? await submitRsiRun(scope, attempt.bindingId, attempt.key, runParams)
+            : await submitRsiRun(scope, attempt.bindingId, attempt.key);
         useRsiPanelStore.getState().confirmAttempt(scope, attempt.key);
         if (!alive.current) return;
         setRunId(result.run);
@@ -182,6 +188,10 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
     });
   }
   const selected = runs.find((item) => item.id === runId);
+  const activeBinding = document?.bindings.find((item) => item.id === bindingId);
+  const activeStrategy = strategies.find(
+    (item) => `${item.id}@${item.version}` === activeBinding?.strategy,
+  );
   return (
     <aside
       aria-label="RSI任务副屏"
@@ -306,7 +316,13 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
               ))}
             </SelectContent>
           </Select>
-          {document?.bindings.some((item) => item.id === bindingId && item.strategy === 'clawevolve/bot-evolution@2.1.1') && (
+          <RsiParamsForm
+            schema={activeStrategy?.params_schema}
+            value={runParams}
+            onChange={setRunParams}
+            disabled={busy || Boolean(pending)}
+          />
+          {document?.bindings.some((item) => item.id === bindingId && nativeStrategies.has(item.strategy)) && (
             <p className="text-sm">此绑定会直接修改目标测试 Bot，原生评测通过后立即保留。</p>
           )}
           <Button disabled={!loaded || busy || (!pending && (!bindingId || dirty))} onClick={() => void act(submit)}>

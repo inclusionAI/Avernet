@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import type { ResolveVerifiedAIStudioService } from '@avernet/clawweb-shared/server/middleware/aistudio-train-signature';
 import { assertWatchRecord, assertWatchCas, assertWatchLeaseOwner, assertWatchDueCursor, isIdentity, isOwnerBotId, isEpochSeconds, isPositiveInteger,
   type WatchDueCursor, type AIStudioTrainWatchStore, type WatchRecord } from '../../contracts/aistudio-train.js';
+import { captureApiError } from '../error-log-format.js';
 import type { AIStudioRunTarget } from '../../repositories/aistudio-train-watch-repository.js';
 
 type Dependencies = {
@@ -26,9 +27,17 @@ export function createInternalAIStudioTrainWatchesRouter(deps: Dependencies): Ro
     try {
       const principal = await deps.resolveVerifiedService(req);
       if (!principal?.serviceId?.trim()) { fail(res,401,'Service authentication required'); return; }
-      if (!await deps.store.isReady()) { fail(res,503,'AIStudio watch store unavailable'); return; }
+      // The repository logs the swallowed probe cause; this line separates an
+      // unready store from an exception so sampled 503s become attributable.
+      if (!await deps.store.isReady()) {
+        console.error('[aistudio-train-watches] request refused: store readiness probe reported unavailable');
+        fail(res,503,'AIStudio watch store unavailable'); return;
+      }
       next();
-    } catch { fail(res,503,'AIStudio watch service unavailable'); }
+    } catch (error) {
+      console.error('[aistudio-train-watches] auth gate failed:', captureApiError(res, error));
+      fail(res,503,'AIStudio watch service unavailable');
+    }
   });
   async function owned(watch: WatchRecord): Promise<boolean> {
     const run = await deps.findRunTarget(watch.flowId);
@@ -43,7 +52,10 @@ export function createInternalAIStudioTrainWatchesRouter(deps: Dependencies): Ro
       // Repository may reuse only a confirmed same-target unique conflict, never a failed write.
       const created = await deps.store!.create(watch);
       res.json({success:true,data:{watch:created}});
-    } catch { fail(res,503,'AIStudio watch persistence unavailable'); }
+    } catch (error) {
+      console.error('[aistudio-train-watches] create failed:', captureApiError(res, error));
+      fail(res,503,'AIStudio watch persistence unavailable');
+    }
   });
   router.get('/find',async (req,res) => {
     const {flowId,nodeId,attempt} = req.query; const parsed = attempt === undefined ? undefined : integer(attempt);
@@ -53,7 +65,10 @@ export function createInternalAIStudioTrainWatchesRouter(deps: Dependencies): Ro
       const watch = await deps.store!.find(flowId,nodeId,parsed);
       if (watch && !await owned(watch)) { fail(res,403,'Watch target forbidden'); return; }
       res.json({success:true,data:{watch}});
-    } catch { fail(res,503,'AIStudio watch store unavailable'); }
+    } catch (error) {
+      console.error('[aistudio-train-watches] find failed:', captureApiError(res, error));
+      fail(res,503,'AIStudio watch store unavailable');
+    }
   });
   router.get('/due',async (req,res) => {
     const {ownerBotId} = req.query; const now = integer(req.query.now); const limit = integer(req.query.limit);
@@ -80,7 +95,10 @@ export function createInternalAIStudioTrainWatchesRouter(deps: Dependencies): Ro
         watches.push(watch);
       }
       res.json({success:true,data:{watches}});
-    } catch { fail(res,503,'AIStudio watch store unavailable'); }
+    } catch (error) {
+      console.error('[aistudio-train-watches] due scan failed:', captureApiError(res, error));
+      fail(res,503,'AIStudio watch store unavailable');
+    }
   });
   router.post('/cas',async (req,res) => {
     const hasGuard = req.body && Object.hasOwn(req.body,'leaseOwner');
@@ -92,7 +110,10 @@ export function createInternalAIStudioTrainWatchesRouter(deps: Dependencies): Ro
       if (!await owned(watch)) { fail(res,403,'Watch target forbidden'); return; }
       const updated = await deps.store!.compareAndSwap(req.body.expectedVersion as number,watch,hasGuard ? req.body.leaseOwner as string : undefined);
       res.json({success:true,data:{updated}});
-    } catch { fail(res,503,'AIStudio watch persistence unavailable'); }
+    } catch (error) {
+      console.error('[aistudio-train-watches] cas failed:', captureApiError(res, error));
+      fail(res,503,'AIStudio watch persistence unavailable');
+    }
   });
   return router;
 }

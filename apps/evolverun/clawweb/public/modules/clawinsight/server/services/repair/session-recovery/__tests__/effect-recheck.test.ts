@@ -11,6 +11,8 @@ import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
+import { enableRecoveryFixture } from "./bot-config-fixture.js";
+import { BotDiagnosisRecoveryConfigRepository } from "../../../../repositories/bot-diagnosis-recovery-config-repository.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
@@ -67,6 +69,29 @@ beforeEach(async () => {
   agent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "pre", tasks, repo, audit: new AgentToolCallRepository(db, "session_recovery"), ais, runtime, targets, business: () => service, publicBaseUrl: "https://service.invalid", snapshotId: 1, nasRoots: [directory], leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now, actionNotifier });
   reporter = { report: vi.fn() };
   service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter, observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target), actionNotifier });
+});
+
+it("keeps a real intervention and its read-only effect recheck on the pinned release", async () => {
+  await diagnosisForRecheck();
+  await enableRecoveryFixture(db);
+  const release = "clawevolve-session-recovery-gray-20261216152030";
+  const configs = new BotDiagnosisRecoveryConfigRepository(db);
+  const configure = (expectedVersion: number, configJson: string) => configs.replaceConfiguration({
+    botId: "default", entityId: "owner", env: "prod",
+  }, { diagnosisEnabled: true, recoveryEnabled: true, updatedBy: "admin", expectedVersion, configJson });
+  await configure(1, JSON.stringify({ recovery_release: release }));
+  service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter,
+    observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target),
+    actionNotifier, botConfigurations: configs });
+  const task = await toObserve(await create());
+  await inspect(task, "confirm-original-message");
+  await service.terminate(task.taskId, actor);
+  await configure(2, "{}");
+  ais.getJobStatusDetail.mockResolvedValue({ status: "success", rawStatus: "SUCCEEDED" });
+  await service.startEffectRecheck(task.taskId, "manual-gray-recheck", actor);
+  expect(submissions.map(item => item.runtime.package.packageId)).toEqual([release, release]);
+  expect(submissions[1].input.effectRecheck).toBe(true);
+  expect(runtime.sendMessage).toHaveBeenCalledTimes(1);
 });
 
 it("rechecks a canceled task with original-session evidence and keeps its original business state", async () => {

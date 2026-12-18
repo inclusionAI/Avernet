@@ -20,6 +20,8 @@ interface CapabilityPickerItemCardProps {
   deleting?: boolean;
   onSelect: () => void;
   onViewSkill?: (skill: BotEditorSkill) => void;
+  /** 「添加 MCP」弹窗卡片外部详情链接（缺失时不降级为禁用态之外的其它行为载体）。 */
+  onViewMcp?: (mcp: BotEditorMcp) => void;
 }
 
 export function CapabilityPickerItemCard({
@@ -32,6 +34,7 @@ export function CapabilityPickerItemCard({
   deleting = false,
   onSelect,
   onViewSkill,
+  onViewMcp,
 }: CapabilityPickerItemCardProps) {
   return (
     <div
@@ -45,9 +48,16 @@ export function CapabilityPickerItemCard({
         disabled={selectionDisabled}
         onClick={onSelect}
       >
-        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
-          {kind === 'skill' ? <Shapes className="size-4" /> : <Plug className="size-4" />}
-        </span>
+        {/* 市场返回图标 URL 时渲染图片占位（skill iconUrl / mcp icon），缺省回退 lucide 占位。 */}
+        {'iconUrl' in item && item.iconUrl ? (
+          <img src={item.iconUrl} alt="" className="mt-0.5 size-7 shrink-0 rounded-md object-cover" />
+        ) : 'icon' in item && item.icon ? (
+          <img src={item.icon} alt="" className="mt-0.5 size-7 shrink-0 rounded-md object-cover" />
+        ) : (
+          <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md bg-muted">
+            {kind === 'skill' ? <Shapes className="size-4" /> : <Plug className="size-4" />}
+          </span>
+        )}
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2">
             <span className="truncate text-xs font-medium">{item.name}</span>
@@ -91,6 +101,17 @@ export function CapabilityPickerItemCard({
           onClick={() => onViewSkill?.(item as BotEditorSkill)}
         >
           <ExternalLink className="size-3" aria-hidden /> 查看 Skill 详情
+        </Button>
+      ) : null}
+      {kind === 'mcp' ? (
+        <Button
+          variant="link"
+          className="ml-9 h-auto w-fit justify-start px-0 py-0 text-xs"
+          aria-label={`查看${item.name} MCP 详情`}
+          disabled={alreadyAdded || !onViewMcp}
+          onClick={() => onViewMcp?.(item as BotEditorMcp)}
+        >
+          <ExternalLink className="size-3" aria-hidden /> 查看 MCP 详情
         </Button>
       ) : null}
     </div>

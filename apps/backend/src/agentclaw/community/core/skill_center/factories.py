@@ -456,6 +456,9 @@ class SkillServiceFactory(SkillServiceFactoryProtocol):
             local_dir=local_dir,
             global_repo_dir=global_repo_dir,
             device_fs_factory=device_fs_factory or self._device_fs_dispatcher.for_bot,
+            device_fs_dispatcher=(
+                self._device_fs_dispatcher if device_fs_factory is None else None
+            ),
             git_sync_service_factory=self._git_sync_service_factory,
             local_skill_path_adapter=local_skill_path_adapter,
             local_skill_locator_adapter=local_skill_locator_adapter,

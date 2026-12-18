@@ -81,5 +81,3 @@ pub use security::{SecurityGatewayConfig, SecurityGatewayProviderConfig};
 #[allow(unused_imports)]
 pub use session_files::{SessionFilesConfig, SessionFilesShareConfig};
 pub use telemetry::TelemetryConfig;
-
-pub use agent_card_template::AgentCardTemplateConfig;

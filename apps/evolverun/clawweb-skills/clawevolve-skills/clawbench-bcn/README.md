@@ -40,8 +40,10 @@ Runner 负责本轮被测 Agent 的生命周期。基础服务由使用者管理
 | --- | --- |
 | `solo` | 单个 OpenClaw Agent 直接作答，使用单成员 Profile。 |
 | `manager-worker`（默认） | Runner 将 Prompt 提交为群协作目标，管理者派工、汇总并正式收卷。 |
-| `peer-to-peer` | 群成员用 `bcs_route` 点名交接，入口成员负责正式收卷。 |
-| `a2a` | 基于 BCS 的一对一直聊。入口成员按需用 `bench_consult` 咨询同伴，通过根 ChatRun 提交最终答复。当前工具支持读取工作区材料。 |
+| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，入口成员（Driver）负责正式收卷。 |
+| `a2a` | 每位成员均可用 `bench_consult` 与本轮其他成员直聊。入口成员通过根 ChatRun 返回最终答复。 |
+
+Local P2P 和 A2A 原样复制各成员的 `AGENTS.md`。如需指定交接顺序或交付格式，请在 Case 的 Prompt 或成员 Profile 中说明。
 
 以下命令使用同一份报价选择题和同一个代码评分器。请在设置了上节 `BENCH`、`CASES` 的终端执行：
 

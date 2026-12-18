@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { EvolveRepository } from "../../../repositories/evolve-repository.js";
 import { watchDelegation } from "../rsi-sync.js";
@@ -12,7 +13,8 @@ const repo = {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv("CLAWWEB_RSI_CALLBACK_BASE", "http://localhost");
-  vi.stubEnv("CLAWWEB_RSI_CALLBACK_KEY", "test");
+  vi.stubEnv("SERVER_ENV", "pre");
+  vi.stubEnv("CLAWWEB_RSI_GRANT_KEY", "test");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -33,6 +35,10 @@ it("waits for durable acceptance, starts once and stops on cancellation", async 
   expect(start).toHaveBeenCalledTimes(1);
   expect(stop).toHaveBeenCalledTimes(1);
   expect(send).toHaveBeenCalledTimes(3);
+  const request = vi.mocked(fetch).mock.calls[0]![1]!;
+  const key = createHmac("sha256", "test").update("rsi-callback-v1").digest();
+  const signature = createHmac("sha256", key).update(delegation().run + "\n" + request.body).digest("hex");
+  expect(request.headers).toMatchObject({ "X-RSI-Callback": signature });
 });
 
 it("releases the watcher after terminal acknowledgement", async () => {

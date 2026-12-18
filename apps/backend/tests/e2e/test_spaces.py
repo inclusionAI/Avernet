@@ -165,9 +165,15 @@ def test_existing_personal_space(api, sim_api, e2e_recorder):
 
     existing = personal()
     if not existing:
-        reason = "Simulator identity requires an existing personal space for the idempotency check"
-        e2e_recorder.mark_blocked(reason)
-        pytest.fail(reason)
+        # Personal space is an owner singleton retained for the lifetime of the
+        # disposable Simulator, just like the owner's first Bot.
+        first = api("POST", base + "/personal/initialize", body={"skipSC": True})
+        existing = personal()
+        e2e_recorder.expect(
+            "personal space initialized",
+            (first["created"], existing),
+            (True, [first["space_id"]]),
+        )
     quota = api("GET", "/openapi/v1/bots/ceiling")["ceiling"]
     initialized = api("POST", base + "/personal/initialize", body={"skipSC": True})
     e2e_recorder.expect(

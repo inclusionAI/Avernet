@@ -53,6 +53,7 @@ pub fn router(state: ApiState) -> Router {
         .merge(openapi::public_router())
         .merge(internal::public_router())
         .merge(a2a::router())
+        .merge(a2a::provider_bot_router())
         .merge(directed_edges::router())
         .with_state(state)
         .merge(drafts)

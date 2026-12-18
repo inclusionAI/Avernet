@@ -94,6 +94,55 @@ TOML
     log_info "Generated E2E caller identity JWT keypair and injected [caller_identity]"
 }
 
+# The Backend sends a2a_supported=true for openclaw Bots on Provider
+# registration and admin onboarding. BCS then generates the Bot's AgentCard
+# from agent-card-template-<env>.toml beside its config and rejects the write
+# when that file is absent, which the public BCS configs leave out on purpose.
+# The main BCS config denies unknown fields, so never write the section there.
+# Singlebox stands in for a deployment that configures it, so write loopback
+# endpoints. The URLs are only Card metadata here (no singlebox flow
+# dispatches to them); SINGLEBOX_AGENT_CARD_BCN_URL and
+# SINGLEBOX_AGENT_CARD_RPC_URL override them. A developer-provided
+# ${BCS_DIR}/configs/agent-card-template-<env>.toml is copied as is.
+bcs_agent_card_template_suffix() {
+    # Mirrors config_loader::Environment::resolve in the BCS bootstrap.
+    case "$(printf '%s' "${BCS_SERVER_ENV:-}" | tr '[:upper:]' '[:lower:]')" in
+        prod) printf '%s' "-prod" ;;
+        pre|prepub) printf '%s' "-pre" ;;
+        gray) printf '%s' "-gray" ;;
+        dev|stable|sit) printf '%s' "-dev" ;;
+        *) printf '%s' "-local" ;;
+    esac
+}
+
+write_bcs_agent_card_template_config() {
+    local config_dir="$1"
+    local bcs_url="$2"
+    # Kept out of ${var:-default}: the template's own braces would end it early.
+    local default_bcn_url="${bcs_url}/a2a/agents/{bot_id}"
+    local bcn_url="${SINGLEBOX_AGENT_CARD_BCN_URL:-$default_bcn_url}"
+    local rpc_url="${SINGLEBOX_AGENT_CARD_RPC_URL:-${bcs_url}/a2a/rpc}"
+    local file_name source_file target_file escaped_bcn_url escaped_rpc_url
+    file_name="agent-card-template$(bcs_agent_card_template_suffix).toml"
+    source_file="${BCS_DIR}/configs/${file_name}"
+    target_file="${config_dir}/${file_name}"
+
+    if [ -f "$source_file" ]; then
+        cp "$source_file" "$target_file" || return 1
+        log_info "Copied BCS AgentCard template ${source_file} -> ${target_file}"
+        return 0
+    fi
+
+    # Written with printf, not sed: escape only TOML basic-string metacharacters.
+    escaped_bcn_url="${bcn_url//\\/\\\\}"
+    escaped_bcn_url="${escaped_bcn_url//\"/\\\"}"
+    escaped_rpc_url="${rpc_url//\\/\\\\}"
+    escaped_rpc_url="${escaped_rpc_url//\"/\\\"}"
+    printf 'bcn_url = "%s"\nbaas_url = "%s"\n' \
+        "$escaped_bcn_url" "$escaped_rpc_url" > "$target_file" || return 1
+    log_info "Configured BCS ${file_name} for opt-in AgentCard generation (${bcn_url}, ${rpc_url})"
+}
+
 resolve_bcs_local_llm_api_key_reference() {
     # 以下为安全注释COSEC：仅解析明确的环境变量引用，避免将占位符传给 BCS Judge。
     if [ "${OPENCLAW_OPENAI_API_KEY:-}" != "OPENAI_API_KEY" ]; then
@@ -383,6 +432,7 @@ TOML
             done
         fi
     fi
+    write_bcs_agent_card_template_config "$config_dir" "$bcs_url" || return 1
     prepare_bcs_runtime_config_resources "$config_dir" || return 1
 
     BCS_CONFIG_DIR="$config_dir"

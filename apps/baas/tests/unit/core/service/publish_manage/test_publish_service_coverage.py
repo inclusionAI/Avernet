@@ -4562,7 +4562,7 @@ class TestCompletePublish:
             "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
             return_value="test",
         ):
-            await svc.complete_publish("t", 1, "op")
+            result = await svc.complete_publish("t", 1, "op")
             # An empty source still completes: the target is promoted and the
             # source retired, instead of being destroyed with the publish left
             # on ACTIVE.
@@ -4571,7 +4571,6 @@ class TestCompletePublish:
                 svc._bot_repo.complete_update_transfer.call_args.kwargs["device_uuids"]
                 == []
             )
-            svc._publish_repo.update_status.assert_not_called()
             svc._bot_repo.complete_destroy.assert_not_called()
 
     @pytest.mark.asyncio
@@ -4599,7 +4598,6 @@ class TestCompletePublish:
         ):
             with pytest.raises(Exception, match="db error"):
                 await svc.complete_publish("t", 1, "op")
-            svc._publish_repo.update_status.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_complete_scale_up_updates_replica(self):

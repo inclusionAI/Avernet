@@ -7,6 +7,7 @@ import type {
   ConversationBotView,
   ConversationOrigin,
 } from '@/domain/conversation/types';
+import { restoredDetail } from '@/domain/conversation/sessionArchiveVisibility';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { useConversationStore } from '@/stores/conversationStore';
 import { useEffect } from 'react';
@@ -81,9 +82,10 @@ export function useConversationSessionArchivePolling({
             );
             const succeededKeys = succeeded.map((item) => item.sessionKey);
             const restoredDetails = await restoredSessionsOf(host, codingView, userIdRef.current, succeededKeys);
-            const restoredDetailByKey = new Map(restoredDetails.map((item) => [item.sessionKey, item]));
+            if (cancelled) return;
+            if (!validateTarget(botId, origin, revision)) continue;
             const restoredNow: CodingBotRestoredSessionItem[] = succeeded.map((item) => {
-              const detail = restoredDetailByKey.get(item.sessionKey);
+              const detail = restoredDetail(item, restoredDetails);
               return {
                 sessionKey: item.sessionKey,
                 archiveId: detail?.archiveId ?? item.archiveId,
@@ -106,7 +108,9 @@ export function useConversationSessionArchivePolling({
               await refreshNormalSessions(codingView, origin, userIdRef.current);
               const focus = focusByOperation.current.get(operationId) && succeeded.length === 1;
               focusByOperation.current.delete(operationId);
-              if (focus && restoredNow[0]) {
+              const active = useConversationStore.getState();
+              if (focus && restoredNow[0] && active.selectedBotId === botId &&
+                  active.selectedSection === codingView.section && validateTarget(botId, origin, revision)) {
                 onRestoredSessionFocusRef.current({
                   view: codingView,
                   origin,

@@ -37,10 +37,10 @@ DEFAULT_ROUTER_SOURCES = (
     HTTP_ADAPTERS / "bcs-http/src/router.rs",
     HTTP_ADAPTERS / "bcs-api-http/src/v1/openapi/routes/message_deliveries.rs",
     HTTP_ADAPTERS / "bcs-api-http/src/v1/directed_edges.rs",
-    # AgentCard management has one protocol route whose POST method is not
-    # expressible with a typed routing helper. It is listed as a tracked HTTP
-    # surface specifically for the endpoint gate.
+    # Track both explicit Card registration and the separately mounted
+    # Provider Bot template-backfill operation.
     HTTP_ADAPTERS / "bcs-api-http/src/v1/a2a/mod.rs",
+    HTTP_ADAPTERS / "bcs-api-http/src/v1/a2a/backfill.rs",
 )
 
 # method helpers allowed in axum routing::get/post/put/patch/delete. `any` is
@@ -138,15 +138,6 @@ def parse_router(router_path: str, *, modules_dir=None) -> list:
             continue  # not a string-path .route (e.g. a different overload) — skip
         path = pm.group(1)
 
-        # The AgentCard backfill route uses axum's any() routing because its
-        # transport protocol rejects other methods in-handler. The endpoint gate
-        # still must model its public POST contract explicitly.
-        if any_marker := re.search(r"\bany\s*\(\s*backfill::handle\s*\)", block):
-            endpoints.append(Endpoint(
-                method="POST", path=path, handler="backfill::handle",
-                line=line,
-            ))
-            continue
         # Methods: each bare word get/post/put/patch/delete followed by '(' that
         # introduces a handler. Match word-boundaried helper calls.
         for mm in re.finditer(r"\b(get|post|put|patch|delete)\s*\(", block):

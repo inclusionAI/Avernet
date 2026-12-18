@@ -107,6 +107,7 @@ export function createRuntimeRepairRuntime(options: RepairOptions) {
     plane,
     governance,
     publicBaseUrl,
+    resolveSessionUrl: options.resolveSessionUrl,
     maintenance,
     dispose: () => tasks.dispose(),
     reconcileStoppedWrite: stoppedWriteReconciler(db, plane, targets, tasks),

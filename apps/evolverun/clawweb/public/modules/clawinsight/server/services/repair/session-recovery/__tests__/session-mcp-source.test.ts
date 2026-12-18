@@ -80,3 +80,33 @@ it("requires the original cwd for an explicit config and rejects conflicting dir
   expect(resolve(original("one"), output("one"))).toBeUndefined();
   expect(resolve(original("one", "/a"), output("one"), original("two", "/b"), output("two"))).toBeUndefined();
 });
+
+it("binds listing to the original failed plain list command and matching receipt", () => {
+  const original = (command: string) => page({ role: "assistant", content: [
+    { type: "toolCall", name: "exec", id: "list", arguments: { command } }] });
+  const failure = page({ role: "toolResult", toolName: "exec", toolCallId: "list", isError: true,
+    details: { cwd: "/project" }, content: [{ type: "text", text: "Unknown MCP server" }] });
+  const from = (command: string) => originalMcpOrigin([original(command), failure], "demo");
+  expect(from("mcporter list demo --schema")).toEqual({ cwd: "/project" });
+  expect(from("mcporter list demo --config /project/custom.json")).toEqual({ cwd: "/project", explicit: "/project/custom.json" });
+  expect(from("mcporter list other --schema")).toBeUndefined();
+  expect(from("mcporter list demo --http-url https://example.test")).toBeUndefined();
+  expect(from("mcporter list demo --schema && true")).toBeUndefined();
+  expect(from("mcporter call demo.search")).toEqual({ cwd: "/project" });
+  expect(originalMcpOrigin([original("mcporter list demo --schema")], "demo")).toBeUndefined();
+});
+
+it("uses only the original OpenClaw session header for a listing with no per-command cwd", () => {
+  const header = (id = "original", cwd = "/workspace", line_no = 1) => ({
+    session_id: "original", messages: [{ line_no, record: { type: "session", id, cwd } }],
+  });
+  const original = page({ role: "assistant", content: [
+    { type: "toolCall", name: "exec", id: "list", arguments: { command: "mcporter list demo --schema --json" } }] });
+  const failed = page({ role: "toolResult", toolName: "exec", toolCallId: "list", content: "Unknown MCP server" });
+  const from = (...headers: unknown[]) => originalMcpOrigin([...headers, original, failed], "demo");
+  expect(from(header())).toEqual({ cwd: "/workspace" });
+  expect(from(header("other"))).toBeUndefined();
+  expect(from(header("original", "/workspace", 2))).toBeUndefined();
+  expect(from(header(), header("original", "/other"))).toBeUndefined();
+  expect(resolve(header(), original, failed)).toBeUndefined();
+});

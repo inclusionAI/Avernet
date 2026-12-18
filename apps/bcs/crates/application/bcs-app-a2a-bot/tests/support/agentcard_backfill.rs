@@ -154,7 +154,7 @@ pub async fn fixture_with_counter_from_chain(
             .await
             .unwrap();
     }
-    let template = AgentCardTemplate::new("https://example.org/a2a/rpc".into()).unwrap();
+    let template = AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.org/a2a/rpc".into()).unwrap();
     let counter = counted.then(|| Arc::new(CountingCardDb::new(chain.db.clone())));
     let stack = if let Some(counter) = &counter {
         build_a2a_catalog_stack_with_template_and_card_db(
@@ -217,7 +217,7 @@ pub fn observed_api(f: &Fixture, card_db: Option<Arc<dyn DbPlugin>>) -> (A2aApiS
     let core = Arc::new(A2aBotCore::new(cards, f.chain.provider_repo.clone())
         .with_catalog_changes(Some(changes.clone())));
     let service = A2aBotManagement::new(providers, core, Arc::new(NoCardFetch))
-        .with_agent_card_template(Some(AgentCardTemplate::new("https://example.org/a2a/rpc".into()).unwrap()));
+        .with_agent_card_template(Some(AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.org/a2a/rpc".into()).unwrap()));
     (A2aApiService::new(Arc::new(service)), changes)
 }
 
@@ -414,7 +414,7 @@ pub async fn timed_fixture() -> (A2aBotManagement, Arc<TimingCore>) {
     let service =
         A2aBotManagement::new(providers, core.clone(), Arc::new(NoCardFetch))
             .with_agent_card_template(Some(
-                AgentCardTemplate::new("https://example.org/a2a/rpc".into()).unwrap(),
+                AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.org/a2a/rpc".into()).unwrap(),
             ));
     (service, core)
 }

@@ -69,12 +69,18 @@ def refusal(request, status, domain_code):
 
 async def admitted_scope(request, bot, operator, caller, config):
     env, tenant = get_current_env(), get_current_avernet_tenant()
-    if not config.smoke_env or (env, tenant, bot.entity_id, bot.bot_id) != (
-        config.smoke_env,
-        config.builtin_data_tenant,
-        config.smoke_entity,
-        config.smoke_bot,
-    ):
+    bot_admitted = (
+        (env, tenant) == (config.smoke_env, config.builtin_data_tenant)
+        if getattr(config, "allow_all_bots_in_smoke_env", False)
+        else (env, tenant, bot.entity_id, bot.bot_id)
+        == (
+            config.smoke_env,
+            config.builtin_data_tenant,
+            config.smoke_entity,
+            config.smoke_bot,
+        )
+    )
+    if not config.smoke_env or not bot_admitted:
         raise HTTPException(503, "Backend evolution execution is not enabled")
     scope = key(env, tenant, bot.entity_id, bot.bot_id)
     write = request.method == "POST"
@@ -124,9 +130,9 @@ async def dispatch(request, bot, operator, caller, config, provider):
                 keys[0],
                 await request.json(),
                 config.approved_profiles(),
-                native_space=config.clawevolve_space
-                if config.native_allowed(env, tenant, bot, operator)
-                else "",
+                delegation=config.delegation,
+                delegated_space=bot.bot.get("space_id")
+                if config.native_allowed(env, tenant, bot, operator) else None,
             )
             return JSONResponse(
                 accepted({"run": rid}, request).model_dump(mode="json"), status_code=202
@@ -176,7 +182,7 @@ async def dispatch(request, bot, operator, caller, config, provider):
             elif suffix.endswith("/candidates"):
                 data = {"candidates": [p["candidate"]] if "candidate" in p else []}
             elif suffix.endswith("/strategy-output"):
-                data = {"output": None}
+                data = {"output": p.get("strategy_output")}
             else:
                 data = {"run": view(row)}
     except RunConflict:

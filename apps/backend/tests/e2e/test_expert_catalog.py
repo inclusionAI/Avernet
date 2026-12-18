@@ -17,7 +17,7 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Resolve a visible expert by category and verify its catalog metadata against detail",
 )
-def test_catalog_to_detail(api, sim_api, e2e_recorder):
+def test_catalog_to_detail(governed_catalog, api, sim_api, e2e_recorder):
     catalog = "/openapi/v1/experts"
     page = api("GET", catalog, page_size="1")
     if page["total"] == 0:
@@ -45,7 +45,7 @@ def test_catalog_to_detail(api, sim_api, e2e_recorder):
     ],
     summary="Export an expert's manifest and verify it is self-contained, repeatable and matches the declared identity",
 )
-def test_export_is_self_contained(api, sim_api, e2e_recorder):
+def test_export_is_self_contained(governed_catalog, api, sim_api, e2e_recorder):
     """The export is the document a swarm agent is provisioned from.
 
     Three properties matter and none is visible from the route alone: the

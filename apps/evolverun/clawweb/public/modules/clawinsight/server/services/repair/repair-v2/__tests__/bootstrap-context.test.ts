@@ -38,14 +38,14 @@ it("exposes session tools by engine, and permits actions only after approval", (
   const task = fixture();
   task.request.session_key = "session";
   expect(repairBootstrap(task, executions, "latest", deps).tools).toMatchObject({
-    session_read: true, retry_message: true, trajectory_read: true, bcs_session: true, apply_action: false,
+    mcp_list_tools: true, session_read: true, retry_message: true, trajectory_read: true, bcs_session: true, apply_action: false,
   });
   task.request.target.engine = "TE";
   task.runtimeTarget = { target: { activeEngine: "teclaw" } } as RepairTask["runtimeTarget"];
   task.plan = { approvedAt: 1 } as RepairTask["plan"];
   task.phase = "apply";
   expect(repairBootstrap(task, executions, "latest", deps).tools).toMatchObject({
-    session_read: false, retry_message: true, trajectory_read: true, apply_action: true,
+    mcp_list_tools: false, session_read: false, retry_message: true, trajectory_read: true, apply_action: true,
     supportedActionTypes: ["engine_operation"],
   });
 });

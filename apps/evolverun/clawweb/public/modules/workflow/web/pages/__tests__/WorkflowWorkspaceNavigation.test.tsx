@@ -141,12 +141,13 @@ describe('unified task escort navigation', () => {
     expect(screen.getByRole('button', { name: '数据大盘' })).toHaveAttribute('aria-current', 'page')
   })
 
-  it('navigates to todo administration directly below the workbench and back', async () => {
+  it('navigates to todo administration without a workflow-scoped URL', async () => {
     renderWorkspace()
     const adminTab = screen.getByRole('button', { name: '待办管理' })
     expect(screen.getByRole('button', { name: '工作台' }).nextElementSibling).toBe(adminTab)
     await userEvent.click(adminTab)
     expect(screen.getByLabelText('workspace-location')).toHaveTextContent('tab=todo-admin')
+    expect(screen.getByLabelText('workspace-location')).not.toHaveTextContent('workflowId=')
     expect(screen.getByLabelText('workspace-location')).not.toHaveTextContent('evoTab=')
     expect(adminTab).toHaveAttribute('aria-current', 'page')
     expect(screen.getByText('待办管理内容')).toBeInTheDocument()

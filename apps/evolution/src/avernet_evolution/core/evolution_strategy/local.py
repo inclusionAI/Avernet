@@ -19,6 +19,7 @@ import asyncio
 import secrets
 from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from avernet_genome.canonical import canonicalize, sha256_digest
@@ -28,16 +29,24 @@ from avernet_genome.patch_models import GenomePatch
 from avernet_genome.text_diff import unified_diff
 
 from .errors import BudgetExhausted, CapabilityNotGranted
+from .local_v2 import (
+    UnavailableRepoFactory,
+    UnavailableStateStore,
+    UnavailableSubagents,
+    _safe_rel,
+)
 from .models import (
     Budget,
     Candidate,
     Completion,
     Operation,
     OperationStatus,
+    RepoMutationScope,
     RunSummary,
     Verdict,
     VerdictStatus,
 )
+from .storage import RunStorage
 
 PERSONA_PREFIX = "persona/"
 SKILL_PREFIX = "skills/"
@@ -53,8 +62,16 @@ def _skill_member(path: str) -> tuple[str, str]:
 
 
 def candidate_id_of(candidate: Candidate) -> str:
-    """The candidate id: content hash of the patch (03-strategy.zh-CN.md §2.6)."""
-    return sha256_digest(canonicalize(candidate.patch.to_json()))
+    """The candidate id: content hash of the patch or repo patches (03-strategy.zh-CN.md §2.6)."""
+    if candidate.patch is not None and not candidate.repo_patches:
+        return sha256_digest(canonicalize(candidate.patch.to_json()))
+    payload: dict[str, Any] = {
+        "scope_mode": candidate.scope_mode,
+        "repo_patches": [rp.to_json() for rp in candidate.repo_patches],
+    }
+    if candidate.patch is not None:
+        payload["patch"] = candidate.patch.to_json()
+    return sha256_digest(canonicalize(payload))
 
 
 @dataclass(frozen=True)
@@ -256,12 +273,22 @@ class LocalRunLog:
 
 
 class LocalArtifacts:
-    def __init__(self) -> None:
+    def __init__(self, *, output_dir: Path | None = None) -> None:
         self.blobs: dict[str, bytes] = {}
+        self.by_name: dict[str, bytes] = {}
+        self._output_dir = output_dir
 
     async def put(self, name: str, content: bytes) -> str:
         artifact_id = f"art_{secrets.token_hex(4)}"
         self.blobs[artifact_id] = content
+        self.by_name[name] = content
+        if self._output_dir is not None:
+            rel = _safe_rel(name)
+            path = (self._output_dir / rel).resolve()
+            if not path.is_relative_to(self._output_dir.resolve()):
+                raise ValueError(f"artifact path escapes output_dir: {name!r}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
         return artifact_id
 
 
@@ -344,11 +371,30 @@ class _UnavailableModels(_Unavailable):
 class _UnavailableExperience(_Unavailable):
     _capability = "experience.sessions@1"
 
+    def __init__(self, granted: bool, *, tasks_granted: bool = False) -> None:
+        super().__init__(granted)
+        self._tasks_granted = tasks_granted
+
+    def _refuse_tasks(self) -> None:
+        if self._tasks_granted:
+            raise NotImplementedError("no local provider for experience.tasks@1")
+        raise CapabilityNotGranted("experience.tasks@1")
+
     async def sessions(self, *, days: int, limit: int = 500, revision: str | None = None) -> list[Any]:
         self._refuse()
 
     async def feedback(self, *, days: int, kinds: list[str] | None = None, limit: int = 500) -> list[Any]:
         self._refuse()
+
+    async def list_tasks(self, *, ids: list[str] | None = None) -> list[Any]:
+        self._refuse_tasks()
+
+    async def read_file(self, task_key: str, rel_path: str) -> bytes:
+        self._refuse_tasks()
+
+    def task_dir(self, task_key: str) -> Path:
+        self._refuse_tasks()
+        raise AssertionError("unreachable")
 
 
 class _UnavailableAgents(_Unavailable):
@@ -381,7 +427,10 @@ def _models(granted: list[str]) -> Any:
 
 
 def _experience(granted: list[str]) -> Any:
-    return _UnavailableExperience("experience.sessions@1" in granted or "experience.feedback@1" in granted)
+    return _UnavailableExperience(
+        "experience.sessions@1" in granted or "experience.feedback@1" in granted,
+        tasks_granted="experience.tasks@1" in granted,
+    )
 
 
 def _agents(granted: list[str]) -> Any:
@@ -390,6 +439,18 @@ def _agents(granted: list[str]) -> Any:
 
 def _evaluation(granted: list[str]) -> Any:
     return _UnavailableEvaluation("evaluation.train@1" in granted)
+
+
+def _state(granted: list[str]) -> Any:
+    return UnavailableStateStore("state.kv@1" in granted)
+
+
+def _repos(granted: list[str]) -> Any:
+    return UnavailableRepoFactory("repos.readonly@1" in granted)
+
+
+def _subagents(granted: list[str]) -> Any:
+    return UnavailableSubagents("agents.isolated@1" in granted)
 
 
 @dataclass
@@ -413,6 +474,11 @@ class LocalContext:
     agents: Any
     evaluation: Any
     mutation_scope: FrozenMutationScope | None = None
+    repo_mutation_scope: RepoMutationScope | None = None
+    state: Any = None
+    repos: Any = None
+    storage: Any = None
+    subagents: Any = None
 
     def requires(self, capability: str) -> None:
         if capability not in self.granted:
@@ -437,6 +503,11 @@ def build_context(
     log: Any | None = None,
     artifacts: Any | None = None,
     mutation_scope: FrozenMutationScope | None = None,
+    repo_mutation_scope: RepoMutationScope | None = None,
+    state: Any | None = None,
+    repos: Any | None = None,
+    storage: Any | None = None,
+    subagents: Any | None = None,
 ) -> LocalContext:
     """Assemble a local context; undeclared capabilities refuse on use."""
 
@@ -445,6 +516,7 @@ def build_context(
         run_id=run_id,
         params=dict(params or {}),
         mutation_scope=mutation_scope,
+        repo_mutation_scope=repo_mutation_scope,
         attempt=attempt,
         granted=granted,
         parent=parent,
@@ -459,6 +531,12 @@ def build_context(
         experience=experience or _experience(granted),
         agents=agents or _agents(granted),
         evaluation=evaluation or _evaluation(granted),
+        state=state or _state(granted),
+        repos=repos or _repos(granted),
+        storage=storage
+        if storage is not None and "storage@1" in granted
+        else RunStorage(granted="storage@1" in granted),
+        subagents=subagents or _subagents(granted),
     )
 
 

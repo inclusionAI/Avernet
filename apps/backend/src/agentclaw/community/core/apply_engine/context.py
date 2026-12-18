@@ -27,11 +27,12 @@ from agentclaw.community.core.skill_center.capability_projection_reconcile impor
 
 @dataclass
 class CapabilityApplyState:
-    """The one cross-category fact Skills hands to the later MCP wave."""
+    """Cross-category facts handed down within one apply wave."""
 
     final_skill_dependency_codes: frozenset[str] | None = None
     manifest_mcp_candidates: dict[str, frozenset[str]] = field(default_factory=dict)
     delivered_mcp_codes: set[str] = field(default_factory=set)
+    failed_bot_file_syncs: set[tuple[str, str]] = field(default_factory=set)
 
 
 @dataclass(frozen=True)

@@ -11,11 +11,12 @@ import copy
 import hashlib
 import json
 import os
+from ipaddress import IPv4Address
 import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit, urlencode, quote
+from urllib.parse import unquote, urlsplit, urlencode
 
 from provider_scope_story import Story
 from a2a_workbench import abort_task, await_interaction, close_workbench, open_workbench
@@ -30,7 +31,7 @@ EXEC_PROFILE = "https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/s
 
 
 class Peer:
-    def __init__(self, binding="HTTP+JSON", *, observe_rpc=None, tools_version="v1"):
+    def __init__(self, binding="HTTP+JSON", *, observe_rpc=None, tools_version="v1", bind_ip="127.0.0.1"):
         self.binding = binding
         self.observe_rpc = observe_rpc
         self.tools_version = tools_version
@@ -290,10 +291,15 @@ class Peer:
                 if mode in ("wait", "input"):
                     assert peer.stops[task_id].wait(30), "Active task was not canceled or resolved"
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        # Bind only the test interface. A BCS in a different network namespace
+        # must fetch the Card and call the advertised RPC endpoint there.
+        address = IPv4Address(bind_ip)
+        if address.is_unspecified or address.is_multicast or not address.is_private:
+            raise ValueError("BCS_E2E_PEER_IPV4 requires a local private or loopback address")
+        self.server = ThreadingHTTPServer((str(address), 0), Handler)
         self.server.daemon_threads = True
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.base = "http://127.0.0.1:" + str(self.server.server_port)
+        self.base = f"http://{address}:{self.server.server_port}"
         self.card = {
                      "name": "A2A public E2E", "description": "Initial description", "version": "1",
                      "supportedInterfaces": [{"url": self.base + "/a2a", "protocolBinding": self.binding,
@@ -470,6 +476,20 @@ class A2aStory(Story):
                                   "agent_card": inline}, token=admin)
         self.bots.append((provider, inline_bot))
         assert self.peer.card_reads == reads, "Inline registration must not fetch a Card"
+        if os.environ.get("BCS_E2E_PRIVATE_BOT_DEFAULT") == "1":
+            # Some deployments default new Bots to private for Human discovery.
+            # Only the owner of this disposable fixture opts it into discovery.
+            from group_session_ws_probe import _gateway_principal_token
+            import urllib.request
+            principal = _gateway_principal_token(
+                user_id=self.owner, username="BCS E2E", tenant="bcs-e2e", issuer="gateway",
+                signing_key=os.environ["AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE"])
+            req = urllib.request.Request(
+                self.base + "/openapi/v1/collaboration/bots/" + quote(inline_bot["bot_uuid"], safe=""),
+                method="PATCH", headers={"X-Avernet-Principal": principal, "Content-Type": "application/json"},
+                data=json.dumps({"user_visibility": "protected"}).encode())
+            with self.http.open(req, timeout=15) as response:
+                assert response.status == 200, response.status
         search = self.request("GET", "/bots/search?" + urlencode({"q": alias.lower(), "limit": 1}))
         assert search["total"] == 1 and search["items"][0]["bot_uuid"] == inline_bot["bot_uuid"]
         assert search["items"][0]["agent_card"] == inline
@@ -581,7 +601,7 @@ class A2aStory(Story):
         poll_card["capabilities"]["streaming"] = False
         self.request("PUT", control, {"agent_card": poll_card}, token=admin)
         self.poll_rounds(group, bot_id)
-        self.named_rounds(provider, provider_name, poll_card)
+        self.direct_run_rounds(provider, provider_name, poll_card)
         exercise_provider_config(self, provider, poll_card)
         exercise_management(self, provider, poll_card)
         self.input_rounds(provider, provider_name)
@@ -663,7 +683,7 @@ class A2aStory(Story):
                          "contextId": "peer-context"}, reply
         self.checks += 3
 
-    def named_rounds(self, provider, provider_name, card):
+    def direct_run_rounds(self, provider, provider_name, card):
         card = copy.deepcopy(card)
         card["name"] = "订单助手-" + uuid.uuid4().hex[:8]
         reference = "story-" + uuid.uuid4().hex
@@ -687,12 +707,12 @@ class A2aStory(Story):
             "expected_version": policy["version"], "policy": updated})
         self.policy_revision = applied["version"]
         token = registration["bot_runtime_token"]
-        path = "/a2a/providers/" + provider_name + "/bots/" + quote(reference, safe="") + "/chat-async"
+        path = f"/bots/{bot_id}/chat-async"
         for sequence, mode in [(17, "poll_task"), (18, "poll_wait")]:
             with self.peer.lock:
                 self.peer.mode = mode
             accepted = self.request("POST", path, {"message": "A2A question " + str(sequence)}, token=token, status=202)
-            assert accepted["provider_bot_ref"] == reference and "bot_uuid" not in accepted
+            assert accepted["bot_uuid"] == bot_id
             run_path = "/a2a/chat/runs/" + accepted["run_id"]
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
@@ -714,7 +734,7 @@ class A2aStory(Story):
                             break
                 time.sleep(0.1)
             else:
-                raise AssertionError(f"Name-based run {sequence} failed to complete/cancel: {result}; remote tasks={list(self.peer.tasks)}")
+                raise AssertionError(f"Direct run {sequence} failed to complete/cancel: {result}; remote tasks={list(self.peer.tasks)}")
         # BCN cancellation admission precedes the outbound CancelTask delivery.
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
@@ -723,7 +743,7 @@ class A2aStory(Story):
                     break
             time.sleep(0.1)
         else:
-            raise AssertionError("Named cancellation never reached the remote Task")
+            raise AssertionError("Direct run cancellation never reached the remote Task")
 
     def poll_rounds(self, group, bot_id):
         session = self.request("POST", "/groups/" + group + "/sessions", {}, status=201)["session_id"]
@@ -826,7 +846,8 @@ if __name__ == "__main__":
                         choices=("/a2a", "/api/v1/collaboration/a2a"))
     args = parser.parse_args()
     for binding, tools_version in (("HTTP+JSON", "v1"), ("JSONRPC", "v2")):
-        peer = Peer(binding, tools_version=tools_version)
+        peer = Peer(binding, tools_version=tools_version,
+                    bind_ip=os.environ.get("BCS_E2E_PEER_IPV4", "127.0.0.1"))
         peer.start()
         story = A2aStory(args.base_url, args.owner, peer, args.a2a_prefix)
         try:

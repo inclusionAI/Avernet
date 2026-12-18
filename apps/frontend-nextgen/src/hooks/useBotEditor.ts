@@ -22,6 +22,7 @@ import {
   createEditorGate,
   editorServiceClassifications,
 } from '@/services/botWorkshop/editorReadonlyGate';
+import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { safeReportError } from '@/utils/errorToast';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -219,7 +220,18 @@ export function useBotEditor(
     uploadSkillFolder,
     setSkillSetMcp: (setId: string, serverCode: string, active: boolean) =>
       act(async () => {
-        await editorService.setSkillSetMcp(botId!, setId, serverCode, active, ownerId);
+        try {
+          await editorService.setSkillSetMcp(botId!, setId, serverCode, active, ownerId, isOwner);
+        } catch (error) {
+          const failure = error as { data?: { code?: number | string }; toastKey?: string };
+          if (!active || String(failure?.data?.code) !== '403202') throw error;
+          if (failure.toastKey) useErrorNotifyStore.getState().cancel(failure.toastKey);
+          throw new Error(
+            isOwner
+              ? '无法添加，请去 MCP 详情页申请权限后重试'
+              : 'Bot 所有者尚无此 MCP 的使用权限，请联系所有者申请权限后重试。',
+          );
+        }
         bumpBotCapabilityVersion(botId!);
       }, active ? 'MCP 已加入能力集' : 'MCP 已移出能力集'),
     mcpCallTypes,

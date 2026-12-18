@@ -87,7 +87,7 @@ Agent 可使用任意符合约定的实现，不要求使用特定 Harness SDK�
 | `slug` | string，可选 | 稳定可读标识，遵守平台命名规则 |
 | `auth.mode` | string，必填 | 本文使用 `static_bearer`；其他身份模式需平台单独配置 |
 | `webhook_url` | string，可选 | 旧 Provider 协议的默认下行 URL；纯 A2A Provider 可以省略 |
-| `admin_callback_url` | string，可选 | 组织管理运行通知地址；不是 A2A Task Push 回调 |
+| `admin_callback_url` | string，可选 | 保留的 Provider 配置字段。组织管理员运行接口已移除，不再向此地址发送运行通知；它不是 A2A Task Push 回调 |
 | `protocol_version` | string，可选 | 旧 Provider 下行协议版本 `1.0` / `2.0`；与 Card 的 A2A 版本无关，可省略 |
 | `coordination` | object，可选 | 原有 BCN 协作配置；最小 A2A 接入省略 |
 | `collaboration_scope` | string，可选 | 平台治理的协作范围；由管理员确定 |
@@ -216,11 +216,11 @@ Card URL 需允许无 Provider 凭据的读取，返回 JSON；BCN 不会把下�
 
 ## 4. 注册 Bot
 
-BCS 注册及 Card 管理接口使用 `/api/v1/collaboration/a2a/` 前缀，由 `bcs-api-http` 提供。成功和错误均采用 v1 `{code, message, data, request_id}` 格式：业务结果位于 `data`，错误码位于 `data.error_code`；HTTP 200/201 对应 code 20000/20100。以下管理结果字段与示例 JSON 指 envelope 内的 `data`。注册 `Location` 指向同前缀的 Card 资源。旧 `/a2a/` 入口保留原始裸响应和 v0.1 错误格式，切换路径时需同步读取 `data`。网关透传 Bearer，由 BCS 校验 Provider 管理凭据。聊天及运行查询/取消继续使用旧 `/a2a/` 路径，不提供对应的 v1 路由；远端 AgentCard 协议地址保持不变。
+BCS 注册及 Card 管理接口使用 `/api/v1/collaboration/a2a/` 前缀，由 `bcs-api-http` 提供。成功和错误均采用 v1 `{code, message, data, request_id}` 格式：业务结果位于 `data`，错误码位于 `data.error_code`；HTTP 200/201 对应 code 20000/20100。以下管理结果字段与示例 JSON 指 envelope 内的 `data`。注册 `Location` 指向同前缀的 Card 资源。旧 `/a2a/` 入口保留原始裸响应和 v0.1 错误格式，切换路径时需同步读取 `data`。网关透传 Bearer，由 BCS 校验 Provider 管理凭据。按 Bot ID 聊天使用第 6 节的 `/bots/{id}/chat-async`；运行查询/取消仍可使用旧 `/a2a/` 路径，不提供对应的 v1 路由；远端 AgentCard 协议地址保持不变。
 
 ### 名称入口
 
-新接入使用以下接口；后文的 ID 接口保留兼容。Provider 管理 Bearer 用于注册及 Card 管理，调用方 Bot 凭据用于旧 `/a2a/` 下的聊天、查询及取消运行。
+新接入使用以下接口；后文的 ID 接口保留兼容。Provider 管理 Bearer 用于注册及 Card 管理，调用方 Bot 凭据用于聊天、查询及取消运行。
 
 | 操作 | 接口 | 请求 |
 | --- | --- | --- |
@@ -231,15 +231,15 @@ BCS 注册及 Card 管理接口使用 `/api/v1/collaboration/a2a/` 前缀，由 
 | 修改管理元数据 | PATCH /api/v1/collaboration/a2a/agents/{bot_id}/agent-card/metadata | catalog_labels、status、visibility、user_visibility 可选；省略保持原值，显式值按整值替换 |
 | 刷新 Card | POST /api/v1/collaboration/a2a/agents/{bot_id}/agent-card:refresh | 空 body 或 {}；要求已有 URL 来源 |
 | 兼容 Provider-name 注册 | POST /api/v1/collaboration/a2a/providers/{provider_name}/bots | provider_bot_ref、owners、可选 summary，以及 agent_card_url 或 agent_card 二选一；返回包含 bot_runtime_token 的原注册结果，包在 v1 data 中 |
-| 调用（旧入口） | POST /a2a/providers/{provider_name}/bots/{provider_bot_ref}/chat-async | 与第 6 节聊天请求相同 |
+| 按 Bot ID 聊天 | POST /bots/{id}/chat-async | 使用注册返回的 bot_id；请求及路由语义见第 6 节 |
 | 查询运行（旧入口） | GET /a2a/chat/runs/{run_id} | 支持原运行查询的等待参数 |
 | 取消运行（旧入口） | POST /a2a/chat/runs/{run_id}/cancel | 无业务请求体 |
 
-provider_name 使用小写 ASCII 字母开头的 1～64 位字母、数字、连字符或下划线。agent_name 从 Card.name 获取，允许中文，长度 2～64 个 Unicode 字符，不允许首尾空白或控制字符，区分大小写。公共注册、找回和 Card 管理统一返回 provider_name、provider_bot_ref、agent_name、bot_id、agent_id、agent_card_url、agent_card、catalog_labels、visibility、status、user_visibility，不返回运行凭据；管理请求不传 provider_name 或 bot_name。Card 业务字段和旧入口错误定义见 [v0.1 管理合同](bcn-provider-agent-card-api-v0.1.zh-CN.md)。上表旧入口聊天调用以 provider_bot_ref 精确定位，不使用 Card.name。
+provider_name 使用小写 ASCII 字母开头的 1～64 位字母、数字、连字符或下划线。agent_name 从 Card.name 获取，允许中文，长度 2～64 个 Unicode 字符，不允许首尾空白或控制字符，区分大小写。公共注册、找回和 Card 管理统一返回 provider_name、provider_bot_ref、agent_name、bot_id、agent_id、agent_card_url、agent_card、catalog_labels、visibility、status、user_visibility，不返回运行凭据；管理请求不传 provider_name 或 bot_name。Card 业务字段和旧入口错误定义见 [v0.1 管理合同](bcn-provider-agent-card-api-v0.1.zh-CN.md)。聊天路径不接受 provider_bot_ref 或 Card.name。
 
 取消是异步流程：请求后继续查询运行，直到 state 为 cancelled 或其他终态；不能把一次取消响应中的 cancelled=false 当作远端拒绝的充分依据。当前注册适用于 StaticBearer Provider；AgentPass 身份映射仍使用原身份感知注册入口。
 
-显式更新、刷新和注册均原子保存 Card 与 Bot 名称，并按既有异步机制同步 Fuse 投影；Fuse 标签包含 `status`，不包含 `agent_id`。Card.name 允许重复，Provider/ref 重复注册返回 409；补填或替换非空 AgentId 冲突返回 `AGENT_IDENTITY_CONFLICT`。旧 Bot 名称不保留占位，改名和软删除后可复用；改名后管理查询/更新/刷新继续用原 bot_id；Provider chat 调用使用稳定 provider_bot_ref，已有运行仍用 run_id。
+显式更新、刷新和注册均原子保存 Card 与 Bot 名称，并按既有异步机制同步 Fuse 投影；Fuse 标签包含 `status`，不包含 `agent_id`。Card.name 允许重复，Provider/ref 重复注册返回 409；补填或替换非空 AgentId 冲突返回 `AGENT_IDENTITY_CONFLICT`。旧 Bot 名称不保留占位，改名和软删除后可复用；改名后管理查询/更新/刷新继续用原 bot_id，已有运行仍用 run_id。
 
 
 ### 4.1 兼容 ID 入口：Provider Admin 注册

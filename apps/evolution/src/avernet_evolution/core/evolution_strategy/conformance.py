@@ -22,7 +22,7 @@ from .local import (
     build_context,
     candidate_id_of,
 )
-from .models import Budget, Candidate
+from .models import Budget, Candidate, RepoMutationScope
 from .registration import (
     ConformanceState,
     ConformanceStatus,
@@ -128,6 +128,7 @@ def run_conformance(
     params: dict | None = None,
     mutable_genes: list[str] | None = None,
     pins: list[str] | None = None,
+    repo_mutation_scope: RepoMutationScope | None = None,
     timeout_s: float = 60.0,
 ) -> ConformanceReport:
     """Run every §8.4 strategy-side check against the local platform."""
@@ -143,6 +144,7 @@ def run_conformance(
                 params,
                 mutable_genes,
                 pins,
+                repo_mutation_scope,
                 timeout_s,
             ),
         ),
@@ -188,13 +190,13 @@ def _candidate_validity(
     params: dict | None,
     mutable_genes: list[str] | None,
     pins: list[str] | None,
+    repo_mutation_scope: RepoMutationScope | None,
     timeout_s: float,
 ) -> str:
-    fixture = _Fixture(
-        strategy_factory,
-        _context(registration, parent, catalog=catalog, params=params, attempt=1),
-        timeout_s,
-    )
+    ctx = _context(registration, parent, catalog=catalog, params=params, attempt=1)
+    if repo_mutation_scope is not None:
+        ctx.repo_mutation_scope = repo_mutation_scope
+    fixture = _Fixture(strategy_factory, ctx, timeout_s)
     fixture.run()
     _raise_skipped_if_unprovided(fixture.error)
     if fixture.error is not None and not isinstance(fixture.error, (RunCancelled, BudgetExhausted)):
@@ -206,14 +208,24 @@ def _candidate_validity(
 
     problems: list[str] = []
     for candidate in candidates:
-        problems.extend(
-            check_allowed_genes(candidate.patch, mutable_genes, pins) if mutable_genes is not None else []
-        )
-        if candidate.rationale != candidate.patch.rationale:
-            problems.append("candidate rationale diverged from its patch")
+        if candidate.patch is not None:
+            problems.extend(
+                check_allowed_genes(candidate.patch, mutable_genes, pins) if mutable_genes is not None else []
+            )
+            if candidate.rationale != candidate.patch.rationale:
+                problems.append("candidate rationale diverged from its patch")
+        if repo_mutation_scope is not None:
+            for repo_patch in candidate.repo_patches:
+                for changed in repo_patch.changed_paths:
+                    if not repo_mutation_scope.permits(repo_patch.repo, changed):
+                        problems.append(f"repo patch touches disallowed path {repo_patch.repo}:{changed}")
     if problems:
         raise ValueError("; ".join(problems))
-    scope = "within allowed_genes" if mutable_genes is not None else "patch schema accepted"
+    scope = (
+        "within allowed scope"
+        if (mutable_genes is not None or repo_mutation_scope is not None)
+        else "patch schema accepted"
+    )
     return f"{len(candidates)} candidate(s), {scope}"
 
 

@@ -1,5 +1,7 @@
 """Legacy task contracts through real HTTP handlers and isolated projections."""
 
+from copy import copy
+
 import pytest
 
 from avernet_e2e.marker import e2e_case
@@ -170,7 +172,7 @@ def test_completed_todo(local_api, completed_todo, resource_registry, e2e_record
     id="BACKEND-LEGACY-TODOS-003",
     suite="backend-legacy-todos",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /api/v1/collaboration/tasks/todo-template-capabilities",
         "POST /api/v1/collaboration/tasks/todos/from-template",
@@ -290,8 +292,20 @@ def test_template_version_boundary(
         },
     )
     e2e_recorder.expect("nonmember cannot instantiate", status, 403)
-    todos = api("GET", root + "/todos", space_id=template["space_id"], keyword=title)
-    e2e_recorder.expect("no task created", todos["items"], [])
+    # The legacy Todo list requires a Gateway-signed user, unlike template routes.
+    gateway = copy(sim_api)
+    gateway.legacy_base_url = sim_api.gateway_url
+    status, todos = gateway.request(
+        "GET",
+        root + "/todos",
+        query={
+            "user_id": sim_api.staff_id,
+            "space_id": template["space_id"],
+            "keyword": title,
+        },
+    )
+    assert status == 200 and todos["code"] == 200000
+    e2e_recorder.expect("no task created", todos["data"]["items"], [])
     definition = {"definition": detail["definition"]}
     for method, url, body in (
         ("POST", collection, {**definition, "space_id": template["space_id"]}),

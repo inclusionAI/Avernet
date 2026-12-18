@@ -32,7 +32,7 @@ def sse_events(response):
     id="BAAS-GOLDEN-STREAM-001",
     layer="simulator",
     suite="baas-stream-golden",
-    state="draft",
+    state="ready",
     covers=[
         "POST /api/v1/api-keys/app",
         "POST /api/v1/api-keys/{api_key_prefix}/allowed-bots/grant",

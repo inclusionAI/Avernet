@@ -2,6 +2,7 @@
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database'
+import { migrationsV37To74 } from '@avernet/clawweb-shared/server/schema-v37-74'
 import { TODO_BATCH_LIMIT, TodoIndexUnavailable, type TodoId } from '../../../shared/approval-todo-admin.js'
 import { createApprovalTodoAdminStore } from '../approval-todo-admin-store.js'
 
@@ -30,6 +31,18 @@ const cardIds = (rows: {cardId: TodoId}[]) => rows.map(row => row.cardId)
 const selected = (n: number) => Array.from({length: n}, (_, i) => i + 1)
 
 describe('approval todo admin repository', () => {
+  it('reports the persisted policy even before the next runtime refresh, independently of index readiness', async () => {
+    await expect(store.readPollEnabled()).rejects.toThrow() // missing config table, not a confirmed OFF
+    for (const sql of migrationsV37To74.find(entry => entry.version === 71)!.sql) raw.exec(sql)
+    raw.exec('DROP TABLE approval_ready_index')
+    expect(await store.readPollEnabled()).toBe(false) // missing row in a readable table
+    raw.exec("INSERT INTO cm_app_config(config_key,config_yaml,enabled) VALUES('approvalReadyPolling','true',1)")
+    expect(await store.readPollEnabled()).toBe(true)
+    raw.exec('UPDATE cm_app_config SET enabled=0')
+    expect(await store.readPollEnabled()).toBe(false)
+    raw.exec("UPDATE cm_app_config SET enabled=1, config_yaml='mode: ready'")
+    expect(await store.readPollEnabled()).toBe(false)
+  })
   it('uses the same precise eligibility for search, explicit preview and conditional compensation', async () => {
     card(1); flow(1, null, null)
     card(2, 'rejected'); flow(2, 'waiting', '')
@@ -77,15 +90,15 @@ describe('approval todo admin repository', () => {
     expect(raw.prepare('SELECT card_id FROM approval_ready_index ORDER BY card_id').all()).toEqual([{card_id: 6}, {card_id: 7}, {card_id: 8}])
   })
 
-  it('rechecks after preview, retaining newly restored parents and leaving orphan ready rows untouched', async () => {
+  it('rechecks after preview, retaining newly restored parents and removing only the deleted card from the index', async () => {
     card(1, 'pending'); card(2); card(3); flow(3, null, null)
-    raw.exec("INSERT INTO approval_ready_index VALUES (2, 'old', 2, 88, 99)")
+    raw.exec("INSERT INTO approval_ready_index VALUES (2, 'old', 2, 88, 99), (3, 'live', 3, 77, 98)")
     expect(cardIds(await store.preview('orphan', [1, 2, 3]))).toEqual([2, 1])
     flow(1, null, null)
     const results = await Promise.all([store.apply('orphan', [1, 2]), store.apply('orphan', [2, 3])])
     expect(cardIds(results.flat().filter(r => r.outcome === 'applied'))).toEqual([2])
     expect(raw.prepare('SELECT id FROM approval_cards ORDER BY id').all()).toEqual([{id: 1}, {id: 3}])
-    expect(raw.prepare('SELECT * FROM approval_ready_index').get()).toEqual({card_id: 2, origin_bot_id: 'old', resolved_at: 2, gmt_create: 88, gmt_modify: 99})
+    expect(raw.prepare('SELECT * FROM approval_ready_index').all()).toEqual([{card_id: 3, origin_bot_id: 'live', resolved_at: 3, gmt_create: 77, gmt_modify: 98}])
   })
 
   it('rechecks card, parent and ready status after preview and never updates or replaces an existing entry', async () => {

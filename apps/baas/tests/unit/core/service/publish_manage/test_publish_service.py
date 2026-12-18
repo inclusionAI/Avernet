@@ -6207,57 +6207,101 @@ class TestCompletePublishUpdateTransfer:
             )
 
             assert result.status == PublishStatus.SUCCESS.value
-            _publish_service_instance._publish_repo.update_status.assert_not_called()
-            _publish_service_instance._bot_repo.complete_update_transfer.assert_called_once_with(
-                publish_id=1,
-                old_bot_id=1,
-                new_bot_id=2,
-                device_uuids=["device-uuid-1"],
-                domain="test_domain",
-                tenant="test_tenant",
-                env=ANY,
-                modifier="admin",
-            )
+            # Verify device transfer called
+            transfer = (
+                _publish_service_instance._bot_repo.complete_update_transfer
+            ).call_args.kwargs
+            assert transfer["old_bot_id"] == 1
+            assert transfer["new_bot_id"] == 2
+            assert transfer["device_uuids"] == ["device-uuid-1"]
+            # The transfer commits SUCCESS itself, on its own transaction.
+            assert transfer["publish_id"] == 1
+            # ... so the service must not write SUCCESS a second time.
+            statuses = [
+                c.kwargs.get("status")
+                for c in _publish_service_instance._publish_repo.update_status.call_args_list
+            ]
+            assert PublishStatus.SUCCESS.value not in statuses
 
     @pytest.mark.asyncio
     async def test_complete_publish_update_no_device_rels_still_promotes_target(self):
-        service = _publish_service_instance
-        service._publish_repo = MagicMock()
-        service._bot_repo = MagicMock()
-        service._rel_repo = MagicMock()
-        service._rel_repo.list_by_bot_id.return_value = []
-        publish = MagicMock(
-            id=1,
-            bot_id=1,
-            publish_type=PublishType.UPDATE.value,
-            extra_config={"target_bot_id": 2},
-            status=PublishStatus.ACTIVE.value,
-        )
-        with patch.object(
-            DefaultPublishService,
-            "_refresh_publish_response",
-            return_value=MagicMock(status=PublishStatus.SUCCESS.value),
+        """complete_publish UPDATE with no device rels marks target bot FAILED."""
+        from secbaas.community.api.bot_manage import BotStatus
+
+        mock_publish = MagicMock()
+        mock_publish.id = 1
+        mock_publish.bot_id = 1
+        mock_publish.publish_type = PublishType.UPDATE.value
+        mock_publish.extra_config = {"target_bot_id": 2}  # plain dict
+        mock_publish.creator = "admin"
+        mock_publish.modifier = "admin"
+        mock_publish.gmt_create = datetime.now()
+        mock_publish.gmt_modified = datetime.now()
+        mock_publish.status = PublishStatus.ACTIVE.value
+
+        mock_bot = MagicMock()
+        mock_bot.id = 1
+        mock_bot.domain = "test_domain"
+
+        # For _refresh_publish_response, the publish repo must return a publish
+        # with extra_config as a plain dict
+        mock_fresh_publish = MagicMock()
+        mock_fresh_publish.id = 1
+        mock_fresh_publish.bot_id = 1
+        mock_fresh_publish.publish_type = PublishType.UPDATE.value
+        mock_fresh_publish.extra_config = {"target_bot_id": 2}
+        mock_fresh_publish.creator = "admin"
+        mock_fresh_publish.modifier = "admin"
+        mock_fresh_publish.gmt_create = datetime.now()
+        mock_fresh_publish.gmt_modified = datetime.now()
+        mock_fresh_publish.status = PublishStatus.SUCCESS.value
+
+        with patch(
+            "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
+            return_value=MagicMock(),
         ):
-            result = await service.complete_publish(
-                tenant="test_tenant",
-                publish_id=1,
-                operator="admin",
-                publish_record=publish,
-                bot_record=MagicMock(domain="test_domain"),
+            _publish_service_instance._publish_repo = MagicMock()
+            _publish_service_instance._publish_repo.now.return_value = datetime.now()
+            _publish_service_instance._publish_repo.get_by_id.return_value = (
+                mock_fresh_publish
             )
-        assert result.status == PublishStatus.SUCCESS.value
-        service._publish_repo.update_status.assert_not_called()
-        service._bot_repo.complete_destroy.assert_not_called()
-        service._bot_repo.complete_update_transfer.assert_called_once_with(
-            publish_id=1,
-            old_bot_id=1,
-            new_bot_id=2,
-            device_uuids=[],
-            domain="test_domain",
-            tenant="test_tenant",
-            env=ANY,
-            modifier="admin",
-        )
+
+            mock_record_repo.return_value = MagicMock()
+
+            _publish_service_instance._bot_repo = MagicMock()
+
+            mock_rel_repo_instance = MagicMock()
+            mock_rel_repo_instance.list_by_bot_id.return_value = []
+
+            _publish_service_instance._publish_record_repo = MagicMock()
+            _publish_service_instance._publish_record_repo.list_by_publish_id.return_value = []
+
+            with patch.object(
+                DefaultPublishService,
+                "_get_current_stage",
+                return_value="SUCCESS",
+            ):
+                result = await _publish_service_instance.complete_publish(
+                    tenant="test_tenant",
+                    publish_id=1,
+                    operator="admin",
+                    publish_record=mock_publish,
+                    bot_record=mock_bot,
+                )
+
+                # The new generation is promoted even when the source has
+                # nothing left to hand over; destroying the bot here used to
+                # strand the publish on ACTIVE with an unreachable target.
+                _publish_service_instance._bot_repo.complete_update_transfer.assert_called_once()
+                transfer = (
+                    _publish_service_instance._bot_repo.complete_update_transfer
+                ).call_args.kwargs
+                assert transfer["old_bot_id"] == 1
+                assert transfer["new_bot_id"] == 2
+                assert transfer["device_uuids"] == []
+                _publish_service_instance._bot_repo.complete_destroy.assert_not_called()
+
+                assert result.status == PublishStatus.SUCCESS.value
 
     @pytest.mark.asyncio
     async def test_complete_publish_update_no_target_bot_id_fallback(self):

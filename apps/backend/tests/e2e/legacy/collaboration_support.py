@@ -1,6 +1,7 @@
 """Legacy collaboration contracts, verified through real HTTP handlers."""
 
 import pytest
+from avernet_e2e.sim_client import ensure_owner_baseline_bot
 
 
 @pytest.fixture
@@ -57,17 +58,7 @@ def bot_path(runtime_guard, sim_api, resource_registry, e2e_recorder):
 
 
 def require_owner_baseline(sim_api, e2e_recorder):
-    # The owner's earliest Bot is protected by the public deletion contract.
-    status, payload = sim_api.request(
-        "GET", "/openapi/v1/bots", query={"user_id": sim_api.staff_id}
-    )
-    assert status == 200
-    if not payload["data"]["items"]:
-        reason = (
-            "A pre-existing owner Bot is required so the disposable Bot is deletable"
-        )
-        e2e_recorder.mark_blocked(reason)
-        pytest.fail(reason)
+    ensure_owner_baseline_bot(sim_api, e2e_recorder, fail_mode="fail")
 
 
 @pytest.fixture

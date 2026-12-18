@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
 from secbaas.community.core.repository.bot_device_rel import BotDeviceRelRepository
+from secbaas.community.core.repository.publish import PublishModel
 from secbaas.community.logger import get_logger
 
 from ._orm_model import BotModel

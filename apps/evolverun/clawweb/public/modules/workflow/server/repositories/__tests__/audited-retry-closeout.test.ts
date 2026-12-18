@@ -83,6 +83,20 @@ async function complete(status: RetryNodeOutcome, execution = start) {
   return nodeExecutionId;
 }
 
+it('rolls back audited settlement on a missing ready index and removes the decision on retry', async () => {
+  await complete('succeeded');
+  raw.exec(`INSERT INTO approval_cards (flow_id,node_id,workflow_id,approver_ids,status,created_at,resolved_at)
+    VALUES ('flow','prior','wf','1','approved',1,2);
+    INSERT INTO approval_ready_index (card_id,resolved_at) VALUES (1,2);
+    ALTER TABLE approval_ready_index RENAME TO unavailable_index`);
+  const before = snapshot();
+  await expect(store.finish(finish)).rejects.toThrow('approval_ready_index');
+  expect(snapshot()).toEqual(before);
+  raw.exec('ALTER TABLE unavailable_index RENAME TO approval_ready_index');
+  await expect(store.finish(finish)).resolves.toMatchObject({ status: 'finished' });
+  expect(await db.query('SELECT card_id FROM approval_ready_index')).toEqual([]);
+});
+
 it('settles parent, v2 tombstone and one executed event; concurrent exact requests do not rewrite', async () => {
   const nodeExecutionId = await complete('succeeded');
   expect(await Promise.all([store.finish(finish), store.finish(finish)])).toEqual([

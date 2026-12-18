@@ -10,7 +10,7 @@ from .image_identity import PluginImageManifest, pinned_image
 
 
 class EvaluationImageManifest(PluginImageManifest):
-    gene: Literal["persona", "skills"]
+    gene: Literal["persona", "skills", "repo_assets"]
 
 
 def descriptor(manifest: EvaluationImageManifest, image: str, commit: str) -> dict[str, Any]:
