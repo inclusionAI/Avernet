@@ -1,0 +1,45 @@
+.agents/skills/teamclaw-bcs-e2e
+  s_a2ed5a30727a66::t_751a6f5ae9a1b8 1
+.claude/skills/teamclaw-bcs-e2e
+  s_a2ed5a30727a66::t_974ce6900a0fb1 1
+.gitignore
+  s_a2ed5a30727a66::t_4c7d5e33dbf62b 211,237
+autocoding/AGENTS.md
+  s_a2ed5a30727a66::t_d4c50151601ee4 19
+autocoding/README.md
+  s_a2ed5a30727a66::t_bc9a09d7ae68f7 28,73,160
+autocoding/scripts/installer/manifest.json
+  s_a2ed5a30727a66::t_256721d4653329 38
+autocoding/skills/teamclaw-bcs-e2e/SKILL.md
+  s_a2ed5a30727a66::t_a17353e220491d 1-165
+autocoding/skills/teamclaw-bcs-e2e/assets/bcs-dashboard-template.html
+  s_a2ed5a30727a66::t_2e4cba8caf74ed 1-842
+autocoding/skills/teamclaw-bcs-e2e/references/artifacts-contract.md
+  s_a2ed5a30727a66::t_0ab367c31b63dc 1-159
+autocoding/skills/teamclaw-bcs-e2e/references/dashboard-protocol.md
+  s_a2ed5a30727a66::t_841dd564921378 1-205
+autocoding/skills/teamclaw-bcs-e2e/references/schedule-prompt.md
+  s_a2ed5a30727a66::t_d4f4a866107d81 1-83
+autocoding/skills/teamclaw-bcs-e2e/scripts/collect_bcs_e2e.py
+  s_a2ed5a30727a66::t_6885d62c11b542 1-498
+autocoding/skills/teamclaw-bcs-e2e/scripts/publish_bcs_e2e_dashboard.py
+  s_a2ed5a30727a66::t_42ece2ff42c03a 1-1106
+autocoding/skills/teamclaw-bcs-e2e/tests/test_bcs_e2e_report.py
+  s_a2ed5a30727a66::t_f277a1cabee72a 1-272
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1769327b28a3182608aac4e89487b6acab5dfda5",
+  "prompts": {},
+  "sessions": {
+    "s_a2ed5a30727a66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a283b0-0165-7cd0-8122-d2affc315f41",
+        "model": "DeepSeek-V4.1-Flash-1214"
+      },
+      "human_author": "念念 <bingran.wbr@antgroup.com>"
+    }
+  }
+}
