@@ -168,3 +168,14 @@ not the sandbox, holds push and pull-request credentials. Covered by
 `tests/community/contracts/test_mount_v1_e2e_driver.py`,
 `test_evolution_baseline_and_coordinator.py` and
 `test_evolution_task_index_and_mount_outputs.py`.
+
+Host-routed strategy agents use `output/agent/N.request.json` and
+`N.response.json` with optional attachments staged under fixed slot paths and
+described only by file name, size and SHA-256; no storage key, workspace access
+or repository write crosses into the request. The [RSI execution SDK](../../../../../../evolution/README.md)
+defines the protocol, the default 32-call budget (1-64), the 96,000-byte
+request/reply limit and attachment packing (at most 1,024 UTF-8 sources and
+96 MiB total; over five files keep the four largest plus `evidence-index.txt`).
+For host-held `bot_eval_cases`, the driver skips repository freezing at
+`eval_queued` and hands the verified Genome patch digest to the host; see
+[Mounted Bot evaluation](#mounted-bot-evaluation).

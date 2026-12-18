@@ -539,3 +539,26 @@ or invalid runtime records retain their existing error semantics. Successful
 receipts and personal/draft recovery observations retain their existing shape;
 this admission check does not add recovery observations to published/caller paths.
 See the [lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).
+
+## BCN A2A capability advertisement
+
+`bcn_engine_capabilities.resolve_bcn_a2a_supported(active_engine)` is the only
+engine-to-capability rule for BCN: `openclaw` (trimmed, case-insensitive) is
+`True`; every other or missing engine is `False`. `BcnService.register_provider_bot`
+and `onboard_bot` take optional `a2a_supported: bool | None = None`. `None` omits
+the field and preserves legacy payloads; explicit `False` is sent rather than
+advertised by omission. Lifecycle paths pass the resolved value through
+`_register_bot_to_bcn_as_provider` for create, start, BaaS restart, Aicoding
+restart preparation and desktop registration; update sync resolves it from the
+saved `active_engine`, and daily collaboration repair loads it into
+`ProfileSnapshot.a2a_supported` (default `False`) for the metadata adapter's
+`onboard_bot`. When `a2a_supported=True`, BCS stores an explicit summary
+verbatim and regenerates the AgentCard, so blank or whitespace-only summaries
+are omitted to keep the stored BCS summary; without opt-in, blank summaries are
+sent unchanged. BCS AgentCard generation requires `[agent_card_template]`
+configured beside BCS config in any environment receiving `a2a_supported=True`
+Bots (including pre/prod); public BCS configs omit it, and singlebox writes
+loopback template endpoints unless a local `agent-card-template-<env>.toml`
+exists or `SINGLEBOX_AGENT_CARD_BCN_URL` / `SINGLEBOX_AGENT_CARD_RPC_URL`
+override them. See `tests/community/core/bot_management/services/test_bcn_a2a_supported.py`
+and `singlebox/modules/bcs_runtime_config.sh`.
