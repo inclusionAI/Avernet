@@ -1,7 +1,7 @@
 # Monitoring diagnosis-event/v4：标签与 Action 分离
 
-更新：2026-11-13。本文扩展 v3，不改变运行身份安全契约。
-本次接收端同步 `recovery-eligibility/v3`；本地验证不代表合并、部署或真实自愈验收。
+更新：2026-12-17。本文扩展 v3，不改变运行身份安全契约。
+本次接收端同步 `recovery-eligibility/v4`；本地验证不代表合并、部署或真实自愈验收。
 
 ## 1. 统一对外定义
 
@@ -9,7 +9,7 @@
 - 是否人工纠错：诊断范围内，用户是否发出过针对 Bot 此前响应或执行的纠正、返工或调整指令。正常新任务、补充信息、授权、审批及确认不属于人工纠错。
 - TC Code：有证据支持的范围内问题归因，不等同当前未恢复状态。
 - `UNRESOLVED`：诊断失败；`ALERT`：诊断成功且任务未完成且有合法 TC；其余成功为 `PASS`。
-- 实时自愈业务资格：诊断成功 AND（任务未完成 OR 有合法 TC），人工纠错不参与资格判断。仅发送前计算，不新增持久标签。
+- 实时自愈业务资格：诊断成功 AND 任务未完成，人工纠错不参与资格判断。仅发送前计算，不新增持久标签。
 
 实时诊断当前轮次；历史诊断其窗口内的有效请求。二者范围不同，告警公式相同；历史不请求自愈，由生产者/路由维持该边界，接收端不从 v4 标签推断诊断来源。人工纠错/Biz_Tag 不参与告警和自愈资格判定。
 
@@ -17,7 +17,7 @@ PASS 不是“无故障”或“已完成”。过程发生问题而最终完成
 
 ## 2. 传输和验证
 
-新写 schemaVersion：`claw-monitoring/diagnosis-event/v4`，告警对应 `diagnosis-actions/v1`，自愈资格独立使用 `recovery-eligibility/v3`。
+新写 schemaVersion：`claw-monitoring/diagnosis-event/v4`，告警对应 `diagnosis-actions/v1`，自愈资格独立使用 `recovery-eligibility/v4`。
 
 - 沿用完整 v3 字段集，所有键必需，runtimeIdentity 为平铺字符串对象或 null；保持 botId/entityId/env 复合身份。
 - 成功标签 handlerName 仅允许 COMPLETED / NOT_COMPLETED，humanIntervention 为严格布尔。
@@ -39,9 +39,9 @@ PASS 不是“无故障”或“已完成”。过程发生问题而最终完成
 | 旧事件 | legacy_policy |
 | 诊断失败 | diagnosis_unresolved |
 | 标签组合不合法（防御性） | invalid_tags |
-| 已完成且无 Code | task_completed |
+| 已完成（无论有无 Code） | task_completed |
 
-仅合法 v4 成功事件中“未完成 OR 有合法 Code”继续走白名单/身份/任务创建，不再要求 ALERT 或无人工纠错。PASS + 已完成 + Code、PASS + 未完成 + 无 Code 均可具备资格；无 Code 沿用现有 `tc_fault_label=null` 接口，不编造归因。资格不等于已执行或已修复。优先返回的原因只用于定位，不改变公式；跳过日志标记自愈资格版本，不记录运行凭据。
+仅合法 v4 成功事件中 `handlerName=NOT_COMPLETED` 继续走身份校验和自愈准入。未完成时，有 Code 的 ALERT 和无 Code 的 PASS 均可创建任务。已完成的 PASS 即使有 Code 也只保存诊断，不自动建单。无 Code 沿用现有 `tc_fault_label=null` 接口，不编造归因。资格不等于已执行或已修复。优先返回的原因只用于定位，不改变公式；跳过日志标记自愈资格版本，不记录运行凭据。
 
 重复上报仍会调用 trigger，补偿“诊断落库成功、首次任务创建失败”的情况；保持稳定 delivery key，由既有任务服务幂等。不允许改成“只有首次插入触发”。拒绝冲突重放、权限隔离和失败传播保持原样。
 
@@ -115,8 +115,8 @@ ClawWeb 在首次写入诊断时将对象存入可空列
 共享 `server/fixtures/monitoring/action-policy-v1.json` 保持历史内容，与 CV 一致，继续校验告警及传输；其中自愈列为旧规则，不作为当前资格依据。fixture SHA-256：
 `c93d606b4a1b18d571e7f7c1eb2b2568ab6c72a5b1ec3c94df282b272a633bd9`。
 
-当前资格由 `server/fixtures/monitoring/recovery-eligibility-v3.json` 的 9 个向量验证，与 CV 对应 fixture 字节一致，SHA-256：
-`e42022bf10f37df2c4c6ad66c169c908f25e06cf230d36c7db023af9dc15f75b`。
+当前资格由 `server/fixtures/monitoring/recovery-eligibility-v4.json` 的 9 个向量验证，与 CV 对应 fixture 字节一致，SHA-256：
+`2b6d10dddf77619239fb6b381854449fae96fded96bbef7efdde7e499e56ad42`。
 
 覆盖：版本专用解析、Code/confidence/Action 矛盾、PASS 标签、有纠错仍可具备资格、无 Code 请求、旧事件存储 ACK、真实任务落库及重复/并发/丢 ACK/创建失败重试、白名单、运行身份保密、浏览器展示。所有任务执行器使用测试替身，不代表真实干预成功。
 本地命令：`npm run test:monitoring`、`npm run check`、`npm run build`、`npm run test:monitoring-preview`、`npm run check:monitoring-preview`、`npm test`。

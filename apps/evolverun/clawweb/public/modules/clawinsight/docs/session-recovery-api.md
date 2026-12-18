@@ -39,7 +39,7 @@ ClawWeb 在现有 `POST /api/insight/v1/internal/monitoring/diagnosis-events` �
 
 自动触发同时满足：
 
-- `decision = ALERT` 且 `handlerName = NOT_COMPLETED`。当前实时诊断将 `task_completed` 映射为 `COMPLETED / NOT_COMPLETED`；缺失或其他值不推断为未完成。`PASS`、`UNRESOLVED` 和已完成任务不触发。
+- [合法 v4 实时诊断](monitoring-diagnosis-actions-v4.md)明确标记 `handlerName = NOT_COMPLETED`。有 TC 标签时为 `ALERT`，无标签时为 `PASS`，两者都可触发。已完成的任务保留原诊断及 TC 标签，但不自动触发；`UNRESOLVED` 和旧协议也不触发。
 - `ce_bot_diagnosis_recovery_config` 中目标 Bot 目录身份与环境精确匹配，且 `recovery_enabled = 1`。直接创建入口同样校验；见 [Bot 诊断自愈配置](bot-diagnosis-recovery-config.md)。
 - 原诊断有合法的原会话键和非空诊断文本。缺失会话键时，不使用物理 `sessionId` 或 `traceId` 替代。
 

@@ -111,6 +111,7 @@ def test_aicoding_strategy_manifest_validates_for_release() -> None:
         "candidates@1",
         "models@1",
         "state.kv@1",
+        "storage@1",
         "experience.tasks@1",
         "repos.readonly@1",
         "agents.isolated@1",
@@ -119,6 +120,8 @@ def test_aicoding_strategy_manifest_validates_for_release() -> None:
 
 def test_ungranted_and_unprovided_v2_capabilities() -> None:
     ungranted = build_context(parent=PARENT, granted=[])
+    with pytest.raises(CapabilityNotGranted):
+        asyncio.run(ungranted.storage.read("input/a"))
     with pytest.raises(CapabilityNotGranted):
         asyncio.run(ungranted.state.get("analyses/index"))
     with pytest.raises(CapabilityNotGranted):

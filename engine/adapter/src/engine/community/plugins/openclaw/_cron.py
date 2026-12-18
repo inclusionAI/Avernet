@@ -1,4 +1,5 @@
 """_CronPortMixin — cron job management port methods."""
+
 from __future__ import annotations
 
 import logging
@@ -30,8 +31,8 @@ class _CronPortMixin:
         except ConnectionError as e:
             log.error(f"[cron_list] connection failed: {e}")
             raise
-        except Exception as e:
-            log.exception(f"[cron_list] unexpected error: {e}")
+        except Exception:
+            log.exception("[cron_list] unexpected error")
             raise
 
         if not response.ok:
@@ -74,8 +75,10 @@ class _CronPortMixin:
                     payload = response.payload
                     if isinstance(payload, dict):
                         return payload
-            except Exception as e:
-                log.debug(f"[cron_get] cron.get failed, falling back to list: {e}")
+            except Exception:
+                log.debug(
+                    "[cron_get] cron.get failed, falling back to list", exc_info=True
+                )
 
         # Fallback: scan the list
         jobs = await self.cron_list(include_disabled=True, token=token)
@@ -100,8 +103,8 @@ class _CronPortMixin:
         except ConnectionError as e:
             log.error(f"[cron_status] connection failed: {e}")
             return {}
-        except Exception as e:
-            log.exception(f"[cron_status] unexpected error: {e}")
+        except Exception:
+            log.exception("[cron_status] unexpected error")
             return {}
 
         if not response.ok:
@@ -111,7 +114,9 @@ class _CronPortMixin:
 
         payload = response.payload or {}
         if not isinstance(payload, dict):
-            log.warning(f"[cron_status] unexpected payload type: {type(payload).__name__}")
+            log.warning(
+                f"[cron_status] unexpected payload type: {type(payload).__name__}"
+            )
             return {}
         return payload
 
@@ -136,9 +141,11 @@ class _CronPortMixin:
             raise RuntimeError(f"Failed to create job: {error_msg}")
 
         payload = response.payload
-        if not isinstance(payload, dict):
-            raise RuntimeError(f"cron.add returned unexpected payload type: {type(payload).__name__}")
-        return payload
+        if isinstance(payload, dict):
+            return payload
+        raise RuntimeError(
+            f"cron.add returned unexpected payload type: {type(payload).__name__}"
+        )
 
     async def cron_update(
         self,
@@ -164,9 +171,11 @@ class _CronPortMixin:
             raise RuntimeError(f"Failed to update job: {error_msg}")
 
         payload = response.payload
-        if not isinstance(payload, dict):
-            raise RuntimeError(f"cron.update returned unexpected payload type: {type(payload).__name__}")
-        return payload
+        if isinstance(payload, dict):
+            return payload
+        raise RuntimeError(
+            f"cron.update returned unexpected payload type: {type(payload).__name__}"
+        )
 
     async def cron_remove(
         self,
@@ -184,8 +193,8 @@ class _CronPortMixin:
         except ConnectionError as e:
             log.error(f"[cron_remove] connection failed: {e}")
             return False
-        except Exception as e:
-            log.exception(f"[cron_remove] unexpected error: {e}")
+        except Exception:
+            log.exception("[cron_remove] unexpected error")
             return False
 
         if not response.ok:
@@ -207,9 +216,7 @@ class _CronPortMixin:
         gateway error.
         """
         client = await self._pooled_client(token)
-        response = await client.send_request(
-            "cron.run", {"id": job_id, "mode": mode}
-        )
+        response = await client.send_request("cron.run", {"id": job_id, "mode": mode})
 
         if not response.ok:
             error_msg = response.error.message if response.error else "Unknown error"
@@ -224,33 +231,20 @@ class _CronPortMixin:
         limit: int = 20,
         token: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Call `cron.runs`; return raw run-record dicts.
-
-        Relocated from `engines/openclaw/cron.py:get_runs` up to the
-        raw-payload extraction; the dict→CronRunRecord DTO build moved to the
-        adapter.  Returns `[]` on error or bad shape.
-        """
+        """Only a successful empty history may return an empty list."""
         client = await self._pooled_client(token)
-        try:
-            response = await client.send_request(
-                "cron.runs", {"id": job_id, "limit": limit}
-            )
-        except ConnectionError as e:
-            log.error(f"[cron_runs] connection failed: {e}")
-            return []
-        except Exception as e:
-            log.exception(f"[cron_runs] unexpected error: {e}")
-            return []
-
+        response = await client.send_request(
+            "cron.runs", {"id": job_id, "limit": limit}
+        )
         if not response.ok:
-            error_msg = response.error.message if response.error else "Unknown error"
-            log.error(f"[cron_runs] cron.runs failed: {error_msg}")
-            return []
+            log.warning("[cron_runs] cron.runs returned ok=false for job_id=%s", job_id)
+            raise RuntimeError("Failed to fetch cron runs")
 
-        runs_data = response.payload or []
-        if isinstance(runs_data, dict) and "entries" in runs_data:
-            runs_data = runs_data["entries"]
-        if not isinstance(runs_data, list):
-            log.warning(f"[cron_runs] unexpected payload shape: {type(runs_data).__name__}")
-            return []
-        return [r for r in runs_data if isinstance(r, dict)]
+        entries = response.payload
+        if isinstance(entries, dict):
+            entries = entries.get("entries")
+        if not isinstance(entries, list) or any(
+            not isinstance(entry, dict) for entry in entries
+        ):
+            raise RuntimeError("cron.runs returned an invalid run list")
+        return entries

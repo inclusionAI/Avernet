@@ -53,6 +53,7 @@ class ContextPart(StrEnum):
     LEDGER = "ledger"
     STATE = "state"
     REPOS = "repos"
+    STORAGE = "storage"
     SUBAGENTS = "subagents"
 
 
@@ -176,6 +177,14 @@ CAPABILITIES: tuple[Capability, ...] = (
         always_granted=False,
         calls=(CapabilityCall("list_repos"), CapabilityCall("checkout")),
         providers={AnyEngine.ANY: "platform/repo-bundles"},
+    ),
+    Capability(
+        name="storage",
+        version=1,
+        context_part=ContextPart.STORAGE,
+        always_granted=False,
+        calls=(CapabilityCall("read"), CapabilityCall("write")),
+        providers={AnyEngine.ANY: "platform/run-storage"},
     ),
     Capability(
         name="agents.isolated",

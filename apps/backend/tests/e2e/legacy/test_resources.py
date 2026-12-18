@@ -235,7 +235,7 @@ def test_live_search_archive(resource_workspace, sim_api, resource_registry, e2e
 
 @e2e_case(
     id="BACKEND-LEGACY-RESOURCES-008", suite="backend-legacy-resources",
-    layer="simulator", state="draft",
+    layer="simulator", state="ready",
     covers=["POST /api/resources/folder", "POST /api/resources/file", "GET /api/resources/{}/download",
             "GET /api/resources/{}/preview", "GET /api/resources/{}", "DELETE /api/resources/{}"],
     summary="Create legacy folder and file IDs, reconcile parent path, bytes and deleted handles",
@@ -250,7 +250,19 @@ def test_live_legacy_ids(skill_bot, sim_api, legacy_binary_api, resource_registr
         assert response.status_code == status, f"legacy ID HTTP {response.status_code}"
         return response
 
-    def track(item):
+    locator = {"bot_id": skill_bot, "owner_id": sim_api.staff_id, "engine_type": "openclaw"}
+    marker = "data/" + root + "/marker.txt"
+
+    def physically_absent(is_folder):
+        if is_folder:
+            response = client.get(R + "/files", params={**locator, "path": "data"})
+            assert response.status_code == 200
+            return root not in {entry["name"] for entry in response.json()["items"]}, "directory"
+        response = client.get(R + "/files/download", params={**locator, "path": marker})
+        assert response.status_code in (200, 404)
+        return response.status_code == 404, response.status_code
+
+    def track(item, *, is_folder=False):
         path = R + "/" + item["id"]
         def remove():
             detail = client.get(path, params=query)
@@ -263,11 +275,13 @@ def test_live_legacy_ids(skill_bot, sim_api, legacy_binary_api, resource_registr
             )
             rows = request("GET", R).json()["data"]
             assert item["id"] not in [row["id"] for row in rows]
+            sim_api.wait_until(lambda: physically_absent(is_folder), timeout=30, interval=1,
+                               desc="device workspace cleanup")
         resource_registry.register("legacy file", item["id"], remove)
         return path
 
     folder = request("POST", R + "/folder", data={"path": root}).json()["data"]
-    folder_path = track(folder)
+    folder_path = track(folder, is_folder=True)
     content = "P2B legacy 中文\n".encode()
     result = request("POST", R + "/file", query={"parent_path": root}, files={"files": ("marker.txt", content, "text/plain")}).json()
     assert result["success"] is True and result["total"] == 1
@@ -281,7 +295,12 @@ def test_live_legacy_ids(skill_bot, sim_api, legacy_binary_api, resource_registr
     e2e_recorder.expect("legacy download bytes", request("GET", path + "/download").content == content, True)
     preview = request("GET", path + "/preview").json()["data"]
     assert preview["content"].encode() == content and preview["size"] == len(content)
+    device = client.get(R + "/files/download", params={**locator, "path": marker})
+    assert device.status_code == 200 and device.content == content
+    assert not physically_absent(True)[0]
     request("DELETE", path)
+    sim_api.wait_until(lambda: physically_absent(False), timeout=30, interval=1,
+                       desc="legacy file removed before parent deletion")
     for suffix in ("", "/download", "/preview"):
         request("GET", path + suffix, 404)
     request("DELETE", folder_path)

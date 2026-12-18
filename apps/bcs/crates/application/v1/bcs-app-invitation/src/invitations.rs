@@ -232,15 +232,9 @@ impl InvitationService for InvitationFriendshipServiceImpl {
                 "Invitations are not available for direct-message groups",
             ));
         }
-        // Vcj6P: legacy `create_group_invite_token` L151-153 rejects non-active
-        // groups. The session path's parent shares the same lifecycle as the
-        // group, so mirror the inactive guard on the parent here too.
-        if group.status != GroupStatus::Active {
-            return Err(ApplicationError::conflict(
-                "conflict",
-                "group is not active",
-            ));
-        }
+        // Vcj6P: legacy `create_session_invite_token` skips the parent Group's
+        // lifecycle status (mirroring only the DM rejection above). V1 follows
+        // the same precedent so non-active Groups can still share Sessions.
         // Minting is gated on session membership only: any participant of the
         // session (any role) may create an invitation for it. A Human caller
         // also qualifies through any owned Bot that participates in the

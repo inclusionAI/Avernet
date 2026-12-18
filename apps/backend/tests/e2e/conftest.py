@@ -11,8 +11,9 @@ import pytest
 
 from tests.community.framework.fixtures import app_with_testing_modules, world  # noqa: F401
 
-_ROOT_E2E_DIR = str(Path(__file__).resolve().parents[4] / "tests" / "e2e")
-if _ROOT_E2E_DIR not in sys.path:
+if (
+    _ROOT_E2E_DIR := str(Path(__file__).resolve().parents[4] / "tests" / "e2e")
+) not in sys.path:
     sys.path.insert(0, _ROOT_E2E_DIR)
 
 from avernet_e2e.plugin import (
@@ -22,8 +23,18 @@ from avernet_e2e.plugin import (
     sim_api,
 )
 from avernet_e2e.recorder import AssertionRecord
-from avernet_e2e.sim_client import BotAuthorizationRequired
+from avernet_e2e.sim_client import BotAuthorizationRequired, ensure_owner_baseline_bot
 
+from tests.e2e.simulator_data import (  # noqa: F401
+    collaboration_context,
+    disabled_import_rule,
+    gateway_app_key,
+    governed_catalog,
+    initialization_skill,
+    routing_rule,
+    simulator_data,
+    trace_id,
+)
 from tests.e2e.task_projection_fixtures import (  # noqa: F401
     completed_collaboration,
     completed_todo,
@@ -83,18 +94,7 @@ def bot_path(sim_api, e2e_recorder):
 
 @pytest.fixture
 def golden_bot_path(request, sim_api, e2e_recorder):
-    """Do not create an undeletable first Bot for a Golden Journey."""
-    status, envelope = sim_api.request(
-        "GET",
-        "/openapi/v1/bots",
-        query={"user_id": sim_api.staff_id, "page_size": 1},
-    )
-    assert status == 200, f"Bot baseline inventory returned HTTP {status}"
-    if not envelope["data"]["items"]:
-        e2e_recorder.mark_blocked(
-            "A baseline Bot must exist before this disposable journey"
-        )
-        pytest.skip("Backend protects the owner's first Bot from deletion")
+    ensure_owner_baseline_bot(sim_api, e2e_recorder)
     return request.getfixturevalue("bot_path")
 
 
@@ -365,8 +365,18 @@ def track_service_bot(sim_api, resource_registry):
     def register(bot_path):
         def remove():
             query = {"user_id": sim_api.staff_id}
-            status, _ = sim_api.request("DELETE", bot_path + "/lifecycle", query=query)
-            assert status in (200, 404), f"delete service lifecycle: HTTP {status}"
+
+            def delete_draft():
+                # Conversion can still hold the resource lock after the draft appears.
+                status, _ = sim_api.request(
+                    "DELETE", bot_path + "/lifecycle", query=query
+                )
+                if status == 409:
+                    return False, status
+                assert status in (200, 404), f"delete service lifecycle: HTTP {status}"
+                return True, status
+
+            sim_api.wait_until(delete_draft, timeout=60, desc="service draft deletion")
             status, _ = sim_api.request("GET", bot_path, query=query)
             assert status == 404, f"deleted service bot readback: HTTP {status}"
 
@@ -411,8 +421,8 @@ def baseline(e2e_recorder):
     """Read the identifiers of dedicated Simulator resources for a journey."""
     import os
 
-    def required(name):
-        value = os.environ.get(name)
+    def required(name, *, default=None):
+        value = os.environ.get(name, default)
         if not value:
             reason = f"{name} must identify the Simulator baseline for this case"
             e2e_recorder.mark_blocked(reason)

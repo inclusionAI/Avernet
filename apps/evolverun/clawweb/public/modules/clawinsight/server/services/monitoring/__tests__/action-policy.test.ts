@@ -8,7 +8,7 @@ import { DIAGNOSIS_V4_VERSION, DIAGNOSIS_VERSION } from '../contracts.js';
 import { parseDiagnosis } from '../validation.js';
 const bytes = readFileSync('server/fixtures/monitoring/action-policy-v1.json');
 const fixture = JSON.parse(bytes.toString());
-const recoveryBytes = readFileSync('server/fixtures/monitoring/recovery-eligibility-v3.json');
+const recoveryBytes = readFileSync('server/fixtures/monitoring/recovery-eligibility-v4.json');
 const recoveryFixture = JSON.parse(recoveryBytes.toString());
 const base = JSON.parse(readFileSync('server/fixtures/monitoring/alert.json', 'utf8'));
 function wire(c: {success: boolean; completed: boolean | null; correction: boolean | null; code: string | null; decision: string}) {
@@ -53,12 +53,12 @@ it('retains v2 rejection of PASS with a code, without reinterpreting legacy ALER
 });
 
 // Recovery has evolved independently; the v1 alert fixture remains frozen.
-it('pins the producer recovery v3 fixture', () => {
-  expect(createHash('sha256').update(recoveryBytes).digest('hex')).toBe('e42022bf10f37df2c4c6ad66c169c908f25e06cf230d36c7db023af9dc15f75b');
+it('pins the producer recovery v4 fixture', () => {
+  expect(createHash('sha256').update(recoveryBytes).digest('hex')).toBe('2b6d10dddf77619239fb6b381854449fae96fded96bbef7efdde7e499e56ad42');
   expect(recoveryFixture.policy_version).toBe(RECOVERY_POLICY_VERSION);
   expect(recoveryFixture.alert_policy_version).toBe(ACTION_POLICY_VERSION);
 });
-describe.each(recoveryFixture.cases)('recovery v3 $id', c => {
+describe.each(recoveryFixture.cases)('recovery v4 $id', c => {
   it('keeps alert decisions unchanged while applying independent recovery eligibility', () => {
     const tags: Tags | null = c.success ? {completed: c.completed, correction: c.correction, code: c.code} : null;
     expect(deriveAlert(tags)).toBe(c.decision);

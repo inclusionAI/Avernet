@@ -35,7 +35,7 @@ def test_missing_market_cli(signed_api, e2e_recorder):
     id="BACKEND-MARKET-CLI-002",
     suite="backend-market-cli",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis",
         "PUT /openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}",

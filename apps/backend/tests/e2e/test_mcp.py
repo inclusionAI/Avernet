@@ -17,7 +17,7 @@ from avernet_e2e.marker import e2e_case
 )
 def test_catalog_identity(api, baseline, sim_api, e2e_recorder):
     root = "/openapi/v1/bots"
-    code = baseline("SIM_TEST_MCP_CODE")
+    code = baseline("SIM_TEST_MCP_CODE", default="simulator.mcp.allowed")
     server = root + "/mcp/servers/" + code
     detail = api("GET", server)
     listed = api("GET", root + "/mcp/servers", keyword=code)["items"]
@@ -60,7 +60,7 @@ def test_catalog_identity(api, baseline, sim_api, e2e_recorder):
     summary="Activate a bot capability, patch and clear its redacted override, then remove it",
 )
 def test_activation_and_config(bot_path, api, baseline, sim_api, e2e_recorder):
-    code = baseline("SIM_TEST_MCP_CODE")
+    code = baseline("SIM_TEST_MCP_CODE", default="simulator.mcp.allowed")
     root = bot_path + "/mcps"
     path = root + "/" + code
     api("POST", path + "/activate")
@@ -104,7 +104,9 @@ def test_activation_and_config(bot_path, api, baseline, sim_api, e2e_recorder):
     summary="Reject invalid endpoint environment in both configuration representations and preserve user defaults",
 )
 def test_invalid_environment_preserves_defaults(api, baseline, sim_api, e2e_recorder):
-    server = "/openapi/v1/bots/mcp/servers/" + baseline("SIM_TEST_MCP_CODE")
+    server = "/openapi/v1/bots/mcp/servers/" + baseline(
+        "SIM_TEST_MCP_CODE", default="simulator.mcp.allowed"
+    )
     basic = server + "/config"
     groups = server + "/config-groups"
     before = api("GET", basic)

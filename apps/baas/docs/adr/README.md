@@ -57,4 +57,4 @@ a maintainer resolves the numbering.
    `## Consequences` (**Positive:** / **Negative:** / **Risks:**),
    `## Evidence`. Body ≤ 120 lines.
 3. `## Status` uses the repo lifecycle vocabulary (`docs/agents/domain.md`):
->>>>>>> 837ae345b1 (feat(baas): add generic A2A gateway plugin)
+   `proposed`, `accepted`, `superseded`, or `rejected`.

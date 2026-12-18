@@ -1,4 +1,5 @@
-import { validateRecoveryTeamConfiguration } from "../repair/session-recovery/bot-configuration.js";
+import { initialDiagnosisConfig, withDiagnosisMetadata } from './diagnosis-policy.js';
+import { diagnosisTeams } from "../repair/session-recovery/bot-configuration.js";
 import type { RecoveryAppConfigStore } from "../repair/session-recovery/configuration-contracts.js";
 import { MonitoringError } from './contracts.js';
 import { parseSpaceId } from './browser-validation.js';
@@ -43,15 +44,21 @@ export async function replaceBotConfiguration(store: BotDiagnosisRecoveryConfigS
     || typeof configJson !== 'string' || Buffer.byteLength(configJson) > 8192 || !validBotConfiguration(configJson)) {
     throw new MonitoringError('INVALID_EVENT', '配置参数或通知配置无效。');
   }
-  const release: unknown = JSON.parse(configJson).recovery_release;
+  const { recovery_release: release, team_key } = JSON.parse(configJson);
   if (release !== undefined && !isRecoveryRelease(release)) {
     throw new MonitoringError('INVALID_EVENT', 'recovery_release 必须为 clawevolve-session-recovery-gray- 加 14 位时间戳。');
   }
-  try { await validateRecoveryTeamConfiguration(configJson, app); }
+  const engine = bot.activeEngine.trim().toLowerCase();
+  const kind = bot.botType?.trim().toLowerCase();
+  if (!engine || !kind) throw new MonitoringError('NOT_READY', 'Bot 目录缺少引擎或类型。');
+  let team;
+  try { team = await (await diagnosisTeams(app, team_key === undefined)).resolve(bot, team_key); }
   catch { throw new MonitoringError('NOT_READY', '诊断自愈团队配置暂不可用，请检查团队配置。'); }
+  const raw = withDiagnosisMetadata(configJson, engine, kind, team);
+  if (Buffer.byteLength(raw) > 8192) throw new MonitoringError('INVALID_EVENT', '配置超过 8192 字节。');
   const enabling = onBotEnabled && diagnosisEnabled && recoveryEnabled;
   const previous = enabling && version > 0 ? await store.find(bot) : null;
-  const saved = await store.replaceConfiguration(bot, { diagnosisEnabled, recoveryEnabled, configJson, expectedVersion: version, updatedBy });
+  const saved = await store.replaceConfiguration(bot, { diagnosisEnabled, recoveryEnabled, configJson: raw, expectedVersion: version, updatedBy });
   if (enabling && newlyEnabled(version, previous)) notifyEnabled(onBotEnabled, [bot]);
   return saved;
 }
@@ -82,9 +89,8 @@ export async function configureBots(store: BotDiagnosisRecoveryConfigStore | und
     const enabling = onBotEnabled && switches.diagnosisEnabled;
     if (enabling && version > 0 && previous === undefined) previous = await store.find(bot);
     // Initialize only a new row. Existing settings remain administrator-owned, including historical empty JSON.
-    if (version === 0) await store.replaceConfiguration(bot, { ...switches, configJson: JSON.stringify({
-      team_key: 'default', notifications: { owner: { enabled: true }, group: { enabled: true } },
-    }) });
+    if (version === 0) await store.replaceConfiguration(bot, { ...switches,
+      configJson: JSON.stringify(initialDiagnosisConfig(bot.activeEngine.trim().toLowerCase(), 'personal')) });
     else await store.setSwitches(bot, switches);
     if (enabling && newlyEnabled(version, previous)) enabledBots.push(bot);
     updated++;

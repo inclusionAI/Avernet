@@ -1,6 +1,8 @@
 from abc import abstractmethod
 from typing import Any, Protocol, runtime_checkable
 
+from agentclaw.community.core.evolution_bindings.delegation import Delegation
+
 
 class BindingPreconditionFailed(Exception):
     """Binding was edited by another caller or does not exist at this revision."""
@@ -23,5 +25,6 @@ class EvolutionBindingServiceProtocol(Protocol):
         etag: str,
         entries: list[dict[str, Any]],
         *,
-        native_image: str = "",
+        delegation: Delegation | None = None,
+        can_delegate: bool = False,
     ) -> dict[str, Any]: ...

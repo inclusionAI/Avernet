@@ -23,6 +23,13 @@ Admission, queue deduplication, polling bounds, protected states and provider
 acceptance versus physical destruction are specified in the
 [retirement contract](../../../../../docs/openapi-v1/admin-bot-retirement.md).
 
+## Legacy build scheduling
+
+The synchronous build runs OpenClaw stage generation with `asyncio.run()`.
+`POST /api/service-bot/build` awaits that build in a worker thread so the
+request loop stays available. Check the nested build result and both
+configuration flags even when the HTTP envelope reports success.
+
 ## Container-list request scheduling
 
 `GET /openapi/v1/bots/{bot_id}/containers` awaits the synchronous publication

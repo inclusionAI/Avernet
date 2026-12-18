@@ -14,7 +14,17 @@ launching, and product boundaries.
   package build/check, and test entry points. Package exports normally use `dist`;
   the timeout policy documents a source-only server regression command.
 
+- [Diagnosis scope and recovery configuration](public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md) covers the [hourly worker switch](public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md#hourly-reconciliation-and-per-shard-diagnosis-scope), supported Bot types and internal roster API.
+- [Diagnosis actions and automatic recovery](public/modules/clawinsight/docs/monitoring-diagnosis-actions-v4.md): incomplete tasks, fault labels and alert decisions.
+
 ## Workflow safety
+
+- [Instance-linked workflow launches](public/modules/workflow/docs/workflow-access.md#instance-linked-fixed-version-rollout-foundation): version selection, schema prerequisites, cutover and rollback.
+- [Signed scheduler API](public/modules/workflow/docs/scheduled-triggers-internal-contract.md): occurrence times and concurrency checks.
+
+- [Discard an unpublished draft](public/modules/workflow/docs/workflow-access.md#discarding-an-unpublished-database-draft): management deletes the database draft and its configuration, retaining the Git Pack and protecting releases and runtime references.
+
+- [Run overview statistics](public/modules/workflow/docs/workflow-access.md#run-overview-statistics): which runs contribute to status counts, trends and node health for a Bot-scoped reader.
 
 - [Verified browser Run actions](public/modules/workflow/docs/run-actions.md): exact-run capabilities, analysis, diagnosis adapter expectations, recovery/approval/delete authority and native CSRF compatibility.
 

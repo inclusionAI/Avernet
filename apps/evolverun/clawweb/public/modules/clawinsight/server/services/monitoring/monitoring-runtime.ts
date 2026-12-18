@@ -1,3 +1,6 @@
+import { getCurrentEnv } from '@avernet/clawweb-shared/server/env';
+import { authorizeDiagnosisScope, readDiagnosisScope } from './diagnosis-scope.js';
+import { startDiagnosisSync } from './diagnosis-sync.js';
 import { MonitoringRecordsRepository } from '../../repositories/monitoring-records-repository.js';
 import { createMonitoringRecordsService, type MonitoringRecordsApi } from './records.js';
 /** Composition root. Host-owned connections/identity; lazy, fail-closed, no implicit DB fallback. */
@@ -37,6 +40,7 @@ export function configureMonitoringIntegration(integration: MonitoringIntegratio
 export type MonitoringRuntime = {
   service: MonitoringApi | null;
   records?: MonitoringRecordsApi;
+  diagnosisScope?: (query: Record<string, unknown>, authorization: string | undefined) => ReturnType<typeof readDiagnosisScope>;
   browser?: MonitoringBrowserApi;
   principal?: (request: Request) => Promise<MonitoringPrincipal>;
 };
@@ -45,6 +49,10 @@ export function createMonitoringRuntime(
   now: () => number = Date.now,
   supplied?: MonitoringIntegration,
 ): MonitoringRuntime {
+  const deployment = supplied ?? configuredIntegration;
+  const trusted = deployment?.scope.tenant === 'teamclaw' && deployment.isolatedStorageTenant === 'teamclaw'
+    && deployment.scope.allowedTargetEnvs.includes('prod') && getCurrentEnv() === 'prod';
+  if (trusted) startDiagnosisSync(getDb());
   let assembled: { service: MonitoringApi; browser: MonitoringBrowserApi; records: MonitoringRecordsApi; integration: MonitoringIntegration } | null = null;
   const services = () => {
     if (assembled) return assembled;
@@ -66,6 +74,11 @@ export function createMonitoringRuntime(
     }
   };
   return {
+    diagnosisScope: trusted ? async (query, authorization) => {
+      const db = getDb();
+      await authorizeDiagnosisScope(new AppConfigRepository(db), authorization);
+      return readDiagnosisScope(db, query);
+    } : undefined,
     records: { list: async (...args) => services().records.list(...args), detail: async (...args) => services().records.detail(...args) },
     service: {
       bots: async () => services().service.bots(),

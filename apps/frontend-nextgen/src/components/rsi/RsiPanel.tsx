@@ -30,6 +30,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const field = 'w-full rounded-md border border-input bg-background p-2 text-sm';
 // Radix reserves the empty string, and whitespace alone is not a valid binding ID or catalog reference.
 const EMPTY_SELECTION = ' ';
+const nativeStrategies = new Set(['clawevolve/bot-evolution@2.1.1', 'clawevolve/bot-evolution@2.1.2']);
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 function RsiPanelBody({ scope }: { scope: RsiScope }) {
@@ -43,7 +44,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const [chosenEvaluator, setChosenEvaluator] = useState('');
   const [meetingBudget, setMeetingBudget] = useState('');
   const [goal, setGoal] = useState('');
-  const native = chosenStrategy === 'clawevolve/bot-evolution@2.1.1';
+  const native = nativeStrategies.has(chosenStrategy);
   const meeting = !native && chosenEvaluator.startsWith('examples/meeting-ifeval@');
   const validMeeting = chosenStrategy.startsWith('examples/meeting-llm@') && Number.isFinite(Number(meetingBudget)) && Number(meetingBudget) > 0;
   const [bindingId, setBindingId] = useState('');
@@ -321,7 +322,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             onChange={setRunParams}
             disabled={busy || Boolean(pending)}
           />
-          {document?.bindings.some((item) => item.id === bindingId && item.strategy === 'clawevolve/bot-evolution@2.1.1') && (
+          {document?.bindings.some((item) => item.id === bindingId && nativeStrategies.has(item.strategy)) && (
             <p className="text-sm">此绑定会直接修改目标测试 Bot，原生评测通过后立即保留。</p>
           )}
           <Button disabled={!loaded || busy || (!pending && (!bindingId || dirty))} onClick={() => void act(submit)}>

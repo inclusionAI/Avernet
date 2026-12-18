@@ -82,6 +82,7 @@ it('mounts only the requested internal routers for unsigned dev socket-loopback 
   const permissions = await post('/bot-workflow-permissions/check', permission); expect(permissions.status).toBe(200);
   expect(await permissions.json()).toEqual({ allowed: true, hasRecords: true });
   expect((await fetch(base + '/workflows')).status).toBe(404);
+  expect((await fetch(base + '/scheduled-triggers/due')).status).toBe(404);
 });
 it.each(['pre', 'prod'] as const)('rejects all engine requests without a configured key in %s, even from loopback', async environment => {
   await start(environment);
@@ -513,4 +514,34 @@ it('admits the exact locked V3 instead of active V8; signed replay cannot create
   expect(await (await call('prepare', launchInput)).json()).toEqual(bound);
   expect((await call('prepare', { ...launchInput, requestHash: 'b'.repeat(64) })).status).toBe(409);
   expect((await (await call('prepare', { ...launchInput, launchKey: 'new-event' })).json()).release.version).toBe(8);
+});
+
+it('mounts the scheduler only by explicit host opt-in and never accepts unsigned requests', async () => {
+  await start('dev', publicKeyB64, { enableSignedScheduler: true });
+  const path = `${base}/scheduled-triggers/workflow/child-workflow/running-count`;
+  expect((await fetch(path)).status).toBe(401);
+  const response = await fetch(path, { headers: signed() });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ success: true, data: { count: 0 } });
+});
+
+it('signs the scheduler creation and subsequent occurrence write through the public bootstrap', async () => {
+  await start('prod', publicKeyB64, { enableSignedScheduler: true });
+  const path = '/scheduled-triggers';
+  const trigger = { trigger_id: 'trigger:1', workflow_id: 'child-workflow', pack_id: 'demo',
+    cron_expression: '0 9 * * *', timezone: 'Asia/Shanghai', next_fire_time: 1800000000000 };
+  expect((await post(path, trigger)).status).toBe(401);
+  const created = await post(path, trigger, signed(trigger));
+  expect(created.status).toBe(201);
+  expect(await created.json()).toMatchObject({ data: { ...trigger, max_concurrent: 1 } });
+  const due = async () => (await fetch(`${base}${path}/due?now=${trigger.next_fire_time}`, { headers: signed() })).json();
+  expect(await due()).toMatchObject({ data: [trigger] });
+  const times = { lastFireTime: trigger.next_fire_time, nextFireTime: trigger.next_fire_time + 86400000 };
+  const save = (headers: Record<string, string>) => fetch(`${base}${path}/trigger%3A1/fire-times`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(times),
+  });
+  expect((await save(signed(trigger))).status).toBe(401);
+  expect(await due()).toMatchObject({ data: [trigger] });
+  expect(await (await save(signed(times))).json()).toEqual({ success: true, data: { affected: true } });
+  expect(await due()).toMatchObject({ data: [] });
 });

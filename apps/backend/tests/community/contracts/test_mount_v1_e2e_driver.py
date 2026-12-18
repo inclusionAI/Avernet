@@ -515,12 +515,11 @@ def test_bot_experience_exporter_and_mount_driver_staging(tmp_path: Path) -> Non
     class _FakeGenomeRegistry:
         def get_revision(self, bot, rev: str):
             return SimpleNamespace(
-                id="sha256:" + "c" * 64,
-                seq=3,
+                revision=SimpleNamespace(id="sha256:" + "c" * 64, seq=3),
                 spec=SimpleNamespace(
                     persona=[SimpleNamespace(type="soul", digest="sha256:soul")],
                     skills=[SimpleNamespace(origin="local", name="helper", digest="sha256:skill")],
-                    model_dump=lambda **kw: {"persona": ["soul"]},
+                    to_json=lambda: {"persona": ["soul"]},
                 ),
             )
 
@@ -581,6 +580,79 @@ def test_bot_experience_exporter_and_mount_driver_staging(tmp_path: Path) -> Non
         "rsi/runs/run_bot_exp_stage/input/parent_genome/files/skills/helper/SKILL.md"
     )
     assert skill_raw == b"# Helper Skill\n"
+
+
+@pytest.mark.parametrize("case", ["verified", "missing_digest", "wrong_kind"])
+def test_paired_bot_run_only_hands_verified_genome_to_host(tmp_path: Path, case: str) -> None:
+    import hashlib
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from agentclaw.community.core.evolution_runs.experience_exporter import DefaultBotExperienceExporter
+    from agentclaw.community.core.evolution_runs.mount_loop import MountRunLoopService, MountRunSubmission
+    from agentclaw.community.core.evolution_runs.orm import EvolutionRunModel
+    from agentclaw.community.core.repository.implementations.evolution_runs import SqlRunJournal
+
+    engine = create_engine("sqlite:///:memory:")
+    EvolutionRunModel.__table__.create(engine)
+    sessions = sessionmaker(bind=engine, expire_on_commit=False)
+    journal = SqlRunJournal(SimpleNamespace(orm_session=sessions, transactional_orm_session=sessions.begin))
+    loop = MountRunLoopService(journal)
+    store = _LocalDirObjectStore(tmp_path / "oss")
+    sandbox = _FakeAsyncSandbox()
+    registry = Mock()
+    registry.get_revision.return_value = SimpleNamespace(
+        revision=SimpleNamespace(id="sha256:" + "c" * 64, seq=1),
+        spec=SimpleNamespace(persona=[
+            SimpleNamespace(type="SOUL.md", digest="soul"),
+            SimpleNamespace(type="USER.md", digest="private"),
+        ]),
+    )
+    registry.read_content.return_value = b"Be helpful."
+    driver = MountRunDriver(
+        coordinator=_make_coordinator()[0], store=store, sandbox=sandbox,
+        experience_exporter=DefaultBotExperienceExporter(genome_registry=registry),
+    )
+    spec = MountRunSubmission(
+        scope="bot-goal", profile="bot-goal@1", strategy_ref="examples/bot-goal-rsi@1.0.0",
+        strategy_image="registry.test/rsi/base@sha256:" + "a" * 64,
+        evaluator_ref="examples/bot-eval@1.0.0", oss_mount_id="OSS_test_bucket",
+        bot_experience={"bot_id": "target", "owner_id": "owner", "persona_only": "persona/SOUL.md"},
+        bot_eval_cases=({"prompt": "held-out question", "keywords": ["answer"]},),
+    )
+    # A previous run in the same scope is not this Bot's parent.
+    journal.submit(spec.scope, "other", "other", {"io_mode": "mount_v1"}, 300)
+    other = journal.claim(spec.scope)
+    journal.move(other, "completed", other["payload"] | {"gate": {"verdict": "FAIL"}})
+    rid = loop.submit(spec, request_key="goal")
+    root = f"rsi/runs/{rid}"
+    started = loop.step_scope(spec.scope, driver=driver, store=store, now=100)
+    assert started["payload"]["phase"] == "strategy_running"
+    assert store.read_bytes(f"{root}/input/state/evaluations/latest.json") is None
+    assert store.read_bytes(f"{root}/input/parent_genome/files/persona/SOUL.md") == b"Be helpful."
+    assert registry.read_content.call_count == 1
+    assert "held-out question" not in json.dumps(sandbox.started_claims)
+
+    patch = b'{"ops":[]}'
+    digest = "sha256:" + hashlib.sha256(patch).hexdigest()
+    path = "candidate/genome_patch.json"
+    store.write_bytes(f"{root}/output/{path}", patch)
+    result = {
+        "io_mode": "mount_v1", "run_id": rid, "ref": spec.strategy_ref, "status": "completed",
+        "candidate": {"kind": "repo_patch" if case == "wrong_kind" else "genome", "patch_sha256": "untrusted"},
+        "files": {} if case == "missing_digest" else {path: digest},
+    }
+    store.write_bytes(f"{root}/output/result.json", json.dumps(result).encode())
+    store.write_bytes(f"{root}/output/status.json", b'{"status":"completed"}')
+    row = loop.step_scope(spec.scope, driver=driver, store=store, now=101)
+    assert store.read_bytes(f"{root}/eval/request.json") is None
+    if case == "verified":
+        assert row["payload"]["phase"] == "eval_queued"
+        assert row["payload"]["candidate"]["patch_sha256"] == digest
+        assert row["payload"]["mount_state"]["benchmark_mode"] == "paired"
+    else:
+        assert row["state"] == "failed"
+        assert "verified Genome" in row["payload"]["error"]
 
 
 def test_mount_run_loop_service_full_durable_lifecycle_and_zero_db_secrets(

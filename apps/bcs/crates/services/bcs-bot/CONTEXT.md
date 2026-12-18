@@ -4,8 +4,10 @@
 
 - [Chat target resolution](src/core/bot_delivery.rs) checks the current Bot,
   Provider affiliation and downlink. `Legacy` skips Card reads and chooses
-  WebSocket or Provider webhook. `Gateway` searches all interfaces for the
-  exact configured JSONRPC 1.0 HTTPS destination. A missing Card or interface
+  WebSocket or Provider webhook. `Gateway` selects the first JSONRPC 1.0
+  interface matching the configured HTTP or HTTPS origin and the target Bot by
+  [agent path or RPC tenant](../bcs-message-flow/CONTEXT.md#chat-gateway-routing).
+  A missing Card or interface
   logs `agent_card_missing` or `bcn_http_interface_missing` with the Run, Bot,
   scene and fallback transport. Store, affiliation and security errors propagate.
   Frozen gateway requests retain the selected interface across Card changes.
