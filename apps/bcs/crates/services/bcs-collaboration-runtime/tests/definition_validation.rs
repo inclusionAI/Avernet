@@ -782,18 +782,94 @@ fn rejects_fixed_group_human_input_without_fixed_group_channel() {
 }
 
 #[test]
-fn rejects_frontend_human_input_with_assignee() {
+fn accepts_frontend_human_input_with_runtime_actor_assignee() {
     let mut definition = human_review_definition();
     let review = human_node_mut(&mut definition);
     review.notification = None;
 
-    let error =
-        validate_definition(definition).expect_err("frontend HumanInput has no fixed assignee");
+    validate_definition(definition)
+        .expect("frontend HumanInput may be pinned to one runtime actor");
+}
+
+#[test]
+fn rejects_frontend_human_input_with_bot_or_empty_assignee() {
+    let mut bot = human_review_definition();
+    let review = human_node_mut(&mut bot);
+    review.notification = None;
+    review.assignee = Some(bcs_domain::StateMachineAssignee::BotBinding {
+        binding: "driver".to_string(),
+    });
+    let error = validate_definition(bot).expect_err("frontend HumanInput cannot target a Bot");
     assert!(
         error
             .to_string()
-            .contains("frontend human_input node review must not define assignee")
+            .contains("human_input node review assignee must be runtime_actor")
     );
+
+    let mut empty = human_review_definition();
+    let review = human_node_mut(&mut empty);
+    review.notification = None;
+    review.assignee = Some(bcs_domain::StateMachineAssignee::RuntimeActor {
+        actor: "  ".to_string(),
+    });
+    let error = validate_definition(empty).expect_err("empty actor must be rejected");
+    assert!(
+        error
+            .to_string()
+            .contains("human_input node review assignee actor must not be empty")
+    );
+}
+
+#[test]
+fn accepts_parallel_frontend_human_inputs_with_distinct_actors() {
+    let yaml = r#"
+name: Parallel human review
+participants:
+  driver:
+    required: true
+runtime:
+  kind: state_machine
+  state_machine:
+    version: 1
+    graph_mode: acyclic
+    nodes:
+      prepare:
+        kind: bot_task
+        display_name: 准备
+        assignee: { type: bot_binding, binding: driver }
+        instruction: 准备评审材料。
+        transitions:
+          complete: { targets: [review_a, review_b] }
+      review_a:
+        kind: human_input
+        display_name: A 评审
+        assignee: { type: runtime_actor, actor: human_a }
+        instruction: A 请评审。
+        node_timeout_ms: 60000
+        transitions:
+          complete: { targets: [publish] }
+      review_b:
+        kind: human_input
+        display_name: B 评审
+        assignee: { type: runtime_actor, actor: human_b }
+        instruction: B 请评审。
+        node_timeout_ms: 60000
+        transitions:
+          complete: { targets: [publish] }
+      publish:
+        kind: bot_task
+        display_name: 发布
+        assignee: { type: bot_binding, binding: driver }
+        instruction: 发布结果。
+        final_output: true
+"#;
+    let outcome = validate_authoring(yaml, false);
+    assert!(outcome.valid, "{:?}", outcome.errors);
+
+    let same = yaml.replace("actor: human_b", "actor: human_a");
+    assert!(!validate_authoring(&same, false).valid);
+    let unbound = yaml.replace("        assignee: { type: runtime_actor, actor: human_b }\n", "");
+    assert!(!validate_authoring(&unbound, false).valid);
 }
 
 #[test]

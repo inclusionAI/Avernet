@@ -404,3 +404,103 @@ async fn im_human_input_rejects_a_different_present_human() {
         .expect_err("IM HumanInput must reject a non-assignee");
     assert!(matches!(error, CollaborationRuntimeError::Forbidden(_)));
 }
+
+#[tokio::test]
+async fn frontend_human_input_bound_to_actor_rejects_a_different_present_human() {
+    let group = Arc::new(GroupStore::new());
+    let seeded_group = state_machine_test_group();
+    group
+        .upsert(seeded_group.clone())
+        .await
+        .expect("seed group");
+    let sessions = test_sessions();
+    let mut assigned = Participant::human("human_1001", ParticipantRole::Observer);
+    assigned.mode = Some(ParticipantMode::Present);
+    let mut other = Participant::human("human_2002", ParticipantRole::Observer);
+    other.mode = Some(ParticipantMode::Present);
+    let session = sessions
+        .create_or_reactivate(CreateOrReactivateCommand {
+            group_id: seeded_group.id.clone(),
+            session_id: None,
+            params: NewSessionParams {
+                session_kind: SessionKind::ServiceInvocation,
+                participants: vec![assigned, other],
+                ..Default::default()
+            },
+        })
+        .await
+        .expect("seed session")
+        .session;
+    let store = Arc::new(MemoryCollaborationStore::new());
+    let runtime = test_runtime!(
+        store.clone(),
+        store.clone(),
+        store.clone(),
+        store,
+        group,
+        sessions,
+        Arc::new(RecordingDelivery::default()),
+        noop_judge(),
+    );
+    let definition_yaml = frontend_human_input_yaml().replace(
+        "        instruction:",
+        "        assignee:\n          type: runtime_actor\n          actor: human_1001\n        instruction:",
+    );
+
+    let started = runtime
+        .start_state_machine_run(StartStateMachineRunCommand {
+            group_id: seeded_group.id,
+            session_id: Some(session.id),
+            definition_yaml: Some(definition_yaml),
+            definition: None,
+            definition_ref: None,
+            participant_bindings: None,
+            opening_message_override: None,
+            input: json!({"proposal": "assigned frontend review"}),
+            caller_id: Some("bot_driver".to_string()),
+            authenticated_human: None,
+        })
+        .await
+        .expect("start bound frontend HumanInput run");
+
+    let pending = runtime
+        .list_pending_human_nodes(ListPendingHumanNodesCommand {
+            run_id: started.view.run.run_id.clone(),
+            caller_actor_id: "human_2002".to_string(),
+        })
+        .await
+        .expect("other Present Human may inspect the run");
+    assert!(pending.is_empty());
+
+    let error = runtime
+        .respond_human_node(RespondHumanNodeCommand {
+            run_id: started.view.run.run_id.clone(),
+            node_id: "review".to_string(),
+            caller_actor_id: "human_2002".to_string(),
+            content: "attempted response".to_string(),
+            source: HumanResponseSource::Http,
+        })
+        .await
+        .expect_err("bound frontend HumanInput must reject a non-assignee");
+    assert!(matches!(error, CollaborationRuntimeError::Forbidden(_)));
+
+    let pending = runtime
+        .list_pending_human_nodes(ListPendingHumanNodesCommand {
+            run_id: started.view.run.run_id.clone(),
+            caller_actor_id: "human_1001".to_string(),
+        })
+        .await
+        .expect("assigned Present Human lists its pending node");
+    assert_eq!(pending.len(), 1);
+
+    runtime
+        .respond_human_node(RespondHumanNodeCommand {
+            run_id: started.view.run.run_id,
+            node_id: "review".to_string(),
+            caller_actor_id: "human_1001".to_string(),
+            content: "approved in frontend".to_string(),
+            source: HumanResponseSource::Http,
+        })
+        .await
+        .expect("assigned Present Human responds");
+}

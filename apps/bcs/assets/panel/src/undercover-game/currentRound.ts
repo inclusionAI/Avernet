@@ -3,6 +3,7 @@ import type {
   PublicOutputEvent,
   StateMachineNode,
   StateMachineNodeDetailResponse,
+  StateMachineRunGraph,
   UndercoverGamePanelParams,
   UpstreamArtifact,
 } from './types';
@@ -46,6 +47,15 @@ export function completedMappedNodes(
   params: Pick<UndercoverGamePanelParams, 'nodeActorMap'>,
 ): StateMachineNode[] {
   return nodes.filter((node) => node.status === 'completed' && Boolean(params.nodeActorMap[node.node_id]));
+}
+
+export function voteDetailsAvailable(
+  params: Pick<UndercoverGamePanelParams, 'runId' | 'voteTallyNodeId'>,
+  graph?: StateMachineRunGraph,
+): boolean {
+  if (!params.voteTallyNodeId) return true;
+  return graph?.run.run_id === params.runId
+    && Boolean(graph.nodes?.some((node) => node.node_id === params.voteTallyNodeId && node.status === 'completed'));
 }
 
 export function publicEventFromNodeDetail(
