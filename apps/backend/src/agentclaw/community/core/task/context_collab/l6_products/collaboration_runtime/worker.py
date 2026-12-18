@@ -272,10 +272,23 @@ class CollaborationWorker:
         )
 
     def _claim_scoped(self, state):
-        snapshot_binding(state.snapshot)
+        binding = snapshot_binding(state.snapshot)
         work = self._claim(state)
         if work is not None:
             work["payload"]["collet_id"] = state.collet["id"]
+            if (
+                state.snapshot.get("task_recruitment")
+                and work["kind"] in {"select", "recruit"}
+                and "target_bot" not in work["payload"]
+            ):
+                # The ordered dependencies end with the accepted proposing task.
+                # Never trust caller-supplied identities or exclude the entire history.
+                frame = state.invocations[work["invocation"]]["frame"]
+                dependencies = frame["dependencies"]
+                work["payload"]["delegator"] = (
+                    state.tasks[dependencies[-1]["task_id"]]["spec"]["roster"][0]
+                    if dependencies else binding.reference
+                )
             work["scope_snapshot"] = state.snapshot
             work["scope_owner"] = state.collet["owner"]
             if work["kind"] in {"plan", "select", "recruit", "group", "dispatch"}:
@@ -476,6 +489,14 @@ class CollaborationWorker:
             if type(result) is not dict:
                 raise Invalid("host result must be a typed object")
             if result.get("status") == "FAILED" and result.get("confirmed") is True:
+                if (
+                    op["kind"] in {"select", "recruit"}
+                    and result.get("reason") == "no_matching_candidate"
+                ):
+                    failed(record, "no_matching_candidate")
+                    op["status"] = "FAILED"
+                    tick(state)
+                    return
                 swarm_key = record["frame"].get("swarm_key")
                 budget_record = state.invocations[swarm_key] if swarm_key else record
                 count = budget_record.get("failure_retries", 0)

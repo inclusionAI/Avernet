@@ -95,7 +95,7 @@ Task-context current/root rollout views expose the persisted token; no new SQL
 column is required and the legacy Product rollout schema is unchanged. Reasons
 include `relay_finish_missing_at_stage_limit`, `relay_stage_budget_exhausted`,
 `swarm_stage_budget_exhausted`, `task_execution_failed`,
-`host_operation_retry_exhausted` and `deadline_exhausted`. Older failures without
+`host_operation_retry_exhausted`, `no_matching_candidate` and `deadline_exhausted`. Older failures without
 recorded causes are not retrospectively assigned an invented cause.
 
 `DslProductRuntime.task_command` binds the existing

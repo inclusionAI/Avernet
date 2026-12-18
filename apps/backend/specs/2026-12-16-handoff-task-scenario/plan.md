@@ -88,7 +88,7 @@ python3 "$H/scripts/relay.py" create --candidate-scope-hook task_business_candid
 | 请求 | 结果 |
 | --- | --- |
 | 两字段均缺省 | 旧路径；保留原有显式白名单与发起身份互斥规则，不引入任务限制 |
-| 业务 Hook、合法调用方、HandOff、单根、无目标 | 绑定任务策略，在实时合法候选中沿用原招募 |
+| 业务 Hook、合法调用方、HandOff、单根、无目标 | 绑定任务策略，按 D05 语义排序后取实时合法候选 |
 | 同上且给出唯一名称或完整 ID | 解析规范身份，只匹配指定 Bot；不支持模糊选人 |
 | 空值、未知、目标双填、其他模式或 Profile 配置夹带 Hook | 请求无效，不进入新执行。显式 null 不当作省略 |
 | 未授权入口、缺发起身份 | 明确拒绝，绝不以普通创建重发 |
@@ -177,7 +177,7 @@ Entry 固定传业务 Hook，用户、提示文本和推荐结果不得覆盖。
 
 ### 决策 D05｜任务专属 Hook，旧名单作为单一数据源（AC06）
 
-`core/task/task_center/duty_candidate_catalog.py` 是身份权威源。`task_duty_names` 的名称和 ID 来自同一环境。U04 仅按运行环境推荐精确名称，不保存 ID；预发缺项不推荐，不能借生产目录。用户明确指定的身份不可跨环境替换。名称逐字符匹配；历史回执先按原输入重放，不重解析冻结目标。因准确率考虑，保留 Hook 和资格过滤后的轮转，不引入语义搜推。
+`core/task/task_center/duty_candidate_catalog.py` 是身份权威源。`task_duty_names` 的名称和 ID 来自同一环境。U04 仅按运行环境推荐精确名称，不保存 ID；预发缺项不推荐，不能借生产目录。用户明确指定的身份不可跨环境替换。名称逐字符匹配；历史回执先按原输入重放，不重解析冻结目标。受信 HandOff 的 `recruit` 和 `select` 在未明确执行者时用当前 `objective` 请求 BCSFuse 全局 Top10（online、public + protected），按返回顺序与实时 Hook 名单及显式候选集按完整 UUID 取交集。排除当前委托方（入口或上一棒执行者）和平台发送方，不永久排除历史执行者。无匹配记录 `no_matching_candidate`，不追加召回或轮转；搜推不可用则释放领取，不当作无匹配。
 
 | 业务 | 预发 `_PRE` | 生产 `_PROD` |
 |---|---|---|
@@ -220,7 +220,7 @@ return CandidateScope('allowlist', tuple(sorted(ids)))
 + # 初始 open 由受信 HandOff 创建路径标记；动态后继节点没有此标记。
 + if trusted_initial_recruit_target(record):
 +     payload['target_bot'] = trusted_initial_recruit_target(record)
-# L/collaboration_host/service.py:166–260，已有操作重放与过滤后、轮转前
+# L/collaboration_host/service.py:166–260，已有操作重放与资格校验后
 + if kind == 'recruit' and 'target_bot' in payload:
 +     require_single_and_eligible(payload['target_bot'], eligible)
 +     eligible = [payload['target_bot']]
