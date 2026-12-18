@@ -272,7 +272,6 @@
     "core/service/device_manage/_device_service.py::_native_restart_device": 78,
     "core/service/device_manage/_device_service.py::_native_update_device": 73,
     "core/service/device_manage/_device_service_arca_ttl.py::ArcaScheduleAwareDeviceService._try_register_schedule": 62,
-    "core/service/distributed_lock/_service.py::DistributedLockService._start_renew_thread": 57,
     "core/service/distributed_lock/_service.py::DistributedLockService.acquire_lock": 90,
     "core/service/health_check/bot/_device_source_provider.py::DeviceSourceProvider.refresh_device_ttl": 54,
     "core/service/health_check/bot/_personal_device_provider.py::PersonalDeviceProvider.extend_ttl_by_bot": 147,
