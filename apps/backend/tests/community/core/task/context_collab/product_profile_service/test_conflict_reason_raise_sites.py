@@ -31,6 +31,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contr
 )
 from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_state import (
     candidate_for,
+    stage_rollout,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_lifecycle import (
     apply_progress,
@@ -105,3 +106,39 @@ async def test_apply_progress_classifies_settled_stage_as_terminal(created):
     with pytest.raises(ContextCollabVersionConflict) as settled:
         apply_progress(saved, _failure(saved, saved.current().stages[0]))
     assert settled.value.reason == "terminal_stage"
+
+
+class _Stage:
+    def __init__(self, stage_rollout_id):
+        self.stage_rollout_id = stage_rollout_id
+
+
+class _Rollout:
+    def __init__(self, rollout_id, stages):
+        self.rollout_id = rollout_id
+        self.stages = stages
+
+
+def _member_snapshot(*, multi=None, current=1):
+    return SimpleNamespace(
+        multi=multi,
+        current_rollout_id=current,
+        rollouts=[_Rollout(1, [_Stage(11)]), _Rollout(2, [_Stage(22)])],
+    )
+
+
+async def test_stage_rollout_classifies_membership_rejections_as_historical():
+    # A stage id foreign to this runtime is a permanent mismatch, never a
+    # retryable revision conflict (the [独立复核] rework counterexample).
+    with pytest.raises(ContextCollabVersionConflict) as foreign:
+        stage_rollout(_member_snapshot(), 33)
+    assert foreign.value.reason == "historical_candidate"
+
+    # Single-rollout superseded generation: the stage belongs to a retained
+    # rollout, but that rollout is no longer the current one (RE_DO case).
+    with pytest.raises(ContextCollabVersionConflict) as superseded:
+        stage_rollout(_member_snapshot(), 22)
+    assert superseded.value.reason == "historical_candidate"
+
+    # A current-generation member must still resolve, not raise.
+    assert stage_rollout(_member_snapshot(), 11).rollout_id == 1

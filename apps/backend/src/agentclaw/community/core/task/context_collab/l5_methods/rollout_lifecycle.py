@@ -130,7 +130,12 @@ def replace_stage(snapshot: RuntimeSnapshot, stage: StageRollout) -> None:
         for s in rollout.stages
     ]
     if all(s.stage_rollout_id != stage.stage_rollout_id for s in rollout.stages):
-        raise Conflict("stage does not belong to the current rollout")
+        # Same permanent-membership family as stage_rollout(): classify as a
+        # historical candidate, never as a retryable revision conflict.
+        raise Conflict(
+            "stage does not belong to the current rollout",
+            reason="historical_candidate",
+        )
     snapshot.rollouts[snapshot.rollouts.index(rollout)] = replace(
         rollout, stages=stages
     )
