@@ -1,0 +1,23 @@
+apps/backend/tests/community/_flows/evolution/api_lifecycle.py
+  s_7aff2db6fe4e83::t_e44dad1a2a73ff 1-63
+apps/backend/tests/community/contracts/test_evolution_offline_run.py
+  s_7aff2db6fe4e83::t_e44dad1a2a73ff 41-43,254-264
+apps/backend/tests/community/architecture/test_e2e_module_coverage.py
+  s_7aff2db6fe4e83::t_e44dad1a2a73ff 28,67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "929ce6787e8cc294133c9c56cd7ba20adf2d147c",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

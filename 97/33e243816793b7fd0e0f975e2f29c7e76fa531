@@ -1,0 +1,23 @@
+autocoding/skills/teamclaw-pr-handoff-patrol/scripts/merge_consumer.py
+  s_d089f85194ef5e::t_ced400d1a456cb 15,24-70,99-100,104-105,121-122,124-125,132-134
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_merge_consumer.py
+  s_d089f85194ef5e::t_5a2e0305160daa 23,107-135,137-232
+autocoding/skills/teamclaw-pr-handoff-patrol/tests/verifier/test_scope_tiering.py
+  s_d089f85194ef5e::t_4c03ea2d7a9ff5 104,115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "9733e243816793b7fd0e0f975e2f29c7e76fa531",
+  "prompts": {},
+  "sessions": {
+    "s_d089f85194ef5e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2834c-622f-7dd1-9682-1bcf782793c0",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

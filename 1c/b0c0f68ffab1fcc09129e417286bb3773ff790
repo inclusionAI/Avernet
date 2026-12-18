@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/__tests__/repair-v2.test.ts
+  h_b601d8706f5d44 4,95-112
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/session-recovery.ts
+  h_b601d8706f5d44 206,210-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1cb0c0f68ffab1fcc09129e417286bb3773ff790",
+  "prompts": {},
+  "humans": {
+    "h_b601d8706f5d44": {
+      "author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/bcs/crates/services/bcs-bot-store/src/bot_provider_storage.rs
+  h_63fb2d0a97db37 89-101,103,108-122,689,702,718
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d6115e44083129187617fe2f18041ee9b01a4769",
+  "prompts": {},
+  "humans": {
+    "h_63fb2d0a97db37": {
+      "author": "lifang.shen <lifang.shen@antgroup.com>"
+    }
+  }
+}

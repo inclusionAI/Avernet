@@ -1,0 +1,32 @@
+apps/backend/tests/e2e/FEATURE-MAP.md
+  s_ca437e93bcb8a5::t_dd6fff469627bf 187,213
+apps/backend/tests/e2e/test_skill_ownership_golden.py
+  s_ca437e93bcb8a5::t_d867c02436f0c2 1-45,49-128,133-145,149-159,163,176-192,196-203,207
+  s_ca437e93bcb8a5::t_dd6fff469627bf 46-48,129-132,146-148,160-162,164,167-175,193-195,204-206
+  s_ca437e93bcb8a5::t_fefd084110acd6 165-166
+apps/backend/tests/e2e/test_mcp_golden.py
+  s_ca437e93bcb8a5::t_b3500b5d77a06d 1-64,67-73,79-90,97-102,106-112,118-121,125-132,136-140,145-147,152-154,158-160,164-170,176-195,198,205-208,212-217,221,230,236-237
+  s_ca437e93bcb8a5::t_dd6fff469627bf 65-66,74-78,91-96,103-105,113-117,122-124,133-135,141-144,148-151,155-157,161-163,171-175,196-197,199-204,209-211,218-220,222-229,231-235,238-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e3a1af99d5005c9a98e3344792c058f6b39326e3",
+  "prompts": {},
+  "sessions": {
+    "s_ca437e93bcb8a5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2753c-d149-73d1-889e-a4b4328ab522",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_b3500b5d77a06d": 2,
+    "t_d867c02436f0c2": 2,
+    "t_dd6fff469627bf": 2,
+    "t_fefd084110acd6": 2
+  }
+}

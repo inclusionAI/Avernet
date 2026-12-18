@@ -1,0 +1,14 @@
+apps/backend/src/agentclaw/community/core/task/task_context/task_trajectory/trajectory_service.py
+  h_059e888e5e4e82 180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "86307d6f1c6eb43619a7198c393e69fffdd12630",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

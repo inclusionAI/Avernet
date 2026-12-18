@@ -1,0 +1,19 @@
+apps/backend/tests/community/endpoints/test_legacy_resource_reads.py
+  s_41534bd611cd5f::t_c9c7f4bb23e197 5,24,30,32,299,336,338-360,402
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "df7bfe5cf90a063d0997846add12cf0b850387c6",
+  "prompts": {},
+  "sessions": {
+    "s_41534bd611cd5f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27b5c-2860-7db3-a285-3ef648fa66f6",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

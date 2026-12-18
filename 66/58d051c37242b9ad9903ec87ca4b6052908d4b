@@ -1,0 +1,28 @@
+apps/bcs-internal/configs/agent-card-template-pre.toml
+  s_08ecfb95a3f932::t_e7fb99f74f2553 3
+apps/bcs-internal/crates/bootstrap/bcs-internal/tests/agentcard_profile_config.rs
+  s_08ecfb95a3f932::t_e7fb99f74f2553 55-56
+apps/bcs-internal/configs/agent-card-template-prod.toml
+  s_08ecfb95a3f932::t_e7fb99f74f2553 3
+apps/bcs-internal/docs/flows/agentcard-profile-generation.md
+  s_08ecfb95a3f932::t_e7fb99f74f2553 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6658d051c37242b9ad9903ec87ca4b6052908d4b",
+  "prompts": {},
+  "sessions": {
+    "s_08ecfb95a3f932": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27f11-7418-7293-ba83-3a8c38c209b9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_e7fb99f74f2553": 43
+  }
+}
