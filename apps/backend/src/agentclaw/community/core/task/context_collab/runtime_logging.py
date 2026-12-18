@@ -51,6 +51,8 @@ _ID_FIELDS = (
     "template_id",
     "collaboration_mode",
     "operation_id",
+    "worker_id",
+    "lease_owner",
     "task_id",
     "attempt_id",
     "group_id",
