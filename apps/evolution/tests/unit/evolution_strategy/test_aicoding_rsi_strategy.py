@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from avernet_evolution.core.evolution_strategy import (
     Budget,
     Completion,
@@ -366,7 +368,8 @@ def test_host_skill_only_proposes_edits_inside_the_authorized_scope(tmp_path: Pa
     assert (root / "AGENTS.md").read_text() == "# OCB Agents\n"
 
 
-def test_mounted_host_skill_produces_reviewed_repo_patch(tmp_path: Path) -> None:
+@pytest.mark.parametrize("last_judge_timeout", [False, True])
+def test_mounted_host_skill_produces_reviewed_repo_patch(tmp_path: Path, last_judge_timeout: bool) -> None:
     import asyncio
     import hashlib
 
@@ -450,7 +453,7 @@ def test_mounted_host_skill_produces_reviewed_repo_patch(tmp_path: Path) -> None
             elif slot == 2:
                 assert "ocb:docs/*.md" in data["prompt"]
                 synthesis = json.loads(blobs["synthesis.json"])
-                assert len(synthesis["judgments"]) == 2
+                assert len(synthesis["judgments"]) == (1 if last_judge_timeout else 2)
                 assert synthesis["available_repos"] == {"ocb": sha}
                 text = json.dumps(models._reply)
             elif slot == 3:
@@ -462,6 +465,8 @@ def test_mounted_host_skill_produces_reviewed_repo_patch(tmp_path: Path) -> None
                 assert "D101" in evidence and "Finding" not in evidence
                 text = '{"approved":true}'
             reply = {"digest": hashlib.sha256(raw).hexdigest(), "content": text}
+            if slot == 1 and last_judge_timeout:
+                reply = {"digest": reply["digest"], "error": "timeout"}
             path.with_name(f"{slot}.response.json").write_text(json.dumps(reply))
 
     async def invoke():
@@ -469,6 +474,11 @@ def test_mounted_host_skill_produces_reviewed_repo_patch(tmp_path: Path) -> None
             await asyncio.gather(execute_mounted(job), respond())
 
     asyncio.run(invoke())
+    tasks = json.loads((output / "state/analyses/index.json").read_text())["tasks"]
+    assert tasks["agentclaw/W1/D101"]["attempt"]["status"] == "completed"
+    assert tasks["agentclaw/W1/D102"]["attempt"]["status"] == (
+        "failed" if last_judge_timeout else "completed"
+    )
     files = json.loads((output / "result.json").read_text())["files"]
     assert "storage/optimizer/source.md" in files and "storage/review.diff" in files
     patches = json.loads((output / "candidate/repo_patches.json").read_text())["patches"]

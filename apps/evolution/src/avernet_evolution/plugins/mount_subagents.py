@@ -128,6 +128,8 @@ class MountedSubagents:
                 continue
             if reply["digest"] != digest:
                 raise ValueError("agent request mismatch")
+            if reply.get("error") == "timeout":
+                return SubagentResult(role=role, exit_status=ExitStatus.TIMEOUT, text="")
             if reply.get("error"):
                 raise RuntimeError(f"host agent failed: {reply['error']}")
             return SubagentResult(role=role, exit_status=ExitStatus.COMPLETED, text=reply["content"])
