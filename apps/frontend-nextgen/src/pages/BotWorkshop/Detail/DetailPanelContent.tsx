@@ -182,6 +182,6 @@ export function DetailPanelContent({
       {bot.deployment === 'local' ? <LinkPanel botId={bot.id} editable={editable && isOwner} /> : null}
     </>
   ) : (
-    <TaskEscort bot={bot} />
+    <TaskEscort key={authenticatedUserId} bot={bot} />
   );
 }

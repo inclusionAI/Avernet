@@ -55,7 +55,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
     createWorkflowFromYaml,
     updateSpec,
     saveSpec,
-  } = useTaskEscortFlowConfig({ botOwnerId, botId, enabled });
+  } = useTaskEscortFlowConfig({ botOwnerId, bindingOwnerId, botId, enabled });
 
   const [viewMode, setViewMode] = useState<ViewMode>('dag');
   const [createOpen, setCreateOpen] = useState(false);
@@ -83,7 +83,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
     return specToYaml(spec);
   }, [spec]);
 
-  const selectionDisabled = isLoadingSpec || isCreatingWorkflow || isSaving;
+  const selectionDisabled = isLoadingList || isLoadingSpec || isCreatingWorkflow || isSaving;
   const showSpec = !isLoadingSpec && spec?.id === selectedWorkflowId;
   const selectedWorkflow = workflows.find((workflow) => workflow.workflowId === selectedWorkflowId);
 
@@ -95,19 +95,25 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
 
   return (
     <div className="flex flex-col gap-3">
-      <WorkflowBindingPanel
-        workflows={workflows}
-        selectedWorkflowId={selectedWorkflowId}
-        botId={botId}
-        botOwnerId={bindingOwnerId}
-        selectionDisabled={selectionDisabled}
-        onSelectWorkflow={handleSelectWorkflow}
-      />
+      {workflows.length > 0 && (
+        <WorkflowBindingPanel
+          workflows={workflows}
+          selectedWorkflowId={selectedWorkflowId}
+          botId={botId}
+          botOwnerId={bindingOwnerId}
+          selectionDisabled={selectionDisabled}
+          onSelectWorkflow={handleSelectWorkflow}
+        />
+      )}
 
       {/* Toolbar */}
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <Select value={selectedWorkflowId || undefined} onValueChange={selectWorkflow}>
+          <Select
+            value={selectedWorkflowId ?? ''}
+            disabled={selectionDisabled || workflows.length === 0}
+            onValueChange={handleSelectWorkflow}
+          >
             <SelectTrigger aria-label="选择工作流" className="h-8 text-xs">
               {selectedWorkflowId ? (
                 <span className="truncate">{selectedWorkflow?.title || selectedWorkflowId}</span>
@@ -116,25 +122,28 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
               )}
             </SelectTrigger>
             <SelectContent>
-              {workflows.length === 0 ? (
-                <div className="py-2 text-center text-xs text-[var(--color-muted)]">暂无工作流</div>
-              ) : (
-                workflows.map((workflow) => (
-                  <SelectItem key={workflow.workflowId} value={workflow.workflowId}>
-                    <span className="truncate">{workflow.title || workflow.workflowId}</span>
-                  </SelectItem>
-                ))
-              )}
+              {workflows.map((workflow) => (
+                <SelectItem key={workflow.workflowId} value={workflow.workflowId}>
+                  <span className="truncate">{workflow.title || workflow.workflowId}</span>
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
-        <Button variant="secondary" size="icon" aria-label="从 YAML 创建工作流" onClick={() => setCreateOpen(true)}>
+        <Button
+          variant="secondary"
+          size="icon"
+          aria-label="从 YAML 创建工作流"
+          disabled={selectionDisabled}
+          onClick={() => setCreateOpen(true)}
+        >
           <Plus aria-hidden className="h-4 w-4" />
         </Button>
         <Button
           variant="secondary"
           size="sm"
           loading={isLoadingList}
+          disabled={isCreatingWorkflow || isSaving}
           onClick={refreshList}
           leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
         >
@@ -144,7 +153,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
 
       {/* Error */}
       {error && (
-        <Card className="border-[var(--color-error-soft)] bg-[var(--color-error-soft)] px-3 py-2 text-xs text-[var(--color-error)] shadow-none">
+        <Card role="alert" className="border-[var(--color-error-soft)] bg-[var(--color-error-soft)] px-3 py-2 text-xs text-[var(--color-error)] shadow-none">
           {error}
         </Card>
       )}
@@ -154,7 +163,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
 
       {/* Empty */}
       {!isLoadingList && workflows.length === 0 && !error && (
-        <Empty compact title="暂无工作流" description="创建工作流后将在此显示。" />
+        <Empty compact title="暂无可执行工作流" description="仅显示你和当前 Bot 都有执行权限的工作流。" />
       )}
 
       {/* Spec content */}
