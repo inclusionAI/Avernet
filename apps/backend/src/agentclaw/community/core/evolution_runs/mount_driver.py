@@ -421,7 +421,7 @@ class MountRunDriver:
                 repo_scope=repo_scope,
                 requested_mode=spec.requested_mode,
                 current_conditions_sha256=spec.conditions_sha256,
-                artifact_prefix=f"{run_prefix}/output",
+                artifact_prefix=f"{run_prefix}/output/artifacts",
                 auto_bootstrap=spec.auto_bootstrap,
             )
 
@@ -523,6 +523,10 @@ class MountRunDriver:
             eval_dir = Path(tmp) / "eval_output"
             eval_dir.mkdir(parents=True, exist_ok=True)
             self._store.download_prefix(f"{run_prefix}/eval/output", eval_dir)
+            if spec.paired_bot_eval:
+                marker = json.loads((eval_dir / "result.json").read_bytes())
+                if marker.get("evaluation_kind") != "comparison":
+                    raise ValueError("Bot evaluation cannot register a baseline")
             repo_shas = {
                 k: v["sha"] for k, v in state.frozen_repos.items() if "sha" in v
             }

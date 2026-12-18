@@ -448,6 +448,7 @@ def test_mounted_host_skill_produces_reviewed_repo_patch(tmp_path: Path) -> None
                 assert "workItemId" in evidence and "Judge" in data["prompt"]
                 text = "Finding"
             elif slot == 2:
+                assert "ocb:docs/*.md" in data["prompt"]
                 synthesis = json.loads(blobs["synthesis.json"])
                 assert len(synthesis["judgments"]) == 2
                 assert synthesis["available_repos"] == {"ocb": sha}
@@ -474,6 +475,53 @@ def test_mounted_host_skill_produces_reviewed_repo_patch(tmp_path: Path) -> None
     assert patches[0]["changed_paths"] == ["docs/README.md"]
     assert patches[0]["base_sha"] == sha
     assert "APPROVED" in (output / "artifacts/review_report.md").read_text()
+
+
+def test_host_synthesis_retries_only_with_spare_capacity(tmp_path: Path) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    import pytest
+
+    module = _load_strategy_module()
+    archive = LocalTaskArchive(_seed_task_archive(tmp_path))
+    finding = "长文\n" * 16000 + "end"
+
+    def scenario(calls, replies):
+        agent = AsyncMock()
+        agent.run.side_effect = [
+            SubagentResult(role="agent", exit_status=ExitStatus.COMPLETED, text=text)
+            for text in [finding, *replies]
+        ]
+        ctx = build_context(
+            parent=PARENT,
+            granted=[*module.REQUIRED_CAPABILITIES, "storage@1"],
+            state=LocalStateStore(input_dir=tmp_path / "state", output_dir=tmp_path / "state"),
+            experience=archive,
+            repos=LocalRepoFactory({}, tmp_path / "work"),
+            params={"agent_backend": "host", "max_agent_calls": calls, "max_tasks": 1, "force_rejudge": True},
+            subagents=agent,
+        )
+        return ctx, agent
+
+    invalid = '{"selected": </arg_value>}'
+    no_change = '{"selected":null}'
+    ctx, agent = scenario(6, [invalid, no_change])
+    assert run_once(module.Strategy(), ctx).metrics["candidates_submitted"] == 0
+    assert agent.run.await_count == 3
+    raw = asyncio.run(ctx.storage.read("output/synthesis.json", limit=200000))
+    assert max(map(len, raw.splitlines())) < 50000
+    assert "".join(json.loads(raw)["judgments"][0]["text_chunks"]) == finding
+    assert agent.run.await_args_list[1].kwargs["files"] == agent.run.await_args_list[2].kwargs["files"]
+
+    ctx, agent = scenario(5, [invalid])
+    with pytest.raises(json.JSONDecodeError):
+        run_once(module.Strategy(), ctx)
+    assert agent.run.await_count == 2
+    ctx, agent = scenario(6, ['{"selected":null,"error":"read_failure"}'] * 2)
+    with pytest.raises(RuntimeError, match="synthesis"):
+        run_once(module.Strategy(), ctx)
+    assert agent.run.await_count == 3
 
 
 def test_host_reserves_review_and_retries_from_evaluation(tmp_path: Path) -> None:

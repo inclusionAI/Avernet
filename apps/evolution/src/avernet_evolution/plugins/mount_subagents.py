@@ -107,10 +107,23 @@ class MountedSubagents:
         (self.directory / f"{slot}.request.json").write_bytes(data)
         self.index += 1
         response = self.directory / f"{slot}.response.json"
+        misses = 0
         while time.monotonic() < self.deadline:
             try:
+                if misses >= 5:
+                    # Object mounts may cache ENOENT for a key published by another client.
+                    # Re-list only this run's agent directory before retrying the same slot.
+                    misses = 0
+                    for entry in self.directory.iterdir():
+                        if entry == response:
+                            entry.stat()
+                            break
                 reply = json.loads(response.read_bytes())
-            except (FileNotFoundError, json.JSONDecodeError):
+            except FileNotFoundError:
+                misses += 1
+                await asyncio.sleep(2)
+                continue
+            except json.JSONDecodeError:
                 await asyncio.sleep(2)
                 continue
             if reply["digest"] != digest:

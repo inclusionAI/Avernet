@@ -6,14 +6,31 @@ The shared Genome read checks Bot-scoped provenance, not receipt size. After rea
 
 After completion the current human Bot owner can bind one irreversible approve/reject decision to the exact run, candidate, parent and reason. SQL CAS records it independently of the sandbox deadline. Approval requires improvement and the still-admitted image pair; it reuses the persisted authorization ID on retries. Only Genome starts and settles the Apply. A saved approval alone is not proof of delivery; rejection never starts delivery.
 
+## Mounted task index
+
+Strategy snapshots carry the full task history. The SQL repository locks and
+merges only the current run's attempts, retaining the last successful evidence
+on a failed retry. Judge artifact paths are relative to the run's
+`output/artifacts/` directory. Replaying an older snapshot must not prepend a
+new run prefix to another run's evidence.
+
 ## Mounted Bot evaluation
 
 For mounted submissions with host-held `bot_eval_cases`, the driver skips
 repository freezing and hands the verified Genome patch digest to the host
 at `eval_queued`. Cases stay out of the strategy job. The host supplies the
-paired comparison through the usual evaluation output directory. The loop
-checks the result and gate without applying the candidate. Follow-up Bot runs
-only receive evaluation feedback from their own lineage.
+paired comparison through the usual evaluation output directory.
+[`evaluate_isolated_pair`](baas_eval_env_runtime.py) provisions two environments
+in sequence with different tags, binding IDs and sandbox IDs. Both revisions
+are prepared before concurrent rollouts. Sessions cannot be reused. Cleanup
+runs in reverse order on success, failure and cancellation.
+
+The host journals the comparison, `bot_eval_pair` and evidence digests before
+writing the completion marker. The [loop](mount_loop.py) checks them against
+the run, revisions and cases. PASS stops at `await_human_approval` with a
+recommendation. Other verdicts mark the round `evaluation_blocked` and obey
+configured retry limits. Review records a decision without applying a Genome
+or delivering a PR. Follow-up Bot runs only receive feedback from their own lineage.
 
 ## Context Boundary
 

@@ -582,7 +582,7 @@ def test_bot_experience_exporter_and_mount_driver_staging(tmp_path: Path) -> Non
     assert skill_raw == b"# Helper Skill\n"
 
 
-@pytest.mark.parametrize("case", ["verified", "missing_digest", "wrong_kind"])
+@pytest.mark.parametrize("case", ["verified", "missing_digest", "wrong_kind", "shared_session", "baseline", "tampered"])
 def test_paired_bot_run_only_hands_verified_genome_to_host(tmp_path: Path, case: str) -> None:
     import hashlib
     from types import SimpleNamespace
@@ -619,6 +619,7 @@ def test_paired_bot_run_only_hands_verified_genome_to_host(tmp_path: Path, case:
         evaluator_ref="examples/bot-eval@1.0.0", oss_mount_id="OSS_test_bucket",
         bot_experience={"bot_id": "target", "owner_id": "owner", "persona_only": "persona/SOUL.md"},
         bot_eval_cases=({"prompt": "held-out question", "keywords": ["answer"]},),
+        conditions_sha256=_COND,
     )
     # A previous run in the same scope is not this Bot's parent.
     journal.submit(spec.scope, "other", "other", {"io_mode": "mount_v1"}, 300)
@@ -646,13 +647,58 @@ def test_paired_bot_run_only_hands_verified_genome_to_host(tmp_path: Path, case:
     store.write_bytes(f"{root}/output/status.json", b'{"status":"completed"}')
     row = loop.step_scope(spec.scope, driver=driver, store=store, now=101)
     assert store.read_bytes(f"{root}/eval/request.json") is None
-    if case == "verified":
+    if case in ("verified", "shared_session", "baseline", "tampered"):
         assert row["payload"]["phase"] == "eval_queued"
         assert row["payload"]["candidate"]["patch_sha256"] == digest
         assert row["payload"]["mount_state"]["benchmark_mode"] == "paired"
     else:
         assert row["state"] == "failed"
         assert "verified Genome" in row["payload"]["error"]
+        return
+
+    from avernet_evolution.core.evolution_verify.rsi_gate import ComparisonReport
+
+    with pytest.raises(ValueError, match="not awaiting human approval"):
+        loop.record_human_review(spec.scope, rid, operator="owner", decision="approve", reason="early")
+    report = ComparisonReport(
+        comparison_mode="paired", comparison_id=f"baas-eval-{rid}", conditions_sha256=_COND,
+        baseline_id=None, comparable=True, scope_mode="full", scheduled=1, scored=1,
+        unknown_count=0, policy_violations=0, in_scope_regression_count=0,
+        in_scope_resolved_delta=1, asset_touched_regressions=0, control_domain_drop=0, control_domain_total=0,
+    )
+    pair = {
+        role: {
+            "revision": role, "tag": f"eval-{role}", "binding_id": index, "device_sha256": f"device-{role}",
+            "cases": [{"case_id": "0", "passed": index == 2, "session_sha256": "same" if case == "shared_session" else role}],
+        }
+        for index, role in enumerate(("parent", "candidate"), 1)
+    }
+    files = {}
+    for name, body in (("comparison", report.model_dump_json()), ("pair", json.dumps(pair))):
+        key = f"evaluation/{name}.json"
+        files[key] = "sha256:" + hashlib.sha256(body.encode()).hexdigest()
+        store.write_bytes(f"{root}/eval/output/{key}", body.encode())
+    journal.move(row, "running", row["payload"] | {
+        "parent_revision": "parent", "candidate_revision": "candidate", "bot_eval_pair": pair,
+        "comparison": report.model_dump(mode="json"), "evidence": files,
+    })
+    marker = {
+        "io_mode": "mount_v1", "run_id": rid, "ref": spec.evaluator_ref, "stage": "evaluate",
+        "status": "completed", "evaluation_kind": "baseline" if case == "baseline" else "comparison",
+        "report_file": "evaluation/comparison.json", "files": files,
+    }
+    store.write_bytes(f"{root}/eval/output/result.json", json.dumps(marker).encode())
+    if case == "tampered":
+        store.write_bytes(f"{root}/eval/output/evaluation/pair.json", b"{}")
+    settled = loop.step_scope(spec.scope, driver=driver, store=store, now=102)
+    if case == "verified":
+        assert settled["state"] == "completed"
+        assert settled["payload"]["phase"] == "await_human_approval"
+        assert settled["payload"]["promotion"]["auto_apply"] is False
+        assert "review" not in settled["payload"]
+    else:
+        assert settled["state"] == "failed"
+        assert "promotion" not in settled["payload"]
 
 
 def test_mount_run_loop_service_full_durable_lifecycle_and_zero_db_secrets(
