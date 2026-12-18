@@ -619,6 +619,7 @@ type = "url"
 url = "https://cdn.jsdelivr.net/npm/@avernet-assets/bcs-panel@1.3.0/dist/index.umd.js"
 
 # Optional profile AgentCard generation and Provider-scoped backfill.
+# For example, the local environment reads agent-card-template-local.toml.
 # In a separate agent-card-template-<env>.toml beside this config, supply:
 #   bcn_url = "https://runtime.example.com/a2a/agents/{bot_id}"
 #   baas_url = "https://business.example.com/a2a/rpc"
