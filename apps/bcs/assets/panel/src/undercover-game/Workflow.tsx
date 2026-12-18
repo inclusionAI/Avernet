@@ -38,7 +38,7 @@ export function Workflow({ model, graph, timeline, children }: { model: Undercov
     return actor ? actor.seatNumber + '号' : '协作节点';
   };
   return <section className="workflow" tabIndex={timeline ? -1 : undefined} data-region={timeline ? 'workflow' : 'notebook-workflow'} aria-label="本轮协作流程">
-    <h3>{timeline ? '本轮协作' : '本轮进度'}{children}</h3>
+    <h3>{timeline ? '本轮协作' : '本轮进度'}{model.terminal && model.status !== 'completed' && ' · 中断时快照'}{children}</h3>
     {graph?.nodes.length ? <ol className="flow">
       {(steps ?? [graph.nodes]).map(step => <li className="step" key={step[0].node_id}>
         {steps && step.length > 1 && <small>并行</small>}

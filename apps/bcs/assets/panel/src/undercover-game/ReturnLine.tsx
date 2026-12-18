@@ -75,8 +75,8 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
   const opening = graph?.nodes.some(n => n.node_id === 'vote_start' && n.status === 'running');
   const published = p.publicHistory.some(x => x.round === p.round && (x.stage === 'pk') === pk);
   const action = checking ? '正在核对当前操作' : offline ? '同步中断' : finished ? '本局结束'
-    : expired ? '操作已过期' : active ? '轮到你' + verb
-    : halted ? '本阶段中断' : model.terminal ? '本阶段已结束' : !graph ? '正在同步'
+    : halted ? '本阶段中断' : expired ? '操作已过期' : active ? '轮到你' + verb
+    : model.terminal ? '本阶段已结束' : !graph ? '正在同步'
     : opening ? '准备开票'
     : moving.length ? (voting ? '收票中 · 还差 ' + (model.totalTurns - model.completedTurns) + ' 席' : seats(moving) + ' 发言中')
     : actors.some(a => a.kind === 'host' && a.node?.status === 'running') ? (voting ? '主持人计票中' : '主持人汇总中') : '等待节点更新';
@@ -126,7 +126,8 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
         const self = actor.actorId === p.currentViewerActorId;
         const status = state === 'eliminated' ? '出局' : node?.status === 'completed' ? '完成'
           : node?.status === 'retry_scheduled' ? '重试' : node?.status === 'failed' ? '失败'
-          : self && expired ? '已过期' : moving.includes(actor.actorId) ? '当前' : '';
+          : halted && p.turnOrder.includes(actor.actorId) ? '已中断'
+          : self && expired ? '已过期' : moving.includes(actor.actorId) ? (offline ? '待同步' : '当前') : '';
         return <li key={actor.actorId} data-stop={status}>
           <b>{actor.seatNumber}</b>
           <span>{self ? '你' : actor.displayName}</span>

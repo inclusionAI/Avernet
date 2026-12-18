@@ -8,9 +8,9 @@ export const stepName = (step: number) => '第 ' + Math.floor(step / 4) + ' 轮'
 
 export interface LineMark { step: number; attempt: number; keys: string[] }
 
-// The singlebox UMD loader remounts on a change of payload. Only an explicit
-// choice of this theme writes a tab-local checkpoint. No text, identity,
-// instruction, ballot choice, input or draft is part of this format.
+// The singlebox UMD loader remounts on a change of payload. Persist only
+// an explicit theme selection and numeric read positions in this tab.
+// The room is the default. Its selection removes the stored preference.
 function valid(m: LineMark) {
   return Number.isSafeInteger(m?.step) && m.step >= 4 && Number.isSafeInteger(m.attempt) && m.attempt > 0 &&
     Array.isArray(m.keys) && m.keys.length <= 1024 && m.keys.every(k => typeof k === 'string' && /^[0-9./]+$/.test(k));
@@ -63,6 +63,7 @@ export function useReturnPoint({params: p, actors}: UndercoverGameViewModel) {
       const stored = window.sessionStorage.getItem(slot.current);
       if (!stored) return;
       const saved = JSON.parse(stored);
+      if (saved === 'notebook') return choose(saved);
       if (saved !== null && !valid(saved)) return;
       choose('line');
       if (saved) setMark({ step: saved.step, attempt: saved.attempt, keys: saved.keys });
@@ -86,15 +87,16 @@ export function useReturnPoint({params: p, actors}: UndercoverGameViewModel) {
   }, [step, p.attempt, mark, actors]);
 
   useEffect(() => {
-    if (!slot.current || theme !== 'line') return;
+    if (!slot.current || !theme || theme === 'room') return;
     try {
-      window.sessionStorage.setItem(slot.current, JSON.stringify(mark ?? null));
+      const value = theme === 'line' ? mark ?? null : theme;
+      window.sessionStorage.setItem(slot.current, JSON.stringify(value));
     } catch { /* Use the in-memory mark when storage is blocked or full. */ }
   }, [theme, mark]);
 
   function setTheme(next: string) {
-    if (theme === 'line') {
-      setMark(undefined);
+    setMark(undefined);
+    if (next === 'room') {
       try { if (slot.current) window.sessionStorage.removeItem(slot.current); } catch { /* Storage is optional. */ }
     }
     choose(next);

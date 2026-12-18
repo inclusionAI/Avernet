@@ -115,6 +115,8 @@ export const lineChrome = css`
       .stops small { font-size: 11px; }
       .step > small + ul { grid-template-columns: repeat(3, minmax(0,1fr)); }
       &[data-action-active=true] [data-region=action-dock] { flex-basis: min(50%, 268px); }
+      /* Leave the singlebox floating control clear of live node labels. */
+      .workflow { padding-right: 32px; }
       .tracks { grid-template-columns: 1fr; gap: 0; }
     }
     /* Keep short client panes usable with one scrollable surface. */

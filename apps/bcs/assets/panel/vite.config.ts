@@ -47,11 +47,59 @@ function shareStyles(code: string, id: string) {
     'import ' + name + ' from "' + styleId + encodeURIComponent(s) + '";\n').join('') + code;
 }
 
+// Factor long, repeated member names inside the UMD factory before Oxc
+// minifies local bindings. obj.key -> obj[k] retains both the receiver and
+// the exact public key. Keep the loader, strings and property definitions intact.
+function shareMemberNames(code: string) {
+  if (code.includes('__panelKey')) return;
+  const file = ts.createSourceFile('panel.js', code, ts.ScriptTarget.Latest);
+  const entry = file.statements[0];
+  if (!entry || !ts.isExpressionStatement(entry) || !ts.isCallExpression(entry.expression)) return;
+  const factory = entry.expression.arguments[1];
+  if (!factory || !ts.isFunctionExpression(factory)) return;
+  const first = factory.body.statements.find(s => !ts.isExpressionStatement(s) || !ts.isStringLiteral(s.expression));
+  if (!first) return;
+
+  const uses = new Map<string, number>();
+  const reads: { key: string; start: number; end: number }[] = [];
+  function visit(node: ts.Node) {
+    // Visit the receiver before its suffix so edits stay in source order.
+    ts.forEachChild(node, visit);
+    if (!ts.isPropertyAccessExpression(node) || !ts.isIdentifier(node.name)) return;
+    const key = node.name.text;
+    const start = node.name.getStart(file) - (node.questionDotToken ? 0 : 1);
+    if (key.length <= 4 || (!node.questionDotToken && code[start] !== '.')) return;
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+    reads.push({ key, start, end: node.end });
+  }
+  visit(factory.body);
+
+  const names = new Map<string, string>();
+  for (const [key, count] of uses) {
+    // Budget four bytes for [xx] and the full key once. Ignore marginal wins.
+    if (count * (key.length - 4) - key.length - 6 < 40) continue;
+    names.set(key, '__panelKey' + names.size);
+  }
+  if (!names.size) return;
+  // Insert after any directive prologue, inside the factory's private scope.
+  let cursor = first.getStart(file);
+  const definitions = Array.from(names, ([key, name]) => name + '=' + JSON.stringify(key));
+  let output = code.slice(0, cursor) + 'const ' + definitions.join(',') + ';';
+  for (const { key, start, end } of reads) {
+    const name = names.get(key);
+    if (!name) continue;
+    output += code.slice(cursor, start) + '[' + name + ']';
+    cursor = end;
+  }
+  return output + code.slice(cursor);
+}
+
 const styles: Plugin = {
-  name: 'share-styles',
+  name: 'share-panel-literals',
   apply: 'build',
   enforce: 'post',
   transform: shareStyles,
+  renderChunk: shareMemberNames,
   resolveId(id) {
     if (id.startsWith(styleId)) return '\0' + id;
   },

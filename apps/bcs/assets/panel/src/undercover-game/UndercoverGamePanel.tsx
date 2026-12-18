@@ -69,7 +69,7 @@ const LABELS=stateLabels;
 function errorMessage(e:unknown){return e instanceof Error?e.message:'请求失败。'}
 function deadlineText(value?:number){if(!value)return '从容思考，留意场上发言';const s=Math.max(0,Math.ceil((value-Date.now())/1000));return s<=0?'已到期':`剩余 ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
 function byteLength(value:string){return typeof TextEncoder!=='undefined'?new TextEncoder().encode(value).length:unescape(encodeURIComponent(value)).length;}
-function transitionText(params:UndercoverGamePanelParams,status:string){if(status==='failed'||status==='aborted')return '本阶段未正常完成，请刷新或告诉主持人卡住了。';if(params.phase.toLowerCase().includes('speak'))return '本轮发言已结束，主持人正在打开投票。';if(params.phase.toLowerCase().includes('vot'))return '投票已收齐，主持人正在计票或准备下一轮。';return '主持人正在准备下一阶段。';}
+function transitionText(params:UndercoverGamePanelParams,status:string){if(status==='failed'||status==='aborted')return params.phase.includes('vot')?'本阶段未正常完成，投票中断，请等待主持人处理。':'本阶段未正常完成，请刷新或告诉主持人卡住了。';if(params.phase.toLowerCase().includes('speak'))return '本轮发言已结束，主持人正在打开投票。';if(params.phase.toLowerCase().includes('vot'))return '投票已收齐，主持人正在计票或准备下一轮。';return '主持人正在准备下一阶段。';}
 function InvalidPanel({error,className,style}:{error:string;className?:string;style?:CSSProperties}){return <Container className={className} style={style}><ErrorBox role="alert"><strong>面板参数无效</strong><br/>{error}</ErrorBox></Container>}
 
 function outputForGraphNode(detail: StateMachineNodeDetailResponse, params: UndercoverGamePanelParams, nodeId: string, attempt: number) {
@@ -171,8 +171,18 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    };
  },[params.runId,params.phase,params.attempt,params.autoRefresh,params.pollingInterval,params.sessionId,params.gameSessionId,params.currentViewerActorId,params.resultFile,params.host.actorId,params.apiBaseUrl]);
  const currentGraph=graph?.run.run_id===params.runId?graph:undefined;
- const model=useMemo(()=>normalizeUndercoverGameViewModel(params,currentGraph,currentGraph?pending:[],[],currentGraph?resolvedEvents:[]),[params,currentGraph,pending,resolvedEvents]); const fallback=snapshotRef.current?.runId===params.runId?snapshotRef.current.model:null; const shown=error?(fallback??model):model;
- const {theme,setTheme,mark,setMark,step}=useReturnPoint(shown);
+ const model=useMemo(()=>normalizeUndercoverGameViewModel(params,currentGraph,currentGraph?pending:[],[],currentGraph?resolvedEvents:[]),[params,currentGraph,pending,resolvedEvents]); const fallback=snapshotRef.current?.runId===params.runId?snapshotRef.current.model:null; const snapshot=error?(fallback??model):model;
+ // A failed run can retain running sibling nodes. Preserve the graph for
+ // inspection without offering those seats a turn in the room.
+ const shown=useMemo<UndercoverGameViewModel>(()=>({...snapshot,actors:snapshot.actors.map(actor=>{
+   if((snapshot.terminal||error)&&['active_speech','action_required','waiting_for_vote','retrying'].includes(actor.state))
+     return {...actor,state:'waiting' as const};
+   if(actor.state==='active_speech'&&snapshot.params.phase.includes('vot'))
+     return {...actor,state:'waiting_for_vote' as const};
+   return actor;
+ })}),[snapshot,error]);
+ const {theme,setTheme:chooseTheme,mark,setMark,step}=useReturnPoint(shown);
+ const setTheme=(next:string)=>{setShowWord(false);chooseTheme(next)};
  const notebook=theme==='notebook', line=theme==='line';
  const away=line&&Boolean(mark);
  const [returning,setReturning]=useState(false);
@@ -219,7 +229,9 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  const rejected=useRejectedInput(params,actionKey);
  const stale=receipt==='expired'||rejected.closed()||Boolean(input&&deadline&&deadline<=Date.now());
  const submitting=receipt==='sending';
- const submitted=actionKey?receipt==='sent':Object.values(receipts).includes('sent');
+ // A reply acknowledges only the individual node. Let a later
+ // interruption or lost connection replace the waiting message in every dock.
+ const submitted=!shown.terminal&&!error&&(actionKey?receipt==='sent':Object.values(receipts).includes('sent'));
  const currentKey=useRef(actionKey);
  const [draftKey,setDraftKey]=useState(actionKey);
  useEffect(()=>{

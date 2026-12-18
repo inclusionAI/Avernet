@@ -358,10 +358,11 @@ These screenshots use the preview fixture, with no running bots.
 
 ### What survives a reload
 
-Singlebox remounts a UMD panel when the phase payload changes. For this
-theme, a tab-local `sessionStorage` entry remembers the selection and
-numeric positions of public facts. Its key hashes the group, game and
-viewer. Leaving this theme removes the checkpoint. A separate flag keyed
+Singlebox remounts a UMD panel when the phase payload changes. A tab-local
+`sessionStorage` entry remembers an explicit theme selection for this
+group, game and viewer under a hashed key. Only Return Line can also keep
+numeric positions of public facts. Switching views conceals a revealed card
+and clears the reading mark. The room clears the preference. A separate flag keyed
 by the hashed scope and input identity blocks a rejected input across
 remounts, including after switching back to the room. These records contain
 no words, clues, drafts, choices or instructions. Without storage or Web

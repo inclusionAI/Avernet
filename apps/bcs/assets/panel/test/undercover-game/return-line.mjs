@@ -333,6 +333,41 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     delete document.hidden;
   }
 
+  // During a real failed vote, BCS still reported an open sibling as running.
+  const stopped = p => { p.groupId = 'halt-regression'; };
+  await scene('vote', undefined, stopped);
+  assert.doesNotMatch(find('[data-room-composition]').textContent, /发言中/);
+  await scene('vote', edit((route, data) => {
+    if (route !== 'graph') return;
+    data.run.status = 'failed';
+    data.nodes.find(n => n.node_id === 'vote_3').status = 'failed';
+    data.nodes.find(n => n.node_id === 'vote_6').status = 'running';
+  }), stopped, 2);
+  assert.doesNotMatch(find('[data-room-composition]').textContent, /发言中|需要你操作|等待投票/);
+  await click('回到现场');
+  assert.equal(find('form'), null);
+  assert.match(line().querySelector('.signal').textContent, /本阶段中断/);
+  assert.doesNotMatch(line().querySelector('.stops').textContent, /待投|发言中/);
+  assert.match(flow().textContent, /中断时/);
+  assert.equal(find('[data-node-id=vote_6]').dataset.nodeStatus, 'running');
+  await click('返回圆桌');
+  assert.doesNotMatch(find('[data-room-composition]').textContent, /需要你操作|发言中|等待投票/);
+
+  // A valid reply to a single node need not result in a completed vote.
+  let failAfterVote = false;
+  await scene('vote', edit((route, data) => {
+    if (route === 'graph' && failAfterVote) data.run.status = 'failed';
+  }), stopped, 3);
+  await check('input[value="lin"]');
+  await check('[type=checkbox]');
+  await submitForm();
+  const dock = () => find('[data-region=action-dock]').textContent;
+  assert.match(dock(), /已提交/);
+  failAfterVote = true;
+  await refresh();
+  assert.doesNotMatch(dock(), /提交成功|已提交|等待其他玩家/);
+  assert.match(dock(), /本阶段未正常完成/);
+
   // Replacing a UMD payload remounts the panel in singlebox. Use the browser
   // Storage object with a deterministic Web Crypto stand-in in JSDOM.
   Object.defineProperty(window.crypto, 'subtle', { value: {
@@ -340,6 +375,10 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
   } });
   const scope = p => { p.groupId = 'return-line-test'; };
   await scene('speech', undefined, scope);
+  await click('回到现场');
+  await click('显示');
+  await click('夹页手记');
+  assert.doesNotMatch(find('form').textContent, /雨伞/, 'switching views conceals a revealed card');
   await click('回到现场');
   await click('显示');
   await click('标记离席');
@@ -380,6 +419,19 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
   assert.ok(find('form'));
   assert.equal(find('input:checked'), null);
   await click('返回圆桌');
+  assert.equal(tab.getItem(key), null);
+  // Singlebox unmounts the UMD host between runs. A different viewer still
+  // starts in the room. Only a theme name may survive outside Return Line.
+  await click('夹页手记');
+  await check('input[value="lin"]');
+  await check('[type=checkbox]');
+  assert.equal(tab.getItem(key), JSON.stringify('notebook'));
+  await scene('speech', undefined, p => { p.groupId = 'other'; });
+  assert.ok(find('[data-panel-theme=room]'));
+  await scene('vote', undefined, scope, 3);
+  assert.ok(find('[data-panel-theme=notebook]'), 'same viewer keeps the active theme');
+  assert.equal(find('input:checked'), null, 'never restore a ballot with the theme');
+  await click('夹页手记');
   assert.equal(tab.getItem(key), null);
   tab.setItem(key, '{broken');
   await scene('speech');
