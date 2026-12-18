@@ -50,9 +50,10 @@ export function createMonitoringRuntime(
   supplied?: MonitoringIntegration,
 ): MonitoringRuntime {
   const deployment = supplied ?? configuredIntegration;
+  const hostEnv = getCurrentEnv();
   const trusted = deployment?.scope.tenant === 'teamclaw' && deployment.isolatedStorageTenant === 'teamclaw'
-    && deployment.scope.allowedTargetEnvs.includes('prod') && getCurrentEnv() === 'prod';
-  if (trusted) startDiagnosisSync(getDb());
+    && deployment.scope.allowedTargetEnvs.includes('prod') && (hostEnv === 'pre' || hostEnv === 'prod');
+  if (trusted) startDiagnosisSync(getDb(), hostEnv);
   let assembled: { service: MonitoringApi; browser: MonitoringBrowserApi; records: MonitoringRecordsApi; integration: MonitoringIntegration } | null = null;
   const services = () => {
     if (assembled) return assembled;
