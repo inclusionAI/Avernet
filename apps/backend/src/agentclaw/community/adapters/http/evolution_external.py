@@ -6,7 +6,6 @@ from typing import Annotated, Literal
 from agentclaw.community.api.evolution_run_service import (
     EvolutionRunServiceProtocol,
     RunConflict,
-    key,
 )
 from agentclaw.community.di import Injected
 from agentclaw.community.di.evolution_control_config import EvolutionControlConfig
@@ -39,8 +38,12 @@ class Snapshot(BaseModel):
         return self
 
 
-def receive(journal, scope, run_id, event, profile):
-    row = journal.get(scope, run_id)
+def receive(journal, scopes, run_id, event, profile):
+    row = None
+    for scope in scopes:
+        row = journal.get(scope, run_id)
+        if row:
+            break
     if not row or row["payload"].get("profile") != profile:
         raise HTTPException(404)
     p = row["payload"]
@@ -91,13 +94,8 @@ async def external_event(
     except ValidationError:
         raise HTTPException(422) from None
     with avernet_tenant_scope(config.builtin_data_tenant):
-        scope = key(
-            config.smoke_env,
-            config.builtin_data_tenant,
-            config.smoke_entity,
-            config.smoke_bot,
-        )
         action = await run_in_threadpool(
-            receive, runs.get().journal_port(), scope, run_id, event, config.delegation.profile
+            receive, runs.get().journal_port(), config.smoke_scopes(), run_id, event,
+            config.delegation.profile,
         )
     return {"action": action}
