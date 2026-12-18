@@ -11,6 +11,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceConnectionUnavailableError,
+    DeviceNotBoundError,
+    DeviceOfflineError,
+)
 from agentclaw.community.core.devices.services.device_filesystem import (
     FileTooLargeError as DeviceFileTooLargeError,
 )
@@ -974,3 +979,163 @@ async def test_delete_dir_is_the_engines_tree_delete_with_no_probe():
     device_fs.list_dir.assert_not_awaited()
     device_fs.delete_tree = AsyncMock(return_value=False)
     assert await svc.delete_dir(**_COORDS, path="data") is False
+
+
+# ── checked download: bounded recovery from transient connection failures ───
+#
+# ``DeviceConnectionUnavailableError`` is the transport-class "device is
+# temporarily unreachable" condition surfaced as HTTP 503 by the download
+# endpoints; it is distinct from ``DeviceOfflineError`` (the device really is
+# offline / has no active instance) and from ``DeviceNotBoundError``.
+
+
+def _checked_fs(content):
+    """A device filesystem whose checked read returns ``content``."""
+    fs = MagicMock()
+    fs.read_file_checked = AsyncMock(return_value=content)
+    return fs
+
+
+def _offline_spike(error):
+    """A device filesystem whose checked read raises ``error`` every time."""
+    fs = MagicMock()
+    fs.read_file_checked = AsyncMock(side_effect=error("hard down"))
+    return fs
+
+
+@pytest.mark.asyncio
+async def test_checked_download_recovers_once_from_transient_read_failure():
+    dead_fs = MagicMock()
+    dead_fs.read_file_checked = AsyncMock(
+        side_effect=DeviceConnectionUnavailableError("transient")
+    )
+    live_fs = _checked_fs(b"payload")
+    resolver = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider="baas")
+    dispatcher = MagicMock()
+    dispatcher.dispatch_addressed = MagicMock(side_effect=[dead_fs, live_fs])
+    svc = ResourceFileService(
+        publish_repo=MagicMock(), bot_repo=MagicMock(),
+        resolver=resolver, device_fs_dispatcher=dispatcher,
+    )
+
+    out = await svc.read_file(
+        **_COORDS, path="sub/report.zip", enforce_download_limit=True, checked=True,
+    )
+
+    assert out == b"payload"
+    # A fresh transport was minted for the recovery read; the failed one was
+    # discarded rather than reused.
+    assert dispatcher.dispatch_addressed.call_count == 2
+    dead_fs.read_file_checked.assert_awaited_once()
+    live_fs.read_file_checked.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_checked_download_recovers_when_ctx_resolution_is_transient():
+    ctx = MagicMock(provider="baas")
+    resolver = MagicMock()
+    resolver.resolve_for_bot = MagicMock(
+        side_effect=[DeviceConnectionUnavailableError("blip"), ctx]
+    )
+    dispatcher = MagicMock()
+    dispatcher.dispatch_addressed.return_value = _checked_fs(b"payload")
+    svc = ResourceFileService(
+        publish_repo=MagicMock(), bot_repo=MagicMock(),
+        resolver=resolver, device_fs_dispatcher=dispatcher,
+    )
+
+    out = await svc.read_file(**_COORDS, path="a.txt", checked=True)
+
+    assert out == b"payload"
+    # The recovery re-resolves the device — a fresh active-instance selection,
+    # not a replay of the failed context.
+    assert resolver.resolve_for_bot.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_checked_download_recovery_is_bounded_to_one_retry():
+    dead_fs = _offline_spike(DeviceConnectionUnavailableError)
+    resolver = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider="baas")
+    dispatcher = MagicMock()
+    dispatcher.dispatch_addressed.return_value = dead_fs
+    svc = ResourceFileService(
+        publish_repo=MagicMock(), bot_repo=MagicMock(),
+        resolver=resolver, device_fs_dispatcher=dispatcher,
+    )
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await svc.read_file(**_COORDS, path="a.txt", checked=True)
+
+    # Exactly two reads: the first attempt plus one recovery, never a loop.
+    assert dead_fs.read_file_checked.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [DeviceOfflineError, DeviceNotBoundError])
+async def test_checked_download_never_retries_offline_or_unbound(error):
+    dead_fs = _offline_spike(error)
+    resolver = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider="baas")
+    dispatcher = MagicMock()
+    dispatcher.dispatch_addressed.return_value = dead_fs
+    svc = ResourceFileService(
+        publish_repo=MagicMock(), bot_repo=MagicMock(),
+        resolver=resolver, device_fs_dispatcher=dispatcher,
+    )
+
+    with pytest.raises(error):
+        await svc.read_file(**_COORDS, path="a.txt", checked=True)
+
+    # Offline/unbound is a state, not a blip: the first failure is the answer.
+    assert dead_fs.read_file_checked.await_count == 1
+    assert dispatcher.dispatch_addressed.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_caller_pinned_runtime_context_is_not_re_resolved():
+    dead_fs = MagicMock()
+    dead_fs.read_file_checked = AsyncMock(
+        side_effect=DeviceConnectionUnavailableError("transient")
+    )
+    resolver = MagicMock()
+    dispatcher = MagicMock()
+    dispatcher.dispatch_addressed.return_value = dead_fs
+    svc = ResourceFileService(
+        publish_repo=MagicMock(), bot_repo=MagicMock(),
+        resolver=resolver, device_fs_dispatcher=dispatcher,
+    )
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await svc.read_file(
+            **_COORDS, path="a.txt", checked=True,
+            runtime_context=MagicMock(provider="baas"),
+        )
+
+    # The caller pinned the context: no silent second resolution may happen.
+    resolver.resolve_for_bot.assert_not_called()
+    dispatcher.dispatch_addressed.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_unchecked_read_keeps_single_shot_behaviour():
+    dead_fs = MagicMock()
+    dead_fs.read_file = AsyncMock(
+        side_effect=DeviceConnectionUnavailableError("transient")
+    )
+    resolver = MagicMock()
+    resolver.resolve_for_bot.return_value = MagicMock(provider="baas")
+    dispatcher = MagicMock()
+    dispatcher.dispatch_addressed.return_value = dead_fs
+    svc = ResourceFileService(
+        publish_repo=MagicMock(), bot_repo=MagicMock(),
+        resolver=resolver, device_fs_dispatcher=dispatcher,
+    )
+
+    with pytest.raises(DeviceConnectionUnavailableError):
+        await svc.read_file(**_COORDS, path="a.txt", checked=False)
+
+    # Recovery is a checked-download policy; the unchecked read path that
+    # skill materialisation and promotion rely on must stay single-shot.
+    dead_fs.read_file.assert_awaited_once()
