@@ -2,12 +2,18 @@
 
 import asyncio
 import contextlib
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from secbaas.community.api.bcn import Attachment
-from secbaas.community.api.bot_runtime import BotBindingInfo, BotChatContext
+from secbaas.community.api.bot_runtime import (
+    BotBindingInfo,
+    BotChatContext,
+    BotServiceError,
+)
+from secbaas.community.core.service.bot_run._chat_errors import BotSessionError
 from secbaas.community.core.service.bot_run._task_concurrency_pool import (
     TaskConcurrencyPool,
 )
@@ -17,6 +23,17 @@ from secbaas.community.core.service.bot_run._task_message_dispatcher import (
 
 BOT_ID = "test-bot-000001"
 ENTITY_ID = "test-entity-001"
+
+
+def _caller_abort_error() -> BotServiceError:
+    """构造 translate_send_error 的对外形态：``raise ... from`` 使
+    ``BotServiceError.__cause__`` 指向带 ``ws_error_code="BOT_RUN_ABORTED"``
+    的 ``BotSessionError``（引擎 aborted 终态）。"""
+    inner = BotSessionError("aborted", ws_error_code="BOT_RUN_ABORTED")
+    try:
+        raise BotServiceError("Failed to send message: aborted") from inner
+    except BotServiceError as exc:
+        return exc
 
 
 @pytest.fixture
@@ -149,6 +166,44 @@ class TestTaskMessageDispatcherSend:
         assert "send failed" in call_kw["error"]
 
     @pytest.mark.asyncio
+    async def test_dispatch_send_caller_abort_logged_info_not_error(
+        self, mock_bot_service, mock_run_repo, arca_binding, context, caplog
+    ):
+        """调用方主动中止（BOT_RUN_ABORTED）：ABORTED 终态保留，不记 ERROR 失败。"""
+        mock_bot_service.send_message.side_effect = _caller_abort_error()
+        dispatcher = TaskMessageDispatcher(run_repository=mock_run_repo, task_pool=None)
+        with caplog.at_level(logging.INFO):
+            await dispatcher.dispatch_send(
+                bot_service=mock_bot_service,
+                run_id="run-abort",
+                session_id="sess-001",
+                message="hello",
+                binding_info=arca_binding,
+                context=context,
+                timeout=30.0,
+            )
+            await asyncio.sleep(0)
+
+        error_lines = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno >= logging.ERROR
+        ]
+        assert not [m for m in error_lines if "Send message failed" in m], caplog.text
+        infos = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.INFO
+        ]
+        assert any("Run aborted by caller" in m and "run-abort" in m for m in infos), (
+            caplog.text
+        )
+        mock_run_repo.update_aborted.assert_called_once_with(
+            "run-abort", "Failed to send message: aborted"
+        )
+        mock_run_repo.update_error.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_dispatch_send_wait_result_false(
         self, mock_bot_service, mock_run_repo, arca_binding, context
     ):
@@ -262,6 +317,40 @@ class TestTaskMessageDispatcherInject:
         call_kw = mock_run_repo.update_result.call_args.kwargs
         assert call_kw["content_long"] == ""
         assert call_kw["extra"]["injected"] == "true"
+
+    @pytest.mark.asyncio
+    async def test_dispatch_inject_caller_abort_logged_info_not_error(
+        self, mock_bot_service, mock_run_repo, arca_binding, context, caplog
+    ):
+        """调用方主动中止（BOT_RUN_ABORTED）：inject 同型站点不记 ERROR 失败。"""
+        mock_bot_service.inject_message.side_effect = _caller_abort_error()
+        dispatcher = TaskMessageDispatcher(run_repository=mock_run_repo, task_pool=None)
+        with caplog.at_level(logging.INFO):
+            await dispatcher.dispatch_inject(
+                bot_service=mock_bot_service,
+                run_id="run-abort-inj",
+                session_id="sess-001",
+                message="system instruction",
+                binding_info=arca_binding,
+                context=context,
+            )
+            await asyncio.sleep(0)
+
+        error_lines = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno >= logging.ERROR
+        ]
+        assert not [m for m in error_lines if "Inject message failed" in m], caplog.text
+        infos = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.INFO
+        ]
+        assert any("Run aborted by caller" in m for m in infos), caplog.text
+        mock_run_repo.update_aborted.assert_called_once_with(
+            "run-abort-inj", "Failed to send message: aborted"
+        )
 
 
 class TestTaskMessageDispatcherSendStream:

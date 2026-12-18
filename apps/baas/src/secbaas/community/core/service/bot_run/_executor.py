@@ -48,6 +48,7 @@ from ._bot_run_utils import (
     resolve_bot_id,
 )
 from ._bot_service_selector import BotServiceSelector
+from ._chat_errors import exception_ws_error_code
 from ._internal_protocols import (
     RequestExecutor,
     SessionLockService,
@@ -422,7 +423,16 @@ class BotRunRequestExecutor:
         except TimeoutError:
             self._repo.update_timeout(run.run_id, "Task execution timeout")
         except Exception as e:
-            logger.exception("[BotRunExecutor] failed run_id=%s: %s", run.run_id, e)
+            # 调用方主动中止是预期结果：record_run_failure 仍会落 ABORTED 终态，
+            # 仅把日志从失败降为正常流转，避免把预期中止误报成运行失败。
+            if exception_ws_error_code(e) == "BOT_RUN_ABORTED":
+                logger.info(
+                    "[BotRunExecutor] run aborted by caller run_id=%s: %s",
+                    run.run_id,
+                    e,
+                )
+            else:
+                logger.exception("[BotRunExecutor] failed run_id=%s: %s", run.run_id, e)
             record_run_failure(self._repo, run.run_id, e)
 
     def _update_error(self, run_id: str, error: str, error_code: str | None) -> None:
