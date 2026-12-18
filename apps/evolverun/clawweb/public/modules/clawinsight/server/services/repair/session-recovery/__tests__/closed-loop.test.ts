@@ -517,6 +517,29 @@ it("keeps the effect unknown when direct planning fails without an observation",
   expect(callbacks.at(-1)).toMatchObject({ status: "failed", effect: "unknown" });
 });
 
+it.each([
+  ["environment", "unknown"],
+  ["observe", "not_recovered"],
+] as const)("planning after Owner feedback uses the current %s path for the effect", async (decision, effect) => {
+  const task = await toPlan(await create());
+  await agent.report(task, { kind: "owner_handoff", phase: "plan", summary: "需要资料访问权限",
+    owner_request: { reason: "permission", instructions: "请开通资料访问权限" }, evidence_ids: task.judgment!.evidence_ids });
+  const waiting = await current(task.taskId);
+  await service.confirmOwner(task.taskId, waiting.ownerRequest!.requestId, actor, "已开通");
+  const read = await inspect(await current(task.taskId), "after-owner");
+  await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision,
+    summary: "已读取权限处理后的现场", evidence_ids: [read.evidenceId] });
+  if (decision === "observe") {
+    await agent.report(await current(task.taskId), { kind: "observation", phase: "observe", judgment: {
+      delivery: "confirmed", response: "none", effect: "not_recovered", summary: "现场确认原任务仍受阻", evidence_ids: [read.evidenceId] } });
+  }
+  await agent.report(await current(task.taskId), { kind: "blocked", phase: "plan", summary: "无法形成可执行方案" });
+  await flush();
+
+  expect(await current(task.taskId)).toMatchObject({ status: "failed", phase: "plan", judgment: { effect } });
+  expect(callbacks.at(-1)).toMatchObject({ status: "failed", effect });
+});
+
 it("a failed plan cannot submit a second automatic plan", async () => {
   let task = await toPlan(await create("automatic")); await agent.report(task, { kind: "plan", phase: "plan", plan }); await agent.report(await current(task.taskId), { kind: "apply", phase: "apply", applicable: false, success: false, summary: "最新现场已变化，原方案不适用" }); task = await current(task.taskId); expect(task.status).toBe("failed"); await flush(); expect(callbacks.at(-1)!.effect).toBe("unknown"); await expect(service.plan(task.taskId, task.version, plan)).rejects.toMatchObject({ status: 409 });
 });
