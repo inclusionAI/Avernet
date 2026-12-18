@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Bot streaming-slot ownership contract over the live bot WebSocket.
 
-One live bot connection holds its streaming slot: a duplicate bot.connect on
-the SAME socket is rejected, a second socket presenting the SAME session
-token is refused `already_connected` (a live occupant is never displaced), and
-the surviving owner keeps its slot and stays operational afterwards.
+One live bot connection holds its streaming slot: while that occupant stays
+connected, a second socket presenting the SAME session token is refused
+`already_connected` (a live occupant is never displaced) and the surviving
+owner keeps its slot and stays operational afterwards. Only then does the
+story attempt a duplicate bot.connect on the SAME socket: the wire rule ends
+a duplicate-identity socket after its `already_connected` reply, so that step
+must come last, after every live-occupancy assertion has already been proven.
 """
 from __future__ import annotations
 
@@ -91,42 +94,69 @@ class BotSocket:
             pass
 
 
+def _verdict(frame):
+    """Assert-message shape: only the verdict fields, never the frame body.
+
+    Connect responses carry the single-use session token and the environment
+    block; a failed assertion must not dump either into the CI log.
+    """
+    error = frame.get("error") or {}
+    return f"ok={frame.get('ok')!r} error.code={error.get('code')!r}"
+
+
+def _assert_socket_closed(client):
+    """The wire rule closes a socket after a duplicate-identity rejection."""
+    try:
+        head = client.conn.recv(2)
+    except OSError as exc:  # closed TCP counts as the server ending the socket
+        assert False, f"socket teardown check failed: {exc.__class__.__name__}"
+    if head:
+        opcode = head[0] & 15
+        assert opcode == 8, f"expected a close frame, got opcode {opcode:#x}"
+
+
 def run(args):
     owner = args.human
     primary = BotSocket(args.base_url, owner)
     try:
         connected = primary.request("bot.connect", {"protocol_version": 2})
-        assert connected.get("ok") is True, connected
+        assert connected.get("ok") is True, _verdict(connected)
         manager = connected["payload"]
         token, bot_uuid = manager["token"], manager["bot_uuid"]
-        assert token and bot_uuid, manager
+        assert token and bot_uuid, "connect reply missing token or bot_uuid"
         print("  live owner bot connected", flush=True)
 
-        # A duplicate bot.connect on the SAME socket keeps the rejection contract.
-        duplicate_same_socket = primary.request("bot.connect", {"protocol_version": 2})
-        assert duplicate_same_socket.get("ok") is False, duplicate_same_socket
-        assert duplicate_same_socket["error"]["code"] == "already_connected", duplicate_same_socket
-        print("  duplicate bot.connect on the same socket rejected", flush=True)
-
-        # A second socket presenting the SAME session token must be refused while
-        # the live occupant still holds the streaming slot.
+        # While the live occupant still holds the streaming slot, a second
+        # socket presenting the SAME session token must be refused.
         rival = BotSocket(args.base_url, owner)
         try:
             duplicate_same_token = rival.request(
                 "bot.connect",
                 {"protocol_version": 2, "token": token, "bot_id": bot_uuid},
             )
-            assert duplicate_same_token.get("ok") is False, duplicate_same_token
-            assert duplicate_same_token["error"]["code"] == "already_connected", duplicate_same_token
+            assert duplicate_same_token.get("ok") is False, _verdict(duplicate_same_token)
+            assert duplicate_same_token.get("error", {}).get("code") == "already_connected", \
+                _verdict(duplicate_same_token)
         finally:
             rival.close()
         print("  second socket with the same live token refused already_connected", flush=True)
 
-        # The surviving owner keeps its streaming slot and stays operational: the
-        # refused duplicate released nothing.
+        # The surviving owner keeps its streaming slot and stays operational:
+        # the refused duplicate released nothing.
         status = primary.request("bot.status", {"status": "idle"})
-        assert status.get("ok") is True, status
+        assert status.get("ok") is True, _verdict(status)
         print("  live owner unaffected by the refused duplicate", flush=True)
+
+        # Only now the same-socket duplicate: the wire rule ends a
+        # duplicate-identity socket right after its `already_connected` reply,
+        # so this step must come last, when nothing else needs the connection.
+        duplicate_same_socket = primary.request("bot.connect", {"protocol_version": 2})
+        assert duplicate_same_socket.get("ok") is False, _verdict(duplicate_same_socket)
+        assert duplicate_same_socket.get("error", {}).get("code") == "already_connected", \
+            _verdict(duplicate_same_socket)
+        _assert_socket_closed(primary)
+        print("  duplicate bot.connect on the same socket rejected and its socket closed",
+              flush=True)
     finally:
         primary.close()
 
