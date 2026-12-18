@@ -1,0 +1,30 @@
+apps/frontend-nextgen/src/pages/Workspace/Chat/hooks/useChatHeaderPanels.ts
+  s_470cc74f0bcc7d::t_91ea7770ffafff 55
+apps/frontend-nextgen/src/hooks/useSessionTaskPanelBootstrap.ts
+  s_470cc74f0bcc7d::t_91ea7770ffafff 93,101
+apps/frontend-nextgen/assets/task-panel/src/controller/createTaskPanelController.ts
+  s_470cc74f0bcc7d::t_91ea7770ffafff 145-149,151-153,157,161-165
+  s_470cc74f0bcc7d::t_49694ef6d535d5 150
+apps/frontend-nextgen/assets/task-panel/test/controller.test.ts
+  s_470cc74f0bcc7d::t_49694ef6d535d5 102-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3d3f67ef33886f13a4ecd66fd5883da7778c6ff9",
+  "prompts": {},
+  "sessions": {
+    "s_470cc74f0bcc7d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23ec7-7aa0-72b3-a4b0-47124bf0ff33",
+        "model": "GLM-5.3"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_49694ef6d535d5": 18,
+    "t_91ea7770ffafff": 18
+  }
+}

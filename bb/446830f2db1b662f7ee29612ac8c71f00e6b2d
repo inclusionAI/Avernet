@@ -1,0 +1,18 @@
+apps/baas/src/secbaas/community/adapters/web/app.py
+  h_a129abc57ede46 7,12,126-128,130-135,141-142
+apps/baas/src/secbaas/community/adapters/web/routers/a2a/auth.py
+  h_a129abc57ede46 1-48
+apps/baas/tests/unit/adapters/web/routers/a2a/test_auth.py
+  h_a129abc57ede46 1-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "bb446830f2db1b662f7ee29612ac8c71f00e6b2d",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

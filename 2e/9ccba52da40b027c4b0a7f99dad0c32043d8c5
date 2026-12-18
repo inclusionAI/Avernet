@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/repository/implementations/platform/task_queue.py
+  h_8cf115709f234f 530-531,538
+apps/backend/src/agentclaw/community/core/repository/implementations/platform/task_queue_timers.py
+  h_8cf115709f234f 3,20,22-25,38-41,45,48-51
+apps/backend/src/agentclaw/community/core/repository/protocols/platform.py
+  h_8cf115709f234f 49,53-55
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  h_8cf115709f234f 401-404
+apps/backend/src/agentclaw/community/core/service_bot/services/publish_flow/tasks.py
+  h_8cf115709f234f 278,287,292-298,349-350
+apps/backend/src/agentclaw/community/core/task_queue/README.md
+  h_8cf115709f234f 30-31
+apps/backend/src/agentclaw/community/core/task_queue/services/task_queue_service.py
+  h_8cf115709f234f 198,205
+apps/backend/tests/community/core/service_bot/services/test_operation_runner.py
+  h_8cf115709f234f 77,86-91,177-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2e9ccba52da40b027c4b0a7f99dad0c32043d8c5",
+  "prompts": {},
+  "humans": {
+    "h_8cf115709f234f": {
+      "author": "david.zj <david.zj@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,116 @@
+apps/frontend-nextgen/src/services/botWorkshop/trialPublishPreflight.ts
+  s_a3f4fd46d620b3::t_cbcca6ef26aedf 1-16,19-22,30-161,163-165
+  s_a3f4fd46d620b3::t_92e5ecd344220b 23-26,28-29
+  s_a3f4fd46d620b3::t_2ff80474331f30 17-18,27,162
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_a3f4fd46d620b3::t_f45d9e91d29ef9 36-37
+  s_a3f4fd46d620b3::t_d617b8294b0c37 240-241,246-261
+  s_a3f4fd46d620b3::t_5e0a69649551d0 170-173,183-184
+  s_a3f4fd46d620b3::t_8d7cc0db3b4b05 15
+  s_a3f4fd46d620b3::t_07516d05368d68 16
+  s_a3f4fd46d620b3::t_8314f0025f7570 174-182
+apps/frontend-nextgen/test/services/botWorkshop/trialPublishPreflight.test.ts
+  s_a3f4fd46d620b3::t_41273ed56b0937 1-100,102-104,115-116,118,120-172,174-176,190-196,198-200,208-209
+  s_a3f4fd46d620b3::t_a5004b47476cea 173,177-189
+  s_a3f4fd46d620b3::t_8c26021c0d76a5 197,201-207
+  s_a3f4fd46d620b3::t_2553f55a725bc8 101,105-114,117,119
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/botManagementPolicy.ts
+  s_a3f4fd46d620b3::t_0acbecbcffc82a 37-45
+apps/frontend-nextgen/src/services/backendApi/bots/botFileCountController.ts
+  s_a3f4fd46d620b3::t_97fea9f6e2feac 1-73
+apps/frontend-nextgen/src/hooks/useTrialPublishFileCheck.ts
+  s_a3f4fd46d620b3::t_8f215c4b253728 1-3,7-14,16-40,42-45,47-71
+  s_597be1dbc52eb3::t_583ccc0e6a9208 4-6
+  s_597be1dbc52eb3::t_2c6fa33c279af0 15
+  s_597be1dbc52eb3::t_cbad3578141991 41,46
+apps/frontend-nextgen/src/services/botWorkshop/trialPublishPreflightService.ts
+  s_597be1dbc52eb3::t_79b58924cd32d8 1-36
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_a3f4fd46d620b3::t_4fd73bd68f6ed8 26-28,35-38,40-43,45-47
+  s_a3f4fd46d620b3::t_24ce810955aaff 34,39,44
+  s_a3f4fd46d620b3::t_a0621eda2d4522 359-363,365-368,381,384,387-391,395-400,403,405,408-423,426-432
+  s_a3f4fd46d620b3::t_71c9f194dd235c 29-33
+  s_a3f4fd46d620b3::t_4b6ccceff6c3a3 72
+  s_a3f4fd46d620b3::t_0c9925fdbe1ed5 289-291,321-322,348-358,364,369-380,382-383,385-386,392-394,401-402,404,406-407,424-425
+apps/frontend-nextgen/test/components/BotWorkshop/TrialPublishFileCheckModal.test.tsx
+  s_a3f4fd46d620b3::t_ca2d2f2b7e0b70 18-25
+  s_a3f4fd46d620b3::t_9362682186a8fd 1-6,8-17,26-161,165-168,171-179,196-210
+  s_a3f4fd46d620b3::t_d499d09267433c 7,162-164,169-170,180-195
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/TrialPublishFileCheckModal.tsx
+  s_a3f4fd46d620b3::t_4dd922b79d1bb9 129-135,138-144,146,148-149
+  s_a3f4fd46d620b3::t_02503577b81c8e 19,24
+  s_a3f4fd46d620b3::t_3c3a27dad48084 231-236
+  s_a3f4fd46d620b3::t_1cd7e7a94dcbfe 98-100,103,106
+  s_a3f4fd46d620b3::t_448d0db6350b20 5-9
+  s_a3f4fd46d620b3::t_3c39549a1e519d 76
+  s_a3f4fd46d620b3::t_c8c9e930fd3819 172-176,184-189
+  s_a3f4fd46d620b3::t_7b7cda59fc46a4 1-4,10-18,20-23,25-75,77,79,82-90,92-97,101-102,104-105,107-116,118-128,150-171,177-183,190-218,220-230,237-242,244-265
+  s_a3f4fd46d620b3::t_ac744aaafdddcf 78,80-81,91,117
+  s_a3f4fd46d620b3::t_9234042944474f 136-137,145,147,219,243
+apps/frontend-nextgen/src/tracking/points.ts
+  s_a3f4fd46d620b3::t_97dc2e59b5a15c 117-120
+  s_a3f4fd46d620b3::t_1d3a80e470a421 121-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2107b0405c8911aeb98b0e1cfdff3fda07a9b71b",
+  "prompts": {},
+  "sessions": {
+    "s_597be1dbc52eb3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "794e0fcb-c671-4653-8f01-75d7e5db85de",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    },
+    "s_a3f4fd46d620b3": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "eece0ee5-0a06-47c2-a2a5-6886965f094a",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02503577b81c8e": 12,
+    "t_07516d05368d68": 12,
+    "t_0acbecbcffc82a": 14,
+    "t_1cd7e7a94dcbfe": 16,
+    "t_1d3a80e470a421": 16,
+    "t_24ce810955aaff": 12,
+    "t_2c6fa33c279af0": 3,
+    "t_3c39549a1e519d": 16,
+    "t_3c3a27dad48084": 16,
+    "t_41273ed56b0937": 12,
+    "t_448d0db6350b20": 16,
+    "t_4b6ccceff6c3a3": 12,
+    "t_4dd922b79d1bb9": 16,
+    "t_4fd73bd68f6ed8": 12,
+    "t_583ccc0e6a9208": 3,
+    "t_5e0a69649551d0": 13,
+    "t_71c9f194dd235c": 12,
+    "t_79b58924cd32d8": 3,
+    "t_7b7cda59fc46a4": 12,
+    "t_8314f0025f7570": 14,
+    "t_8c26021c0d76a5": 12,
+    "t_8d7cc0db3b4b05": 14,
+    "t_8f215c4b253728": 12,
+    "t_92e5ecd344220b": 15,
+    "t_9362682186a8fd": 12,
+    "t_97dc2e59b5a15c": 12,
+    "t_97fea9f6e2feac": 12,
+    "t_a0621eda2d4522": 12,
+    "t_a5004b47476cea": 12,
+    "t_ac744aaafdddcf": 12,
+    "t_c8c9e930fd3819": 16,
+    "t_ca2d2f2b7e0b70": 12,
+    "t_cbad3578141991": 3,
+    "t_cbcca6ef26aedf": 12,
+    "t_d617b8294b0c37": 12,
+    "t_e46fbad8e0e63f": 13,
+    "t_f45d9e91d29ef9": 12
+  }
+}

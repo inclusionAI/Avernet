@@ -1,0 +1,23 @@
+apps/frontend/src/app.tsx
+  s_bd562cc6f85fb9::t_6a4b473c6306b8 2,37
+apps/frontend/src/components/Panels/__tests__/legacyWorkflowCards.test.ts
+  s_bd562cc6f85fb9::t_4451a28b88466c 1-169
+apps/frontend/src/components/Panels/legacyWorkflowCards.ts
+  s_bd562cc6f85fb9::t_b555d5a1b69119 1-19
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1f22bd9f97c4f3d2190ed2578847ca7774198415",
+  "prompts": {},
+  "sessions": {
+    "s_bd562cc6f85fb9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fe3-0d4b-7292-9e50-67d7fca512e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

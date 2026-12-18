@@ -1,0 +1,71 @@
+apps/backend/docs/flows/bot-rsi-acceptance.zh-CN.md
+  s_c78e35598d02f2::t_f7f76c87bbb9d9 13-14
+apps/backend/docs/flows/examples/rsi-acceptance/hello-binding.template.json
+  s_c78e35598d02f2::t_e171d98b6fba21 1-13
+apps/evolution/README.md
+  s_c78e35598d02f2::t_e6d1faf363adc9 8-11,159-162,530-535
+apps/evolution/docs/strategy-api-reference.zh-CN.md
+  s_c78e35598d02f2::t_4414e054baaed5 1-164
+apps/evolution/examples/strategies/README.md
+  s_c78e35598d02f2::t_c2303c4e4d5a72 1-19
+apps/evolution/examples/strategies/hello-world/strategy.py
+  s_c78e35598d02f2::t_4355c3b039b694 1-6
+apps/evolution/examples/strategies/persona-edit/strategy.json
+  s_c78e35598d02f2::t_c21305db676348 1-21
+apps/evolution/examples/strategies/persona-edit/strategy.py
+  s_c78e35598d02f2::t_8b36c97fe5f229 1-16
+apps/evolution/examples/strategies/skill-edit/strategy.json
+  s_c78e35598d02f2::t_6a5ebe2e891625 1-22
+apps/evolution/examples/strategies/skill-edit/strategy.py
+  s_c78e35598d02f2::t_c53857c490ee11 1-16
+apps/evolution/src/avernet_evolution/adapters/strategy_registration.py
+  s_c78e35598d02f2::t_941c1f099c6f00 1-51
+apps/evolution/src/avernet_evolution/bootstrap.py
+  s_c78e35598d02f2::t_e93f0f993318db 11,51
+apps/evolution/src/avernet_evolution/composition.py
+  s_c78e35598d02f2::t_2b57a4278525ee 24,102-106,113-116,250,260-279,287
+apps/evolution/src/avernet_evolution/config.py
+  s_c78e35598d02f2::t_63e32e325bd585 6,16
+apps/evolution/src/avernet_evolution/core/evolution_run/host_pool.py
+  s_c78e35598d02f2::t_778da6f077aad6 3,9,11-13,18,22,24-26
+apps/evolution/src/avernet_evolution/core/evolution_run/job_protocol.py
+  s_c78e35598d02f2::t_6bc71ef7437d61 11,127-129,133-144,150
+apps/evolution/src/avernet_evolution/core/evolution_run/snapshot_host.py
+  s_c78e35598d02f2::t_3280b554a1138f 1-96
+apps/evolution/src/avernet_evolution/core/evolution_run/worker.py
+  s_c78e35598d02f2::t_196912f4a1c6ea 217-218,235-239
+apps/evolution/src/avernet_evolution/core/evolution_strategy/README.md
+  s_c78e35598d02f2::t_dbdefb61d94637 174
+apps/evolution/src/avernet_evolution/core/evolution_strategy/snapshot.py
+  s_c78e35598d02f2::t_0e43b6e36a7c00 1-23
+apps/evolution/src/avernet_evolution/identity.py
+  s_c78e35598d02f2::t_fc031f0605d743 52-59
+apps/evolution/src/avernet_evolution/plugin_api.py
+  s_c78e35598d02f2::t_a170fd22fc864b 21,34-39,49-54,77-80
+apps/evolution/src/avernet_evolution/plugins/strategy_releases.py
+  s_c78e35598d02f2::t_4cdbfac490c885 1-189
+apps/evolution/src/avernet_evolution/plugins/strategy_worker.py
+  s_c78e35598d02f2::t_5eea04fb067ddf 1-51
+apps/evolution/src/avernet_evolution/register_strategy.py
+  s_c78e35598d02f2::t_8c34151de34a6f 1-67
+apps/evolution/tests/contracts/test_strategy_registration_http.py
+  s_c78e35598d02f2::t_9b41bc15461d06 1-172
+apps/evolution/tests/contracts/test_worker_http.py
+  s_c78e35598d02f2::t_ab2533a4096941 10,327-372
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bcbdf2bcd114b4d8633ac34b3e78130ec446dd5c",
+  "prompts": {},
+  "sessions": {
+    "s_c78e35598d02f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22bdb-7f67-76c3-beaa-444497f807d0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

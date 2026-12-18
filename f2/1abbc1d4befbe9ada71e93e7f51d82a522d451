@@ -1,0 +1,14 @@
+apps/evolution/tests/unit/evolution_strategy/test_aicoding_rsi_strategy.py
+  h_d4c664c87f7cc5 141,153,169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f21abbc1d4befbe9ada71e93e7f51d82a522d451",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

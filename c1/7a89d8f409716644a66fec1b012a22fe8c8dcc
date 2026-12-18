@@ -1,0 +1,32 @@
+engine/adapter/src/engine/community/plugins/tests/test_file_count_deadline.py
+  s_db0f4e6a1744fe::t_941aaecb8f7508 395
+  s_db0f4e6a1744fe::t_8000f4b8a81345 353-356,416-419
+engine/adapter/src/engine/community/plugins/tests/test_effective_file_count.py
+  s_db0f4e6a1744fe::t_941aaecb8f7508 80,207-245,248-291
+  s_db0f4e6a1744fe::t_7d45c87343775a 81-83,246-247
+engine/adapter/docs/file-count-contract.md
+  s_db0f4e6a1744fe::t_c9ec1c52ef16ff 97-104,111-115
+engine/adapter/src/engine/community/plugins/file_count.py
+  s_db0f4e6a1744fe::t_673b11d40189ac 188
+engine/adapter/src/engine/community/plugins/file_count_worker.py
+  s_db0f4e6a1744fe::t_0f47079b61aced 145-148,159,193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c17a89d8f409716644a66fec1b012a22fe8c8dcc",
+  "prompts": {},
+  "sessions": {
+    "s_db0f4e6a1744fe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f86-cf69-7850-99cb-9dde64ac287d",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_941aaecb8f7508": 4
+  }
+}

@@ -1,0 +1,104 @@
+apps/evolution/tests/test_rsi_lab.py
+  s_f0ed8cd05f8ac4::t_3044be4d02b7db 26-29,41-43
+  s_f0ed8cd05f8ac4::t_3063440b486d59 1-25,30-40,44-92
+apps/evolution/src/avernet_evolution/rsi_lab/check_worker.py
+  s_f0ed8cd05f8ac4::t_3063440b486d59 21-44,46-96
+  s_f0ed8cd05f8ac4::t_cf922b109d0067 45
+  s_f0ed8cd05f8ac4::t_3bcb488c3a5024 10
+  s_f0ed8cd05f8ac4::t_3ef1793c56eb73 1-9,11-20,97
+apps/evolution/docs/rsi-lab.zh-CN.md
+  s_f0ed8cd05f8ac4::t_0b99b8163f6e9a 1-57
+apps/evolution/docs/api-first-review.zh-CN.md
+  s_37d9b17345492b::t_b55ef8164bd558 5-7
+  s_37d9b17345492b::t_dd235aaf633306 98,182
+  s_37d9b17345492b::t_cdf02e681d43f2 1-2,8-97,99-181,183-252
+  s_c78e35598d02f2::t_6166d3082e3475 253
+  s_c78e35598d02f2::t_63ecdac38f9c4a 3-4
+apps/evolution/docs/registration-lab.zh-CN.md
+  s_f0ed8cd05f8ac4::t_c08528e8f790ea 1-30
+apps/evolution/src/avernet_evolution/rsi_lab/__main__.py
+  s_f0ed8cd05f8ac4::t_82b14f154e7073 1-13,19,21,33-34,36
+  s_f0ed8cd05f8ac4::t_3063440b486d59 14-18,20,22-32,35
+apps/evolution/src/avernet_evolution/registration_lab.py
+  s_f0ed8cd05f8ac4::t_9ecfc4bd3e5635 1-26,28-36,38-78,97-123
+  s_f0ed8cd05f8ac4::t_ca583e8b4f884f 79-81,87-96
+  s_f0ed8cd05f8ac4::t_b95c2d2fd4866c 27,37,82-86
+apps/evolution/src/avernet_evolution/rsi_lab/checks.py
+  s_f0ed8cd05f8ac4::t_3063440b486d59 14-50
+  s_f0ed8cd05f8ac4::t_c0bc3bcac977cb 1-13
+apps/evolution/docs/strategy-api-reference.zh-CN.md
+  s_f0ed8cd05f8ac4::t_0b99b8163f6e9a 8
+  s_f0ed8cd05f8ac4::t_c08528e8f790ea 7,9
+  s_c78e35598d02f2::t_1b5fded217ed57 115-116,124-125
+apps/evolution/src/avernet_evolution/rsi_lab/__init__.py
+  s_f0ed8cd05f8ac4::t_b95c2d2fd4866c 1
+apps/evolution/docs/code-navigation.zh-CN.md
+  s_c78e35598d02f2::t_6166d3082e3475 5,107
+  s_37d9b17345492b::t_d6d958c2bfd2e7 38-42,44-53,82,269-274
+  s_37d9b17345492b::t_b55ef8164bd558 1-4,6-37,43,54-81,83-106,108-268,275-315
+apps/evolution/src/avernet_evolution/rsi_lab/runtime.py
+  s_f0ed8cd05f8ac4::t_3063440b486d59 14-22,36-41,53,55-59,67-77
+  s_f0ed8cd05f8ac4::t_b95c2d2fd4866c 1-13,23-35,42-52,54,60-66,78-87
+apps/evolution/README.md
+  s_f0ed8cd05f8ac4::t_0b99b8163f6e9a 10-17
+apps/evolution/src/avernet_evolution/rsi_lab/cases.py
+  s_f0ed8cd05f8ac4::t_3063440b486d59 15-17,22-23,26-27,29-43,45,47-50,52,54-62,64,66-80,82-103
+  s_f0ed8cd05f8ac4::t_b72ae8b970677f 1-14,18-21,24-25,28,44,46,51,53,63,65,81
+apps/evolution/src/avernet_evolution/rsi_lab/app.py
+  s_f0ed8cd05f8ac4::t_3bcb488c3a5024 15,18
+  s_f0ed8cd05f8ac4::t_3044be4d02b7db 41-42,48,53-55,79,106
+  s_f0ed8cd05f8ac4::t_82b14f154e7073 1-3,5-8,10-13,16-17,19,21-23,28-33,35-36,44-45,49-51,80-81,84-90,94-95,98,101-102,111
+  s_f0ed8cd05f8ac4::t_3063440b486d59 4,9,14,20,24-27,34,37-40,43,46-47,52,56-78,82-83,91-93,96-97,99-100,103-105,107-110
+apps/evolution/src/avernet_evolution/rsi_lab/guard.py
+  s_f0ed8cd05f8ac4::t_080370c4502edb 22
+  s_f0ed8cd05f8ac4::t_cf922b109d0067 21
+  s_f0ed8cd05f8ac4::t_e546c9b5dbba16 1-14,16-17,25-26,28,36-37,47,54-55
+  s_f0ed8cd05f8ac4::t_3063440b486d59 15,18-20,23-24,27,29-35,38-46,48-53,56-62
+apps/evolution/tests/test_registration_lab.py
+  s_f0ed8cd05f8ac4::t_9ecfc4bd3e5635 1-34
+apps/evolution/src/avernet_evolution/rsi_lab/schema.py
+  s_f0ed8cd05f8ac4::t_3063440b486d59 20-35,40-47,54,63-64,66-80,83-84,87,90-91,93-109,111-117
+  s_f0ed8cd05f8ac4::t_cf922b109d0067 82
+  s_f0ed8cd05f8ac4::t_3044be4d02b7db 10,12,14,16-17,55-62,65,89
+  s_f0ed8cd05f8ac4::t_82b14f154e7073 2-5,7-9,36,48-49,51-52
+  s_f0ed8cd05f8ac4::t_e546c9b5dbba16 1,6,11,13,15,18-19,37-39,50,53,81,85-86,88,92,110
+apps/evolution/src/avernet_evolution/plugins/verifiers/ifeval/agent.cjs
+  h_d4c664c87f7cc5 12-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97e8d7f196c5a57541363d9563e5213dafd6bda1",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  },
+  "sessions": {
+    "s_37d9b17345492b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2136d-0c32-7d11-bb5b-12b3cc34dc91",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    },
+    "s_c78e35598d02f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22bdb-7f67-76c3-beaa-444497f807d0",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    },
+    "s_f0ed8cd05f8ac4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2318b-aa2a-7c63-aa20-990c2d84d96d",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

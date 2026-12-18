@@ -1,0 +1,29 @@
+apps/bcs/crates/services/bcs-bot-store/tests/directed_writer_mysql.rs
+  s_447b7b53283788::t_3aa98a52bd5aba 1,4-5,12
+apps/bcs/crates/services/bcs-bot-store/tests/support/directed_writer_mysql_cases.rs
+  s_447b7b53283788::t_e28b452e2596e4 1-188
+apps/bcs/crates/services/bcs-edge-permission-store/tests/directed_mysql.rs
+  s_447b7b53283788::t_1a9fa84cad3124 1,4-5,12
+apps/bcs/crates/services/bcs-edge-permission-store/tests/support/directed_mysql_cases.rs
+  s_447b7b53283788::t_425627b49ee74b 1-122
+apps/bcs/crates/tools/bcs-admin/src/migrate_mysql_chain_tests.rs
+  s_447b7b53283788::t_50ade6d735435e 18-24,285-287
+singlebox/ci/tests/test_bcs_ci_build_reuse.py
+  s_447b7b53283788::t_a415d488ef7176 189-190,201-231,240,243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "daa5a3bf871e5d58ad03374269c003a093d5566e",
+  "prompts": {},
+  "sessions": {
+    "s_447b7b53283788": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258d8-3995-7ec1-8b99-c92c6ea12bcf",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "lifang-yangwang <lifang.shen@antgroup.com>"
+    }
+  }
+}

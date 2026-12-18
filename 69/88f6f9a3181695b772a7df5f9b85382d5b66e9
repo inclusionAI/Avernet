@@ -1,0 +1,30 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 335
+simulator/AGENTS.md
+  h_a129abc57ede46 925-931
+simulator/scripts/backends/colima-k8s.sh
+  h_a129abc57ede46 60-67
+simulator/scripts/backends/contract.sh
+  h_a129abc57ede46 37
+simulator/scripts/backends/native-k3s.sh
+  h_a129abc57ede46 75-82
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 337-340,354,365,368-379
+simulator/scripts/native-k3s.sh
+  h_a129abc57ede46 180-185,227
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 234-237,2856-2858,2861-2862,2872-2887,2920,2922-2964,2994,2996-2997,3043-3050,4919
+simulator/scripts/verify-pod-images.sh
+  h_a129abc57ede46 17,41-51,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6988f6f9a3181695b772a7df5f9b85382d5b66e9",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

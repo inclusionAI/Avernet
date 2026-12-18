@@ -1,0 +1,19 @@
+autocoding/tools/verifier-dashboard/dashboard.py
+  s_f9ea2f3c2b21bb::t_d232d93924fbe6 99,109,116-123,135,308-314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4923dad2802548396777e33a512ea64ca59f9202",
+  "prompts": {},
+  "sessions": {
+    "s_f9ea2f3c2b21bb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2837e-8aea-7b02-9592-def6f7837f9c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

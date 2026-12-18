@@ -1,0 +1,49 @@
+apps/backend/tests/e2e/legacy/test_knowledge_directory.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 357
+apps/backend/tests/e2e/test_skill_center_golden.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 33
+apps/backend/tests/e2e/test_todo_sources.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 21,23
+apps/backend/tests/e2e/test_expert_catalog.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 20,48
+apps/backend/tests/e2e/test_skill_catalog.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 18
+apps/backend/tests/e2e/conftest.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 28-37
+apps/backend/tests/e2e/test_skill_authoring.py
+  s_c8cf6c78b7c17b::t_9bb421e8935bcb 282-298,326
+apps/backend/tests/e2e/simulator_data.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 1-90
+apps/backend/tests/e2e/test_bot_metadata.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 184-185,216
+apps/backend/tests/e2e/test_collaboration_tasks.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 198,200,250-251
+apps/backend/tests/e2e/test_sessions.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 125,128-129,135-137
+apps/backend/tests/e2e/legacy/test_collaboration_tasks.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 140-141,160,162
+apps/backend/tests/e2e/test_authorized_apps.py
+  s_c8cf6c78b7c17b::t_ac9c88c527c471 53,55
+tests/e2e/test_simulator_data.py
+  s_c8cf6c78b7c17b::t_85c6564e5364e2 1-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e79db78c3eecebe4c6d35f9c314827555feb47f1",
+  "prompts": {},
+  "sessions": {
+    "s_c8cf6c78b7c17b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27fa1-7c64-7760-9341-b8e85e6186a4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_9bb421e8935bcb": 27,
+    "t_ac9c88c527c471": 27
+  }
+}
