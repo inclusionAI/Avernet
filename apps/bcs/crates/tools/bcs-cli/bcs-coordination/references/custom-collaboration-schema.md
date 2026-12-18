@@ -237,9 +237,14 @@ nodes:
           - publish
 ```
 
-- A frontend `human_input` node has no `assignee` and no `notification`.
-  Any Present Human participant in the run session may respond from the
-  Workbench.
+- A frontend `human_input` node has no `notification`. It may omit `assignee`
+  (any Present Human may respond) or set `assignee.type: runtime_actor` to pin
+  it to one Present Human. `pending-human-nodes` then returns the node only to
+  that actor, and `respond` rejects other callers. The actor comes from the
+  authenticated caller; do not pass it as a request parameter.
+- Frontend HumanInput nodes bound to **different** runtime_actor assignees may
+  wait concurrently. The same actor on two nodes, an unbound node, and
+  notification-mode nodes still require an explicit dependency order.
 - A Human is not a logical Bot participant. Do not add an `owner` participant
   slot for this node, do not pass `--binding owner=human_001`, and never bind a
   `human_*` actor ID to a `bot_task`.
@@ -254,10 +259,14 @@ nodes:
 - Starting a definition with HumanInput requires at least one Present Human
   session participant. This is checked by BCS independently of Bot role
   bindings.
+- Assignee binding scopes pending lists, prompts and submissions. It does not
+  hide a completed node's output from other run participants through the node
+  or run view APIs; those endpoints keep run-level authorization.
 
 IM-targeted HumanInput uses `assignee.type: runtime_actor` plus `notification`
-and `human_input_channel`. It is a different delivery mode. Do not add those
-fields merely to target the Human already using the current Workbench session.
+and `human_input_channel`. It is a different delivery mode. Do not add
+`notification` merely to target the Human already using the current Workbench
+session; use a frontend `runtime_actor` binding instead.
 
 ## LLM judge node
 

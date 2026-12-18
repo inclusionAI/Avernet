@@ -53,6 +53,33 @@ The persistent Action Dock is independent of actor details:
 
 Server-side HumanInput validation remains authoritative. Expired/conflicting submissions become stale and trigger refresh. Vote targets and raw structured vote output remain hidden during active collection.
 
+## Multi-Human games
+
+When the referee shows more than one Human, the public parameters carry
+`privateWordEntries?: Record<actorId, entryName>` instead of a viewer-specific
+`currentViewerActorId`. The panel resolves the viewer from an authenticated
+same-origin identity response (`/me` on the BCS root or
+`/groupcontext/me` under the collaboration namespace; `/openapi/v1/collaboration/me`
+is a final fallback), overwriting the public parameter before rendering. A failed
+identity response never falls back to the public value.
+
+The viewer's word is read from its own session-scoped Group Context entry. The
+panel first tries `/groupcontext/session-entry`, then a same-origin
+`/groupcontext/get` for the entry named for the authenticated actor. Entry names
+are public; contents are protected by the server-side visibility list. The word is
+kept only in memory, cleared when the session or entry mapping changes, and is
+never placed in public parameters, URLs or browser storage. When an entry is not
+available for the current actor, the panel renders without a word instead of
+inferring another player's.
+
+Voting panels may include `voteTallyNodeId: "tally"`. Before that host node
+completes, the panel does not request player vote-node details and withholds the
+current round's tallied history; it shows only graph-derived "已投票" states.
+After the node completes, the normal detail path resumes. This is a participant
+view boundary, not server-side output sealing: the existing node/run APIs still
+authorize at run level. Speech panels do not set this field and keep their normal
+detail loading.
+
 ## Runtime and accessibility
 
 The panel polls non-terminal runs, preserves the last good room on refresh failure, keeps eliminated players in their original seats, maps multiple referee nodes to the host area, and shows neutral speech-to-vote and vote-to-tally/next-round bridge states. Layout follows the panel container using `ResizeObserver` with a resize fallback. Controls have accessible names/states, turn changes use `aria-live`, details restore focus, and reduced-motion mode removes nonessential motion.
@@ -68,14 +95,17 @@ Existing panel parameters containing the old explicit `/bcnproxy` must be
 regenerated with the updated referee script and reopened. A successful HTTP
 response containing HTML instead of JSON is reported as an API routing error.
 
-The game panel uses only existing BCS state-machine endpoints:
+The game panel uses existing BCS state-machine endpoints:
 
 - `GET /state-machine-runs/{run_id}/graph`
 - `GET /state-machine-runs/{run_id}/pending-human-nodes`
 - `GET /state-machine-runs/{run_id}/nodes/{node_id}`
 - `POST /state-machine-runs/{run_id}/nodes/{node_id}/respond`
 
-No backend endpoint, graph topology, generic frontend behavior, or runtime dependency is added.
+For single-Human games these are the only requests. Multi-Human games additionally
+read the authenticated identity and the viewer's own Group Context entry as
+described under “Multi-Human games”; no backend endpoint, graph topology, generic
+frontend behavior, or runtime dependency is added by the panel itself.
 
 ## Real-run output and bounded-layout behavior
 
