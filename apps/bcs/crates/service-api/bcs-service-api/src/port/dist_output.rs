@@ -9,8 +9,8 @@ use bcs_dist_model::*;
 use serde_json::Value;
 use async_trait::async_trait;
 use futures::stream::BoxStream;
-use crate::port::repo::distributed::common::{Page, PageRequest, StoreError};
-use crate::port::repo::distributed::task_feed::{RestoredTask, ResumeCheck, TaskFilter};
+use crate::port::repo::distributed::common::StoreError;
+use crate::port::repo::distributed::task_feed::{RestoredTask, ResumeCheck};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("output formatting failed: {code}")]
@@ -68,7 +68,4 @@ pub trait DistTaskOutputReaderPort: Send + Sync {
     }
     async fn validate_resume(&self, scope: &TaskScope, cursor: &TaskCursor) -> Result<ResumeCheck, StoreError>;
     fn follow(&self, scope: TaskScope, after: TaskCursor) -> BoxStream<'static, Result<FormattedFollowItem, StoreError>>;
-    /// Inline snapshots are formatted; unresolved list references remain opaque
-    /// and are not fetched. This adds no per-task blob reads to a list request.
-    async fn list(&self, scope: &TaskScope, filter: TaskFilter, page: PageRequest) -> Result<Page<TaskView>, StoreError>;
 }

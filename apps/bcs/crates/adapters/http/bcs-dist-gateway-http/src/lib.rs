@@ -12,7 +12,7 @@
 //! | `GetTask` | `get_task` |
 //! | `SubscribeToTask` | `subscribe(Resume)` with a usable `Last-Event-ID`, else `subscribe(Snapshot)` |
 //! | `CancelTask` | `cancel`, then `wait_task(Final)` |
-//! | `ListTasks` | `list_tasks` |
+//! | `ListTasks` | `UnsupportedOperation` |
 //!
 //! Push notifications are not supported (agent card and `-32003`).
 //!
@@ -69,8 +69,6 @@ pub struct GatewayHttpConfig {
     pub keep_alive: Duration,
     /// Largest accepted request body.
     pub max_message_bytes: usize,
-    /// Page size of `ListTasks` when the request names none.
-    pub default_page_size: u32,
 }
 
 impl GatewayHttpConfig {
@@ -81,7 +79,6 @@ impl GatewayHttpConfig {
             cancel_wait: Duration::from_secs(4),
             keep_alive: Duration::from_secs(15),
             max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
-            default_page_size: 20,
         }
     }
 }

@@ -1,5 +1,16 @@
 # bcs-service-api Context
 
+## Version 14.0.0 — distributed Gateway task lookup
+
+The distributed Gateway no longer supports `ListTasks`. Callers must keep the
+Task ID returned by admission and use `GetTask` or `SubscribeToTask`.
+`DistGatewayService`, `DistGatewayCoreService`, `DistTaskOutputReaderPort`
+and `TaskReaderPort` drop their list operations and task-specific paging types.
+Rebuild Gateway, Worker, store providers and embedding hosts together. Remove
+the task index from `TaskFeedStores` and the ZSet argument from `StoreTaskReader`.
+Existing tasks remain readable by ID. A rollback to list-capable readers cannot
+enumerate tasks admitted without index entries.
+
 ## Version 13.0.0 — monolithic Chat Gateway delivery
 
 This breaking release removes the general A2A Run repository, shared Task
@@ -244,9 +255,9 @@ runtime, wire endpoint or stored record changes.
   returns the current view at its timeout. Blocking send and cancel use it.
 
 - A session or task is reached only through the group it was created for.
-  `get_task` takes the addressed group, and `SubscribeTask`, `WaitTask`,
-  `CancelTask` and `ListTasks` carry it; another group is answered as
-  NotFound. `DistGatewayCoreService::session_group` reads the frozen group.
+  `get_task` takes the addressed group, and `SubscribeTask`, `WaitTask` and
+  `CancelTask` carry it. Another group is answered as NotFound.
+  `DistGatewayCoreService::session_target` reads the frozen target.
 
 Consumers implementing `DistGatewayService`, `TaskAdmissionCoreService` or the
 formatted output ports rebuild together with the explicit Worker composition.

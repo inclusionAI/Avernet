@@ -64,7 +64,6 @@ impl Fixture {
                 TaskFeedStores {
                     documents: storage.clone(),
                     streams: storage.clone(),
-                    index: storage.clone(),
                     blobs: archive.clone(),
                     results: archive.clone(),
                 },

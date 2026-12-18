@@ -13,7 +13,6 @@ use bcs_dist_model::*;
 use bcs_service_api::core::dist_gateway::*;
 use bcs_service_api::core::dist_admission::TaskAdmissionCoreService;
 use bcs_service_api::port::dist_output::{DistTaskOutputReaderPort, FormattedFollowItem};
-use bcs_service_api::port::repo::distributed::common::PageRequest;
 use bcs_service_api::port::repo::distributed::session::SessionStorePort;
 use bcs_service_api::port::repo::distributed::task_feed::*;
 use error::read_error;
@@ -111,36 +110,6 @@ impl DistGatewayCoreService for DistGatewayCore {
                 })
             })
             .boxed()
-    }
-
-    async fn list_tasks(
-        &self,
-        scope: &TaskScope,
-        query: CoreTaskQuery,
-    ) -> Result<CoreTaskPage, DistGatewayCoreError> {
-        if let Some(sid) = &query.sid {
-            // The session must exist and belong to the caller before it is listed.
-            match self.sessions.get_spec(sid).await.map_err(read_error)? {
-                Some(spec) if &spec.scope == scope => {}
-                Some(_) => return Err(DistGatewayCoreError::ScopeMismatch),
-                None => return Err(DistGatewayCoreError::NotFound),
-            }
-        }
-        let filter = TaskFilter {
-            sid: query.sid,
-            statuses: query.statuses,
-        };
-        let page = PageRequest {
-            after: query.after,
-            limit: query.limit,
-        };
-        // Listed views keep large content as references: a list shows states,
-        // and a caller reads one task to get its content.
-        let page = self.tasks.list(scope, filter, page).await.map_err(read_error)?;
-        Ok(CoreTaskPage {
-            tasks: page.items,
-            next: page.next,
-        })
     }
 }
 

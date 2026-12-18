@@ -292,23 +292,6 @@ impl Host {
                     })
                     .await?
             ))),
-            "list" => {
-                let page = self
-                    .feed
-                    .list(
-                        &scope(),
-                        TaskFilter {
-                            sid: Some(Sid(field(request, "sid")?.into())),
-                            statuses: vec![],
-                        },
-                        PageRequest {
-                            after: None,
-                            limit: NonZeroU32::new(8).unwrap(),
-                        },
-                    )
-                    .await?;
-                Ok(json!({"items":page.items,"next":page.next}))
-            }
             other => anyhow::bail!("unknown dispatch action {other}"),
         }
     }

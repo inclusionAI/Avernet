@@ -8,11 +8,7 @@ use super::{
 };
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::AdmitOutcome};
-use bcs_store_api::{
-    Version,
-    zset::{ZAddMode, ZSetEntry},
-};
-use std::time::Duration;
+use bcs_store_api::Version;
 
 pub(super) enum Progress {
     Changed(Version, Box<AdmissionRecord>),
@@ -72,39 +68,7 @@ impl StoreInboxProducer {
                     Phase::TaskReady
                 };
             }
-            Phase::SpecReady | Phase::ScopeIndexed => {
-                let task = c
-                    .request
-                    .create_task
-                    .as_ref()
-                    .ok_or_else(|| invalid("initial_task_missing"))?;
-                let indexes = [
-                    self.inner.layout.tasks(&task.scope)?,
-                    self.inner.layout.session_tasks(&task.sid)?,
-                ];
-                // Both additions are insert-only and invisible as Tasks until
-                // the document exists. An interrupted pair can repeat safely.
-                let start = usize::from(c.phase == Phase::ScopeIndexed);
-                for index in &indexes[start..] {
-                    let _permit = self.write_permit().await?;
-                    tokio::time::timeout(
-                        Duration::from_millis(500),
-                        self.inner.zset.add(
-                            index,
-                            &[ZSetEntry {
-                                member: task.tid.0.clone(),
-                                score: 0.0,
-                            }],
-                            ZAddMode::InsertOnly,
-                        ),
-                    )
-                    .await
-                    .map_err(|_| unknown(key))?
-                    .map_err(|e| crate::error::from_write(&e, key))?;
-                }
-                c.phase = Phase::SessionIndexed;
-            }
-            Phase::SessionIndexed => {
+            Phase::SpecReady => {
                 let task = c
                     .request
                     .create_task

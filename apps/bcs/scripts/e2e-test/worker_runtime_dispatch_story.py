@@ -69,8 +69,9 @@ def run(h, checks):
     assert view['control']['cancel'] is not None
     assert view['execution']['cancellation']['kind'] == 'outcome_unknown'
     supervised_unknown(sid, tid, did, 'accepted', 'outcome_unknown')
-    archived = call('list', sid=sid)['items']
-    assert len(archived) == 1 and archived[0]['content']['status'] == 'canceled'
+    archived = h.call('restore', tid=tid)
+    assert archived['kind'] == 'final' and archived['view']['tid'] == tid
+    assert archived['view']['content']['status'] == 'canceled'
     checks.append('holder_input_acceptance_and_cancel_unknown')
 
     sid, tid = 's0001.stream', 's0001.stream.task'

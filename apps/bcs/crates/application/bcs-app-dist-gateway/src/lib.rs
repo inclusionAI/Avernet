@@ -2,7 +2,7 @@
 //!
 //! [`DistGateway`] implements `DistGatewayService` for delivery adapters. It
 //! resolves the caller's scope, derives stable identities, builds the admission
-//! command, and orchestrates query, subscription, waiting, cancel and listing
+//! command, and orchestrates query, subscription, waiting and cancellation
 //! over the core service. Transport types stay in the adapters; storage stays
 //! behind the core.
 //!
@@ -26,12 +26,9 @@ use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::application::dist_gateway::*;
 use bcs_service_api::application::principal::CallerContext;
-use bcs_service_api::core::dist_gateway::{
-    CoreTaskQuery, DistGatewayCoreError, DistGatewayCoreService,
-};
+use bcs_service_api::core::dist_gateway::DistGatewayCoreService;
 use bcs_service_api::port::dist_agent::DistSessionDirectoryPort;
 use error::core_error;
-use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -51,8 +48,6 @@ pub struct DistGatewayConfig {
     pub snapshot_cover_retry: Duration,
     /// Longest such wait; afterwards the stored snapshot is returned as is.
     pub snapshot_cover_limit: Duration,
-    /// Largest page of a task listing.
-    pub max_page: NonZeroU32,
 }
 
 impl DistGatewayConfig {
@@ -63,7 +58,6 @@ impl DistGatewayConfig {
             future_cursor_retry: None,
             snapshot_cover_retry: Duration::from_millis(50),
             snapshot_cover_limit: Duration::from_secs(2),
-            max_page: NonZeroU32::new(50).unwrap_or(NonZeroU32::MIN),
         }
     }
 
@@ -207,34 +201,5 @@ impl DistGatewayService for DistGateway {
         request: CancelTask,
     ) -> Result<AdmissionReceipt, GatewayError> {
         submit::cancel(self, caller, request).await
-    }
-
-    async fn list_tasks(
-        &self,
-        caller: &GatewayCaller,
-        request: ListTasks,
-    ) -> Result<TaskPage, GatewayError> {
-        let scope = scope_of(caller)?;
-        let Some(sid) = request.session else {
-            return Err(invalid("session_filter_required"));
-        };
-        parse_session(&sid)?;
-        self.check_target(&scope, &sid, &request.target).await?;
-        let query = CoreTaskQuery {
-            sid: Some(sid),
-            statuses: request.statuses,
-            after: request.after,
-            limit: request.limit.min(self.config.max_page),
-        };
-        let page = self.core.list_tasks(&scope, query).await.map_err(|error| match error {
-            // The store rejected the token's format: invalid input, not a
-            // failed dependency a client should retry.
-            DistGatewayCoreError::Unavailable { code } if code == "page_token" => invalid("page_token"),
-            other => core_error(other),
-        })?;
-        Ok(TaskPage {
-            tasks: page.tasks,
-            next: page.next,
-        })
     }
 }
