@@ -15,6 +15,8 @@ from .core.evolution_strategy.protocols import (
     RepoWorkspace,
     RunStateStore,
     StrategyContext,
+    StrategyStorage,
+    StrategySubagents,
     SubagentRunner,
 )
 
@@ -29,6 +31,8 @@ __all__ = [
     "RunStateStore",
     "RunSummary",
     "StrategyContext",
+    "StrategyStorage",
+    "StrategySubagents",
     "SubagentResult",
     "SubagentRunner",
     "TaskSummary",

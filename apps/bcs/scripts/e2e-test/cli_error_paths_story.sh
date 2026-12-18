@@ -855,25 +855,28 @@ story_cli_operator_diagnoses_service_and_registration_in_terminal() {
     require_status "terminal service group is cleaned up" "200"
 }
 
-#
-# Critical assertions:
-#   - Delivered chat exposes the completed state and the engine response.
-#   - Cancellation of a terminal run is a documented no-op.
-#   - The unknown-bot failure is a structured submit_failed result, exit 1.
-#   - File lifecycle lines all match the terminal-mode contract, and the
-#     downloaded bytes match the uploaded payload verbatim.
+# Verify the engine reply, terminal cancellation, unknown target and file round trip.
 story_cli_operator_chats_and_shares_files_in_terminal() {
     info "Story: an operator chats and shares session files through the terminal"
 
-    local marker="terminal direct chat $$"
+    local marker="terminal direct chat $$" expected_reply
+    if [[ "${BCS_E2E_CHAT_ENGINE:-mock}" == live ]]; then
+        expected_reply="BCS-E2E-$RANDOM-$RANDOM-$$"
+        marker="Reply with exactly this string and nothing else: $expected_reply"
+    fi
     _cli_story_run "operator delivers a direct chat" PM chat \
         --bot-uuid "$BOT_ENG_UUID" --message "$marker" || return 1
     local delivered_run_id
     delivered_run_id=$(json_path "$BCS_CLI_STDOUT" "run_id")
     assert_not_empty "delivered chat returns a run id" "$delivered_run_id"
     assert_json_eq "delivered chat completes" "$BCS_CLI_STDOUT" "state" "completed"
-    assert_contains "delivered chat carries the engine response" \
-        "$BCS_CLI_STDOUT" "[from OpenAI-compatible Mock Model Server]"
+    if [[ "${BCS_E2E_CHAT_ENGINE:-mock}" == live ]]; then
+        assert_json_eq "live engine returns the requested unique reply" \
+            "$BCS_CLI_STDOUT" "response.content" "$expected_reply"
+    else
+        assert_contains "delivered chat carries the engine response" \
+            "$BCS_CLI_STDOUT" "[from OpenAI-compatible Mock Model Server]"
+    fi
 
     _cli_story_run "operator re-reads the delivered run" PM chat-run status \
         --run-id "$delivered_run_id" || return 1

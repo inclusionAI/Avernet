@@ -1,4 +1,5 @@
 import { usesLocalCodingSessionSearch } from '@/domain/conversation/codingSessionSearch';
+import { archiveCountLabel } from '@/domain/conversation/sessionArchiveVisibility';
 import { getCapabilities } from '@/capabilities';
 import type {
   CodingBotSessionArchiveItem,
@@ -48,6 +49,9 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
   const selectedBot = store.selectedBotId === botId && store.selectedSection === view.section;
   const archiveHost =
     view.bot.isAgentCodingBot === true ? getCapabilities().getCodingBotConversationHost().value?.sessionArchive : null;
+  const shortcut = sessions.archives?.shortcut;
+  const archiveCount = archiveHost && shortcut?.botId === botId
+    ? archiveCountLabel(shortcut.counts[origin], shortcut.hasMore) : undefined;
   const archiveEnabled = view.bot.isAgentCodingBot === true && selectedBot;
   const archiveState = archiveEnabled && archiveHost ? cache?.sessionArchives ?? emptySessionArchives() : undefined;
   const sessionArchiveActions =
@@ -116,13 +120,24 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
       sessions={visibleSessions}
       others={othersArea}
       sessionArchives={archiveState}
+      archiveCount={archiveCount}
       sessionArchiveActions={sessionArchiveActions}
       flatCodingSharedSessions={flatCodingSharedSessions}
       onToggle={() => sessions.toggleBot(botId, view.section)}
       onOriginChange={(next) =>
         store.setManagedBotOrigin(botId, next, { supportsScopesOutsideMine: archiveEnabled === true })
       }
-      onScopeChange={(next) => store.setManagedBotScope(botId, next)}
+      onScopeChange={(next) => {
+        if (next === 'archived' || scope === 'archived') store.setCodingSessionKeyFilter(botId, '');
+        if (next === 'archived' && !selectedBot && archiveHost && cache?.sessionArchives &&
+            !cache.sessionArchives.operationIds.length && !cache.sessionArchives.isSubmitting) {
+          store.setManagedBotCache(botId, { ...cache, sessionArchives: undefined });
+        }
+        store.setManagedBotScope(botId, next);
+        if (next === 'archived' && !selectedBot && archiveHost) {
+          store.selectConversation({ botId, section: view.section, origin, scope: next, sessionId: null, friendUserId: null });
+        }
+      }}
       onSearchSession={(nextKey) => {
         if (usesLocalCodingSessionSearch(view, scope)) {
           store.setCodingSessionKeyFilter(botId, nextKey);

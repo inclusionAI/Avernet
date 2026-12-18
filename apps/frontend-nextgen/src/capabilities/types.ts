@@ -571,6 +571,16 @@ export interface CodingBotSessionStatusHost {
 }
 
 export interface CodingBotSessionArchiveHost {
+  /** Read-only discovery for an expanded Bot without an active conversation runtime. */
+  summary?(input: {
+    botId: string;
+    userId: string;
+    ownerId?: string;
+    engineOwnerId?: string;
+    stage: 'verify' | 'online';
+    deviceUuid?: string;
+    signal: AbortSignal;
+  }): Promise<{ counts: Record<CodingBotSessionArchiveSource, number>; hasMore: boolean } | null>;
   list(input: CodingBotSessionArchiveListInput): Promise<CodingBotSessionArchiveListResult>;
   restore(input: CodingBotSessionArchiveRestoreInput): Promise<CodingBotSessionArchiveRestoreResult>;
   preview(input: CodingBotSessionArchivePreviewInput): Promise<CodingBotSessionArchivePreviewResult>;

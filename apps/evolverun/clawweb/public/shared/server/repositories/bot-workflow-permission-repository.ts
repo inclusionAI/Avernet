@@ -71,6 +71,23 @@ const normalizeVersionConfiguration = (row: BotWorkflowPermissionVersionRow) => 
   binding_revision: row.binding_revision == null ? null : String(row.binding_revision),
 });
 
+/** v175 is operator-managed on shared databases. Legacy renames must not
+ * require that migration. Do not suppress permission, lock or syntax errors. */
+async function linkedPhase(tx: IDatabase, id: string): Promise<string | undefined> {
+  const mysql = tx.dialect.driver === 'mysql2';
+  try {
+    const [link] = await tx.query<{ phase: string }>(`SELECT phase FROM workflow_instance_rollouts
+      WHERE permission_id = CAST(? AS ${mysql ? 'SIGNED' : 'INTEGER'})${mysql ? ' FOR UPDATE' : ''}`, [id]);
+    return link?.phase;
+  } catch (error) {
+    const { code, errno, message } = error as { code?: string; errno?: number; message?: string };
+    if (tx.dbType === 'sqlite' && code === 'SQLITE_ERROR' && message === 'no such table: workflow_instance_rollouts') return;
+    if (mysql && (code === 'ER_NO_SUCH_TABLE' || errno === 1146)
+      && /^Table '[^']+\.workflow_instance_rollouts' doesn't exist$/i.test(message ?? '')) return;
+    throw error;
+  }
+}
+
 export class BotWorkflowPermissionRepository implements RunViewPermissions {
   constructor(
     private db: IDatabase,
@@ -220,16 +237,29 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     }
     const updated = await this.db.transaction(async tx => {
       const lock = tx.dbType === "mysql" || tx.dbType === "zdas" ? " FOR UPDATE" : "";
-      const rows = await tx.query<BotWorkflowPermissionVersionRow>(
-        `SELECT ${VERSION_CONFIG_COLUMNS} FROM bot_workflow_permissions WHERE id = ?${lock}`, [permissionId],
+      // The v171 management API must also work before v173 is installed. Read
+      // the locked row privately without naming the optional column in SQL.
+      // Never expose the extra columns or compare a BIGINT via a JS number.
+      const rows = await tx.query<BotWorkflowPermissionVersionRow & { exact_revision: string | null; exact_release: string | null; previous_release_id?: unknown }>(
+        `SELECT *, CAST(binding_revision AS CHAR) AS exact_revision, CAST(primary_release_id AS CHAR) AS exact_release FROM bot_workflow_permissions WHERE id = ?${lock}`, [permissionId],
       );
       const row = rows[0];
       if (!row || row.workflow_id !== workflowId) return null;
-      if (normalizeVersionConfiguration(row).binding_revision !== input.expected_revision) {
+      if (row.previous_release_id != null || row.exact_revision !== input.expected_revision) {
         throw new WorkflowVersionConfigurationConflict();
       }
       if (!isExactBotPermission(row)) {
         throw new InvalidWorkflowVersionConfiguration("Version configuration requires an exact Bot and owner");
+      }
+      if (Object.hasOwn(row, 'previous_release_id')) {
+        const phase = await linkedPhase(tx, String(permissionId));
+        if (phase && !['closed', 'restored'].includes(phase)) throw new WorkflowVersionConfigurationConflict();
+        if (phase && row.binding_enabled === input.binding_enabled && row.version_mode === input.version_mode
+          && row.exact_release === input.primary_release_id) {
+          const [unchanged] = await tx.query<BotWorkflowPermissionVersionRow>(
+            `SELECT ${VERSION_CONFIG_COLUMNS} FROM bot_workflow_permissions WHERE id = ?`, [permissionId]);
+          return unchanged;
+        }
       }
       const now = tx.dialect.now();
       const result = await tx.exec(
@@ -728,9 +758,27 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
   /** Cascade update workflow_id in permissions when a workflow is renamed */
   async updateWorkflowId(oldWorkflowId: string, newWorkflowId: string): Promise<void> {
     const env = getCurrentEnv();
-    await this.db.exec(
-      "UPDATE bot_workflow_permissions SET workflow_id = ? WHERE workflow_id = ? AND env = ?",
-      [newWorkflowId, oldWorkflowId, env],
-    );
+    if (oldWorkflowId === newWorkflowId) return;
+    await this.db.transaction(async tx => {
+      const mysql = tx.dialect.driver === 'mysql2';
+      const type = mysql ? 'SIGNED' : 'INTEGER';
+      const rows = await tx.query<{ permission_id: string; previous_release_id?: unknown }>(
+        `SELECT *, CAST(id AS CHAR) AS permission_id FROM bot_workflow_permissions WHERE workflow_id = ?
+         AND ${exactText(tx, 'workflow_id')} = ${exactText(tx, '?')}
+         ORDER BY id${mysql ? ' FOR UPDATE' : ''}`, [oldWorkflowId, oldWorkflowId]);
+      for (const row of rows) {
+        if (!Object.hasOwn(row, 'previous_release_id') || !await linkedPhase(tx, row.permission_id)) continue;
+        // Specs are shared across environments. Retire all linked deployments
+        // of the vanished ID, but keep legacy ACL renaming local to this env.
+        // The new name cannot inherit authority for an older deployment. Keep
+        // prior receipts by their original key and require explicit ACL repair.
+        const removed = await tx.exec(`DELETE FROM workflow_instance_rollouts WHERE permission_id = CAST(? AS ${type})`, [row.permission_id]);
+        const fenced = await tx.exec(`UPDATE bot_workflow_permissions SET previous_release_id=NULL, binding_enabled=0,
+          binding_revision=binding_revision+1 WHERE id = CAST(? AS ${type})`, [row.permission_id]);
+        if (removed.affectedRows !== 1 || fenced.affectedRows !== 1) throw new WorkflowVersionConfigurationConflict();
+      }
+      await tx.exec('UPDATE bot_workflow_permissions SET workflow_id = ? WHERE workflow_id = ? AND env = ?',
+        [newWorkflowId, oldWorkflowId, env]);
+    });
   }
 }

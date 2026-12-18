@@ -57,8 +57,19 @@ webhooks. Task, System and Caller entries keep their
 existing resolution. Omitting the section retains automatic Card selection.
 
 For an included recipient, [Bot core](../bcs-bot/src/core/bot_delivery.rs)
-matches `base_url` plus `/a2a/agents/{bot_id}` against the Card. Only a
-missing Card or missing matching interface permits fallback. A Plugin with
+selects the first JSONRPC 1.0 interface in Card order that matches the
+configured HTTP or HTTPS origin (`base_url`) and one of these [destinations](../../contracts/bcs-domain/src/a2a.rs).
+The scheme must match exactly. A Card cannot downgrade an HTTPS origin to HTTP.
+Use HTTP only on a trusted transport that protects the gateway bearer and message contents.
+
+- `/rpc` requires a string `tenant` equal to the complete raw Bot UUID, such as
+  `plugin:42`. An encoded tenant such as `plugin%3A42` does not match that Bot.
+- `/a2a/agents/{bot_id}` requires the complete encoded Bot ID in one path
+  segment. The Card can spell a colon as `:`, `%3A` or `%3a`. Admission stores
+  and sends the canonical `%3A` spelling. A second encoding is never decoded.
+
+Extra path segments, queries and fragments do not match either form.
+Only a missing Card or missing matching interface permits fallback. A Plugin with
 current Provider affiliation can use the gateway without a webhook binding.
 Its fallback is WebSocket. A bound Gateway Bot falls back to its webhook.
 Once selected,

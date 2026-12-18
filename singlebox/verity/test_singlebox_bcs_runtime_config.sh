@@ -193,8 +193,43 @@ test_e2e_mock_takes_precedence_over_env_config() {
     assert_contains "${BCS_CONFIG_DIR}/bcs-config-local.toml" 'enabled = true'
 }
 
+test_agent_card_template_is_configured() {
+    reset_case "agent-card-template-default"
+    unset SINGLEBOX_AGENT_CARD_BCN_URL SINGLEBOX_AGENT_CARD_RPC_URL
+    prepare_bcs_runtime_config
+
+    local config_file template_file="${BCS_CONFIG_DIR}/agent-card-template-local.toml"
+    assert_contains "$template_file" 'bcn_url = "http://127.0.0.1:21000/a2a/agents/{bot_id}"'
+    assert_contains "$template_file" 'baas_url = "http://127.0.0.1:21000/a2a/rpc"'
+    # The main config denies unknown fields; the legacy section must not appear.
+    for config_file in "${BCS_CONFIG_DIR}/bcs-config.toml" "${BCS_CONFIG_DIR}/bcs-config-local.toml"; do
+        assert_not_contains "$config_file" '[agent_card_template]'
+        assert_not_contains "$config_file" 'pre_rpc_url'
+    done
+
+    reset_case "agent-card-template-override"
+    export SINGLEBOX_AGENT_CARD_BCN_URL="https://card.example.test/a2a/agents/{bot_id}"
+    export SINGLEBOX_AGENT_CARD_RPC_URL="https://card.example.test/a2a/rpc"
+    prepare_bcs_runtime_config
+    template_file="${BCS_CONFIG_DIR}/agent-card-template-local.toml"
+    assert_contains "$template_file" 'bcn_url = "https://card.example.test/a2a/agents/{bot_id}"'
+    assert_contains "$template_file" 'baas_url = "https://card.example.test/a2a/rpc"'
+    unset SINGLEBOX_AGENT_CARD_BCN_URL SINGLEBOX_AGENT_CARD_RPC_URL
+
+    # A developer-provided template file is copied unchanged.
+    reset_case "agent-card-template-kept"
+    printf 'bcn_url = "https://bcn.example.test/a/{bot_id}"\nbaas_url = "https://baas.example.test/rpc"\n' \
+        > "${BCS_DIR}/configs/agent-card-template-local.toml"
+    prepare_bcs_runtime_config
+    template_file="${BCS_CONFIG_DIR}/agent-card-template-local.toml"
+    assert_contains "$template_file" 'baas_url = "https://baas.example.test/rpc"'
+    assert_not_contains "$template_file" '127.0.0.1'
+    rm -f "${BCS_DIR}/configs/agent-card-template-local.toml"
+}
+
 test_local_llm_stays_disabled_without_env_config
 test_botchat_url_can_be_overridden
+test_agent_card_template_is_configured
 test_complete_env_config_enables_local_llm
 test_local_llm_resolves_openai_api_key_reference
 test_local_llm_rejects_unresolved_openai_api_key_reference

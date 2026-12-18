@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import type { EvolveRepository, EvolveStepRow, EvolveTaskRow } from "../../repositories/evolve-repository.js";
 import { nativeResult } from "./rsi-result.js";
 
@@ -16,13 +17,25 @@ export function snapshot(task: EvolveTaskRow, steps: EvolveStepRow[]) {
   return { ...body, status };
 }
 
+export function callbackConfigured() {
+  return Boolean(process.env.CLAWWEB_RSI_CALLBACK_BASE && grantKey());
+}
+
+function grantKey() {
+  return process.env.SERVER_ENV === "dev" && process.env.CLAWWEB_SIMULATOR_SCHEMA_MODE === "baseline"
+    ? process.env.CLAWWEB_SIM_RSI_TOKEN : process.env.CLAWWEB_RSI_GRANT_KEY;
+}
+
 async function notify(d: Delegation, body: object) {
   const base = process.env.CLAWWEB_RSI_CALLBACK_BASE;
-  const key = process.env.CLAWWEB_RSI_CALLBACK_KEY;
+  const key = grantKey();
   if (!base || !key) throw new Error("Missing RSI callback configuration");
+  const raw = JSON.stringify(body);
+  const signingKey = createHmac("sha256", key).update("rsi-callback-v1").digest();
+  const signature = createHmac("sha256", signingKey).update(d.run + "\n" + raw).digest("hex");
   const response = await fetch(new URL("/api/internal/evolution/v1/runs/" + d.run + "/external-events", base), {
-    method: "POST", body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(5000),
-    headers: { "Content-Type": "application/json", "X-RSI-Callback": key },
+    method: "POST", body: raw, redirect: "error", signal: AbortSignal.timeout(5000),
+    headers: { "Content-Type": "application/json", "X-RSI-Callback": signature },
   });
   if (!response.ok) throw new Error("RSI callback status " + response.status);
   return (await response.json() as { action: string }).action;

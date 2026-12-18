@@ -48,6 +48,20 @@ async fn chat_gateway_secret_is_bound_to_the_frozen_bot_and_origin() {
     record.interface.url = "https://other.example.org/a2a/agents/recipient".into();
     record.scope.interface_url = record.interface.url.clone();
     assert!(core.bearer(&record).await.is_err());
+
+    record.interface.url = "https://gateway.example.org/rpc".into();
+    record.scope.interface_url = record.interface.url.clone();
+    assert!(core.bearer(&record).await.is_err());
+    record.interface.tenant = Some("other".into());
+    record.scope.tenant = record.interface.tenant.clone();
+    assert!(core.bearer(&record).await.is_err());
+    record.interface.tenant = Some(record.scope.bot_id.clone());
+    assert!(core.bearer(&record).await.is_err());
+    record.scope.tenant = record.interface.tenant.clone();
+    assert_eq!(core.bearer(&record).await.unwrap().unwrap().expose_secret(), "gateway-token");
+    record.interface.url = "https://other.example.org/rpc".into();
+    record.scope.interface_url = record.interface.url.clone();
+    assert!(core.bearer(&record).await.is_err());
 }
 
 #[tokio::test]

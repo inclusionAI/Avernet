@@ -24,6 +24,10 @@ function positiveInteger(value: number | undefined, fallback: number, name: stri
  * Lines must include their own newline and fit maxBatchBytes (they are never split).
  * Failed batches are counted/dropped, not retried. flush() waits for settlement;
  * getStats() reports losses. Each append opens/closes the fixed path for logrotate.
+ *
+ * The default queue is sized to buffer burst arrivals and event-loop stalls long
+ * enough that transient pressure does not drop lines; the hard cap still bounds
+ * queued memory under sustained overload, which keeps rejecting with warnings.
  */
 export function createBoundedFileLogSink(options: SinkOptions): {
   write(line: string): boolean;
@@ -31,7 +35,7 @@ export function createBoundedFileLogSink(options: SinkOptions): {
   getStats(): SinkStats;
 } {
   const { filePath } = options;
-  const maxQueuedBytes = positiveInteger(options.maxQueuedBytes, 1024 * 1024, "maxQueuedBytes");
+  const maxQueuedBytes = positiveInteger(options.maxQueuedBytes, 16 * 1024 * 1024, "maxQueuedBytes");
   const maxBatchBytes = Math.min(positiveInteger(options.maxBatchBytes, 64 * 1024, "maxBatchBytes"), maxQueuedBytes);
   const flushIntervalMs = positiveInteger(options.flushIntervalMs, 50, "flushIntervalMs");
   if (flushIntervalMs > 2 ** 31 - 1) throw new RangeError("flushIntervalMs exceeds the timer limit");

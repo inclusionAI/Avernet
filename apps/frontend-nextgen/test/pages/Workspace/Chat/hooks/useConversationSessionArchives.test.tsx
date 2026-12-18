@@ -118,6 +118,8 @@ function renderArchives(onRestoredSessionFocus = jest.fn()) {
 
 function installHost(archiveList: CodingBotSessionArchiveItem[]) {
   const host = {
+    summary: jest.fn(async ({ signal }: { signal: AbortSignal }) =>
+      signal.aborted ? null : { counts: { mine: 19, others: 2, collab: 1 }, hasMore: false }),
     list: jest.fn<Promise<CodingBotSessionArchiveListResult>, [CodingBotSessionArchiveListInput]>(
       async (input) => ({
         ok: true,
@@ -368,5 +370,89 @@ describe('useConversationSessionArchives', () => {
       expect(archives?.items[0]?.restoreStatus).toBe('restoring');
     });
     unmount();
+  });
+});
+
+
+describe('expanded archive shortcut', () => {
+  const botId = codingBot.bot.botId;
+  it('retries a transient archive failure explicitly instead of looping or marking unsupported', async () => {
+    const host = installHost([archiveItem('s1')]);
+    host.list.mockRejectedValueOnce(new Error('transient'));
+    const { result, rerender } = renderArchives();
+    await waitFor(() => expect(useConversationStore.getState().sessionsByBotId[botId]?.sessionArchives?.error).toBeTruthy());
+    rerender();
+    expect(host.list).toHaveBeenCalledTimes(1);
+    expect(useConversationStore.getState().sessionsByBotId[botId]?.sessionArchives?.availability).toBe('unknown');
+    await act(async () => result.current.retry(codingBot));
+    expect(useConversationStore.getState().sessionsByBotId[botId]?.sessionArchives?.availability).toBe('supported');
+  });
+
+  it('reads the selected list before archive navigation without poisoning the ordinary cache', async () => {
+    const host = installHost([archiveItem('s1'), archiveItem('s2', { sessionSource: 'others' })]);
+    useConversationStore.getState().setManagedBotScope(botId, 'all');
+    const { result, rerender } = renderArchives();
+    await waitFor(() => expect(result.current.shortcut).toEqual({ botId, counts: { mine: 1, others: 1, collab: 0 }, hasMore: false }));
+    expect(useConversationStore.getState().sessionsByBotId[botId]).toBeUndefined();
+    rerender();
+    expect(host.list).toHaveBeenCalledTimes(1);
+    expect(host.summary).not.toHaveBeenCalled();
+    act(() => useConversationStore.getState().setManagedBotScope(botId, 'archived'));
+    await waitFor(() => expect(useConversationStore.getState().sessionsByBotId[botId]?.sessionArchives?.items).toHaveLength(2));
+    expect(host.list).toHaveBeenCalledTimes(1);
+  });
+
+  it('queries only the expanded target outside the stage, drops a late response on collapse', async () => {
+    const host = installHost([]);
+    const store = useConversationStore.getState();
+    store.setManagedBotScope(botId, 'all');
+    store.selectConversation({ botId: 'other', section: 'managed', origin: 'mine', scope: 'all', sessionId: 'open', friendUserId: null });
+    store.setBotInstanceSelection(botId, 'instance-1');
+    const { result } = renderArchives();
+    expect(host.summary).toHaveBeenCalledWith(expect.objectContaining({ botId: 'coding-bot', userId: '327325', ownerId: '2088', deviceUuid: 'instance-1', stage: 'online' }));
+    const signal = jest.mocked(host.summary).mock.calls[0]?.[0]?.signal;
+    act(() => store.setExpandedBot(botId, false));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {});
+    expect(result.current.shortcut).toBeUndefined();
+    act(() => store.setExpandedBot(botId, true));
+    await waitFor(() => expect(result.current.shortcut?.counts.mine).toBe(19));
+    expect(host.list).not.toHaveBeenCalled();
+    expect(useConversationStore.getState().selectedSessionId).toBe('open');
+  });
+
+  it('hides uncertain capability without persisting unsupported; retry on re-expansion', async () => {
+    const host = installHost([archiveItem('s1')]);
+    host.list.mockResolvedValueOnce({ ok: false, message: 'busy' });
+    const store = useConversationStore.getState();
+    store.setManagedBotScope(botId, 'all');
+    const { result } = renderArchives();
+    await act(async () => {});
+    expect(result.current.shortcut).toBeUndefined();
+    expect(useConversationStore.getState().sessionsByBotId[botId]).toBeUndefined();
+    act(() => store.setExpandedBot(botId, false));
+    act(() => store.setExpandedBot(botId, true));
+    await waitFor(() => expect(result.current.shortcut?.counts.mine).toBe(1));
+  });
+
+  it('never advertises unsupported, even after the same Bot was supported', async () => {
+    const host = installHost([archiveItem('s1')]);
+    const store = useConversationStore.getState();
+    store.setManagedBotScope(botId, 'all');
+    const { result } = renderArchives();
+    await waitFor(() => expect(result.current.shortcut?.counts.mine).toBe(1));
+    act(() => store.setExpandedBot(botId, false));
+    host.list.mockResolvedValueOnce({ ok: true, availability: 'unsupported', restoreAvailability: 'unsupported',
+      items: [], catalogRevision: null, nextCursor: null });
+    await act(async () => store.setExpandedBot(botId, true));
+    expect(host.list).toHaveBeenCalledTimes(2);
+    expect(result.current.shortcut).toBeUndefined();
+  });
+
+  it('hydrates a restored conversation on a cold archive page', async () => {
+    const host = installHost([archiveItem('s1', { restoreStatus: 'succeeded', restoredAt })]);
+    host.listRestored.mockResolvedValue({ ok: true, items: [restoredItem('s1', 'real-session')] });
+    renderArchives();
+    await waitFor(() => expect(useConversationStore.getState().sessionsByBotId[botId]?.sessionArchives?.restoredItems[0]?.conversation?.sessionId).toBe('real-session'));
   });
 });

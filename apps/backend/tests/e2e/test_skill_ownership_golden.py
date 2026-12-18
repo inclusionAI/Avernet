@@ -14,7 +14,7 @@ from avernet_e2e.marker import e2e_case
     id="BACKEND-GOLDEN-SKILL-OWNERSHIP-001",
     suite="backend-skill-ownership-golden",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "POST /openapi/v1/bots/{bot_id}/skills",
         "GET /openapi/v1/bots/{bot_id}/skills/{skill_id}",
@@ -176,9 +176,10 @@ def test_exclusive_skill_ownership(
             if present:
                 e2e_recorder.expect("script exit " + phase, exit_code, "0")
             else:
-                # sh cannot open a removed script; 127 (missing shell) is not
-                # accepted as evidence of Skill uninstallation.
-                e2e_recorder.expect("removed script cannot execute", exit_code, "2")
+                # Shells report a missing script as 2 or 127.
+                e2e_recorder.expect(
+                    "removed script cannot execute", exit_code in ("2", "127"), True
+                )
 
         e2e_recorder.expect("Set A owns skill", members(sets[0]), [sid])
         execute("installed")

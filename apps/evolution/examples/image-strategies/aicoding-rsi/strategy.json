@@ -9,12 +9,17 @@
     "state.kv@1": {},
     "experience.tasks@1": {},
     "repos.readonly@1": {},
+    "storage@1": {},
     "agents.isolated@1": {}
   },
   "params_schema": {
     "type": "object",
     "additionalProperties": false,
     "properties": {
+      "max_agent_calls": { "type": "integer", "minimum": 1, "maximum": 64 },
+      "agent_backend": { "type": "string", "enum": ["local", "host"] },
+      "max_tasks": { "type": "integer", "minimum": 1 },
+      "force_rejudge": { "type": "boolean" },
       "dima_ids": {
         "type": ["array", "null"],
         "items": { "type": "string", "minLength": 1 }

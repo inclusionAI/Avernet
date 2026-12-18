@@ -4,7 +4,7 @@ Consumes standard platform inputs without any business-specific coupling:
 - ``ctx.params["goal"]``: user's evolution objective text
 - ``ctx.experience.sessions(...)``: Bot conversation history & traces
 - ``ctx.experience.feedback(...)``: user thumbs-up/down & correction feedback
-- ``ctx.parent``: active Bot Genome files (e.g., ``persona/soul``, ``skills/*``)
+- ``ctx.parent``: active Bot Genome files (e.g., ``persona/SOUL.md``, ``skills/*``)
 
 Produces ``artifacts/report.md`` unconditionally and submits a validated
 ``GenomePatch`` candidate when an evidence-backed improvement is warranted.
@@ -18,6 +18,7 @@ from typing import Any
 
 from avernet_evolution.strategy_sdk import (
     Candidate,
+    ExitStatus,
     RunSummary,
     StrategyContext,
 )
@@ -88,18 +89,53 @@ class Strategy:
             raise ValueError("params.goal is required")
         days = int(ctx.params.get("days", 14))
         limit = int(ctx.params.get("limit", 50))
-        target_path = str(ctx.params.get("target_path") or "persona/soul").strip()
+        target_path = str(ctx.params.get("target_path") or "persona/SOUL.md").strip()
         analysis_only = bool(ctx.params.get("analysis_only", False))
 
         sessions = await ctx.experience.sessions(days=days, limit=limit)
         feedback = await ctx.experience.feedback(days=days, limit=limit)
         try:
             current_content = (await ctx.parent.read(target_path)).decode("utf-8")
-        except KeyError:
-            current_content = ""
+        except (KeyError, FileNotFoundError):
+            if "target_path" in ctx.params or target_path != "persona/SOUL.md":
+                raise
+            # Older exported snapshots used the short name.
+            target_path = "persona/soul"
+            current_content = (await ctx.parent.read(target_path)).decode("utf-8")
 
-        reply = await ctx.models.complete(
-            messages=[
+        if ctx.params.get("agent_backend") == "host":
+            files = {
+                "current.txt": await ctx.storage.write("output/goal/current.txt", current_content.encode()),
+            }
+            for name, records in (("sessions.jsonl", sessions), ("feedback.jsonl", feedback)):
+                text = "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in records)
+                if text:
+                    files[name] = await ctx.storage.write(f"output/goal/{name}", text.encode())
+            prior = await ctx.state.get("evaluations/latest")
+            response = await ctx.subagents.run(
+                skill="goal-analysis",
+                inputs={
+                    "goal": goal,
+                    "prior_gate": prior.get("gate") if prior else None,
+                    "target_path": target_path,
+                    "sessions": len(sessions),
+                    "feedback": len(feedback),
+                },
+                files=files,
+            )
+            if response.exit_status is not ExitStatus.COMPLETED:
+                raise RuntimeError("goal analysis failed")
+            decision = _extract_json(response.text)
+            if decision.get("should_change") is True and (
+                not isinstance(decision.get("updated_content"), str)
+                or not decision["updated_content"].strip()
+            ):
+                raise ValueError("missing updated target content")
+            if not isinstance(decision.get("should_change"), bool):
+                raise ValueError("invalid goal analysis decision")
+        else:
+            sessions, feedback = sessions[:20], feedback[:20]
+            messages = [
                 {
                     "role": "system",
                     "content": (
@@ -118,16 +154,15 @@ class Strategy:
                             "goal": goal,
                             "target_path": target_path,
                             "current_content": current_content,
-                            "sessions": sessions[:20],
-                            "feedback": feedback[:20],
+                            "sessions": sessions,
+                            "feedback": feedback,
                         },
                         ensure_ascii=False,
                     ),
                 },
-            ],
-            max_tokens=2048,
-        )
-        decision = _extract_json(reply.text)
+            ]
+            reply = await ctx.models.complete(messages=messages, max_tokens=2048)
+            decision = _extract_json(reply.text)
         should_change = bool(decision.get("should_change"))
         rationale = str(decision.get("rationale") or "No rationale provided.").strip()
         findings = [str(f) for f in (decision.get("findings") or []) if str(f).strip()]

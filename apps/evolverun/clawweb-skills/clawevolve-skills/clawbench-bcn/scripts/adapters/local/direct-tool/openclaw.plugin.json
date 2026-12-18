@@ -9,9 +9,22 @@
       "directory": {"type": "string"},
       "python": {"type": "string"},
       "helper": {"type": "string"},
-      "profile": {"type": "string"}
+      "profile": {"type": "string"},
+      "peers": {
+        "type": "array", "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "alias": {"type": "string"},
+            "name": {"type": "string"},
+            "summary": {"type": "string"}
+          },
+          "required": ["alias", "name", "summary"],
+          "additionalProperties": false
+        }
+      }
     },
-    "required": ["directory", "python", "helper", "profile"],
+    "required": ["directory", "python", "helper", "profile", "peers"],
     "additionalProperties": false
   }
 }

@@ -339,7 +339,8 @@ impl A2aChat {
             return Ok(false);
         }
         if record.scope.bot_id != chat.bot_uuid || record.scope.session_id != chat.session_key
-            || !record.group_id.is_empty() || record.interface.url != routing.gateway.endpoint(&chat.bot_uuid)
+            || !record.group_id.is_empty() || !routing.gateway.accepts_interface(&chat.bot_uuid, &record.interface)
+            || record.scope.interface_url != record.interface.url || record.scope.tenant != record.interface.tenant
         {
             return Err(ServiceError::Conflict("chat gateway cancellation scope changed".into()));
         }

@@ -300,6 +300,7 @@ class TestSyncBotToBcnAvatarProjection:
             name="Existing Name",
             summary="Existing Description",
             avatar_url="https://example.com/saved.png",
+            a2a_supported=False,
         )
 
     def test_sync_sends_explicit_clear_for_saved_empty_avatar(self):
@@ -343,6 +344,7 @@ class TestSyncBotToBcnAvatarProjection:
             name="Existing Name",
             summary="Existing Description",
             avatar_url="https://example.com/saved.png",
+            a2a_supported=False,
         )
         assert "Synced to BCN" in caplog.text
 
@@ -365,6 +367,7 @@ class TestSyncBotToBcnAvatarProjection:
             bot_id="test-bot:85020",
             name="New Name",
             summary="New Description",
+            a2a_supported=False,
         )
         assert "avatar_url" not in bcn.onboard_bot.call_args.kwargs
         assert "avatar projection unreadable" in caplog.text
@@ -569,6 +572,7 @@ class TestStartBotRegistersSavedAvatar:
             summary="summary",
             connection_mode="plugin",
             avatar_url="https://example.com/a.png",
+            a2a_supported=True,
         )
 
     def test_start_bot_omits_avatar_when_projection_unreadable(self):

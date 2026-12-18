@@ -3,6 +3,7 @@ import { publicApprovalDeliveryMode } from '../repositories/approval-card-reposi
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { invalidateResolvedCache } from './internal/approval-cards.js'
 import { approvalOrigins, isTrustedApprovalRead, type ApprovalOriginOptions } from './approval-read-origin.js'
+import { captureSensitiveApiError } from './error-log-format.js'
 import { parseApprovalCardContent } from '../../shared/approval-display.js'
 import { ApprovalWorkbenchError, activeApprovalRun, normalizeApprovalEmployee, visibleApprovalInputs, searchApprovalWorkbench, type ApprovalPrincipal, type ApprovalWorkbenchFilters, type ApprovalWorkbenchStore } from '../services/approval-workbench.js'
 
@@ -11,6 +12,13 @@ type ApprovalWorkbenchRouterOptions = ApprovalOriginOptions & {
   allowGet?: boolean
   /** Host-verified transport exception only; never infer identity from browser headers. */
   allowTrustedCrossOrigin?: (req: Request) => boolean
+}
+
+/** Attribution allowlist: builtin error kinds or a fixed fallback only; custom class names and raw exception text never cross this boundary. */
+function unexpectedFailureKind(exception: unknown): string {
+  if (typeof exception === 'string') return 'string-rejection'
+  if (exception instanceof Error) return ['Error','TypeError','RangeError','SyntaxError','URIError','ReferenceError'].includes(exception.name) ? exception.name.toLowerCase() : 'unknown-error'
+  return 'non-error'
 }
 
 /** The composition root must resolve identity and admin role from verified sources. */
@@ -42,9 +50,12 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
   }
   const search = async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store')
+    // Fixed stage attribution for the catch-all below; value carries no exception content.
+    let failureStage: 'identity' | 'input' | 'search' = 'identity'
     try {
       const principal = await resolvePrincipal(req)
       if (!principal || !principal.userId.trim()) { res.status(401).json({code:'UNAUTHENTICATED',message:'请先登录'}); return }
+      failureStage = 'input'
       const input = req.method === 'POST' ? req.body : req.query
       if (!input || typeof input !== 'object' || Array.isArray(input)) throw new ApprovalWorkbenchError('INVALID_ARGUMENT', '无效请求参数')
       const stringParam = (key: string) => {
@@ -83,13 +94,17 @@ export function createApprovalWorkbenchRouter(store: ApprovalWorkbenchStore, res
       if (scope && scope !== 'all') throw new ApprovalWorkbenchError('INVALID_ARGUMENT','无效查询范围')
       const filters: ApprovalWorkbenchFilters = { role:role as ApprovalWorkbenchFilters['role'], inputKeyword, scope:scope as ApprovalWorkbenchFilters['scope'], empId:stringParam('empId'),workflowId:stringParam('workflowId'),flowId:stringParam('flowId'),
         personalStatus:status as ApprovalWorkbenchFilters['personalStatus'], status:cardStatus as ApprovalWorkbenchFilters['status'], createdFrom:dateParam('createdFrom'),createdTo:dateParam('createdTo'),limit:numberParam('limit'),cursor:stringParam('cursor'),start:numberParam('start'),end:numberParam('end') }
+      failureStage = 'search'
       const result = await searchApprovalWorkbench(store, principal, filters)
       const base = (options.publicBaseUrl ?? '').replace(/\/+$/, '')
       res.json({ ...result, ...(scope === 'all' ? {scope: 'all'} : {}), page: { returned: result.items.length, hasMore: Boolean(result.nextCursor), nextCursor: result.nextCursor },
         items:result.items.map(item=>({...item,createdAt:new Date(item.createdAt * 1000).toISOString(),approvalUrl:`${base}/approval/${item.cardId}`})) })
     } catch (error) {
       if (error instanceof ApprovalWorkbenchError) { res.status(error.code === 'FORBIDDEN' ? 403 : 400).json({code:error.code,message:error.message}); return }
-      console.error('[approval-workbench] query failed')
+      // Same-module redaction guard as approval-card-repository.logDbError: driver errors can carry interpolated SQL,
+      // credentials or approval inputs, so only the fixed prefix and allowlisted stage/kind are logged and the response
+      // diagnostic is the fixed sensitive-observation capture, never the raw exception message or stack.
+      console.error(`[approval-workbench] query failed (stage=${failureStage},kind=${unexpectedFailureKind(error)})`, captureSensitiveApiError(res))
       res.status(503).json({code:'UNAVAILABLE',message:'审批查询暂不可用'})
     }
   }

@@ -40,7 +40,14 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
     try {
       await assertAIStudioStateSchemaCached(this.db);
       return true;
-    } catch { return false; }
+    } catch (error) {
+      // Readiness failures reach callers only as an identical bare 503; keep a
+      // credential-free attribution line on the server log. Only the
+      // stack/message wording crosses this boundary, never Error metadata.
+      console.error('[aistudio-train-watches] readiness probe failed:',
+        error instanceof Error ? error.stack : String(error));
+      return false;
+    }
   }
   private async readRow(db: IDatabase, key: string, lock = false): Promise<AIStudioStateRow|null> {
     const rows = await db.query<AIStudioStateRow>(`SELECT ${STATE_COLUMNS} FROM cm_app_config WHERE ${exactStateSql(db,'config_key')}${lock ? stateLockSql(db) : ''}`,[key]);
@@ -104,11 +111,16 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
       && (after === undefined || compare(cursor(w),after) > 0));
     const live: WatchRecord[] = [];
     const runs = new Map<string,boolean>();
-    for (const w of candidates) {
+    // Liveness costs one query per flow and any single failure aborts the whole
+    // poll with 503. Verify in the exact order the response paginates by and
+    // stop once one full page of live watches is collected, so a backlog cannot
+    // multiply the per-poll query sequence beyond the requested page.
+    for (const w of candidates.sort((a,b) => compare(cursor(a),cursor(b)))) {
+      if (live.length >= limit) break;
       if (!runs.has(w.flowId)) runs.set(w.flowId,(await this.findRunTarget(w.flowId)) !== null);
       if (runs.get(w.flowId)) live.push(w);
     }
-    return live.sort((a,b) => compare(cursor(a),cursor(b))).slice(0,limit);
+    return live;
   }
   async compareAndSwap(expectedVersion: number, next: WatchRecord, leaseOwner?: string): Promise<boolean> {
     assertWatchCas(expectedVersion,next);

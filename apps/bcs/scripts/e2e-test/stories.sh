@@ -317,8 +317,13 @@ _story_platform_entrypoints() {
     assert_json_eq "repair inspection targets current actor" "$RESPONSE" "actor_uuid" "human_${BCS_MOCK_USER_ID}"
 
     api_get "/admin/secret/e2e-missing-secret"
-    require_status "enabled local env secret backend reports a missing value as 404" "404" || return
-    assert_json_eq "missing env secret has stable error code" "$RESPONSE" "error" "not_found"
+    if [[ "${BCS_E2E_SECRET_ORIGIN:-loopback}" == remote ]]; then
+        require_status "remote secret access is forbidden" "403" || return
+        assert_json_eq "remote lookup stops at the loopback guard" "$RESPONSE" "error" "loopback_only"
+    else
+        require_status "enabled local env secret backend reports a missing value as 404" "404" || return
+        assert_json_eq "missing env secret has stable error code" "$RESPONSE" "error" "not_found"
+    fi
 }
 
 _story_register_and_onboard_owned_agent() {

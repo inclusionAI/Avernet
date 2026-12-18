@@ -6,23 +6,25 @@ import {
   type LaunchInput, type LaunchReceipt, type LaunchFollow, type WorkflowLaunchHost,
 } from '../contracts/workflow-launch.js';
 import {
-  bindAdmission, insertAdmission, lockLaunchMirror, readAdmission, readLaunchDeployment, readLaunchGrant,
-  type AdmissionRow,
+  bindAdmission, insertAdmission, lockLaunchMirror, readAdmission, readLaunchGrant,
+  type AdmissionRow, type Grant,
 } from '../repositories/workflow-launch.js';
 import { assertLosslessJson } from './lossless-json-validation.js';
-import { validPackGitId } from './pack-git-prepared.js';
-import { projectWorkflowSnapshot } from './workflow-snapshot-projection.js';
+import { readActiveLaunchRelease, readPublishedLaunchRelease } from './workflow-launch-release.js';
+import { selectLaunchSide } from './workflow-rollout-lifecycle.js';
 
 type Scope = Pick<WorkflowLaunchHost, 'tenantId' | 'env' | 'botId' | 'ownerId'> & { workflowId: string };
 type Launch = { scope: Scope; launchHash: string; requestHash: string };
 type Evidence = Scope & Omit<BoundWorkflowRelease, 'specJson'> & {
   permissionId: string; generation: string; bindingRevision: string; specHash: string;
+  serving?: { deviceId: string; botPublicationId: string; baasOnlinePublishId: string };
+  follow?: { bindingEnabled: number | null; activeId: string; activeAction: string;
+    activeDeployNumber: number; fromDeployNumber: number | null };
 };
 type Descriptor = Evidence & Pick<AdmitInput, 'candidateHash' | 'packDigest' | 'workflowDigest'>;
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const identifier = (value: unknown) => isExactRolloutIdentifier(value) && !/[\u0000-\u001f\u007f\ufffd]/.test(value);
-const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
 const hash = (value: unknown) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const digest = (value: unknown) => typeof value === 'string' && /^sha256:[0-9a-f]{64}$/.test(value);
 const denied = () => new WorkflowLaunchError(403, 'LAUNCH_NOT_AUTHORIZED');
@@ -40,9 +42,27 @@ function launchFor(host: WorkflowLaunchHost, { workflowId, launchKey, requestHas
 }
 
 function fingerprint(launch: Launch, e: Evidence): string {
+  // Append only for durable follow. Existing lock candidates and stored receipts
+  // must retain their v1 fingerprint, even after a host opts in.
   return sha256(JSON.stringify(['workflow-launch-candidate-v1', launch.launchHash, launch.requestHash,
     e.permissionId, e.generation, e.bindingRevision, e.releaseId, e.packId, e.deployNumber, e.version,
-    e.tagName, e.specHash, e.commit]));
+    e.tagName, e.specHash, e.commit, ...(e.serving ? [e.serving.deviceId, e.serving.botPublicationId, e.serving.baasOnlinePublishId] : []),
+    ...(e.follow ? ['follow', e.follow.bindingEnabled, e.follow.activeId, e.follow.activeAction,
+      e.follow.activeDeployNumber, e.follow.fromDeployNumber] : [])]));
+}
+
+function followSource(grant: Grant): LaunchFollow['source'] | undefined {
+  if (grant.primary_release_id !== null || grant.previous_release_id !== null) return;
+  if (grant.version_mode === null && grant.binding_enabled === null && grant.binding_revision === null) return 'unconfigured';
+  if (grant.version_mode === 'follow' && (grant.binding_enabled === 0 || grant.binding_enabled === 1)
+    && isRolloutDecimalId(grant.binding_revision)) return 'configured';
+}
+
+function validBinding(d: Descriptor): boolean {
+  if (d.follow === undefined) return isRolloutDecimalId(d.bindingRevision);
+  if (!d.follow || !isRolloutDecimalId(d.follow.activeId)) return false;
+  if (d.follow.bindingEnabled === null) return d.bindingRevision === 'unconfigured';
+  return (d.follow.bindingEnabled === 0 || d.follow.bindingEnabled === 1) && isRolloutDecimalId(d.bindingRevision);
 }
 
 async function candidateFor(tx: IDatabase, host: WorkflowLaunchHost, launch: Launch, write: boolean) {
@@ -55,47 +75,37 @@ async function candidateFor(tx: IDatabase, host: WorkflowLaunchHost, launch: Lau
   // SQL collation, inherited grants and wildcard identities are not authority.
   if (!grant || grant.permission_id !== permissionId || grant.bot_id !== scope.botId || grant.bot_owner_id !== scope.ownerId
     || grant.workflow_id !== workflowId || grant.env !== scope.env || grant.can_execute !== 1) throw denied();
-  const { primary_release_id: releaseId, binding_revision: bindingRevision } = grant;
+  const side = await selectLaunchSide(tx, { permissionId, botId: scope.botId, ownerId: scope.ownerId, workflowId, env: scope.env },
+    scope.tenantId, grant, generation, authority.process, write, host.admitFollow === true);
   // Only a confirmed *executable* grant can mean follow. Never reinterpret a
   // partially corrupted lock, missing authorization, or failed query as a default.
-  if (!write && releaseId === null && grant.previous_release_id === null) {
-    if (grant.version_mode === null && grant.binding_enabled === null && bindingRevision === null) {
-      return { follow: { kind: 'follow', source: 'unconfigured' } as const };
-    }
-    if (grant.version_mode === 'follow' && (grant.binding_enabled === 0 || grant.binding_enabled === 1)
-      && isRolloutDecimalId(bindingRevision)) {
-      return { follow: { kind: 'follow', source: 'configured' } as const };
-    }
-  }
-  if (grant.binding_enabled !== 1 || grant.version_mode !== 'lock' || grant.previous_release_id !== null
-    || !isRolloutDecimalId(bindingRevision) || !isRolloutDecimalId(releaseId)) {
+  const source = side === null ? followSource(grant) : undefined;
+  const resolveCommit: WorkflowLaunchHost['resolveCommit'] = (db, row) => host.resolveCommit(db, row);
+  let published: BoundWorkflowRelease;
+  let bindingRevision: string;
+  let follow: Evidence['follow'];
+  if (source && host.admitFollow === true) {
+    const selection = await readActiveLaunchRelease(tx, workflowId, write, resolveCommit);
+    published = selection.published;
+    bindingRevision = grant.binding_revision ?? 'unconfigured';
+    follow = { bindingEnabled: grant.binding_enabled, ...selection.activation };
+  } else if (source && !write) {
+    return { follow: { kind: 'follow', source } as const };
+  } else if (grant.binding_enabled === 1 && grant.version_mode === 'lock'
+    && isRolloutDecimalId(grant.binding_revision) && isRolloutDecimalId(side)) {
+    published = await readPublishedLaunchRelease(tx, workflowId, side, write, resolveCommit);
+    bindingRevision = grant.binding_revision;
+  } else {
     throw new WorkflowLaunchError(409, 'STABLE_BINDING_REQUIRED');
   }
 
-  const deployment = await readLaunchDeployment(tx, releaseId, write);
-  if (!deployment || deployment.release_id !== releaseId || deployment.workflow_id !== workflowId
-    || deployment.action !== 'deploy' || !validPackGitId(workflowId) || !validPackGitId(deployment.pack_id)
-    || !positive(deployment.deploy_number) || !positive(deployment.version)
-    || typeof deployment.spec_json !== 'string' || deployment.spec_json.includes('\uFFFD')
-    || deployment.tag_name !== `deploy/${workflowId}/#${deployment.deploy_number}`) {
-    throw new WorkflowLaunchError(409, 'BOUND_RELEASE_INVALID');
-  }
-  const { pack_id: packId, tag_name: tagName, deploy_number: deployNumber, version, spec_json: specJson } = deployment;
-  // Validate the exact workflow document but never replace the deployed bytes
-  // with a normalized or reserialized snapshot, or persist them in the journal.
-  try {
-    assertLosslessJson(specJson);
-    const spec = JSON.parse(specJson);
-    if (spec.packId !== undefined && spec.packId !== packId) throw new Error('Pack mismatch');
-    projectWorkflowSnapshot(workflowId, spec);
-  } catch { throw new WorkflowLaunchError(409, 'BOUND_RELEASE_INVALID'); }
-  const published = Object.freeze({ workflowId, releaseId, packId, deployNumber, version, tagName, specJson });
-  const commit = await host.resolveCommit(tx, published);
-  if (typeof commit !== 'string' || !/^[0-9a-f]{40}$/.test(commit)) throw new WorkflowLaunchError(503, 'RELEASE_COMMIT_UNAVAILABLE');
+  const { releaseId, packId, deployNumber, version, tagName, specJson, commit } = published;
   const evidence: Evidence = { ...scope, permissionId, generation, bindingRevision, releaseId, packId,
-    deployNumber, version, tagName, specHash: sha256(specJson), commit };
+    deployNumber, version, tagName, specHash: sha256(specJson), commit, follow,
+    ...(authority.process ? { serving: { deviceId: authority.process.deviceId, botPublicationId: authority.process.botPublicationId,
+      baasOnlinePublishId: authority.process.baasOnlinePublishId } } : {}) };
   const candidate: LaunchCandidate = { kind: 'candidate', candidateHash: fingerprint(launch, evidence),
-    bindingRevision, release: { ...published, commit } };
+    bindingRevision, release: published };
   return { candidate, evidence };
 }
 
@@ -106,7 +116,7 @@ function decodeAdmission(launch: Launch, row: AdmissionRow) {
   const { scope } = launch;
   if (!d || d.tenantId !== scope.tenantId || d.env !== scope.env || d.botId !== scope.botId
     || d.ownerId !== scope.ownerId || d.workflowId !== scope.workflowId || !isRolloutDecimalId(d.permissionId)
-    || !identifier(d.generation) || !isRolloutDecimalId(d.releaseId) || !isRolloutDecimalId(d.bindingRevision)
+    || !identifier(d.generation) || !isRolloutDecimalId(d.releaseId) || !validBinding(d)
     || !digest(d.packDigest) || !digest(d.workflowDigest) || d.candidateHash !== fingerprint(launch, d)) throw unavailable();
   const receipt: LaunchReceipt = { kind: 'admitted', created: false, admissionId: row.admission_id,
     releaseId: d.releaseId, bindingRevision: d.bindingRevision, flowId: row.flow_id };
@@ -154,7 +164,7 @@ async function verifyMirror(tx: IDatabase, flowId: string, admissionId: string, 
     || workflowSnapshotDigest(state.workflowSnapshot) !== d.workflowDigest) throw conflict();
 }
 
-/** Stable, opted-in locks only. A candidate or replay is never an execution right. */
+/** A prepared release or replay is never an execution right. Only the durable insert winner may dispatch. */
 export class WorkflowLaunchService {
   constructor(private readonly db: IDatabase) {}
 

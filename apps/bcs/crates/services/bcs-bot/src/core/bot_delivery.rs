@@ -3,7 +3,7 @@ use bcs_a2a_binding_api::delivery::DEDUP_EXTENSION;
 use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
 use bcs_service_api::core::registry::ConnectorA2aPolicy;
 use bcs_service_api::types::{
-    a2a::{A2aBinding, A2aExtensionDeclaration, A2aInterface, A2aUpdateMode, ChatRoute, ConnectorAuthMode},
+    a2a::{A2aBinding, A2aExtensionDeclaration, A2aInterface, A2aUpdateMode, ChatRoute, ConnectorAuthMode, chat_gateway_card_url},
     a2a_auth::{A2aAuthentication, CHAT_GATEWAY, PROVIDER_BEARER, select_authentication},
 };
 
@@ -19,14 +19,18 @@ fn warn_fallback(run_id: &str, bot_id: &str, reason: &str, transport: &str) {
         fallback_transport = transport, "chat gateway unavailable, using original transport");
 }
 
-fn gateway_interface(card: &serde_json::Value, url: &str) -> Option<A2aInterface> {
-    let matching = card.get("supportedInterfaces")?.as_array()?.iter().find(|entry| {
-        entry["protocolVersion"] == "1.0" && entry["protocolBinding"] == "JSONRPC"
-            && entry["url"].as_str() == Some(url)
+fn gateway_interface(card: &serde_json::Value, agent_url: &str, bot_id: &str) -> Option<A2aInterface> {
+    let (url, tenant) = card.get("supportedInterfaces")?.as_array()?.iter().find_map(|entry| {
+        if entry["protocolVersion"] != "1.0" || entry["protocolBinding"] != "JSONRPC" {
+            return None;
+        }
+        let tenant = entry["tenant"].as_str();
+        let url = chat_gateway_card_url(agent_url, bot_id, entry["url"].as_str()?, tenant)?;
+        Some((url, tenant))
     })?;
     Some(A2aInterface {
         url: url.into(), binding: A2aBinding::JsonRpc, protocol_version: "1.0".into(),
-        tenant: matching.get("tenant").and_then(serde_json::Value::as_str).map(str::to_owned),
+        tenant: tenant.map(str::to_owned),
         update_mode: if card["capabilities"]["streaming"] == true { A2aUpdateMode::Stream } else { A2aUpdateMode::Poll },
     })
 }
@@ -138,7 +142,7 @@ impl BotCore {
         let gateway = match route {
             Some(ChatRoute::Gateway { url }) => {
                 let selected = card.as_ref().and_then(|record| {
-                    let interface = gateway_interface(&record.agent_card, url)?;
+                    let interface = gateway_interface(&record.agent_card, url, bot_id)?;
                     let dedup = record.agent_card.pointer("/capabilities/extensions")
                         .and_then(serde_json::Value::as_array)
                         .is_some_and(|items| items.iter().any(|item| item["uri"] == DEDUP_EXTENSION));
@@ -160,7 +164,6 @@ impl BotCore {
         };
         if let Some((interface, card_revision, dedup)) = gateway {
             if interface.binding != A2aBinding::JsonRpc || interface.protocol_version != "1.0"
-                || !interface.url.starts_with("https://")
                 || self.a2a_url_guard.validate_configured_http_url(&interface.url).is_err()
             {
                 return Err(ServiceError::InvalidOperation { message: "chat gateway destination rejected".into(), request_id: None });

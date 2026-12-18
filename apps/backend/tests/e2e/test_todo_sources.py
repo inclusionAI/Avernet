@@ -18,9 +18,9 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Verify a disabled rule stays out of scheduling and rejects imports and checkpoints outside its configured source",
 )
-def test_disabled_rule(api, sim_api, baseline, e2e_recorder):
+def test_disabled_rule(api, sim_api, disabled_import_rule, e2e_recorder):
     root = "/openapi/v1/collaboration/tasks/todos/sources/dima/auto-import-rules"
-    rid = baseline("SIM_DISABLED_IMPORT_RULE_ID")
+    rid = disabled_import_rule
     path = root + "/" + rid
     rule = api("GET", path)
     e2e_recorder.expect("disabled rule", rule["status"], "disabled")

@@ -86,7 +86,7 @@ describe('retired ClawWeb operation migration 149', () => {
             ...(dbType === 'zdas' ? [] : [150, 151]),
             159, 161, 165, 166,
             // The base schema mock omits the session maintenance family (including v172).
-            ...(dbType === 'sqlite' ? [171, 173, 174] : []),
+            ...(dbType === 'sqlite' ? [171, 173, 174, 175] : []),
           ];
           expect(recorded).toEqual(canDdl ? activeVersions.filter(version => version > current) : []);
           const notificationTables = exec.mock.calls.flatMap(([sql]) => {

@@ -74,6 +74,7 @@ function renderArchives(
     previewResult?: CodingBotSessionArchivePreviewResult;
   },
 ) {
+  const onOpenRestored = jest.fn();
   const onRestore = jest.fn(async () => true);
   const onPreview = jest.fn(async () => props.previewResult ?? defaultPreviewResult);
   render(
@@ -85,10 +86,11 @@ function renderArchives(
       onLoadMore={jest.fn()}
       onRetry={jest.fn()}
       onRestore={onRestore}
+      onOpenRestored={onOpenRestored}
       onPreview={onPreview}
     />,
   );
-  return { onRestore, onPreview };
+  return { onRestore, onPreview, onOpenRestored };
 }
 
 beforeEach(() => {
@@ -145,8 +147,9 @@ describe('ConversationSessionArchives', () => {
     expect(screen.queryByText('可恢复')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '批量恢复' })).toBeInTheDocument();
     expect(screen.getByText('批量恢复')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '归档会话操作' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '查看消息摘要' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '归档会话操作' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '恢复' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '查看摘要' })).toBeInTheDocument();
   });
 
   it('keeps preview available but disables all restore actions in readonly mode', async () => {
@@ -156,13 +159,10 @@ describe('ConversationSessionArchives', () => {
     });
 
     expect(screen.queryByRole('button', { name: '批量恢复' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '恢复会话' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: '归档会话操作' }));
-    expect(screen.queryByRole('button', { name: '恢复会话' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '查看消息摘要' }));
+    expect(screen.queryByRole('button', { name: '恢复' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '查看摘要' }));
     await waitFor(() => expect(screen.getByText('第一条用户消息')).toBeInTheDocument());
-    expect(screen.queryByRole('button', { name: '恢复会话' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^恢复(会话)?$/ })).not.toBeInTheDocument();
   });
 
   it('loads and shows an OpenClaw-aligned preview dialog', async () => {
@@ -170,8 +170,7 @@ describe('ConversationSessionArchives', () => {
       state: createState([createArchiveItem('mine-1', 'mine')]),
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '归档会话操作' }));
-    fireEvent.click(screen.getByRole('button', { name: '查看消息摘要' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看摘要' }));
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
@@ -196,8 +195,7 @@ describe('ConversationSessionArchives', () => {
       },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '归档会话操作' }));
-    fireEvent.click(screen.getByRole('button', { name: '查看消息摘要' }));
+    fireEvent.click(screen.getByRole('button', { name: '查看摘要' }));
     await waitFor(() => expect(screen.getByRole('dialog')).toBeInTheDocument());
 
     const dialog = screen.getByRole('dialog');
@@ -212,8 +210,7 @@ describe('ConversationSessionArchives', () => {
       state: createState([createArchiveItem('mine-1', 'mine')]),
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '归档会话操作' }));
-    fireEvent.click(screen.getByRole('button', { name: '恢复会话' }));
+    fireEvent.click(screen.getByRole('button', { name: '恢复' }));
 
     await waitFor(() =>
       expect(onRestore).toHaveBeenCalledWith({
@@ -243,4 +240,30 @@ describe('ConversationSessionArchives', () => {
       focusRestored: false,
     });
   });
+});
+
+it('opens a restored row by its matching conversation id with no archive controls', () => {
+  const item = { ...createArchiveItem('a', 'mine', '已恢复的会话'), restoreStatus: 'succeeded' as const };
+  const { onOpenRestored, onPreview, onRestore } = renderArchives({
+    state: createState([item], { restoredItems: [{
+      archiveId: item.archiveId, sessionKey: item.sessionKey, sessionSource: 'mine', restoredAt: '2026-12-01',
+      conversation: {sessionId: 'restored-id', title: '已恢复的会话', messageCount: 1, gmtCreate: '', gmtModified: ''},
+    }] }),
+  });
+  expect(screen.queryByRole('button', {name: /归档会话操作|查看摘要|去对话|^恢复$/})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: '已恢复的会话'}));
+  expect(onOpenRestored).toHaveBeenCalledWith('restored-id');
+  expect(onPreview).not.toHaveBeenCalled();
+  expect(onRestore).not.toHaveBeenCalled();
+});
+
+it('keeps only preview while a restore is running and allows retry for failure', () => {
+  const { onRestore } = renderArchives({state: createState([
+    {...createArchiveItem('a', 'mine'), restoreStatus: 'restoring'},
+    {...createArchiveItem('b', 'mine'), restoreStatus: 'failed'},
+  ])});
+  expect(screen.getAllByRole('button', { name: '查看摘要' })).toHaveLength(2);
+  expect(screen.queryByRole('button', { name: '恢复' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重试恢复' }));
+  expect(onRestore).toHaveBeenCalledWith({ sessionKeys: ['b'], focusRestored: true });
 });

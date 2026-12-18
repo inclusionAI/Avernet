@@ -52,7 +52,7 @@ def headers(user_id=OWNER):
     }
 
 
-def seed_control(world):
+def seed_control(world, space_id=None):
     init_principal_verifier_config(_Resolver(), "fixture-key", strict=False)
     with avernet_tenant_scope(DEFAULT_AVERNET_TENANT):
         world.get(BotRepository).insert(
@@ -67,5 +67,21 @@ def seed_control(world):
                 "status": "ACTIVE",
                 "active_engine": "openclaw",
                 "bot_type": "personal",
+                "space_id": space_id,
             }
         )
+
+
+def delegated_policy(callback_key):
+    from agentclaw.community.core.evolution_bindings.delegation import Delegation
+
+    return Delegation(
+        strategy="clawevolve/bot-evolution@2.1.1",
+        evaluator="clawevolve/native-bench@1.0.0",
+        profile="clawevolve-delegate@1",
+        engine="openclaw",
+        genes=("persona/SOUL.md",),
+        max_seconds=10800,
+        callback_key=callback_key,
+        legacy_executor="clawevolve",
+    )
