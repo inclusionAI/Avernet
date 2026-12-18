@@ -99,11 +99,10 @@ A state transition consumes the current random fence. Hard expiry, cancellation 
 ### Optional simulator delegation
 
 The default deployment admits the configured Bot and its current owner.
-In pre/dev, `delegated_owners` can add current owners when
-`allow_all_bots_in_smoke_env` is enabled. Only delegated submissions receive a
-server-derived environment, tenant and owner key for dispatch and signed callbacks.
-Browser reads still require the exact Bot scope. Dispatch rechecks the frozen
-Bot against its live owner and space. Production rejects additional owners.
+In pre/dev, `delegated_bots` can add explicit `entity_id` and `bot_id` pairs when
+`allow_all_bots_in_smoke_env` is enabled. Each pair keeps its existing Bot scope
+for dispatch and signed callbacks. Other Bots owned by the same user remain
+excluded. Production rejects additional targets.
 The registered release supplies the image digest. Submit freezes the Bot's
 business space and dispatch checks it again together with the owner and digest.
 A missing business space prevents delegation. Ordinary profiles retain their

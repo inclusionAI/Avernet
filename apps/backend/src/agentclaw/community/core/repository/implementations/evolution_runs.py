@@ -54,27 +54,19 @@ class SqlRunJournal(RunJournal):
             return prior
         return rid
 
-    @staticmethod
-    def _scope(scope, lanes):
-        exact = Run.scope == scope
-        if not lanes:
-            return exact
-        return exact | (Run.payload["delegated_lane"].as_string().in_(lanes)
-                        & (Run.payload["executor"].as_string() == "delegated"))
-
-    def _expire(self, s, scope, lanes=()):
+    def _expire(self, s, scope, *, delegated_scopes=()):
         s.query(Run).filter(
-            self._scope(scope, lanes),
+            Run.scope.in_((scope, *delegated_scopes)),
             Run.deadline <= int(time()),
             Run.state.in_(["queued", "running", "committing"]),
         ).update(
             {Run.state: "expired", Run.fence: uuid4().hex}, synchronize_session=False
         )
 
-    def get(self, scope, run, *, lanes=()):
+    def get(self, scope, run):
         with self.db.transactional_orm_session() as s:
-            self._expire(s, scope, lanes)
-            r = s.query(Run).filter(self._scope(scope, lanes), Run.id == run).one_or_none()
+            self._expire(s, scope)
+            r = s.query(Run).filter_by(scope=scope, id=run).one_or_none()
             return _row(r) if r is not None else None
 
     def page(self, scope, page, size):
@@ -88,12 +80,18 @@ class SqlRunJournal(RunJournal):
                 .limit(size)
             ]
 
-    def claim(self, scope, *, lanes=()):
+    def claim(self, scope, *, delegated_scopes=()):
         with self.db.transactional_orm_session() as s:
-            self._expire(s, scope, lanes)
+            self._expire(s, scope, delegated_scopes=delegated_scopes)
+            admitted = Run.scope == scope
+            if delegated_scopes:
+                extra = Run.scope.in_(delegated_scopes) & (
+                    Run.payload["executor"].as_string() == "delegated"
+                )
+                admitted = admitted | extra
             r = (
                 s.query(Run)
-                .filter(self._scope(scope, lanes), Run.state == "queued")
+                .filter(admitted, Run.state == "queued")
                 .order_by(Run.created, Run.id)
                 .first()
             )

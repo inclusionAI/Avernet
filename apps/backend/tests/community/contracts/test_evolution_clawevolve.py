@@ -39,7 +39,7 @@ from tests.community.factories.evolution_release import (
     "scenario",
     [
         "complete",
-        "extra_owner",
+        "extra_bot",
         "cancel",
         "wrong_receipt",
         "other",
@@ -74,9 +74,9 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         catalog_source="backend",
         builtin_data_tenant=DEFAULT_AVERNET_TENANT,
         smoke_env=get_current_env(),
-        smoke_bot="original-bot" if scenario == "extra_owner" else BOT,
-        allow_all_bots_in_smoke_env=scenario == "extra_owner",
-        delegated_owners=[OWNER] if scenario == "extra_owner" else (),
+        smoke_bot="original-bot" if scenario == "extra_bot" else BOT,
+        allow_all_bots_in_smoke_env=scenario == "extra_bot",
+        delegated_bots=[{"entity_id": ENTITY, "bot_id": BOT}] if scenario == "extra_bot" else (),
         smoke_entity=ENTITY,
     )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
@@ -285,7 +285,7 @@ def test_production_scope_excludes_ordinary_profiles():
         EvolutionControlConfig(**(settings | {"delegation": None}))
 
 
-def test_extra_delegated_owner_scope():
+def test_extra_delegated_bot_scope():
     from dataclasses import replace
 
     config = EvolutionControlConfig(
@@ -295,7 +295,7 @@ def test_extra_delegated_owner_scope():
         smoke_bot="original",
         smoke_entity="origin",
         allow_all_bots_in_smoke_env=True,
-        delegated_owners=["extra"],
+        delegated_bots=[{"entity_id": "entity", "bot_id": b} for b in ("one", "two")],
         delegation=delegated_policy(b"b" * 32),
     )
     original = SimpleNamespace(bot_id="original", entity_id="origin", current_owner_id="first")
@@ -307,8 +307,21 @@ def test_extra_delegated_owner_scope():
         assert not config.native_allowed("prod", "team", bot, "extra")
         bot.current_owner_id = "another"
         assert not config.native_allowed("pre", "team", bot, "extra")
-        assert not config.native_allowed("pre", "team", bot, "another")
+    for entity, bot_id in (("entity", "third"), ("other", "one"), ("origin", "two")):
+        bot = SimpleNamespace(bot_id=bot_id, entity_id=entity, current_owner_id="extra")
+        assert not config.native_allowed("pre", "team", bot, "extra")
     with pytest.raises(ValueError):
         replace(config, smoke_env="prod", allow_all_bots_in_smoke_env=False)
     with pytest.raises(ValueError):
-        replace(config, delegated_owners="extra")
+        replace(config, delegated_bots=[{"bot_id": "one"}])
+
+
+def test_extra_scopes_only_claim_configured_delegations(world):
+    journal = world.get(EvolutionRunServiceProtocol).journal_port()
+    ordinary = journal.submit("second", "ordinary", "a", {}, 600)
+    other = journal.submit("third", "outside", "b", {"executor": "delegated"}, 600)
+    eligible = journal.submit("second", "inside", "c", {"executor": "delegated"}, 600)
+    assert journal.claim("first", delegated_scopes=("second",))["id"] == eligible
+    assert journal.claim("first", delegated_scopes=("second",)) is None
+    assert journal.get("second", ordinary)["state"] == "queued"
+    assert journal.get("third", other)["state"] == "queued"

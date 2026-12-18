@@ -39,8 +39,12 @@ class Snapshot(BaseModel):
         return self
 
 
-def receive(journal, scope, run_id, event, profile, lanes=()):
-    row = journal.get(scope, run_id, lanes=lanes)
+def receive(journal, scopes, run_id, event, profile):
+    row = None
+    for scope in scopes:
+        row = journal.get(scope, run_id)
+        if row:
+            break
     if not row or row["payload"].get("profile") != profile:
         raise HTTPException(404)
     p = row["payload"]
@@ -91,14 +95,11 @@ async def external_event(
     except ValidationError:
         raise HTTPException(422) from None
     with avernet_tenant_scope(config.builtin_data_tenant):
-        scope = key(
-            config.smoke_env,
-            config.builtin_data_tenant,
-            config.smoke_entity,
-            config.smoke_bot,
+        scopes = tuple(
+            key(config.smoke_env, config.builtin_data_tenant, entity, bot)
+            for entity, bot in config.delegated_targets()
         )
         action = await run_in_threadpool(
-            receive, runs.get().journal_port(), scope, run_id, event,
-            config.delegation.profile, config.delegated_lanes(),
+            receive, runs.get().journal_port(), scopes, run_id, event, config.delegation.profile
         )
     return {"action": action}

@@ -153,7 +153,11 @@ class EvolutionDispatcher(LifecycleBase):
             service = self.runs.get()
             journal = service.journal_port()
             scope = key(c.smoke_env, c.builtin_data_tenant, c.smoke_entity, c.smoke_bot)
-            row = await asyncio.to_thread(journal.claim, scope, lanes=c.delegated_lanes())
+            extra = tuple(
+                key(c.smoke_env, c.builtin_data_tenant, entity, bot)
+                for entity, bot in c.delegated_targets()[1:]
+            ) if c.delegation else ()
+            row = await asyncio.to_thread(journal.claim, scope, delegated_scopes=extra)
             if row is None:
                 return False
             reason = "assignment_refused"

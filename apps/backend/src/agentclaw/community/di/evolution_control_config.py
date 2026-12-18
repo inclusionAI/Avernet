@@ -53,7 +53,7 @@ class EvolutionControlConfig:
     smoke_entity: str = ""
     smoke_bot: str = ""
     allow_all_bots_in_smoke_env: bool = False
-    delegated_owners: tuple[str, ...] | list[str] = ()
+    delegated_bots: list[dict[str, str]] | tuple[dict[str, str], ...] = ()
     smoke_strategy_image: str = ""
     smoke_evaluator_image: str = ""
 
@@ -69,19 +69,13 @@ class EvolutionControlConfig:
             and user_id
             and user_id == bot.current_owner_id
             and (env, tenant) == (self.smoke_env, self.builtin_data_tenant)
-            and (
-                (bot.entity_id, bot.bot_id) == (self.smoke_entity, self.smoke_bot)
-                or user_id in self.delegated_owners
-            )
+            and (bot.entity_id, bot.bot_id) in self.delegated_targets()
         )
 
-    def delegated_lanes(self) -> tuple[str, ...]:
-        from agentclaw.community.api.evolution_run_service import key
-
-        if not self.delegation:
-            return ()
-        return tuple(key(self.smoke_env, self.builtin_data_tenant, owner)
-                     for owner in self.delegated_owners)
+    def delegated_targets(self) -> tuple[tuple[str, str], ...]:
+        return ((self.smoke_entity, self.smoke_bot),) + tuple(
+            (bot["entity_id"], bot["bot_id"]) for bot in self.delegated_bots
+        )
 
     def approved_profiles(self) -> dict[str, tuple[str, str, str]]:
         from avernet_evolution.smoke_profiles import MEETING, PERSONA
@@ -134,14 +128,17 @@ class EvolutionControlConfig:
 
             if len(self.delegation.callback_key) != 32 or self.delegation.profile in (MEETING, PERSONA):
                 raise ValueError("invalid delegation scope")
-        if not isinstance(self.delegated_owners, (list, tuple)):
-            raise ValueError("invalid delegated owners")
-        if self.delegated_owners and (
-            not self.allow_all_bots_in_smoke_env
-            or self.smoke_env not in {"dev", "pre"}
-            or any(not isinstance(x, str) or not x.strip() or x != x.strip() for x in self.delegated_owners)
+        if not isinstance(self.delegated_bots, (list, tuple)) or any(
+            not isinstance(bot, dict)
+            or bot.keys() != {"entity_id", "bot_id"}
+            or any(not isinstance(v, str) or not v or v != v.strip() for v in bot.values())
+            for bot in self.delegated_bots
         ):
-            raise ValueError("invalid delegated owner scope")
+            raise ValueError("invalid delegated Bot address")
+        if self.delegated_bots and (
+            not self.allow_all_bots_in_smoke_env or self.smoke_env not in {"dev", "pre"}
+        ):
+            raise ValueError("additional delegated Bots require a dev/pre smoke environment")
         if self.allow_all_bots_in_smoke_env and self.smoke_env not in {"dev", "pre"}:
             raise ValueError(
                 "allow_all_bots_in_smoke_env is only allowed when smoke_env is dev or pre"
