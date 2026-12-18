@@ -1,0 +1,44 @@
+apps/evolverun/clawweb/internal/modules/archive/server/routes/run-archives.ts
+  s_0102b8cf7e2db9::t_c40458be802f5b 1,90,107,385,392
+apps/evolverun/clawweb/internal/modules/tclog/server/routes/openapi.ts
+  s_0102b8cf7e2db9::t_c40458be802f5b 1,271,284,286
+apps/evolverun/clawweb/internal/modules/archive/server/routes/langfuse.ts
+  s_0102b8cf7e2db9::t_c40458be802f5b 1
+apps/evolverun/clawweb/internal/modules/archive/server/services/auto-heal-service.ts
+  s_0102b8cf7e2db9::t_c40458be802f5b 1
+apps/evolverun/clawweb/internal/adapters/server/index.ts
+  s_0102b8cf7e2db9::t_c40458be802f5b 12
+apps/evolverun/clawweb/internal/adapters/server/log-read.ts
+  s_0102b8cf7e2db9::t_c40458be802f5b 1-24
+apps/evolverun/clawweb/internal/modules/tclog/server/routes/tclog.ts
+  s_0102b8cf7e2db9::t_c40458be802f5b 1,407,427,570,611,654,782,807,845,860,874,1037,1144,1154,1222,1270,1406,1423,1434
+apps/evolverun/clawweb/internal/bootstrap/clawweb/package.json
+  s_0102b8cf7e2db9::t_766e027c541b1c 20-21
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/log-read.test.ts
+  s_0102b8cf7e2db9::t_6a1b26c1ff0f42 1-63
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/log-read.ts
+  s_0102b8cf7e2db9::t_08304d8340d8d6 1-64
+apps/evolverun/clawweb/internal/modules/archive/package.json
+  s_0102b8cf7e2db9::t_bdea0fe1450d85 28
+apps/evolverun/clawweb/package-lock.json
+  s_0102b8cf7e2db9::t_32f3da64f304de 394,414,474,596-748,1282-1289,1986-1990,2057-2061,3627-3634,4258-4269,4323-4335,4578-4582,4598-4613,4706-4713,4930-4955,5168-5172,5179-5186,5250-5315,5334-5344,6076-6091,6240-6287,7616-7649,7651-7653,7763-7770,7971-7975,8281-8299,8527-8547,9215-9219,9261-9273,10859-10891,11096-11103,11203-11224,11393-11400,11896-11914,12389-12409,12713-12720,12728-12732,13133-13155,13441-13451,13649-13656,14612-14619,15075-15082
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d017419de59b62e1977488d1e9cbf1541b215c40",
+  "prompts": {},
+  "sessions": {
+    "s_0102b8cf7e2db9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286d6-f7ae-7353-8809-275d2bc24578",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_c40458be802f5b": 22
+  }
+}
