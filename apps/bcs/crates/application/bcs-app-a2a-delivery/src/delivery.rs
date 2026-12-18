@@ -246,14 +246,7 @@ impl BotDeliveryPort for A2aTaskDriver {
             }
             return Ok(BotDeliveryResult { target_bot_id: bot_id.clone(), delivered: true, error: None });
         }
-        let first = record.context_id.is_none().then(|| record.clone());
-        let outcome = self.submit(record, client, parts, tags, digest).await;
-        if let Some(first) = first {
-            if self.inner.core.release_first_session(&first).await.is_err() {
-                tracing::warn!(run_id = %first.run_id, "first gateway session claim will expire");
-            }
-        }
-        outcome
+        self.submit(record, client, parts, tags, digest).await
     }
 
     async fn abort(&self, cmd: BotAbortDeliveryCommand) -> ServiceResult<BotAbortDeliveryResult> {

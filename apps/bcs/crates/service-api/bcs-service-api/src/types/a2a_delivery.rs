@@ -34,12 +34,16 @@ pub struct A2aRunRecord {
     pub deadline_ms: u64,
 }
 
+pub fn is_valid_gateway_id(id: &str) -> bool {
+    !id.trim().is_empty() && id.chars().count() <= 256 && !id.chars().any(char::is_control)
+}
+
 impl A2aRunRecord {
     /// A standalone Message may omit context. Any supplied context must agree with the frozen one.
     pub fn observe_context(&mut self, observed: Option<String>) -> crate::ServiceResult<()> {
         if let Some(observed) = observed {
-            if observed.is_empty() || self.context_id.as_ref().is_some_and(|expected| expected != &observed) {
-                return Err(crate::ServiceError::InvalidOperation { message: "A2A: remote context changed".into(), request_id: None });
+            if !is_valid_gateway_id(&observed) || self.context_id.as_ref().is_some_and(|expected| expected != &observed) {
+                return Err(crate::ServiceError::InvalidOperation { message: "A2A: invalid or changed remote context".into(), request_id: None });
             }
             self.context_id = Some(observed);
         }

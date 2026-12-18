@@ -7,10 +7,13 @@ the host's [HTTP peer](../../plugin-api/bcs-a2a-binding-api/src/delivery.rs)
 for JSON-RPC and publishes output through Provider event ingestion.
 
 The [delivery core](../../service-api/bcs-service-api/src/core/a2a_delivery.rs)
-checks the ChatRun identity and guards initial session establishment. The first valid
-Task binds its ID to this Run and establishes the Bot's session mapping in
-one transaction. Later turns reuse that context. A standalone Message can
-also establish a context. The [conformance tests](tests/conformance_a2a_delivery.rs)
+checks the ChatRun identity and reuses the Bot's saved session mapping when
+available. [Concurrent initial sends](../../services/bcs-message-flow/CONTEXT.md#outbound-a2a-run-correlation)
+can reach the gateway before a mapping exists. The first Task binds its ID
+and context in one transaction. A standalone Message may omit `contextId`
+or establish a context. Before publishing any text, the driver rejects a
+supplied ID that is blank, contains control characters, exceeds 256 characters
+or differs from the known context. The [conformance tests](tests/conformance_a2a_delivery.rs)
 cover submission, projection, recovery, cancellation and terminal publication.
 
 ## Distributed Connector

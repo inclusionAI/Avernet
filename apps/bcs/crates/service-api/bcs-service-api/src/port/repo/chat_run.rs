@@ -36,8 +36,6 @@ pub struct ChatGatewayRun {
 pub trait ChatGatewayRepoPort: Send + Sync {
     async fn gateway_run(&self, run_id: &str) -> crate::ServiceResult<Option<ChatGatewayRun>>;
     async fn dist_session(&self, session: &str, bot: &str) -> crate::ServiceResult<Option<String>>;
-    async fn claim_first_session(&self, run: &A2aRunRecord) -> crate::ServiceResult<bool>;
-    async fn release_first_session(&self, run: &A2aRunRecord) -> crate::ServiceResult<()>;
     async fn bind_gateway(&self, run: &A2aRunRecord, first_session: bool) -> crate::ServiceResult<()>;
 }
 

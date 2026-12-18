@@ -1,7 +1,5 @@
 use super::{SqlChatRunRepo, parse_state};
-use crate::gateway::{FIRST_SESSION_TTL, check_identity, conflict, gateway_run};
-use bcs_cache_api::CacheSetMode;
-use sha2::{Digest, Sha256};
+use crate::gateway::{check_identity, conflict, gateway_run};
 use async_trait::async_trait;
 use bcs_db_api::{DbError, DbSqlFlavor, DbStatement, DbTransactionStep, DbValue};
 use bcs_service_api::{
@@ -22,15 +20,6 @@ fn write_error(error: DbError) -> ServiceError {
 }
 
 impl SqlChatRunRepo {
-    fn first_session_key(&self, run: &A2aRunRecord) -> String {
-        let mut digest = Sha256::new();
-        for value in [&self.env, &run.scope.bot_id, &run.scope.session_id] {
-            digest.update((value.len() as u64).to_be_bytes());
-            digest.update(value.as_bytes());
-        }
-        format!("{}chat_first:{}", self.key_prefix, hex::encode(digest.finalize()))
-    }
-
     fn gateway_scope(&self, run: &A2aRunRecord) -> Vec<DbValue> {
         let mut params = vec![self.env.as_str().into(), run.run_id.as_str().into()];
         if self.flavor == DbSqlFlavor::Mysql {
@@ -73,19 +62,6 @@ impl ChatGatewayRepoPort for SqlChatRunRepo {
             "SELECT dist_session_id FROM bcs_chat_dist_sessions WHERE env=? AND session_id=? AND bot_uuid=?",
             vec![self.env.as_str().into(), session.into(), bot.into()])).await.map_err(storage)?;
         rows.first().map(|row| row.get_string("dist_session_id").map_err(storage)?.ok_or_else(conflict)).transpose()
-    }
-
-    async fn claim_first_session(&self, run: &A2aRunRecord) -> ServiceResult<bool> {
-        self.cache.set_value(&self.first_session_key(run), run.run_id.as_bytes().to_vec(),
-            Some(FIRST_SESSION_TTL), CacheSetMode::InsertOnly).await.map_err(storage)
-    }
-
-    async fn release_first_session(&self, run: &A2aRunRecord) -> ServiceResult<()> {
-        let key = self.first_session_key(run);
-        if self.cache.get_value(&key).await.map_err(storage)?.as_deref() == Some(run.run_id.as_bytes()) {
-            self.cache.delete(&key).await.map_err(storage)?;
-        }
-        Ok(())
     }
 
     async fn bind_gateway(&self, run: &A2aRunRecord, first_session: bool) -> ServiceResult<()> {

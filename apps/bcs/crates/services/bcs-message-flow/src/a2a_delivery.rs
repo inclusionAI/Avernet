@@ -73,22 +73,7 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
             return Ok(SubmissionStatus::ExistingTask);
         }
         record.context_id = current.context_id;
-        if record.context_id.is_none() {
-            let claimed = self.runs.claim_first_session(record).await?;
-            let session = self.runs.dist_session(&record.scope.session_id, &record.scope.bot_id).await;
-            if claimed && !matches!(session, Ok(None)) {
-                self.runs.release_first_session(record).await?;
-            }
-            record.context_id = session?;
-            if record.context_id.is_none() && !claimed {
-                return Err(ServiceError::DeliveryNotSent { code: "a2a_session_establishing", retryable: true });
-            }
-        }
         Ok(SubmissionStatus::Available)
-    }
-
-    async fn release_first_session(&self, record: &A2aRunRecord) -> ServiceResult<()> {
-        self.runs.release_first_session(record).await
     }
 
     async fn bearer(&self, record: &A2aRunRecord) -> ServiceResult<RedactedToken> {
@@ -120,11 +105,6 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
             return Err(ServiceError::Conflict(
                 "A2A run/Task correlation changed or already terminal".into(),
             ));
-        }
-        if record.context_id.is_none() && matches!(change, A2aRunChange::Completed | A2aRunChange::Failed)
-            && self.runs.release_first_session(record).await.is_err()
-        {
-            tracing::warn!(run_id = %record.run_id, "first gateway session claim will expire");
         }
         record.state = match change {
             A2aRunChange::BindTask { task_id, context_id } => {

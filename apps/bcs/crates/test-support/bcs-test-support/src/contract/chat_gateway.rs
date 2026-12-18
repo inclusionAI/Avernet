@@ -55,19 +55,9 @@ pub async fn chat_gateway_repo_port_contract_tests(repo: &(impl ChatGatewayRepoP
 }
 
 pub async fn conflicts(repo: &(impl ChatGatewayRepoPort + ChatRunRepoPort), initial: A2aRunRecord) {
-    let mut first = direct(initial.clone(), "gateway-first");
     let mut second = direct(initial.clone(), "gateway-second");
-    for run in [&mut first, &mut second] {
-        run.scope.bot_id = "second-bot".into();
-        repo.create(chat(run)).await.unwrap();
-    }
-    assert!(repo.claim_first_session(&first).await.unwrap());
-    assert!(!repo.claim_first_session(&second).await.unwrap());
-    repo.release_first_session(&first).await.unwrap();
-    finish(repo, &first, ChatRunState::Failed).await;
-    assert!(repo.claim_first_session(&second).await.unwrap());
-    repo.release_first_session(&first).await.unwrap();
-    assert!(!repo.claim_first_session(&first).await.unwrap());
+    second.scope.bot_id = "second-bot".into();
+    repo.create(chat(&second)).await.unwrap();
     second.context_id = Some("S".repeat(256));
     second.remote_task_id = Some("T".repeat(257));
     assert!(repo.bind_gateway(&second, true).await.is_err());
@@ -81,7 +71,6 @@ pub async fn conflicts(repo: &(impl ChatGatewayRepoPort + ChatRunRepoPort), init
     changed = second.clone();
     changed.remote_task_id = Some("other".into());
     assert!(repo.bind_gateway(&changed, false).await.is_err());
-    repo.release_first_session(&second).await.unwrap();
     let mut overlap = second.clone();
     overlap.run_id = "gateway-overlap".into();
     overlap.remote_task_id = Some("overlapping-task".into());

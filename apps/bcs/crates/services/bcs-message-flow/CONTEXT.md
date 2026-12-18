@@ -93,15 +93,16 @@ gateway configuration for outstanding Tasks.
 
 [A2aDeliveryCoreServiceImpl](src/a2a_delivery.rs) uses the same
 [ChatRun storage](../bcs-chat-run-store/src/gateway_sql.rs)
-between submission and cancellation. A joined lookup verifies the Run and
-loads the remote session. Only an unmapped session needs a short claim keyed
-by environment, Bot and local session. Persistent hosts share the cache and
-must support atomic insert with expiry. The claim expires after 60 seconds
-if the sender exits. The sender checks the mapping again before network I/O.
-A competing first send without a context gets a retryable `a2a_session_establishing`.
-The first Task binds its context and Task ID in one transaction. Conflicting
-mappings cannot overwrite the first binding. Later inline sends can overlap
-and update only their own Task ID. Managed sends retain queue scheduling.
+between submission and cancellation. A single joined lookup verifies the Run and
+loads the remote context for the environment, Bot and local session. If the
+mapping is absent, the sender omits `contextId`. Concurrent initial sends can
+reach the gateway before either response arrives and create separate remote
+contexts. The first committed mapping wins. A conflicting response fails to
+bind and leaves the stored mapping intact.
+
+The first Task binds its context and Task ID in one transaction. Later inline
+sends can overlap and update only their own Task ID. Managed sends retain
+queue scheduling.
 
 For cancellation the Run supplies the Bot, session and exact Task ID. The
 current matching interface on the configured gateway handles `CancelTask`.
