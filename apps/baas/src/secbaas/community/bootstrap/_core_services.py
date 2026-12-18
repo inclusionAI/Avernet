@@ -801,7 +801,9 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         target_resolver=a2a_target_resolver,
     )
     a2a_event_store = providers.Singleton(
-        A2aEventStore, chunk_repository=bot_run_queue_chunk_repository
+        A2aEventStore,
+        chunk_repository=bot_run_queue_chunk_repository,
+        cache_plugin=cache_plugin,
     )
     a2a_run_dispatcher = providers.Singleton(
         A2aRunDispatcher,
