@@ -51,10 +51,26 @@ a maintainer resolves the numbering.
 ## Writing the next ADR
 
 1. Next number: **0021**. Create `NNNN-kebab-title.md` here, following the
-   scope rules above.
+   scope rules above. Run `python3 scripts/check_adr_docs.py`: it reports the
+   next unused number and enforces `NNNN-kebab-title.md`, the seven ordered
+   sections, the status/applies-to vocabulary and the 120-line limit.
 2. Required sections, in order: `# ADR-NNNN: <Title>`, `## Status`,
    `## Date`, `## Applies to`, `## Context`, `## Decision`,
    `## Consequences` (**Positive:** / **Negative:** / **Risks:**),
    `## Evidence`. Body ≤ 120 lines.
 3. `## Status` uses the repo lifecycle vocabulary (`docs/agents/domain.md`):
-   `proposed`, `accepted`, `superseded`, or `rejected`.
+   start `accepted` (or `proposed` if the decision is not yet in force); an
+   ADR is never renumbered or deleted — a replacement gets a new number and
+   links back ("supersedes ADR-NNNN"), and the superseded one keeps its text
+   with status updated.
+4. `## Evidence` path labeling:
+   - `community: <path>` resolves under the Avernet `apps/baas/` root;
+   - `enterprise: <path>` refers to the internal OCB monorepo's `apps/baas/`
+     root (`secbaas.enterprise`, private) — an informative reference to the
+     overlay edition, not a file in this repo;
+   - unlabeled paths must exist under **both** app roots.
+   Every resolvable path must exist at authoring time; code is the primary
+   evidence, design notes are history.
+5. Sections of this README and the ADR bodies follow the repo's ADR customs
+   (accepted stays readable after replacement; see
+   `docs/agents/domain.md`, "ADR lifecycle").

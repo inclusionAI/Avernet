@@ -3,9 +3,11 @@
 Start with [Publish Lifecycle](publish-lifecycle.md). Use these existing contracts and guides to trace the relevant flow. Verify the target version, implementation and tests before applying a document to a running system.
 
 - [A2A gateway](a2a-gateway.md)
+- [Service-bot binding lookup and request resilience](bot-binding-lookup.md)
 - [Bot run completion and timeout callbacks](bot-run-callback.md)
 - [Caller run binding and instance-status gate](caller-run-binding.md)
 - [Open API message result polling](message-result-polling.md)
+- [Run rate-limit boundary](rate-limit.md)
 - [Session reads and eval-environment selection](session-reads.md)
 - [Bot, device and publish states](../adr/0004-lifecycle-state-machines.md)
 - [Gated publish pipeline](../adr/0005-gated-publish-pipeline.md)
