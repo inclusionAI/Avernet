@@ -1,0 +1,168 @@
+[
+  {
+    "run": "run-1",
+    "round": 1,
+    "phase": "speaking",
+    "nodes": [
+      {"node_id":"collect","status":"completed","attempt":0,"started_at":1797562572322,"completed_at":1797562574786},
+      {"node_id":"speak_1","status":"completed","attempt":0,"started_at":1797562557721,"completed_at":1797562559530},
+      {"node_id":"speak_2","status":"completed","attempt":0,"started_at":1797562559559,"completed_at":1797562561299},
+      {"node_id":"speak_3","status":"completed","attempt":0,"started_at":1797562561321,"completed_at":1797562563073},
+      {"node_id":"speak_4","status":"completed","attempt":0,"started_at":1797562563111,"completed_at":1797562568838},
+      {"node_id":"speak_5","status":"completed","attempt":0,"started_at":1797562568858,"completed_at":1797562570572},
+      {"node_id":"speak_6","status":"completed","attempt":0,"started_at":1797562570595,"completed_at":1797562572297}
+    ],
+    "edges": [
+      {"source":"speak_1","target":"speak_2"},
+      {"source":"speak_1","target":"speak_3"},
+      {"source":"speak_1","target":"speak_4"},
+      {"source":"speak_1","target":"speak_5"},
+      {"source":"speak_1","target":"speak_6"},
+      {"source":"speak_1","target":"collect"},
+      {"source":"speak_2","target":"speak_3"},
+      {"source":"speak_2","target":"speak_4"},
+      {"source":"speak_2","target":"speak_5"},
+      {"source":"speak_2","target":"speak_6"},
+      {"source":"speak_2","target":"collect"},
+      {"source":"speak_3","target":"speak_4"},
+      {"source":"speak_3","target":"speak_5"},
+      {"source":"speak_3","target":"speak_6"},
+      {"source":"speak_3","target":"collect"},
+      {"source":"speak_4","target":"speak_5"},
+      {"source":"speak_4","target":"speak_6"},
+      {"source":"speak_4","target":"collect"},
+      {"source":"speak_5","target":"speak_6"},
+      {"source":"speak_5","target":"collect"},
+      {"source":"speak_6","target":"collect"}
+    ]
+  },
+  {
+    "run": "run-2",
+    "round": 1,
+    "phase": "voting",
+    "nodes": [
+      {"node_id":"tally","status":"completed","attempt":0,"started_at":1797562588118,"completed_at":1797562590998},
+      {"node_id":"vote_1","status":"completed","attempt":0,"started_at":1797562580516,"completed_at":1797562584323},
+      {"node_id":"vote_2","status":"completed","attempt":0,"started_at":1797562580570,"completed_at":1797562585077},
+      {"node_id":"vote_3","status":"completed","attempt":0,"started_at":1797562580621,"completed_at":1797562585836},
+      {"node_id":"vote_4","status":"completed","attempt":0,"started_at":1797562580677,"completed_at":1797562585143},
+      {"node_id":"vote_5","status":"completed","attempt":0,"started_at":1797562580712,"completed_at":1797562587346},
+      {"node_id":"vote_6","status":"completed","attempt":0,"started_at":1797562580763,"completed_at":1797562588078},
+      {"node_id":"vote_start","status":"completed","attempt":0,"started_at":1797562578353,"completed_at":1797562580503}
+    ],
+    "edges": [
+      {"source":"vote_1","target":"tally"},
+      {"source":"vote_2","target":"tally"},
+      {"source":"vote_3","target":"tally"},
+      {"source":"vote_4","target":"tally"},
+      {"source":"vote_5","target":"tally"},
+      {"source":"vote_6","target":"tally"},
+      {"source":"vote_start","target":"vote_1"},
+      {"source":"vote_start","target":"vote_2"},
+      {"source":"vote_start","target":"vote_3"},
+      {"source":"vote_start","target":"vote_4"},
+      {"source":"vote_start","target":"vote_5"},
+      {"source":"vote_start","target":"vote_6"}
+    ]
+  },
+  {
+    "run": "run-3",
+    "round": 1,
+    "phase": "pk_speaking",
+    "nodes": [
+      {"node_id":"collect","status":"completed","attempt":0,"started_at":1797562601564,"completed_at":1797562604175},
+      {"node_id":"speak_2","status":"completed","attempt":0,"started_at":1797562594788,"completed_at":1797562597164},
+      {"node_id":"speak_4","status":"completed","attempt":0,"started_at":1797562597197,"completed_at":1797562601536}
+    ],
+    "edges": [
+      {"source":"speak_2","target":"speak_4"},
+      {"source":"speak_2","target":"collect"},
+      {"source":"speak_4","target":"collect"}
+    ]
+  },
+  {
+    "run": "run-4",
+    "round": 1,
+    "phase": "pk_voting",
+    "nodes": [
+      {"node_id":"tally","status":"completed","attempt":0,"started_at":1797562618167,"completed_at":1797562620878},
+      {"node_id":"vote_1","status":"completed","attempt":0,"started_at":1797562610206,"completed_at":1797562614034},
+      {"node_id":"vote_2","status":"completed","attempt":0,"started_at":1797562610296,"completed_at":1797562614840},
+      {"node_id":"vote_3","status":"completed","attempt":0,"started_at":1797562610384,"completed_at":1797562615646},
+      {"node_id":"vote_4","status":"completed","attempt":0,"started_at":1797562610481,"completed_at":1797562613656},
+      {"node_id":"vote_5","status":"completed","attempt":0,"started_at":1797562610558,"completed_at":1797562617302},
+      {"node_id":"vote_6","status":"completed","attempt":0,"started_at":1797562610759,"completed_at":1797562618128},
+      {"node_id":"vote_start","status":"completed","attempt":0,"started_at":1797562607966,"completed_at":1797562610175}
+    ],
+    "edges": [
+      {"source":"vote_1","target":"tally"},
+      {"source":"vote_2","target":"tally"},
+      {"source":"vote_3","target":"tally"},
+      {"source":"vote_4","target":"tally"},
+      {"source":"vote_5","target":"tally"},
+      {"source":"vote_6","target":"tally"},
+      {"source":"vote_start","target":"vote_1"},
+      {"source":"vote_start","target":"vote_2"},
+      {"source":"vote_start","target":"vote_3"},
+      {"source":"vote_start","target":"vote_4"},
+      {"source":"vote_start","target":"vote_5"},
+      {"source":"vote_start","target":"vote_6"}
+    ]
+  },
+  {
+    "run": "run-5",
+    "round": 2,
+    "phase": "speaking",
+    "nodes": [
+      {"node_id":"collect","status":"completed","attempt":0,"started_at":1797562634190,"completed_at":1797562640319},
+      {"node_id":"speak_1","status":"completed","attempt":0,"started_at":1797562624819,"completed_at":1797562626647},
+      {"node_id":"speak_2","status":"completed","attempt":0,"started_at":1797562626679,"completed_at":1797562628552},
+      {"node_id":"speak_3","status":"completed","attempt":0,"started_at":1797562628597,"completed_at":1797562630604},
+      {"node_id":"speak_5","status":"completed","attempt":0,"started_at":1797562630647,"completed_at":1797562632381},
+      {"node_id":"speak_6","status":"completed","attempt":0,"started_at":1797562632415,"completed_at":1797562634157}
+    ],
+    "edges": [
+      {"source":"speak_1","target":"speak_2"},
+      {"source":"speak_1","target":"speak_3"},
+      {"source":"speak_1","target":"speak_5"},
+      {"source":"speak_1","target":"speak_6"},
+      {"source":"speak_1","target":"collect"},
+      {"source":"speak_2","target":"speak_3"},
+      {"source":"speak_2","target":"speak_5"},
+      {"source":"speak_2","target":"speak_6"},
+      {"source":"speak_2","target":"collect"},
+      {"source":"speak_3","target":"speak_5"},
+      {"source":"speak_3","target":"speak_6"},
+      {"source":"speak_3","target":"collect"},
+      {"source":"speak_5","target":"speak_6"},
+      {"source":"speak_5","target":"collect"},
+      {"source":"speak_6","target":"collect"}
+    ]
+  },
+  {
+    "run": "run-6",
+    "round": 2,
+    "phase": "voting",
+    "nodes": [
+      {"node_id":"tally","status":"completed","attempt":0,"started_at":1797562657388,"completed_at":1797562660448},
+      {"node_id":"vote_1","status":"completed","attempt":0,"started_at":1797562647902,"completed_at":1797562651834},
+      {"node_id":"vote_2","status":"completed","attempt":0,"started_at":1797562648001,"completed_at":1797562652503},
+      {"node_id":"vote_3","status":"completed","attempt":0,"started_at":1797562648075,"completed_at":1797562654878},
+      {"node_id":"vote_5","status":"completed","attempt":0,"started_at":1797562649752,"completed_at":1797562656789},
+      {"node_id":"vote_6","status":"completed","attempt":0,"started_at":1797562649966,"completed_at":1797562657369},
+      {"node_id":"vote_start","status":"completed","attempt":0,"started_at":1797562645719,"completed_at":1797562647882}
+    ],
+    "edges": [
+      {"source":"vote_1","target":"tally"},
+      {"source":"vote_2","target":"tally"},
+      {"source":"vote_3","target":"tally"},
+      {"source":"vote_5","target":"tally"},
+      {"source":"vote_6","target":"tally"},
+      {"source":"vote_start","target":"vote_1"},
+      {"source":"vote_start","target":"vote_2"},
+      {"source":"vote_start","target":"vote_3"},
+      {"source":"vote_start","target":"vote_5"},
+      {"source":"vote_start","target":"vote_6"}
+    ]
+  }
+]

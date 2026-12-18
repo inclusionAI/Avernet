@@ -315,3 +315,81 @@ two from the same notebook. The referee then published the civilian victory.
 Across six runs, all 39 displayed node states checked against the server
 matched. The six first-round ballot nodes overlapped in time, and the tally
 started after the last ballot completed.
+
+## 回到现场 / Return Line
+
+After stepping away, the player needs to know what changed and whether an
+action is waiting. Choose **回到现场** in the room toolbar. The numbered line
+keeps the original seats even after elimination. **标记离席** hides the action
+dock. The timeline now shows only new public items, newest stage first.
+**看全部** and **只看新增** switch reading modes. **回到当前** clears the
+marker and moves focus back to the available input. The game clock keeps running.
+
+The marker lives in this mounted panel for this game and viewer. It holds public
+identifiers and a stage label, never words, speech text, ballot choices or a private
+instruction. Reloading starts with the current projection. The panel cannot
+recover a missed intermediate run or the time of an elimination. An empty
+record stays empty. It reads a live speech only from a matching completed
+node and attempt during that speech run. When voting starts it reads only
+the referee's published speech history. Previous tallies show aggregate counts.
+Active ballots expose completion only.
+
+**本轮协作** reuses the Seat Notebook's dependency groups and status labels.
+Only the tied seats speak in PK. Every survivor then votes among the tied
+seats, excluding themselves, without abstaining. When the referee reopens a phase, it changes
+the phase attempt (starting at 1) and voids the previous input. A node retry uses
+the graph's execution attempt (starting at 0). Neither implies a tie.
+
+### Try it locally
+
+Use Node 22.12+ and npm in a checkout that includes `apps/bcs/tests/fixtures`.
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open the [wide preview](http://127.0.0.1:4178/test/undercover-game/visual-preview.html?theme=line&width=760&height=940)
+or the [320 px preview](http://127.0.0.1:4178/test/undercover-game/visual-preview.html?theme=line&width=320&height=720).
+Choose **回到现场**, mark **标记离席** during speech, then change the selector
+to **投票**. The four new items are the voting stage, two completed
+ballots and seat 6's newly published clue. The five previously visible speeches are
+omitted. Try **重新投票** after selecting a seat to check that the choice and
+confirmation reset. Use Tab to reach controls, arrows to choose a radio
+option, Space to confirm and Enter to submit. Escape dismisses the final
+verdict. Run `npm run verify` from the panel directory.
+
+Synthetic preview captures below use the same selector and need no bot.
+
+[Speech](test/undercover-game/screenshots/return-line/speech.png) ·
+[Vote](test/undercover-game/screenshots/return-line/vote.png) ·
+[PK](test/undercover-game/screenshots/return-line/pk.png) ·
+[Eliminated](test/undercover-game/screenshots/return-line/out.png) ·
+[Final](test/undercover-game/screenshots/return-line/finished.png) ·
+[Narrow catch-up](test/undercover-game/screenshots/return-line/away-360.png)
+
+### Recorded game and workflow check
+
+The [82-second recording](test/undercover-game/recordings/return-line.mp4)
+shows one fresh game on local BCS 0.1.4-beta.3 at 1.3× with captions.
+A small React host mounted the production UMD panel. A driver ran the
+repository's referee commands and submitted their graphs to BCS. Five
+rule-based bot clients played over WebSockets. Browser automation operated
+seat 4 through the panel's HumanInput forms. This exercise covers the panel
+and BCS. It does not cover the desktop shell or external model inference.
+
+Mark the first speech run, return to speak and step away again. The first
+ballot ties 3–3. Seats 2 and 4 speak in PK, then all six vote. Seat 4 watches
+round two after elimination. The referee publishes the civilian win.
+
+For each of the six runs, the check waited for the panel to catch up with
+a separate graph read during execution and again at completion. All 78
+node statuses in those 12 snapshots agreed. The final timestamps satisfy
+all 73 dependency edges. The three groups of ballots overlapped for 3560,
+2897 and 1868 ms respectively. Tally began after the last ballot each time.
+
+Recheck those captured observations offline with
+`node test/undercover-game/recordings/return-line/audit.mjs`.
+The files contain local run aliases, node statuses, edges and timing only.
+They cannot reconstruct speeches, individual ballots or private instructions.

@@ -1,0 +1,110 @@
+[
+  {
+    "name": "speech-human",
+    "seconds": 5.58,
+    "run": "run-1",
+    "round": 1,
+    "phase": "speaking",
+    "server": {"collect":"pending","speak_1":"completed","speak_2":"completed","speak_3":"completed","speak_4":"running","speak_5":"pending","speak_6":"pending"},
+    "dom": {"speak_1":"completed","speak_2":"completed","speak_3":"completed","speak_4":"running","speak_5":"pending","speak_6":"pending","collect":"pending"}
+  },
+  {
+    "name": "collect",
+    "seconds": 16.83,
+    "run": "run-1",
+    "round": 1,
+    "phase": "speaking",
+    "server": {"collect":"completed","speak_1":"completed","speak_2":"completed","speak_3":"completed","speak_4":"completed","speak_5":"completed","speak_6":"completed"},
+    "dom": {"speak_1":"completed","speak_2":"completed","speak_3":"completed","speak_4":"completed","speak_5":"completed","speak_6":"completed","collect":"completed"}
+  },
+  {
+    "name": "vote-parallel",
+    "seconds": 23.08,
+    "run": "run-2",
+    "round": 1,
+    "phase": "voting",
+    "server": {"tally":"pending","vote_1":"running","vote_2":"running","vote_3":"running","vote_4":"running","vote_5":"running","vote_6":"running","vote_start":"completed"},
+    "dom": {"vote_start":"completed","vote_1":"running","vote_2":"running","vote_3":"running","vote_4":"running","vote_5":"running","vote_6":"running","tally":"pending"}
+  },
+  {
+    "name": "voted",
+    "seconds": 33.26,
+    "run": "run-2",
+    "round": 1,
+    "phase": "voting",
+    "server": {"tally":"completed","vote_1":"completed","vote_2":"completed","vote_3":"completed","vote_4":"completed","vote_5":"completed","vote_6":"completed","vote_start":"completed"},
+    "dom": {"vote_start":"completed","vote_1":"completed","vote_2":"completed","vote_3":"completed","vote_4":"completed","vote_5":"completed","vote_6":"completed","tally":"completed"}
+  },
+  {
+    "name": "pk-speech",
+    "seconds": 39.74,
+    "run": "run-3",
+    "round": 1,
+    "phase": "pk_speaking",
+    "server": {"collect":"pending","speak_2":"completed","speak_4":"running"},
+    "dom": {"speak_2":"completed","speak_4":"running","collect":"pending"}
+  },
+  {
+    "name": "pk-collected",
+    "seconds": 46.36,
+    "run": "run-3",
+    "round": 1,
+    "phase": "pk_speaking",
+    "server": {"collect":"completed","speak_2":"completed","speak_4":"completed"},
+    "dom": {"speak_2":"completed","speak_4":"completed","collect":"completed"}
+  },
+  {
+    "name": "pk-parallel",
+    "seconds": 52.86,
+    "run": "run-4",
+    "round": 1,
+    "phase": "pk_voting",
+    "server": {"tally":"pending","vote_1":"running","vote_2":"running","vote_3":"running","vote_4":"running","vote_5":"running","vote_6":"running","vote_start":"completed"},
+    "dom": {"vote_start":"completed","vote_1":"running","vote_2":"running","vote_3":"running","vote_4":"running","vote_5":"running","vote_6":"running","tally":"pending"}
+  },
+  {
+    "name": "pk-tallied",
+    "seconds": 63.51,
+    "run": "run-4",
+    "round": 1,
+    "phase": "pk_voting",
+    "server": {"tally":"completed","vote_1":"completed","vote_2":"completed","vote_3":"completed","vote_4":"completed","vote_5":"completed","vote_6":"completed","vote_start":"completed"},
+    "dom": {"vote_start":"completed","vote_1":"completed","vote_2":"completed","vote_3":"completed","vote_4":"completed","vote_5":"completed","vote_6":"completed","tally":"completed"}
+  },
+  {
+    "name": "observer",
+    "seconds": 67.94,
+    "run": "run-5",
+    "round": 2,
+    "phase": "speaking",
+    "server": {"collect":"pending","speak_1":"running","speak_2":"pending","speak_3":"pending","speak_5":"pending","speak_6":"pending"},
+    "dom": {"speak_1":"running","speak_2":"pending","speak_3":"pending","speak_5":"pending","speak_6":"pending","collect":"pending"}
+  },
+  {
+    "name": "round2-collected",
+    "seconds": 82.94,
+    "run": "run-5",
+    "round": 2,
+    "phase": "speaking",
+    "server": {"collect":"completed","speak_1":"completed","speak_2":"completed","speak_3":"completed","speak_5":"completed","speak_6":"completed"},
+    "dom": {"speak_1":"completed","speak_2":"completed","speak_3":"completed","speak_5":"completed","speak_6":"completed","collect":"completed"}
+  },
+  {
+    "name": "round2-parallel",
+    "seconds": 92.08,
+    "run": "run-6",
+    "round": 2,
+    "phase": "voting",
+    "server": {"tally":"pending","vote_1":"running","vote_2":"running","vote_3":"running","vote_5":"running","vote_6":"running","vote_start":"completed"},
+    "dom": {"vote_start":"completed","vote_1":"running","vote_2":"running","vote_3":"running","vote_5":"running","vote_6":"running","tally":"pending"}
+  },
+  {
+    "name": "final",
+    "seconds": 102.75,
+    "run": "run-6",
+    "round": 2,
+    "phase": "voting",
+    "server": {"tally":"completed","vote_1":"completed","vote_2":"completed","vote_3":"completed","vote_5":"completed","vote_6":"completed","vote_start":"completed"},
+    "dom": {"vote_start":"completed","vote_1":"completed","vote_2":"completed","vote_3":"completed","vote_5":"completed","vote_6":"completed","tally":"completed"}
+  }
+]
