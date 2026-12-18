@@ -4,7 +4,7 @@
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::port::dist_output::*;
-use bcs_service_api::port::repo::distributed::common::{Page, PageRequest, StoreError};
+use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::result::BlobStorePort;
 use bcs_service_api::port::repo::distributed::task_feed::*;
 use futures::StreamExt;
@@ -136,15 +136,5 @@ impl DistTaskOutputReaderPort for WorkerOutputReader {
                 }
             }
         }).boxed()
-    }
-
-    async fn list(&self, scope: &TaskScope, filter: TaskFilter, page: PageRequest) -> Result<Page<TaskView>, StoreError> {
-        let mut page = self.reader.list(scope, filter, page).await?;
-        for view in &mut page.items {
-            if let Payload::Inline(value) = &view.content.snapshot {
-                view.content.snapshot = Payload::Inline(self.output.snapshot(value).map_err(format_error)?);
-            }
-        }
-        Ok(page)
     }
 }

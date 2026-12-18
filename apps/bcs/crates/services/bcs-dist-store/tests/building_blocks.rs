@@ -5,14 +5,14 @@ mod common;
 
 use bcs_dist_model::*;
 use bcs_dist_store::codec::{
-    AdmitRecord, decode_ev_entry, decode_inbox_entry, encode_ev_entry, encode_inbox_entry,
+    decode_ev_entry, decode_inbox_entry, encode_ev_entry, encode_inbox_entry,
     encode_wake_entry, ev_entry_tid, event_id, stream_id,
 };
 use bcs_store_api::stream::{StreamEntry, StreamId};
 use std::num::NonZeroU32;
 use bcs_dist_store::error::{from_read, from_write};
 use bcs_dist_store::identity::{digest_fields, digest_json};
-use bcs_dist_store::layout::{HeartbeatCopy, KeyLayout};
+use bcs_dist_store::layout::KeyLayout;
 use bcs_dist_store::version;
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_store_api::{StoreError as PluginError, Version};
@@ -32,7 +32,6 @@ fn key_names_match_the_catalogue() {
     assert_eq!(l.ckpt(&sid).unwrap(), "bcn:v1:c01:main:s0042:ckpt:s0042.7f3a9c");
     assert_eq!(l.spec(&sid).unwrap(), "bcn:v1:c01:main:s0042:spec:s0042.7f3a9c");
     assert_eq!(l.ev(&sid).unwrap(), "bcn:v1:c01:main:s0042:ev:s0042.7f3a9c");
-    assert_eq!(l.session_tasks(&sid).unwrap(), "bcn:v1:c01:main:s0042:tasks:s0042.7f3a9c");
     assert_eq!(
         l.task(&Tid("s0042.7f3a9c.b21e".into())).unwrap(),
         "bcn:v1:c01:main:s0042:task:s0042.7f3a9c.b21e"
@@ -40,10 +39,6 @@ fn key_names_match_the_catalogue() {
     assert_eq!(
         l.disp(&Did("s0042.7f3a9c.b21e.n2.a1".into())).unwrap(),
         "bcn:v1:c01:main:s0042:disp:s0042.7f3a9c.b21e.n2.a1"
-    );
-    assert_eq!(
-        l.admit(&sid, &InputId("adm-9c41e7".into())).unwrap(),
-        "bcn:v1:c01:main:s0042:admit:adm-9c41e7"
     );
     assert_eq!(l.owner(shard), "bcn:v1:c01:main:s0042:owner");
     assert_eq!(l.active(shard), "bcn:v1:c01:main:s0042:active");
@@ -64,10 +59,6 @@ fn key_names_match_the_catalogue() {
     assert!(l.partition_owner(&PoolId("a:b".into()), 0).is_err());
     assert_eq!(KeyLayout::instance_text(&conn).unwrap(), "conn-03:1794370950");
     assert_eq!(
-        l.heartbeat(HeartbeatCopy::B, &conn).unwrap(),
-        "bcn:v1:hb:c01:main:b:conn-03:1794370950"
-    );
-    assert_eq!(
         l.member("connector", &conn).unwrap(),
         "bcn:v1:c01:main:member:connector:conn-03:1794370950"
     );
@@ -82,7 +73,7 @@ fn no_key_contains_a_hash_tag() {
     for bad in ["s0042.{x}", "s0042.a b", "s0042.a\n", ""] {
         assert!(l.inbox(&Sid(bad.into())).is_err(), "{bad:?}");
     }
-    assert!(l.admit(&Sid("s0042.a".into()), &InputId("x{y}".into())).is_err());
+    assert!(l.admission(&common::scope(), &InputId("x{y}".into())).is_err());
     assert!(KeyLayout::new("c{01}", "main").is_err());
     assert!(KeyLayout::new("c01", "ma:in").is_err());
 }
@@ -165,17 +156,6 @@ fn digests_are_stable() {
 
 #[test]
 fn codecs_round_trip() {
-    let record = AdmitRecord {
-        digest: Digest("sha256:3f1a".into()),
-        sid: Sid(common::SID.into()),
-        tid: Tid(common::TID.into()),
-    };
-    assert_eq!(AdmitRecord::decode(&record.encode().unwrap()).unwrap(), record);
-    assert_eq!(
-        String::from_utf8(record.encode().unwrap()).unwrap(),
-        r#"{"digest":"sha256:3f1a","sid":"s0042.7f3a9c","tid":"s0042.7f3a9c.b21e"}"#
-    );
-
     let input = common::user_input("adm-9c41e7", "hello");
     let fields = encode_inbox_entry(&input).unwrap();
     assert_eq!(fields["kind"], b"user");

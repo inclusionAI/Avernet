@@ -26,9 +26,6 @@ impl DistGatewayService for Fake {
     async fn cancel(&self, _: &GatewayCaller, _: CancelTask) -> Result<AdmissionReceipt, GatewayError> {
         Err(GatewayError::NotFound)
     }
-    async fn list_tasks(&self, _: &GatewayCaller, _: ListTasks) -> Result<TaskPage, GatewayError> {
-        Err(GatewayError::NotFound)
-    }
 }
 
 const SESSION_A: &str = "s0042.cell-a_7f3a9c1234567890";

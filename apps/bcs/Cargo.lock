@@ -1718,7 +1718,6 @@ name = "bcs-dist-gateway-store"
 version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
  "bcs-dist-model",
  "bcs-dist-projection",
  "bcs-dist-store",
@@ -2631,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",

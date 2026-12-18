@@ -62,16 +62,6 @@ pub enum TaskStreamItem {
 
 pub type TaskSubscription = BoxStream<'static, Result<TaskStreamItem, GatewayError>>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListTasks {
-    /// The target the request was addressed to; must be the listed session's.
-    pub target: SessionTarget,
-    pub session: Option<Sid>,
-    pub statuses: Vec<TaskStatus>,
-    pub after: Option<PageToken>,
-    pub limit: std::num::NonZeroU32,
-}
-
 /// The task state a wait ends on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitUntil {
@@ -91,12 +81,6 @@ pub struct WaitTask {
     /// before it don't end the wait (e.g. the question a reply answers).
     pub after: Option<EventId>,
     pub timeout: std::time::Duration,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TaskPage {
-    pub tasks: Vec<TaskView>,
-    pub next: Option<PageToken>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -156,9 +140,4 @@ pub trait DistGatewayService: Send + Sync {
         caller: &GatewayCaller,
         request: CancelTask,
     ) -> Result<AdmissionReceipt, GatewayError>;
-    async fn list_tasks(
-        &self,
-        caller: &GatewayCaller,
-        request: ListTasks,
-    ) -> Result<TaskPage, GatewayError>;
 }

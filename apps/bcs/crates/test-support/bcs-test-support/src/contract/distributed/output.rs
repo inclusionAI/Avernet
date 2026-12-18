@@ -2,11 +2,9 @@
 use super::ContractResult;
 use bcs_dist_model::*;
 use bcs_service_api::port::dist_output::*;
-use bcs_service_api::port::repo::distributed::common::PageRequest;
-use bcs_service_api::port::repo::distributed::task_feed::{RestoredTask, ResumeCheck, TaskFilter};
+use bcs_service_api::port::repo::distributed::task_feed::{RestoredTask, ResumeCheck};
 use futures::StreamExt;
 use serde_json::Value;
-use std::num::NonZeroU32;
 
 /// Expectations are supplied by each protocol's conformance fixture, because
 /// the port deliberately does not prescribe a particular protocol JSON shape.
@@ -33,7 +31,7 @@ pub fn dist_output_adapter_port_contract_tests(
     Ok(())
 }
 
-/// A live fixture with one event after its published cut and one indexed task.
+/// A live fixture with one event after its published cut.
 pub async fn dist_task_output_reader_port_contract_tests(
     port: &dyn DistTaskOutputReaderPort,
     expected: &TaskView,
@@ -50,10 +48,7 @@ pub async fn dist_task_output_reader_port_contract_tests(
     };
     assert_eq!(events, vec![expected_event.clone()]);
     assert_eq!(next.tid, expected.tid);
-    let listed = port.list(&expected.scope, TaskFilter {
-        sid: Some(expected.sid.clone()), statuses: vec![],
-    }, PageRequest { after: None, limit: NonZeroU32::MIN }).await?;
-    assert_eq!(listed.items, vec![expected.clone()]);
+    assert_eq!(port.get_view(&expected.scope, &expected.tid).await?.as_ref(), Some(expected));
     let mut other_scope = expected.scope.clone();
     other_scope.principal.0.push_str("-other");
     assert_eq!(port.restore(&other_scope, &expected.tid).await?, None);

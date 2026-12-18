@@ -1,4 +1,4 @@
-//! restore, validate_resume, list and the session store over the store model.
+//! restore, validate_resume and the session store over the store model.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "test assertions")]
 
 mod common;
@@ -6,14 +6,13 @@ mod common;
 use bcs_dist_gateway_store::{GatewaySessionStore, WORKER_ONLY};
 use bcs_dist_model::*;
 use bcs_dist_store::codec::encode_json;
-use bcs_service_api::port::repo::distributed::common::{PageRequest, StoreError};
+use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::session::SessionStorePort;
 use bcs_service_api::port::repo::distributed::task_feed::*;
 use bcs_store_api::document::DocumentStorePlugin;
 use bcs_store_api::{StoreCapability, StorePlugin};
 use bcs_test_support::store_model::Model;
 use common::*;
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 fn tid() -> Tid {
@@ -124,80 +123,6 @@ async fn resume_on_a_finished_or_expired_task_is_a_gap() {
     assert_eq!(f.reader.validate_resume(&scope(), &cursor_at("3-1")).await.unwrap(), ResumeCheck::Gap);
     f.worker.expire(TID).await;
     assert_eq!(f.reader.validate_resume(&scope(), &cursor_at("9-1")).await.unwrap(), ResumeCheck::Gap);
-}
-
-fn page(after: Option<PageToken>, limit: u32) -> PageRequest {
-    PageRequest {
-        after,
-        limit: NonZeroU32::new(limit).unwrap(),
-    }
-}
-
-fn session_filter(statuses: Vec<TaskStatus>) -> TaskFilter {
-    TaskFilter {
-        sid: Some(Sid(SID.into())),
-        statuses,
-    }
-}
-
-#[tokio::test]
-async fn list_pages_a_session_in_creation_order() {
-    let f = fixture();
-    let names = ["a001", "a002", "a003", "a004", "a005"];
-    for (n, name) in names.iter().enumerate() {
-        let status = if n < 2 { TaskStatus::Completed } else { TaskStatus::Working };
-        f.worker
-            .create(&snapshot(&format!("{SID}.{name}"), status, None, 100 + n as i64))
-            .await;
-    }
-    // The oldest task expired; its final record is listed instead.
-    f.worker.expire(&format!("{SID}.a001")).await;
-    f.results.put(final_record(&format!("{SID}.a001")));
-
-    let first = f.reader.list(&scope(), session_filter(vec![]), page(None, 2)).await.unwrap();
-    let ids = |p: &[TaskView]| p.iter().map(|v| v.tid.0.clone()).collect::<Vec<_>>();
-    assert_eq!(ids(&first.items), [format!("{SID}.a001"), format!("{SID}.a002")]);
-    let second = f.reader.list(&scope(), session_filter(vec![]), page(first.next, 2)).await.unwrap();
-    assert_eq!(ids(&second.items), [format!("{SID}.a003"), format!("{SID}.a004")]);
-    let third = f.reader.list(&scope(), session_filter(vec![]), page(second.next, 2)).await.unwrap();
-    assert_eq!(ids(&third.items), [format!("{SID}.a005")]);
-    assert_eq!(third.next, None);
-}
-
-#[tokio::test]
-async fn list_filters_by_status_and_scope_and_requires_a_session() {
-    let f = fixture();
-    f.worker.create(&snapshot(&format!("{SID}.a001"), TaskStatus::Completed, None, 1)).await;
-    f.worker.create(&snapshot(&format!("{SID}.a002"), TaskStatus::Working, None, 2)).await;
-    let working = f
-        .reader
-        .list(&scope(), session_filter(vec![TaskStatus::Working]), page(None, 10))
-        .await
-        .unwrap();
-    assert_eq!(working.items.len(), 1);
-    assert_eq!(working.items[0].tid.0, format!("{SID}.a002"));
-
-    let foreign = f.reader.list(&other_scope(), session_filter(vec![]), page(None, 10)).await.unwrap();
-    assert!(foreign.items.is_empty());
-
-    let no_session = TaskFilter {
-        sid: None,
-        statuses: vec![],
-    };
-    assert_eq!(
-        f.reader.list(&scope(), no_session, page(None, 10)).await,
-        Err(StoreError::Invalid {
-            code: "session_filter_required".into()
-        })
-    );
-    assert_eq!(
-        f.reader
-            .list(&scope(), session_filter(vec![]), page(Some(PageToken("garbage".into())), 10))
-            .await,
-        Err(StoreError::Invalid {
-            code: "page_token".into()
-        })
-    );
 }
 
 fn spec() -> SessionSpec {

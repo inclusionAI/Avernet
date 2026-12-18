@@ -18,7 +18,7 @@ use tower::ServiceExt;
 use crate::{
     AppState, GatewayCaller, GatewayEvent, GatewayHttpConfig, GatewayObserver,
     cell_proxy::CellForwarder,
-    request::{self, RpcRequest},
+    request::{self, CellRequest, RpcRequest},
     rpc,
 };
 
@@ -192,12 +192,17 @@ async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) ->
     let Ok(body) = to_bytes(body, app.max_message_bytes).await else {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
-    let (hint, streaming) = request::classify_for_cell(&body, &observer);
-    let hint = match hint {
-        Ok(CellHint::Home { .. }) => CellHint::Home {
+    let (hint, streaming) = match request::classify_for_cell(&body, &observer) {
+        Ok(CellRequest::ListTasks { id, jsonrpc, args }) => {
+            let error = rpc::validate_envelope(parts.extensions.get::<GatewayCaller>(), &jsonrpc, &parts.headers)
+                .err()
+                .unwrap_or_else(|| (StatusCode::OK, rpc::list_tasks_error(args)));
+            return rpc::error_response(&observer, error.0, id, &error.1);
+        }
+        Ok(CellRequest::Route(CellHint::Home { .. }, streaming)) => (CellHint::Home {
             trusted: trusted_origin.as_ref().map(|origin| origin.cell.clone()),
-        },
-        Ok(hint) => hint,
+        }, streaming),
+        Ok(CellRequest::Route(hint, streaming)) => (hint, streaming),
         Err(error) => return (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
     };
     match observer.resolve(&app.dispatcher, &hint, hop).await {
