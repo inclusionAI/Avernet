@@ -1,0 +1,57 @@
+.agents/skills/teamclaw-dima-labeling
+  s_36a2c4801efcfb::t_6aa7e4c3b10366 1
+.claude/skills/teamclaw-dima-labeling
+  s_36a2c4801efcfb::t_b6d6a0460eb977 1
+.gitignore
+  s_36a2c4801efcfb::t_cd0762a2b4f087 203,228
+autocoding/AGENTS.md
+  s_36a2c4801efcfb::t_67763c37068fc3 15
+autocoding/README.md
+  s_36a2c4801efcfb::t_4ac47953005eac 20,33-35,158
+autocoding/scripts/installer/manifest.json
+  s_36a2c4801efcfb::t_3a2e7182f16f37 30
+autocoding/skills/teamclaw-dima-labeling/SKILL.md
+  s_36a2c4801efcfb::t_2ea7f4574facf5 1-63
+autocoding/skills/teamclaw-dima-labeling/assets/config.json
+  s_36a2c4801efcfb::t_e2ead577ff32c4 1-12
+autocoding/skills/teamclaw-dima-labeling/references/artifacts.md
+  s_36a2c4801efcfb::t_b4a0277758873b 1-14
+autocoding/skills/teamclaw-dima-labeling/references/clarity.md
+  s_36a2c4801efcfb::t_d4d20eb5bf3259 3,33
+autocoding/skills/teamclaw-dima-labeling/references/classification.md
+  s_36a2c4801efcfb::t_5ba1d2c0d8abec 55,72
+autocoding/skills/teamclaw-dima-labeling/references/code-evidence.md
+  s_36a2c4801efcfb::t_d38785d99a650e 16-20,24-27,31,39,51
+autocoding/skills/teamclaw-dima-labeling/references/complexity.md
+  s_36a2c4801efcfb::t_9517a13371490a 5,11-12,25-26,42-43,60-61,63,76
+autocoding/skills/teamclaw-dima-labeling/references/preview.md
+  s_36a2c4801efcfb::t_5869fbb31b8efb 1-22
+autocoding/skills/teamclaw-dima-labeling/scripts/artifact.py
+  s_36a2c4801efcfb::t_a6f3969afb0509 1-207
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_labels.py
+  s_36a2c4801efcfb::t_8e4ab68ac34c0b 2,8-12,18-21,33,39-70,84-86,88-110,115-116,119-122,124,126,128,132,135-136,142,149,155-156,158-159,170-175,182,188-198,201,203-218,221-224,227,229-236,240,243-245,251-259,270,304-314,337-364,369-371,375-383,386-397,399-413
+autocoding/skills/teamclaw-dima-labeling/scripts/dima_tag_ownership.sh
+  s_36a2c4801efcfb::t_a9bf3745003be2 1-444
+autocoding/skills/teamclaw-dima-labeling/tests/test_artifact.py
+  s_36a2c4801efcfb::t_10d480dac7e516 1-31
+autocoding/skills/teamclaw-dima-labeling/tests/test_dima_labels.py
+  s_36a2c4801efcfb::t_2a56b38463cddb 1,3-7,9,11-14,16-19,23-25,27-28,31-34,37-139,142-427
+autocoding/tests/test_stage_skills_standalone.py
+  s_36a2c4801efcfb::t_fb713b2455545e 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "705c2ed34fa2a8e80954a9e0db0d523fc8b0a526",
+  "prompts": {},
+  "sessions": {
+    "s_36a2c4801efcfb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a282a6-d238-7243-ada0-c170f71ba51b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  }
+}

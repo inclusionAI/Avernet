@@ -1,0 +1,43 @@
+engine/adapter/src/engine/community/plugin_api/claude_code/session.py
+  s_6b3afeaabcfdfa::t_37c6f95d8d4cfa 47-48
+engine/adapter/src/engine/community/plugin_api/openclaw/session.py
+  s_6b3afeaabcfdfa::t_0c8d637be4afae 55-56
+engine/adapter/src/engine/community/plugins/claude_code/tests/test_mixins_coverage.py
+  s_6b3afeaabcfdfa::t_0c5b333aa14c06 829,835-836,840,844-845,847,851-852,854,859-860
+engine/adapter/src/engine/community/plugins/openclaw/tests/test_session_port.py
+  s_6b3afeaabcfdfa::t_7dad8b28d18e92 971-980
+engine/adapter/src/engine/community/tests/contracts/test_session_delete_router.py
+  s_6b3afeaabcfdfa::t_854a7ad9875ab5 226-280
+apps/backend/src/agentclaw/community/core/service_bot/README.md
+  s_6c5c9c282f046e::t_130edd084fa30d 130-137
+apps/backend/src/agentclaw/community/core/service_bot/services/deploy/arca_snapshot_producer.py
+  s_6c5c9c282f046e::t_d768ea443aa7b1 42,50-51,304,321,323,325-330,332,334-338,340-345,349-357,376,383,386,388,393,400-466,474-499,503-506
+apps/backend/tests/community/core/service_bot/services/deploy/test_arca_cli_snapshot.py
+  s_6c5c9c282f046e::t_eca68969fa29dc 3-4,141-319
+docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md
+  s_6c5c9c282f046e::t_c7a552714ca496 193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "148fee63968d95cdef528b2111b9c7f50ce0677e",
+  "prompts": {},
+  "sessions": {
+    "s_6b3afeaabcfdfa": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2747a-4217-7f90-85c8-b9e87dc25dc2",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    },
+    "s_6c5c9c282f046e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2834f-c5ae-7df3-8319-30e57387cbd7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}
