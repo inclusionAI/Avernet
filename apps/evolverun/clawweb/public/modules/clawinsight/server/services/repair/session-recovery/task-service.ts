@@ -664,9 +664,12 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   }
 
   private failureJudgment(task: RecoveryStoredTask, summary: string): RecoveryJudgment {
-    // Planning has not applied a repair. Once application starts, the earlier observation can be stale.
+    // Reassessment after Owner feedback can enter planning with a stale judgment.
+    // Only retain a negative observation that led to this round of planning.
     const observed = task.judgment?.effect;
-    const effect = observed === "recovered" || (task.phase === "plan" && observed === "not_recovered") ? observed : "unknown";
+    const fromObservation = task.phase === "plan" && observed === "not_recovered"
+      && task.timeline.findLast(event => event.kind === "assessment" || event.kind === "observation")?.kind === "observation";
+    const effect = observed === "recovered" || fromObservation ? observed : "unknown";
     return { delivery: task.judgment?.delivery ?? "unconfirmed", response: task.judgment?.response ?? "unknown",
       effect, summary, evidence_ids: task.evidence.map(item => item.evidence_id) };
   }
