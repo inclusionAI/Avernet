@@ -88,7 +88,7 @@
 - **依赖**：7。
 
 ## Task 9：Host 精确选人与恢复校验 [x]
-- **目标**：指定目标必须符合原资格，未指定复用原轮转。
+- **目标**：指定目标必须符合原资格，未指定时按 D05 统一语义招募。
 - **文件**：`L/collaboration_host/service.py`、`T/test_task_recruitment.py`；回归 `B/core/task/context_collab/g1_secure_govern/candidate_scope.py`。
 - **完成条件**：
   - [x] AC05/06：范围 A、B、C，首棒 B 后 C 可承接，D 不可；open 无初始锁定；无资格、发送者排除、临时不可用时不改派。

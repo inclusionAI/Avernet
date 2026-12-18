@@ -171,17 +171,27 @@ class ProductionCollaborationHost:
         scope = self.scope(payload)
         bindings = payload.get("handoff_skills", [])
         if kind in {"select", "recruit", "plan"}:
+            ranked = kind in {"select", "recruit"} and "delegator" in payload
             try:
                 with runtime_span("dsl.host.prepare", phase="candidate_preparation"):
-                    eligible = await asyncio.wait_for(
-                        asyncio.to_thread(
-                            self.candidates.eligible,
-                            scope,
-                            payload["objective"],
-                            bindings,
-                        ),
-                        timeout=30,
-                    )
+                    def prepare():
+                        selection = scope
+                        if kind == "recruit" and "target_bot" in payload:
+                            target = payload["target_bot"]
+                            self.candidates.ensure_scope(scope, [target])
+                            selection = CandidateScope("allowlist", (target,))
+                        elif ranked:
+                            selection = self.candidates.ranked_scope(scope, payload)
+                            if not selection.bot_ids:
+                                return []
+                            return self.candidates.eligible(
+                                selection, payload["objective"], bindings, allow_empty=True
+                            )
+                        return self.candidates.eligible(
+                            selection, payload["objective"], bindings
+                        )
+
+                    eligible = await asyncio.wait_for(asyncio.to_thread(prepare), timeout=30)
                     sender = await asyncio.to_thread(
                         self.candidates.resolve, self.settings().group_sender_bot
                     )
@@ -205,7 +215,7 @@ class ProductionCollaborationHost:
                         excluded_count=len(eligible) - len(workers),
                     )
                     eligible = workers
-                    if not eligible:
+                    if not eligible and not ranked:
                         runtime_failure(
                             "dsl.candidates.unavailable",
                             reason="no_worker_distinct_from_sender",
@@ -216,7 +226,9 @@ class ProductionCollaborationHost:
             except Exception as error:
                 # Only read-only preparation has run; no decision/send is reserved yet.
                 raise CollaborationHostNotReady(
-                    "candidate preparation is unavailable"
+                    "target Bot is not eligible for recruitment"
+                    if "target_bot" in payload
+                    else "candidate preparation is unavailable"
                 ) from error
             if kind == "recruit" and "target_bot" in payload:
                 target = payload["target_bot"]
@@ -229,6 +241,13 @@ class ProductionCollaborationHost:
                         "target Bot is not eligible for recruitment"
                     )
                 eligible = [target]
+            elif ranked:
+                if len(eligible) < payload.get("min_participants", 1):
+                    runtime_event("dsl.candidates.no_match", eligible_count=len(eligible))
+                    return await self._selection_receipt(
+                        operation_id, kind, payload,
+                        {"status": "FAILED", "confirmed": True, "reason": "no_matching_candidate"},
+                    )
             else:
                 # Deterministically rotate scoped candidates across independent roots.
                 offset = int(digest(operation_id)[:8], 16) % len(eligible)
@@ -276,20 +295,9 @@ class ProductionCollaborationHost:
                 )
                 raise CollaborationHostNotReady("no eligible Bot in frozen candidates")
             runtime_event("dsl.candidates.selected", participant_count=len(selected))
-            result = {"participants": selected}
-            await asyncio.to_thread(
-                self.journal.reserve,
-                operation_id,
-                kind,
-                payload,
-                collet_id=payload["collet_id"],
-                result=result,
+            return await self._selection_receipt(
+                operation_id, kind, payload, {"participants": selected}
             )
-            return (
-                await asyncio.to_thread(
-                    self.journal.get, operation_id, payload["collet_id"]
-                )
-            )["result"]
         if kind == "group":
             if self.groups is None:
                 raise Invalid("BCS shared group capability is unavailable")
@@ -439,6 +447,21 @@ class ProductionCollaborationHost:
                 self.journal.update, key, payload["collet_id"], result=result
             )
         return result
+
+    async def _selection_receipt(self, operation_id, kind, payload, result):
+        await asyncio.to_thread(
+            self.journal.reserve,
+            operation_id,
+            kind,
+            payload,
+            collet_id=payload["collet_id"],
+            result=result,
+        )
+        return (
+            await asyncio.to_thread(
+                self.journal.get, operation_id, payload["collet_id"]
+            )
+        )["result"]
 
     @runtime_logged
     async def reconcile(self, key, payload):

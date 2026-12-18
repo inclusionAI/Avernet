@@ -7,6 +7,7 @@ from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolverProtocol,
 )
 from agentclaw.community.api.bot_public_service import BotPublicServiceProtocol
+from agentclaw.community.api.bot_discover_service import BotDiscoverServiceProtocol
 from agentclaw.community.core.repository.protocols.skills_pool import (
     SkillsPoolLayoutRepositoryProtocol,
 )
@@ -48,8 +49,13 @@ def test_missing_dependencies_keep_legacy_bootable_and_dsl_fail_closed():
     assert isinstance(injector.get(CollaborationHost), UnavailableCollaborationHost)
 
 
-def test_di_installs_real_host_not_recording_fallback():
+@pytest.mark.parametrize("semantic", [True, False])
+def test_di_installs_real_host_not_recording_fallback(semantic):
+    discovery = SimpleNamespace() if semantic else None
+
     def dependencies(binder):
+        if semantic:
+            binder.bind(BotDiscoverServiceProtocol, to=InstanceProvider(discovery))
         for port in (
             OpenApiBotDeliveryPort,
             BotAddressResolverProtocol,
@@ -67,6 +73,7 @@ def test_di_installs_real_host_not_recording_fallback():
     host = injector.get(CollaborationHost)
     assert isinstance(host, ProductionCollaborationHost)
     assert isinstance(host.candidates, HostCandidates)
+    assert host.candidates.semantic is discovery
     assert host.candidates.pool_layouts is injector.get(SkillsPoolLayoutRepositoryProtocol)
     assert host.readiness is injector.get(CollaborationSchedulerReadiness)
     assert not host.readiness.running

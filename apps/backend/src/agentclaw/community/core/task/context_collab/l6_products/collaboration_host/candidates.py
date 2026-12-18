@@ -2,6 +2,13 @@
 
 import asyncio
 import time
+from agentclaw.community.core.bot_public.bot_discover_service_protocol import (
+    BotDiscoverServiceProtocol,
+)
+from agentclaw.community.core.task.task_runner.client.catalog_keyword_discover import (
+    _DISPATCH_CATALOG_FILTERS,
+    _runtime_ready,
+)
 from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolverProtocol,
 )
@@ -77,7 +84,10 @@ class HostCandidates:
         skills: BotCapabilityStateReaderProtocol,
         runtime: SkillsPoolRuntimeProtocol,
         pool_layouts: SkillsPoolLayoutRepositoryProtocol,
+        *,
+        semantic: BotDiscoverServiceProtocol | None = None,
     ):
+        self.semantic = semantic
         self.pool_layouts = pool_layouts
         self.addresses, self.discovery, self.skills, self.runtime = (
             addresses,
@@ -229,6 +239,47 @@ class HostCandidates:
             asyncio.run(asyncio.wait_for(verify(), timeout=5))
             return identity
 
+    def ranked_scope(self, scope: CandidateScope, payload: dict) -> CandidateScope:
+        """Only admitted delegated selections use global relevance as a ranking signal."""
+        if scope.kind != "allowlist" or not 0 < len(scope.bot_ids) <= 1000:
+            raise Invalid("invalid delegated candidate scope")
+        allowed = set(scope.bot_ids)
+        if payload.get("candidates"):
+            allowed.intersection_update(payload["candidates"])
+        allowed.discard(payload["delegator"])
+        if not allowed:
+            return CandidateScope("allowlist")
+        if self.semantic is None:
+            raise Invalid("semantic discovery is unavailable")
+        filters = _DISPATCH_CATALOG_FILTERS
+        data = self.semantic.search_by_keyword(
+            keyword=payload["objective"],
+            user_id="",
+            top_k=10,
+            filters={"availability": list(filters.visibility), "runtime_state": ["online"]},
+            catalog_filters=filters,
+        )
+        items = data.get("items")
+        if (
+            not isinstance(items, list)
+            or len(items) > 10
+            or data.get("context", {}).get("recommend_response", {}) is None
+        ):
+            raise Invalid("semantic discovery failed")
+        # BotDiscoverService orders by descending score. Never iterate the set,
+        # use a bare ID, or fetch a second page to fill a sparse intersection.
+        ranked = tuple(
+            dict.fromkeys(
+                item["bot_uuid"]
+                for item in items
+                if item.get("bot_uuid") in allowed and _runtime_ready(item)
+            )
+        )
+        runtime_event(
+            "dsl.candidates.ranked", candidate_count=len(items), eligible_count=len(ranked)
+        )
+        return CandidateScope("allowlist", ranked)
+
     def pool(self, scope: CandidateScope, objective: str):
         with runtime_span("dsl.candidates.pool", scope_kind=scope.kind):
             if scope.kind == "allowlist":
@@ -286,7 +337,7 @@ class HostCandidates:
                 if not set(roster) <= public:
                     raise Invalid("Bot is not publicly recruitable")
 
-    def eligible(self, scope, objective, bindings):
+    def eligible(self, scope, objective, bindings, *, allow_empty=False):
         with runtime_span("dsl.candidates.eligible", scope_kind=scope.kind):
             result, seen = [], set()
             checked, rejected, duplicates = 0, 0, 0
@@ -356,6 +407,8 @@ class HostCandidates:
                 eligible_count=len(result),
                 budget_exhausted=budget_exhausted,
             )
+            if not result and allow_empty and not budget_exhausted:
+                return []
             if not result:
                 runtime_failure(
                     "dsl.candidates.unavailable",

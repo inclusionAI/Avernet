@@ -8,9 +8,9 @@ skills, seed templates, grant Bot access or convert legacy executions.
 
 ## Execution and authority
 
-- `select`/`recruit` discover within the supplied live `CandidateScope` only.
-  An allowlist never invokes public discovery; empty/revoked/error scopes never
-  widen. Bot aliases are resolved through the existing address contract, not a
+- `select`/`recruit` may choose only from the supplied live `CandidateScope`.
+  Only delegated HandOff auto-selection uses global ranking as described below;
+  empty/revoked/error scopes never widen. Bot aliases are resolved through the existing address contract, not a
   new Bot repository behavior. The Todo hook remains business-owned: no
   `space_id` enters the Host, interpreter or handoff.
 - Ordinary new tasks bind skills by name only. Every recipient must have exactly
@@ -178,7 +178,18 @@ collaboration admission), rather than re-implementing the narrow Task-viewer
 filters in the collaboration Host. The task adapter owns BCS catalog visibility
 and runtime readiness. The Host still validates item shape, unique `bot_uuid`
 values and later Bot identity/skill readiness. An explicit allowlist never calls
-this catalog.
+this empty-keyword catalog path.
+
+For automatic delegated HandOff `recruit` and `select`, the Worker supplies
+`delegator` from the trusted initiator or the last accepted proposing task.
+After journal replay and live scope checks, use the current objective for one
+BCSFuse Top 10 request (online, public or protected). Preserve recommendation
+order while intersecting full Bot UUIDs with the live allowlist and any proposed
+candidates. Exclude the delegator and platform sender, then enforce readiness.
+An assigned target bypasses ranking, not authorization. No match is journaled as
+`no_matching_candidate`; never rotate, widen, or retry a completed selection.
+Search transport failure releases the claim instead. Deploy the discovery port
+and matching Worker code on every consumer before enabling delegated work.
 
 ## Diagnostics and verification
 
@@ -266,6 +277,7 @@ internal_dependencies:
   - agentclaw.community.core.task.task_runner.client
   - agentclaw.community.core.bot_management
   - agentclaw.community.core.bot_public
+  - agentclaw.community.core.repository.protocols.skills_pool
   - agentclaw.community.core.skill_center
   - agentclaw.community.core.skills_pool
   - agentclaw.community.core.workspace

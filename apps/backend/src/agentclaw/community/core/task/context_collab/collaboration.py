@@ -134,7 +134,10 @@ class CollaborationHost(Protocol):
         are independently checked by Core. Unknown delivery never permits resend.
         All effect/verify/reconcile payloads include the trusted positive collet_id
         for same-scope journal/provenance lookup; never derive it from Bot text.
-        select/recruit return {participants:[Bot ID,...]}; plan returns
+        Delegated select/recruit may use global semantic ranking only to order
+        the intersection with a live allowlist, excluding the current delegator.
+        They return {participants:[Bot ID,...]} or a confirmed FAILED receipt
+        with reason no_matching_candidate for a definitive miss. plan returns
         {kind:stage,objective,acceptance,mode,participants} or
         {kind:finish,evidence_refs:[...]}. group returns an actual shared session
         and exact admitted worker roster (a separate non-executing provider observer
