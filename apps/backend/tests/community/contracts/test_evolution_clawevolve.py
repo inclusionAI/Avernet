@@ -39,6 +39,7 @@ from tests.community.factories.evolution_release import (
     "scenario",
     [
         "complete",
+        "extra_owner",
         "cancel",
         "wrong_receipt",
         "other",
@@ -73,7 +74,9 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         catalog_source="backend",
         builtin_data_tenant=DEFAULT_AVERNET_TENANT,
         smoke_env=get_current_env(),
-        smoke_bot=BOT,
+        smoke_bot="original-bot" if scenario == "extra_owner" else BOT,
+        allow_all_bots_in_smoke_env=scenario == "extra_owner",
+        delegated_owners=[OWNER] if scenario == "extra_owner" else (),
         smoke_entity=ENTITY,
     )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
@@ -280,3 +283,32 @@ def test_production_scope_excludes_ordinary_profiles():
         )
     with pytest.raises(ValueError):
         EvolutionControlConfig(**(settings | {"delegation": None}))
+
+
+def test_extra_delegated_owner_scope():
+    from dataclasses import replace
+
+    config = EvolutionControlConfig(
+        builtin_data_tenant="team",
+        catalog_source="backend",
+        smoke_env="pre",
+        smoke_bot="original",
+        smoke_entity="origin",
+        allow_all_bots_in_smoke_env=True,
+        delegated_owners=["extra"],
+        delegation=delegated_policy(b"b" * 32),
+    )
+    original = SimpleNamespace(bot_id="original", entity_id="origin", current_owner_id="first")
+    assert config.native_allowed("pre", "team", original, "first")
+    for bot_id in ("one", "two"):
+        bot = SimpleNamespace(bot_id=bot_id, entity_id="entity", current_owner_id="extra")
+        assert config.native_allowed("pre", "team", bot, "extra")
+        assert not config.native_allowed("pre", "other", bot, "extra")
+        assert not config.native_allowed("prod", "team", bot, "extra")
+        bot.current_owner_id = "another"
+        assert not config.native_allowed("pre", "team", bot, "extra")
+        assert not config.native_allowed("pre", "team", bot, "another")
+    with pytest.raises(ValueError):
+        replace(config, smoke_env="prod", allow_all_bots_in_smoke_env=False)
+    with pytest.raises(ValueError):
+        replace(config, delegated_owners="extra")

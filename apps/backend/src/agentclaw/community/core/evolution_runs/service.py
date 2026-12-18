@@ -119,6 +119,7 @@ class OfflineRuns(EvolutionRunServiceProtocol):
                 events=[],
                 stage="strategy",
                 bot_env=env,
+                delegated_lane=key(env, tenant, operator),
             )
             return self.journal.submit(
                 scope,

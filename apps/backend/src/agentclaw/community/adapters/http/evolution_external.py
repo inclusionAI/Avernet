@@ -39,8 +39,8 @@ class Snapshot(BaseModel):
         return self
 
 
-def receive(journal, scope, run_id, event, profile):
-    row = journal.get(scope, run_id)
+def receive(journal, scope, run_id, event, profile, lanes=()):
+    row = journal.get(scope, run_id, lanes=lanes)
     if not row or row["payload"].get("profile") != profile:
         raise HTTPException(404)
     p = row["payload"]
@@ -98,6 +98,7 @@ async def external_event(
             config.smoke_bot,
         )
         action = await run_in_threadpool(
-            receive, runs.get().journal_port(), scope, run_id, event, config.delegation.profile
+            receive, runs.get().journal_port(), scope, run_id, event,
+            config.delegation.profile, config.delegated_lanes(),
         )
     return {"action": action}

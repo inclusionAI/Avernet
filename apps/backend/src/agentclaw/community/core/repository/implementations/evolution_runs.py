@@ -54,19 +54,27 @@ class SqlRunJournal(RunJournal):
             return prior
         return rid
 
-    def _expire(self, s, scope):
+    @staticmethod
+    def _scope(scope, lanes):
+        exact = Run.scope == scope
+        if not lanes:
+            return exact
+        return exact | (Run.payload["delegated_lane"].as_string().in_(lanes)
+                        & (Run.payload["executor"].as_string() == "delegated"))
+
+    def _expire(self, s, scope, lanes=()):
         s.query(Run).filter(
-            Run.scope == scope,
+            self._scope(scope, lanes),
             Run.deadline <= int(time()),
             Run.state.in_(["queued", "running", "committing"]),
         ).update(
             {Run.state: "expired", Run.fence: uuid4().hex}, synchronize_session=False
         )
 
-    def get(self, scope, run):
+    def get(self, scope, run, *, lanes=()):
         with self.db.transactional_orm_session() as s:
-            self._expire(s, scope)
-            r = s.query(Run).filter_by(scope=scope, id=run).one_or_none()
+            self._expire(s, scope, lanes)
+            r = s.query(Run).filter(self._scope(scope, lanes), Run.id == run).one_or_none()
             return _row(r) if r is not None else None
 
     def page(self, scope, page, size):
@@ -80,12 +88,12 @@ class SqlRunJournal(RunJournal):
                 .limit(size)
             ]
 
-    def claim(self, scope):
+    def claim(self, scope, *, lanes=()):
         with self.db.transactional_orm_session() as s:
-            self._expire(s, scope)
+            self._expire(s, scope, lanes)
             r = (
                 s.query(Run)
-                .filter_by(scope=scope, state="queued")
+                .filter(self._scope(scope, lanes), Run.state == "queued")
                 .order_by(Run.created, Run.id)
                 .first()
             )

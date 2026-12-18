@@ -114,15 +114,19 @@ class EvolutionDispatcher(LifecycleBase):
             p.get("model", ""),
         ) != c.approved_profiles().get(p["profile"]):
             raise PermissionError("unapproved profile")
-        b = BotAddressResolver(bots).resolve(
-            bot_id=c.smoke_bot, entity_id=c.smoke_entity
-        )
+        entity, bot_id = c.smoke_entity, c.smoke_bot
+        if p.get("executor"):
+            entity, bot_id = p["bot"]["entity_id"], p["bot"]["bot_id"]
+            if row["scope"] != key(c.smoke_env, c.builtin_data_tenant, entity, bot_id):
+                raise PermissionError("delegated Bot scope changed")
+        b = BotAddressResolver(bots).resolve(bot_id=bot_id, entity_id=entity)
         if (b.entity_id, b.bot_id, b.current_owner_id) != tuple(
             p["bot"][k] for k in ("entity_id", "bot_id", "owner_id")
         ):
             raise PermissionError("Bot identity changed")
         if p.get("executor") and (
-            p["space"] != str(b.bot.get("space_id")) or p["operator"] != b.current_owner_id
+            p["space"] != str(b.bot.get("space_id"))
+            or not c.native_allowed(c.smoke_env, c.builtin_data_tenant, b, p["operator"])
         ):
             raise PermissionError("delegated Bot scope changed")
         resolve = (
@@ -149,7 +153,7 @@ class EvolutionDispatcher(LifecycleBase):
             service = self.runs.get()
             journal = service.journal_port()
             scope = key(c.smoke_env, c.builtin_data_tenant, c.smoke_entity, c.smoke_bot)
-            row = await asyncio.to_thread(journal.claim, scope)
+            row = await asyncio.to_thread(journal.claim, scope, lanes=c.delegated_lanes())
             if row is None:
                 return False
             reason = "assignment_refused"
