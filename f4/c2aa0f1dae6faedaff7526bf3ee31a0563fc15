@@ -1,0 +1,44 @@
+apps/bcsfuse/internal/zbcsfuse_internal/providers/bcn_metadata.py
+  s_e9bde12d0c469c::t_49a67c8a0d4a96 66,75,79,91,94-95
+apps/bcsfuse/tests/alipay/test_bcn_metadata.py
+  s_31439a3c596ed1::t_f4681e68e9b091 9,12-14,532-667
+submodules/avernet
+  s_86020bb2dbe435::t_b9ce597ff962ce 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f4c2aa0f1dae6faedaff7526bf3ee31a0563fc15",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_31439a3c596ed1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216be-957d-7142-96be-3dcdac37bba5",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_86020bb2dbe435": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279f1-d237-7d01-8180-336815fdfc38",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "s_e9bde12d0c469c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a231c6-106d-79a2-a1ac-d516a3db5814",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

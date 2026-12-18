@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md
+  h_0cbcb3d8ebfa69 434,436-438
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/insight.ts
+  h_0cbcb3d8ebfa69 633
+apps/evolverun/clawweb/public/modules/clawinsight/server/routes/monitoring.ts
+  h_0cbcb3d8ebfa69 33,64
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/insight/agent-auth.ts
+  h_0cbcb3d8ebfa69 78,89,93,116
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/diagnosis-scope.test.ts
+  h_0cbcb3d8ebfa69 1,105,114-119,123-157
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/diagnosis-scope.ts
+  h_0cbcb3d8ebfa69 1-2,8-24
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/monitoring-runtime.ts
+  h_0cbcb3d8ebfa69 2,43,77-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6a17142f53a93345dfed75d42baafb1585120805",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}

@@ -100,6 +100,14 @@ simulator/modules/bcs-distributed/test_cells.py
         "model": "gpt-6.2-sol"
       },
       "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    },
+    "s_81e59a1109a044": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "3746d349-e7b8-4daa-8d7f-8f229fc00ee3",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
     }
   }
 }
