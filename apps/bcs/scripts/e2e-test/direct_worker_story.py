@@ -327,7 +327,7 @@ def run(host, checks):
         next_tid = send('again', sid)['result']['task']['id']
         assert wait(next_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'again!'}]
         assert agent.tasks['remote-stop']['cancel'].is_set()
-        assert all(context == f'{sid}:0' for _, context, _ in agent.calls), agent.calls
+        assert all(context == sid for _, context, _ in agent.calls), agent.calls
         checks.append('direct_confirmed_cancel_preserves_context')
         mixed_tid = send('mixed', sid)['result']['task']['id']
         assert wait(mixed_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == mixed_parts()
