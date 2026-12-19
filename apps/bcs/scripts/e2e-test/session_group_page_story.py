@@ -1,18 +1,35 @@
 """Resume a bot session and page its formal Groups through the real CLI and BCS."""
 
 import argparse
-from http.server import ThreadingHTTPServer
 import json
 import os
-from pathlib import Path
 import subprocess
 import tempfile
-from threading import Thread
 import time
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
 
 from http_provider_judge_mock import Handler
 from recent_activity_sort_story import Story
 from sqlite_story_server import sqlite_server
+
+
+def assert_subscription_delete_preconditions(story, subscription):
+    path = f"/event-subscriptions/{subscription}"
+    for query, match in (
+        ("", None),
+        ("", 'W/"1"'),
+        ("", '"1", "2"'),
+        ("", '"invalid"'),
+        ("", '"0"'),
+        ("?revision=1", '"2"'),
+    ):
+        headers = {"If-Match": match} if match else {}
+        error = story.request(story.manager, "DELETE", path + query, headers=headers, status=400)
+        assert error["error_code"] == "invalid_request", (query, match, error)
+    current = story.request(story.manager, "GET", path)
+    assert (current["status"], current["revision"]) == ("active", 1), current
 
 
 def assert_succeeded_delivery_is_not_replayable(story, subscription):
@@ -75,7 +92,9 @@ def run(story, cli, sink):
         assert set(rows) == {solo, team_id} and dm not in rows, rows
         members = [(p["bot_uuid"], p["role"]) for p in rows[team_id]["participants"]]
         assert members.count((driver, "driver")) == members.count((peer, "consultant")) == 1, members
-    assert_succeeded_delivery_is_not_replayable(story, team["event_subscriptions"][0]["subscription_id"])
+    subscription = team["event_subscriptions"][0]["subscription_id"]
+    assert_succeeded_delivery_is_not_replayable(story, subscription)
+    assert_subscription_delete_preconditions(story, subscription)
 
 
 if __name__ == "__main__":
