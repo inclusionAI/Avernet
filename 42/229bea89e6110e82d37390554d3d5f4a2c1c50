@@ -1,0 +1,166 @@
+apps/baas/src/secbaas/community/adapters/web/routers/bcn_downlink/bcn_router.py
+  h_7d0b9a8bece088 210
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/bot_start_progress_router.py
+  h_7d0b9a8bece088 73
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/cmd_router.py
+  h_7d0b9a8bece088 85,139
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/file_transfer_router.py
+  h_7d0b9a8bece088 108,216
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/http_router.py
+  h_7d0b9a8bece088 101,173
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/open_folder_router.py
+  h_7d0b9a8bece088 112,166
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/publish_router.py
+  h_7d0b9a8bece088 278
+apps/baas/src/secbaas/community/adapters/web/routers/bot_service/start_progress_error_handler.py
+  h_7d0b9a8bece088 8-10,74-75,141,155,159,173
+apps/baas/src/secbaas/community/adapters/web/routers/file_proxy/file_transfer_proxy_router.py
+  h_7d0b9a8bece088 77
+apps/baas/src/secbaas/community/adapters/web/routers/gateway/dependencies.py
+  h_7d0b9a8bece088 79,90-91
+apps/baas/src/secbaas/community/adapters/web/routers/gateway/message_router.py
+  h_7d0b9a8bece088 68-71,146,178-181,230,299
+apps/baas/src/secbaas/community/adapters/web/routers/gateway/session_router.py
+  h_7d0b9a8bece088 52-54,159-161
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/message_router.py
+  h_7d0b9a8bece088 77,184,216,297
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/run_router.py
+  h_7d0b9a8bece088 56,134
+apps/baas/src/secbaas/community/adapters/web/routers/open_api/session_router.py
+  h_7d0b9a8bece088 246
+apps/baas/src/secbaas/community/adapters/web/routers/paas_service/local_paas_router.py
+  h_7d0b9a8bece088 151
+apps/baas/src/secbaas/community/adapters/web/routers/paas_service/paas_facade_router.py
+  h_7d0b9a8bece088 69,72-73,278,389,658-662,711
+apps/baas/src/secbaas/community/api/bot_runtime/_exceptions.py
+  h_7d0b9a8bece088 89
+apps/baas/src/secbaas/community/api/device_manage/_errors.py
+  h_7d0b9a8bece088 255,260,267,269,284,286
+apps/baas/src/secbaas/community/api/session_file_sharing/_errors.py
+  h_7d0b9a8bece088 81
+apps/baas/src/secbaas/community/core/service/session_file_sharing/_dispatcher.py
+  h_7d0b9a8bece088 225
+apps/baas/src/secbaas/community/plugins/file_transfer/_noop.py
+  h_7d0b9a8bece088 101
+apps/baas/src/secbaas/community/plugins/file_transfer/aliyun_ack/_projector.py
+  h_7d0b9a8bece088 36,56
+apps/baas/tests/e2e/asgi/baseline/test_sigma_paas.py
+  h_7d0b9a8bece088 101
+apps/baas/tests/unit/adapters/web/open_api/test_message_router.py
+  h_7d0b9a8bece088 372-373,397
+apps/baas/tests/unit/adapters/web/open_api/test_run_router.py
+  h_7d0b9a8bece088 197-198,216
+apps/baas/tests/unit/adapters/web/open_api/test_session_router.py
+  h_7d0b9a8bece088 1488
+apps/baas/tests/unit/adapters/web/routers/bot_service/test_file_transfer_router.py
+  h_7d0b9a8bece088 158,169,291,299,595-596,610,617-618,632
+apps/baas/tests/unit/adapters/web/routers/file_proxy/test_file_transfer_proxy_router.py
+  h_7d0b9a8bece088 163,170
+apps/baas/tests/unit/adapters/web/routers/paas_service/test_paas_facade_router_coverage.py
+  h_7d0b9a8bece088 345
+apps/baas/tests/unit/adapters/web/routers/session_file_sharing/test_session_file_sharing_router.py
+  h_7d0b9a8bece088 215,229,626,640
+apps/baas/tests/unit/adapters/web/test_bot_cmd_router.py
+  h_7d0b9a8bece088 197-198,212
+apps/baas/tests/unit/adapters/web/test_bot_http_router.py
+  h_7d0b9a8bece088 208,222
+apps/baas/tests/unit/adapters/web/test_bot_open_folder_router.py
+  h_7d0b9a8bece088 161,176
+apps/baas/tests/unit/adapters/web/test_bot_start_progress_router.py
+  h_7d0b9a8bece088 205-206,219,221,224-226,239,351,354,367-368,371,374-381,394-395
+apps/baas/tests/unit/adapters/web/test_gateway_jwt_dependencies.py
+  h_7d0b9a8bece088 75,77,87,199
+apps/baas/tests/unit/adapters/web/test_local_paas_router.py
+  h_7d0b9a8bece088 148,150,152,163-165,233,259
+apps/baas/tests/unit/adapters/web/test_open_api_error_handling.py
+  h_7d0b9a8bece088 182-183,197,262-263,277
+apps/baas/tests/unit/adapters/web/test_paas_facade_router.py
+  h_7d0b9a8bece088 200,221-222,389,408,889,957,974
+apps/baas/tests/unit/adapters/web/test_publish_start_progress_router.py
+  h_7d0b9a8bece088 9,144-145,159,161,164-165,179,392,395,409
+apps/baas/tests/unit/adapters/web/test_routing_chain.py
+  h_7d0b9a8bece088 422,456
+apps/baas/tests/unit/plugins/file_transfer/test_session_url_projector.py
+  h_7d0b9a8bece088 12,153,184,250
+apps/frontend-nextgen/README.md
+  h_7d0b9a8bece088 604-634
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotEditLockAction.tsx
+  h_7d0b9a8bece088 11,16-19,28-53
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotInfoCell.tsx
+  h_7d0b9a8bece088 8-9,19-20,33,131,140-164
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatMessageList.tsx
+  h_7d0b9a8bece088 1,208
+apps/frontend-nextgen/src/components/Workspace/ChatPanel/ChatRunIndicator.tsx
+  h_7d0b9a8bece088 1-24
+apps/frontend-nextgen/src/components/agentswarm/ComputeConfigForm.tsx
+  h_7d0b9a8bece088 125-136,138-151
+apps/frontend-nextgen/src/components/ui/DataTable/sticky.ts
+  h_7d0b9a8bece088 12-14,18-19
+apps/frontend-nextgen/src/hooks/useBotTableColumns.tsx
+  h_7d0b9a8bece088 4,60-66
+apps/frontend-nextgen/src/pages/BotWorkshop/index.tsx
+  h_7d0b9a8bece088 115-118
+apps/frontend-nextgen/src/pages/EvolutionFactory/Recovery/RecoveryList.tsx
+  h_7d0b9a8bece088 197-198
+apps/frontend-nextgen/src/pages/EvolutionFactory/index.tsx
+  h_7d0b9a8bece088 3-4,13-18,55,69-86
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemActions.tsx
+  h_7d0b9a8bece088 28,59
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationBotItemLayout.ts
+  h_7d0b9a8bece088 9,70-72
+apps/frontend-nextgen/src/pages/Workspace/Chat/components/ConversationSessionRow.tsx
+  h_7d0b9a8bece088 101-102,123,128,142-145
+apps/frontend-nextgen/src/services/backendApi/bots/botEditorController.ts
+  h_7d0b9a8bece088 178-194,471-472,474-479
+apps/frontend-nextgen/src/services/backendApi/clawinsight/recoveryController.ts
+  h_7d0b9a8bece088 19
+apps/frontend-nextgen/src/services/botWorkshop/botEditLockService.ts
+  h_7d0b9a8bece088 3,5-43,47-63,67-76
+apps/frontend-nextgen/src/services/botWorkshop/botPolicy.ts
+  h_7d0b9a8bece088 215-241,250
+apps/frontend-nextgen/src/services/workspace/botChatProvider.ts
+  h_7d0b9a8bece088 14,159,390-392,463-464,481-482
+apps/frontend-nextgen/src/services/workspace/botChatRunLifecycle.ts
+  h_7d0b9a8bece088 4-14,17-37,39-43,45-47,49-50,52-73,75-79,81-110,113-177,179-224
+apps/frontend-nextgen/test/components/BotWorkshop/BotEditLockAction.test.tsx
+  h_7d0b9a8bece088 87-120
+apps/frontend-nextgen/test/components/BotWorkshop/BotTable.test.tsx
+  h_7d0b9a8bece088 500,1306-1340
+apps/frontend-nextgen/test/components/Workspace/ChatRunIndicator.test.tsx
+  h_7d0b9a8bece088 1-17
+apps/frontend-nextgen/test/evolution/recovery.test.tsx
+  h_7d0b9a8bece088 3,5,8,11-12,22-23,25-29,34-43,74,78-121
+apps/frontend-nextgen/test/pages/BotWorkshop/BotWorkshopPage.test.tsx
+  h_7d0b9a8bece088 1-211
+apps/frontend-nextgen/test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx
+  h_7d0b9a8bece088 619,641-643
+apps/frontend-nextgen/test/services/botWorkshop/botEditLockService.test.ts
+  h_7d0b9a8bece088 1,5,7-10,22,30,36,55,63-112
+apps/frontend-nextgen/test/services/botWorkshop/botPolicy.test.ts
+  h_7d0b9a8bece088 13-14,384-429
+apps/frontend-nextgen/test/services/workspace/botChatRunLifecycle.sdk.test.ts
+  h_7d0b9a8bece088 1-49
+apps/frontend-nextgen/test/services/workspace/botChatRunLifecycle.test.ts
+  h_7d0b9a8bece088 1-118
+engine/adapter/src/engine/community/openclaw/client/README.md
+  h_7d0b9a8bece088 40,53-69,77-82
+engine/adapter/src/engine/community/openclaw/client/chat_dispatch.py
+  h_7d0b9a8bece088 52,55-56,63-69,73,110-115,117-125,129-145
+engine/adapter/src/engine/community/openclaw/client/chat_serialization.py
+  h_7d0b9a8bece088 14,35,112-114,148-163,201,213-215,237-239,241,243,245-248
+engine/adapter/src/engine/community/openclaw/client/chat_stream.py
+  h_7d0b9a8bece088 22,131,303,391-392,459-460,463-466,469-476,530-533,616,630,676,685-690,692-693,701-705,760-765,769-772
+engine/adapter/src/engine/community/openclaw/client/tests/test_dispatch_recovery.py
+  h_7d0b9a8bece088 8-9,18-27,30-62,66,68-82,85,88,92-95,98-99,102-120,123,126-139,142,145-167,170,173-184,187,189-191,193-204,206-275,278-279,282-283,289,291-293,296-297,300-313,317,320-323,326,330,332-334,337,339,341-345,349,351,353-354,356-365,367-374,377-393,397,399,401,404,407,410,413-422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "42229bea89e6110e82d37390554d3d5f4a2c1c50",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

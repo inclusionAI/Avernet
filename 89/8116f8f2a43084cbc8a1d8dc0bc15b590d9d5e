@@ -1,0 +1,20 @@
+simulator/docs/bcs-e2e.md
+  h_61281d7158529e 236-239
+simulator/modules/bcs/docker/coverage-report.py
+  h_61281d7158529e 24-28
+simulator/scripts/bcs_e2e_coverage.py
+  h_61281d7158529e 29-33
+simulator/scripts/tests/test_bcs_e2e_coverage.py
+  h_61281d7158529e 46-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "898116f8f2a43084cbc8a1d8dc0bc15b590d9d5e",
+  "prompts": {},
+  "humans": {
+    "h_61281d7158529e": {
+      "author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

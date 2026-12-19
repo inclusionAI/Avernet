@@ -1,0 +1,58 @@
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/artifact_tests.rs
+  s_eafe6d2d0f6960::t_c4764c00e3c516 1-23
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/convert.rs
+  s_eafe6d2d0f6960::t_2c0b006779b67d 202-215,294-297
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests.rs
+  s_eafe6d2d0f6960::t_c4764c00e3c516 216-222,298-302
+  s_eafe6d2d0f6960::t_6f341d2674d32a 399,401,405-409,421
+  s_eafe6d2d0f6960::t_29e03919103c38 722,782-784,861,874,877-890,899
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/README.md
+  s_eafe6d2d0f6960::t_1c807cf5432275 45-60
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/lib.rs
+  s_eafe6d2d0f6960::t_c4764c00e3c516 4-5
+simulator/modules/bcs-distributed/manifest/fixture_scenarios.py
+  s_eafe6d2d0f6960::t_dfaa8ac44d7b9c 91
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/runner.rs
+  s_eafe6d2d0f6960::t_dfaa8ac44d7b9c 69
+apps/bcs-internal/crates/test-support/bcs-worker-proxy-tests/tests/support/lifecycle.rs
+  s_eafe6d2d0f6960::t_dfaa8ac44d7b9c 146
+apps/bcs-internal/docs/diagnostics/README.md
+  s_eafe6d2d0f6960::t_1c807cf5432275 11
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/stream.rs
+  s_eafe6d2d0f6960::t_2c0b006779b67d 103,168-170,173,182-183,197,207-208,252,267-268
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/tests/logging.rs
+  s_eafe6d2d0f6960::t_fa7bfa7bd90b39 20-37,46-47,117-131,170-176
+simulator/modules/bcs-distributed/test_fixture_agent.py
+  s_eafe6d2d0f6960::t_db16ad42ddaeb3 204-206
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/a2a_http.rs
+  s_eafe6d2d0f6960::t_c4764c00e3c516 238-245,458,462,469
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/sofa_triple/tests/inbound.rs
+  s_eafe6d2d0f6960::t_2c0b006779b67d 98,143,228,270
+  s_eafe6d2d0f6960::t_29e03919103c38 13-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "70621cb2bec62960af82ac2d86553624922bfd74",
+  "prompts": {},
+  "sessions": {
+    "s_eafe6d2d0f6960": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27a37-8d10-7743-92be-3b1d4aa7c441",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1c807cf5432275": 11,
+    "t_29e03919103c38": 11,
+    "t_2c0b006779b67d": 11,
+    "t_6f341d2674d32a": 11,
+    "t_c4764c00e3c516": 11,
+    "t_db16ad42ddaeb3": 11,
+    "t_dfaa8ac44d7b9c": 11,
+    "t_fa7bfa7bd90b39": 11
+  }
+}

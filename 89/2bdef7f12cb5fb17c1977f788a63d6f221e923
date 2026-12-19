@@ -1,0 +1,54 @@
+apps/backend/specs/2026-12-16-handoff-task-scenario/spec.md
+  s_faff2bf24ee06a::t_551e87a8516d0f 53,65
+apps/backend/specs/2026-12-16-handoff-task-scenario/plan.md
+  s_faff2bf24ee06a::t_551e87a8516d0f 91,180,223
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md
+  s_faff2bf24ee06a::t_551e87a8516d0f 11-13,181-192
+  s_faff2bf24ee06a::t_5324b0399e00ff 280
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/service.py
+  s_faff2bf24ee06a::t_4c065aaac83a65 187-194,218,229-231,244-250
+  s_faff2bf24ee06a::t_42802c7b9d378b 174,177-186,298-299,451-465
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/candidates.py
+  s_faff2bf24ee06a::t_4c065aaac83a65 261,271-282,340,410-411
+  s_faff2bf24ee06a::t_b05aeb185f965e 5-11,87-88,90,242-260,262-270
+apps/backend/specs/2026-12-16-handoff-task-scenario/tasks.md
+  s_faff2bf24ee06a::t_551e87a8516d0f 91
+apps/backend/src/agentclaw/community/core/task/context_collab/collaboration.py
+  s_faff2bf24ee06a::t_551e87a8516d0f 137-140
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  s_faff2bf24ee06a::t_551e87a8516d0f 98
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker.py
+  s_faff2bf24ee06a::t_4c065aaac83a65 492-495
+  s_faff2bf24ee06a::t_948769568a91ac 275,279-291,496-499
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_ranked_handoff.py
+  s_faff2bf24ee06a::t_4c065aaac83a65 11-108
+  s_faff2bf24ee06a::t_82dad25497f127 1-10,109-119
+apps/backend/tests/community/di/test_collaboration_host.py
+  s_faff2bf24ee06a::t_4c065aaac83a65 10,52-55,57-58,76
+apps/backend/docs/arch/generated/dependents.md
+  s_faff2bf24ee06a::t_2b393ae5ab572b 152,339
+apps/backend/src/agentclaw/community/di/modules/task/collaboration_host.py
+  s_faff2bf24ee06a::t_01082d5aa8bc34 4,74,88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "892bdef7f12cb5fb17c1977f788a63d6f221e923",
+  "prompts": {},
+  "sessions": {
+    "s_faff2bf24ee06a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286b5-94d2-7bb2-be84-1d4da631363d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_44faac9d92ee80": 8,
+    "t_4c065aaac83a65": 7,
+    "t_5324b0399e00ff": 13,
+    "t_551e87a8516d0f": 7
+  }
+}

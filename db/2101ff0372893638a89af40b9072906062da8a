@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_agent_relay.py
+  h_d4c664c87f7cc5 29-30
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_bot_client.py
+  h_d4c664c87f7cc5 41-42,44-45,47-48
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_bot_eval.py
+  h_d4c664c87f7cc5 53-58,356-360
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  h_d4c664c87f7cc5 673
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "db2101ff0372893638a89af40b9072906062da8a",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

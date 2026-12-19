@@ -1,0 +1,16 @@
+engine/bootloader/tests/test_dws_llm_task_bootstrap.py
+  h_28d507ee1bd82a 51
+engine/bootloader/tests/test_service_bot_consumer_startup_order.py
+  h_28d507ee1bd82a 127-131,154-162,378-382,400-401,417-418
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "57d8cff1ef7ad4b0a94e4479f8f817e47e078b15",
+  "prompts": {},
+  "humans": {
+    "h_28d507ee1bd82a": {
+      "author": "荔枝 <angzuo.za@digital-engine.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/bot-diagnosis-recovery-config.md
+  h_0cbcb3d8ebfa69 437,439
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/__tests__/diagnosis-scope.test.ts
+  h_0cbcb3d8ebfa69 215-242,449,493
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/monitoring/diagnosis-sync.ts
+  h_0cbcb3d8ebfa69 30-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "2c1a79f379d3baeda85fbb4ab0a8cb9f54e3e935",
+  "prompts": {},
+  "humans": {
+    "h_0cbcb3d8ebfa69": {
+      "author": "2001wjh <wangjianheng.wjh@antgroup.com>"
+    }
+  }
+}

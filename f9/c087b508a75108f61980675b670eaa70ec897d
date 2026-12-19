@@ -1,0 +1,31 @@
+apps/frontend-nextgen/test/components/BotWorkshop/BotStatusPublicationMenu.test.tsx
+  s_67bfbf0b0171c2::t_90ca9ce166e622 9,383,392,407-420
+  s_67bfbf0b0171c2::t_05510787aafcab 421-422
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/TrialPublishFileCheckModal.tsx
+  s_67bfbf0b0171c2::t_90ca9ce166e622 64-66,183,186,193,200,207
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/botManagementPolicy.ts
+  s_67bfbf0b0171c2::t_90ca9ce166e622 38-40,43-44
+apps/frontend-nextgen/test/components/BotWorkshop/TrialPublishFileCheckModal.test.tsx
+  s_67bfbf0b0171c2::t_90ca9ce166e622 186-187
+apps/frontend-nextgen/src/components/BotWorkshop/BotCard/BotStatusPublicationMenu.tsx
+  s_67bfbf0b0171c2::t_90ca9ce166e622 174-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f9c087b508a75108f61980675b670eaa70ec897d",
+  "prompts": {},
+  "sessions": {
+    "s_67bfbf0b0171c2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25fd5-9704-70c1-a2fa-9c6f20da0eab",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_90ca9ce166e622": 1
+  }
+}

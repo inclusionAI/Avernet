@@ -1,0 +1,18 @@
+apps/frontend-nextgen/test/components/BotWorkshop/TaskEscortFlowConfig.test.tsx
+  h_bb3ca6fb13c5df 83,96,121
+apps/frontend-nextgen/test/hooks/useTaskEscortFlowConfig.test.tsx
+  h_bb3ca6fb13c5df 71,80,95,123,151,169,191,223,251,270,290,328,366,385,408
+apps/frontend-nextgen/test/services/taskEscort/taskEscortService.test.ts
+  h_bb3ca6fb13c5df 76,85,103,115,127,136,146,160,222,238,251,273,286,296,305,319,334,348,363
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "0b5a47af8ebfe01f266d2dd0c2b82994f9e9f61a",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

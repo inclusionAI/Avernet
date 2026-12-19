@@ -1,0 +1,69 @@
+simulator/scripts/tests/test_registry_login.py
+  h_a129abc57ede46 1-61
+simulator/.simulator.conf.example
+  h_a129abc57ede46 25-26,28-29
+simulator/tests/test_telemetry.py
+  s_1e9660ed2606c0::t_f70ea0becf9e10 102-107
+  s_1e9660ed2606c0::t_4a59c93ef24564 128-129,138
+  h_a129abc57ede46 8,10,46-48,74,163,169-171,173-189,191-196,199-203
+  s_1e9660ed2606c0::t_b160c85aa6d0e7 142,156-162,164-168,172,197-198,215-218
+  s_1e9660ed2606c0::t_0f13c4fe441312 190
+simulator/scripts/help.sh
+  h_a129abc57ede46 139-142,148-152,337-342
+simulator/scripts/up.sh
+  h_a129abc57ede46 49-59
+simulator/scripts/native-k3s.sh
+  h_a129abc57ede46 104
+simulator/scripts/tests/test_apparmor.py
+  h_a129abc57ede46 314
+simulator/scripts/telemetry/common.sh
+  h_a129abc57ede46 6-7,10-11,13,16-18
+  h_a129abc57ede46 9
+simulator/scripts/telemetry/telemetry.sh
+  s_1e9660ed2606c0::t_7b4f6528d49d15 70
+  h_a129abc57ede46 67,106
+simulator/scripts/up-image.sh
+  h_a129abc57ede46 5-7,33
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 36-47
+simulator/justfile
+  h_a129abc57ede46 67,175-176,178,184-185
+simulator/scripts/telemetry/emit.sh
+  h_a129abc57ede46 95-96,113,122,133-134
+  h_a129abc57ede46 98,132
+simulator/tests/test_default_skills_command.py
+  h_a129abc57ede46 73
+simulator/scripts/tests/test-cluster-scripts.sh
+  h_a129abc57ede46 656-657,773-778,852,856,859,863-864,873-875,879,882-883,891,895,906,910,921,928,936,943,947,949-950,2217-2266,3281-3284,3355-3356
+simulator/AGENTS.md
+  h_a129abc57ede46 294-299,1211-1235,1238-1241,1244-1248
+simulator/scripts/start-service.sh
+  h_a129abc57ede46 45-54,61
+simulator/scripts/registry-login.sh
+  h_a129abc57ede46 2-3,7,10-15,17,19-21,26-37,39-43,47-48,63,66-73
+simulator/scripts/cluster-common.sh
+  h_a129abc57ede46 209-212,254,263-311,972,1003-1007,1111-1112,1114,1289-1290,1296,1431-1433,1455-1459,1494-1508
+simulator/scripts/push-image.sh
+  h_a129abc57ede46 23-24,48-75,80-85,97-106,118,121-122,140-141,170-172,174-179
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f6605674246bef613d151ae984f42ba76524b613",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_1e9660ed2606c0": {
+      "agent_id": {
+        "tool": "codefuse",
+        "id": "session-5e15ee96-a76a-465e-a3e9-17ba936a3aa6",
+        "model": "codefuse_official_channel/GLM-5.3:glink_domestic"
+      },
+      "human_author": null
+    }
+  }
+}

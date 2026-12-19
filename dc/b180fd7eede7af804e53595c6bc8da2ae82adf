@@ -1,0 +1,29 @@
+apps/backend/src/agentclaw/community/core/work_orders/repository/models.py
+  s_37d6ad4db88361::t_95e5a0c2373345 29-33,52-53
+  s_37d6ad4db88361::t_fcdf2070a26a29 54
+apps/backend/src/agentclaw/community/core/work_orders/sql/2026_12_07_work_order_friend_event_dedup.sql
+  s_37d6ad4db88361::t_95e5a0c2373345 1-10
+apps/backend/tests/community/core/repository/implementations/test_work_order_sqlite_journeys.py
+  s_37d6ad4db88361::t_2c782f1882a0c5 55,203-251,304-357
+  s_37d6ad4db88361::t_e8cfbfc800c0fb 252-303
+  s_37d6ad4db88361::t_818de070074093 358-359
+apps/backend/src/agentclaw/community/core/repository/implementations/work_orders/creation.py
+  s_37d6ad4db88361::t_2324a468e90877 5,10-11,69-124,127-138,164-184,229-239,259-274,277-286,304,317-330,333-341
+  s_37d6ad4db88361::t_0defc1d5300fdb 125-126,139-163,275-276,331-332
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dcb180fd7eede7af804e53595c6bc8da2ae82adf",
+  "prompts": {},
+  "sessions": {
+    "s_37d6ad4db88361": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e63-6971-7f01-8343-f7d967e660d1",
+        "model": "DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": "菜籽 <caizi.xz@antgroup.com>"
+    }
+  }
+}

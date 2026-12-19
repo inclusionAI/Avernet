@@ -1,0 +1,25 @@
+apps/backend/specs/caller-page-fifty-rel20261201/001-spec-output.md
+  s_bb98e2f10840b6::t_bb5d1c1d10258d 1-5
+apps/backend/src/agentclaw/community/core/repository/implementations/chat/expert_chat_instance.py
+  s_bb98e2f10840b6::t_26437691b48527 235
+apps/backend/src/agentclaw/community/core/repository/protocols/chat.py
+  s_bb98e2f10840b6::t_71eea74a65acc7 232
+apps/backend/tests/community/repository/chat/test_caller_token_expiry.py
+  s_bb98e2f10840b6::t_39e4e03417fed5 725-726,733,738
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "36353ab3be3027cb37e22025cd74c139e5ca5caf",
+  "prompts": {},
+  "sessions": {
+    "s_bb98e2f10840b6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a162ee-dd64-7f52-9208-9fd1326f32e5",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  }
+}

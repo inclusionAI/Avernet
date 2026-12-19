@@ -1,0 +1,20 @@
+apps/backend/tests/corp/plugins/prod/test_risk_approval_h3_integration.py
+  s_4b3bb5e3f4e05a::t_15a07a58aea640 3-4,10-12,19,134-324
+  s_4b3bb5e3f4e05a::t_03103b2079fe62 325-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "969ffaf7416aa7d128223cba17807a301867e85c",
+  "prompts": {},
+  "sessions": {
+    "s_4b3bb5e3f4e05a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a212ee-6dfd-7652-9c5d-c1f683ce868a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

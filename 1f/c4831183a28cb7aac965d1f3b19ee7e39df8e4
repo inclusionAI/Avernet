@@ -1,0 +1,20 @@
+apps/backend/tests/community/endpoints/test_evolution_worker.py
+  s_7aff2db6fe4e83::t_4301c142162129 1-83
+  s_7aff2db6fe4e83::t_151ecb4925c434 84-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fc4831183a28cb7aac965d1f3b19ee7e39df8e4",
+  "prompts": {},
+  "sessions": {
+    "s_7aff2db6fe4e83": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a12-ad19-74b2-b5f9-f8d93b251f0e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+apps/evolverun/clawweb/public/modules/workflow/server/routes/__tests__/workflow-management-lifecycle.test.ts
+  h_bb3ca6fb13c5df 16-20,51-54,113-128
+apps/evolverun/clawweb/public/modules/workflow/server/routes/workflow-management-delete.ts
+  h_bb3ca6fb13c5df 27-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "7cf2ecaae5a16d010e0e423b9d63e7e9b7c536ea",
+  "prompts": {},
+  "humans": {
+    "h_bb3ca6fb13c5df": {
+      "author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

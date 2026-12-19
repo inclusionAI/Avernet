@@ -1,0 +1,39 @@
+apps/baas/src/secbaas/community/core/service/device_manage/_device_service_arca_ttl.py
+  s_75f6c098b60728::t_3a98b795071ca6 145,167-168
+apps/baas/src/secbaas/community/core/repository/device/_protocol.py
+  s_75f6c098b60728::t_3a98b795071ca6 134-135,241,243
+apps/baas/src/secbaas/community/core/service/publish_manage/_publish_service.py
+  s_75f6c098b60728::t_2fd0aac1681013 3210,3218
+  s_75f6c098b60728::t_3a98b795071ca6 4043-4044,4065-4071,4085-4089,4091-4092,4131-4133,4159,4176-4189
+apps/baas/src/secbaas/community/api/publish_manage/_models.py
+  s_75f6c098b60728::t_2fd0aac1681013 334,344
+apps/baas/tests/unit/core/service/publish_manage/test_publish_service.py
+  s_75f6c098b60728::t_3cc0b68a14603a 11417,11442-11443
+  s_75f6c098b60728::t_2fd0aac1681013 11411-11415,11420,11433,11436,11451-11489
+  s_75f6c098b60728::t_a478988201f338 11409-11410,11416,11418-11419,11421-11432,11434-11435,11437-11441,11444-11450
+apps/baas/src/secbaas/community/core/service/device_manage/_device_service.py
+  s_75f6c098b60728::t_3a98b795071ca6 1578-1579,1616,1630-1667,1893-1895,1913,1953-1954,1960,1962,2042,2098,2175-2176
+  s_75f6c098b60728::t_2fd0aac1681013 63-66,1668,2080-2083,2089-2090
+apps/baas/src/secbaas/community/api/device_manage/_protocols.py
+  s_75f6c098b60728::t_3a98b795071ca6 92-93
+apps/baas/src/secbaas/community/core/repository/device/_orm_repository.py
+  s_75f6c098b60728::t_3a98b795071ca6 344-345,388-392,394-398,733,738,772
+apps/baas/docs/adr/0020-exclusive-device-update.md
+  s_75f6c098b60728::t_cd42d2a6baf9d5 35-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23f0a98a5d8de292ce91d084e692d5aeebc01b2e",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

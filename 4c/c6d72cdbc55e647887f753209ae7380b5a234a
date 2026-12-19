@@ -1,0 +1,28 @@
+apps/backend/src/agentclaw/community/core/skill_center/services/skill_set_mcps.py
+  s_69ae1d3e427679::t_695a1068f86d28 6,172-176,178-203,359,361,363,365-366
+  s_69ae1d3e427679::t_6aa906bf34411c 171,370,378
+apps/backend/tests/community/core/mcp/test_mcp_defaults_end_to_end.py
+  s_69ae1d3e427679::t_3264856adf8054 20-21,56-58,291-293
+apps/backend/tests/community/core/skill_center/services/test_collect_bot_active_mcps_union.py
+  s_69ae1d3e427679::t_8eed139b0dca8c 6-7,14-16,27,35-36,88-91,109,113,332-490
+apps/backend/tests/community/core/skill_center/services/test_skill_set_service.py
+  s_69ae1d3e427679::t_65e50860532b61 8,322-324,346-348,359,388-389,392,398,418-420
+apps/backend/tests/community/services/test_skill_set_service_engine_type.py
+  s_69ae1d3e427679::t_acb1219c5096fc 3-4,36-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4cc6d72cdbc55e647887f753209ae7380b5a234a",
+  "prompts": {},
+  "sessions": {
+    "s_69ae1d3e427679": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b86-aca3-7dc1-87a8-43da4bdde111",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  }
+}

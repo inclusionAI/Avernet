@@ -1,0 +1,24 @@
+docs/runbooks/simulator-feature-verification.md
+  h_a129abc57ede46 369-384
+simulator/AGENTS.md
+  h_a129abc57ede46 994,1014-1021
+simulator/justfile
+  h_a129abc57ede46 287-289,291-305
+simulator/scripts/db-reset.sh
+  h_a129abc57ede46 1-82
+simulator/scripts/help.sh
+  h_a129abc57ede46 227,278
+simulator/scripts/tests/test_db_reset.py
+  h_a129abc57ede46 1-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa86e9e699027edbf016e28161df58cbb34f38b3",
+  "prompts": {},
+  "humans": {
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    }
+  }
+}

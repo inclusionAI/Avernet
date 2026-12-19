@@ -1,0 +1,61 @@
+apps/bcs-internal/Cargo.lock
+  s_d9983e51f0a1b5::t_360163bf9edcf9 1838
+apps/bcs-internal/bcnruntime-configs/dist-config.toml
+  s_d9983e51f0a1b5::t_17f3d3ed3bea7e 82-83
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/lib.rs
+  s_d9983e51f0a1b5::t_e8b3caa68b8427 1448-1502
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/resolve.rs
+  s_d9983e51f0a1b5::t_04e0c3b7da6ca3 101,551-561,571
+apps/bcs-internal/crates/bootstrap/bcs-dist-config-internal/src/schema.rs
+  s_d9983e51f0a1b5::t_77cc5e1372d3fb 99
+apps/bcs-internal/crates/bootstrap/bcs-runtime-internal/src/runtime.rs
+  s_d9983e51f0a1b5::t_c4216868338548 95-99,101,106
+apps/bcs-internal/crates/plugins/bcs-tbase-store/README.md
+  s_d9983e51f0a1b5::t_73fea7b10f8504 93-97
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/document.rs
+  s_d9983e51f0a1b5::t_d59a850357ac2c 74,80,89-94,106,121,131
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/key_ttl.rs
+  s_d9983e51f0a1b5::t_babdaa07df84d0 1-195
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/lib.rs
+  s_d9983e51f0a1b5::t_b35f3577c45cf6 9,19,34,129
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/object.rs
+  s_d9983e51f0a1b5::t_81553e1c8932ad 68,80,113,128-133,135
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/stream.rs
+  s_d9983e51f0a1b5::t_d13c7e492bc56d 196,211,215-218
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests.rs
+  s_d9983e51f0a1b5::t_05f877ee314129 8,43
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/tests/key_ttl.rs
+  s_d9983e51f0a1b5::t_19f3e2fa2bebf2 1-351
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/zset.rs
+  s_d9983e51f0a1b5::t_dee735ee08c932 61,64-66
+apps/bcs-internal/crates/runtime/bcs-connector-runtime/Cargo.toml
+  s_d9983e51f0a1b5::t_fcba8ace855631 39
+apps/bcs-internal/crates/runtime/bcs-connector-runtime/src/stores.rs
+  s_d9983e51f0a1b5::t_933fdb23377aae 17,44-50
+apps/bcs-internal/crates/runtime/bcs-dist-stores-internal/src/lib.rs
+  s_d9983e51f0a1b5::t_8b546a0f7640be 3-7,66-75,81-84,104-115,125-128
+apps/bcs-internal/crates/runtime/bcs-dist-stores-internal/src/ttl_policy.rs
+  s_d9983e51f0a1b5::t_7426ed0c32dfc4 1-180
+apps/bcs-internal/crates/runtime/bcs-gateway-runtime/src/lib.rs
+  s_d9983e51f0a1b5::t_800aac11ab0cc1 37,115,222,243-249
+apps/bcs-internal/crates/runtime/bcs-worker-runtime/src/lifecycle.rs
+  s_d9983e51f0a1b5::t_13369b07df4ab6 54,60,64,69
+apps/bcs-internal/dist-configs/dist-config.toml
+  s_d9983e51f0a1b5::t_41cd4e5160c9ce 81-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "1ad0994009195a5ca35ac934e01b238034942220",
+  "prompts": {},
+  "sessions": {
+    "s_d9983e51f0a1b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27e1f-d066-7ae3-b4fd-2982bf86c99e",
+        "model": "codex/gpt-6.3-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

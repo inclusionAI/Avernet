@@ -1,0 +1,51 @@
+apps/agentclawscs/docker/bcnworker/scripts/admin/bin/health.sh
+  h_45bbed694cc8b0 2,3
+  h_45bbed694cc8b0 2
+apps/agentclawscs/docker/bcnconn/scripts/admin/bin/health.sh
+  h_45bbed694cc8b0 7-21
+apps/agentclawscs/docker/ocbcn/scripts/admin/bin/health.sh
+  h_45bbed694cc8b0 2-5
+apps/evolverun/clawweb/internal/bootstrap/clawweb/server/__tests__/run-recovery-composition.test.ts
+  h_5f06d4d8b4bdd5 546
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "cd788c3a42e22abd56fc532a2dbc79aa7d741ca6",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    },
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    },
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    },
+    "h_a129abc57ede46": {
+      "author": "毅舒 <aiyi.ay@antgroup.com>"
+    },
+    "h_f4a73db4ad12be": {
+      "author": "元歌 <yuange.zjy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_15b4c797cc970c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23cf3-1c8a-7493-8190-a030c87dee85",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "元歌 <yuange.zjy@antgroup.com>"
+    },
+    "s_7c9eac4a4c17f9": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24e69-0ea3-7ff0-b783-ce6200a93805",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}
