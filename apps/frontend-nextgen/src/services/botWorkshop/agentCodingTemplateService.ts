@@ -121,8 +121,8 @@ const capabilityLabels: Record<string, string> = {
  *
  * 模板工厂的能力位使用 `capabilities.upgrade_service_bot`，且只有显式
  * `true` 才算支持；缺失、字符串或其他 truthy 值都不能误开放服务化。
- * 应用 Coding Bot 是前端内置的固定模板，即使未来接口返回能力位，也不
- * 应被当作可服务化模板。
+ * 应用 Coding Bot 是产品原生的服务化形态（其后端允许手写配置与模板快照
+ * 直接创建/转换为服务 Bot），因此固定返回 true，不再依赖模板能力位。
  */
 export function getServiceBotCapability(template?: AgentCodingTemplate): boolean | undefined {
   if (!template) return undefined;
@@ -131,7 +131,7 @@ export function getServiceBotCapability(template?: AgentCodingTemplate): boolean
       .toLowerCase()
       .replace(/[\s_-]/g, '') === 'applicationcoding'
   )
-    return false;
+    return true;
 
   const configs = [
     record(template.config),
@@ -156,6 +156,17 @@ export function getServiceBotCapability(template?: AgentCodingTemplate): boolean
  */
 export function getBcnCapability(template?: Partial<Pick<AgentCodingTemplate, 'config' | 'raw'>>): boolean | undefined {
   if (!template) return undefined;
+  // 应用 Coding Bot 原生注册为 BCN provider，可加入协作群；不再依赖模板能力位。
+  const raw = record(template.raw);
+  const rawTemplateType = String(
+    record(raw).template_type ??
+      record(record(raw).engine_properties).template_type ??
+      record(template.config).template_type ??
+      '',
+  )
+    .toLowerCase()
+    .replace(/[\s_-]/g, '');
+  if (rawTemplateType === 'applicationcoding') return true;
   const configSources = [
     record(template.config),
     record(record(template.config).bot_template_config),

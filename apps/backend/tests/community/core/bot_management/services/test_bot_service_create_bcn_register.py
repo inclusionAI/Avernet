@@ -252,6 +252,35 @@ class TestCreateBotBcnRegister:
 
         svc._bcn_service.register_provider_bot.assert_called_once()
 
+    def test_aicoding_application_coding_service_triggers_bcn_register(self):
+        """应用 Coding 服务 Bot 创建时以稳定 entity 引用注册 BCN provider。"""
+        svc = _make_service()
+        _attach_device_service(svc)
+        svc._bcn_service.register_provider_bot.return_value = {
+            "bot_uuid": "u1",
+            "bot_runtime_token": "tok",
+        }
+
+        with patch.object(BotService, "_is_claude_code_bcn_register_enabled", return_value=True):
+            svc.create_bot(
+                user_id="u1",
+                nick_name="nick",
+                bot_name="aicoding-app-service",
+                bot_id="aicoding-app-svc-1",
+                engine_type="aicoding",
+                bot_type="service",
+                template_type="applicationCoding",
+            )
+
+        svc._bcn_service.register_provider_bot.assert_called_once_with(
+            teamclaw_bot_uuid="aicoding-app-svc-1",
+            provider_bot_ref="aicoding-app-svc-1:staff_u1",
+            owner_workno="u1",
+            name="aicoding-app-service",
+            summary="",
+            avatar_url="",
+        )
+
     def test_claude_code_personal_coding_triggers_bcn_register(self):
         """claude_code + personalCoding 创建时应触发 BCN 注册。"""
         svc = _make_service()

@@ -63,10 +63,10 @@ def assert_application_coding_create(
     messages). This copy has no production caller today — keep the two in
     sync, or single-source them once bot_inventory may depend on
     bot_management. The mirror only sees the combo tuple, not the template
-    input shape: the strategy layer additionally refuses ``service`` for
-    hand-written application-coding configs (factory snapshots may build
-    service bots directly), because workspace hosting was only ever built for
-    the personal form.
+    input shape: the strategy layer separately gates ``service`` factory
+    snapshots on declared capabilities (or the native application-coding
+    form), while hand-written application-coding configs are accepted
+    natively.
 
     No space-kind gate: coding bots may be created in any business space
     (``space_kind`` stays a parameter to mirror the strategy signature).

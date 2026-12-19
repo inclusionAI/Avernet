@@ -350,6 +350,35 @@ describe('botWorkshopService', () => {
     ).toThrow('当前模板未开启服务 Bot 能力');
   });
 
+  test('allows service creation for an application Coding template without a capability bit', () => {
+    const request = botWorkshopService.toCreateRequest({
+      scenario: 'cloud',
+      name: '应用服务 Bot',
+      description: '',
+      engine: 'aicoding',
+      spaceId: '10001',
+      ownership: 'personal',
+      serviceMode: 'service',
+      initialize: true,
+      agentCoding: {
+        kind: 'applicationCoding',
+        template: {
+          key: 'applicationCoding',
+          versionId: '2600005',
+          name: '应用 Bot',
+          engine: 'claude_code',
+          source: 'official',
+          templateType: 'applicationCoding',
+          fields: [],
+          config: {},
+        },
+        values: {},
+      },
+    });
+
+    expect(request).toEqual(expect.objectContaining({ engine: 'claude_code', bot_type: 'service' }));
+  });
+
   test('rejects service creation when AgentCoding has no selected template', () => {
     expect(() =>
       botWorkshopService.toCreateRequest({

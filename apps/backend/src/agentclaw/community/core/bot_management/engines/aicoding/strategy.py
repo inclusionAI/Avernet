@@ -243,11 +243,13 @@ class AicodingProvisioningStrategy(AicodingRecycleMixin, AicodingSubmissionMixin
             if bot_type == "service" and not can_create_service_with_template(
                 declarative_type, template
             ):
-                # 直建准入与 BCN 注册面同源(capabilities.py)——拒绝可创建
-                # 但注册不了 provider 的组合，不给静默半成品留门。
+                # 直建准入与 BCN 注册面同源(capabilities.py)。应用 Coding
+                # 模板原生放行；其它模板必须显式声明服务化/BCN 能力，拒绝
+                # 可创建但注册不了 provider 的组合，不给静默半成品留门。
                 raise BotCombinationUnsupportedError(
                     "coding factory template cannot be created as a service "
-                    "bot: capabilities do not allow BCN provider registration"
+                    "bot: capabilities do not allow BCN provider registration "
+                    "or service conversion"
                 )
             return self._prepare_factory_snapshot(
                 declarative_type=declarative_type,
@@ -255,16 +257,11 @@ class AicodingProvisioningStrategy(AicodingRecycleMixin, AicodingSubmissionMixin
                 template_validation_mode=template_validation_mode,
             )
 
-        if bot_type == "service":
-            # Factory snapshots may build service bots directly; the
-            # hand-written application-coding surface keeps the personal-only
-            # shape — its workspace-hosting support (allocation + soft-delete
-            # rollback) was only ever built for the personal form (#1403
-            # first phase), so a service ask is answered, not half-run.
-            raise BotCombinationUnsupportedError(
-                "application coding service bots must use a template "
-                "factory snapshot, not a hand-written config"
-            )
+        # Hand-written application-coding configs build service Bots natively.
+        # The service shape reuses the same hosted-workspace provisioning path
+        # as the factory snapshot form (allocation + soft-delete rollback), and
+        # the upgrade entry in ``bot_publish_service`` relies on that shape.
+        # ``requires_workspace_hosting`` below keeps provisioning identical.
 
         if declarative_type is not None and declarative_type != "applicationCoding":
             # Non-factory inputs may only declare the legacy type; anything

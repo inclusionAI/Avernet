@@ -187,7 +187,6 @@ def test_prepare_plain_bot_has_no_hosting_requirement() -> None:
     [
         ({"engine_properties": {"template_config": {}}}, BotTemplateInvalidError),
         ({"engine_type": "aicoding"}, BotCombinationUnsupportedError),
-        ({"bot_type": "service"}, BotCombinationUnsupportedError),
         ({"deployment_mode": "local"}, BotCombinationUnsupportedError),
     ],
 )
@@ -429,6 +428,10 @@ def test_plain_bot_does_not_query_workspace_hosting() -> None:
 def test_auth_completion_rejects_invalid_combo_before_passport_query() -> None:
     bot_service = MagicMock(spec=BotServiceProtocol)
     passport = MagicMock()
+    local_context = BotCreateContext(
+        deployment_mode=BotCreateDeploymentMode.LOCAL,
+        space_kind="personal",
+    )
 
     with pytest.raises(BotCombinationUnsupportedError):
         complete_bot_authorization(
@@ -436,7 +439,7 @@ def test_auth_completion_rejects_invalid_combo_before_passport_query() -> None:
             nick_name="u1",
             bot_id="b1",
             spec=_application_coding_spec(bot_type="service"),
-            context=_CLOUD_PERSONAL,
+            context=local_context,
             bot_service=bot_service,
             passport_plugin=passport,
             auth_rel_plugin=MagicMock(),
@@ -903,18 +906,43 @@ def test_handcrafted_path_rejects_foreign_template_type() -> None:
         )
 
 
-def test_handcrafted_service_create_refused() -> None:
-    # 手写 applicationCoding + 服务一步式依旧拒绝: 其 workspace-hosting 支持
-    # (分配 + 软删回滚)只打通过 personal 形态 (#1403 一期),不半支持。
-    with pytest.raises(BotCombinationUnsupportedError):
-        _strategy_prepare(
-            "claude_code",
-            {
-                "template_type": "applicationCoding",
-                "template_config": {"devflow_workflow": "x"},
-            },
-            bot_type="service",
-        )
+def test_handcrafted_service_create_allowed() -> None:
+    # 应用 Coding 原生支持服务 Bot: 手写配置与模板快照复用同一套托管工作区
+    # 供给(分配 + 软删回滚),不再要求先经模板工厂。
+    prepared = _strategy_prepare(
+        "claude_code",
+        {
+            "template_type": "applicationCoding",
+            "template_config": {"devflow_workflow": "x"},
+        },
+        bot_type="service",
+    )
+    assert prepared.template_type == "applicationCoding"
+    assert prepared.requires_workspace_hosting is True
+
+
+def test_application_coding_snapshot_without_capabilities_allows_service_create() -> None:
+    # 应用 Coding 模板快照即使没有声明 capabilities 也原生允许服务化；
+    # 其它模板仍必须显式声明服务化/BCN 能力。
+    snapshot = dict(_FACTORY_SNAPSHOT)
+    snapshot.pop("capabilities", None)
+    prepared = _strategy_prepare(
+        "claude_code",
+        {"template_type": "applicationCoding", "template_config": snapshot},
+        bot_type="service",
+    )
+    assert prepared.template_type == "applicationCoding"
+
+
+def test_application_coding_snapshot_declared_service_capability_allows_service_create() -> None:
+    snapshot = dict(_FACTORY_SNAPSHOT)
+    snapshot["capabilities"] = {"upgrade_service_bot": True}
+    prepared = _strategy_prepare(
+        "claude_code",
+        {"template_type": "applicationCoding", "template_config": snapshot},
+        bot_type="service",
+    )
+    assert prepared.template_type == "applicationCoding"
 
 
 def test_engine_properties_with_template_key_only_stays_handcrafted() -> None:

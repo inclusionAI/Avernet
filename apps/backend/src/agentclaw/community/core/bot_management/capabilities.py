@@ -3,6 +3,13 @@
 AC template factory resolved snapshots may declare ``template_config.capabilities``.
 When this key is present it is the only truth source for capability gates: missing
 nodes default to false and legacy template_type fallbacks must not be mixed in.
+
+Application-coding Bots are the exception to the opt-in rule. They natively
+support BCN provider registration and service-Bot conversion because the
+service-Bot runtime shape is the same workspace-hosting form they already use
+(validated by the factory path that builds service Bots from AC snapshots). The
+native set keeps that capability independent of a template snapshot so a Bot
+created from the hand-written application-coding form can be converted too.
 """
 from typing import Any, Dict, Optional
 
@@ -61,9 +68,34 @@ def can_join_bcn_as_provider(template_config: Optional[Dict[str, Any]]) -> bool:
     )
 
 
+def can_upgrade_to_service_bot(template_config: Optional[Dict[str, Any]]) -> bool:
+    """Whether a snapshot explicitly opts into personal-to-service conversion.
+
+    ``upgrade_service_bot`` is the template-factory capability the Bot workshop
+    reads for the upgrade entry. Accept the nested ``upgrade_to_service.allowed``
+    form as well so both capability vocabularies resolve to the same gate.
+    """
+    capabilities = _capabilities(template_config)
+    return _bool_capability(
+        capabilities,
+        "upgrade_service_bot",
+        "upgrade_to_service",
+        "allowed",
+    )
+
+
 #: Legacy template types whose BCN provider registration is guaranteed without a
 #: declared capabilities node — the ``bot_service`` legacy registration bucket.
 LEGACY_BCN_CAPABLE_TEMPLATE_TYPES = frozenset({"personalCoding", "normalCC"})
+
+#: Template types that natively support service-Bot creation and conversion.
+#: Application Coding is the enterprise application-hosting form; its service
+#: shape reuses the same workspace-hosting provisioning path.
+NATIVE_SERVICE_BOT_TEMPLATE_TYPES = frozenset({"applicationCoding"})
+
+
+def is_native_service_bot_template(declarative_type: Optional[str]) -> bool:
+    return declarative_type in NATIVE_SERVICE_BOT_TEMPLATE_TYPES
 
 
 def can_create_service_with_template(
@@ -74,9 +106,14 @@ def can_create_service_with_template(
 
     Declared capabilities govern service creation eligibility. Without a
     capabilities node, legacy personalCoding / normalCC templates remain
-    eligible. This policy is separate from lifecycle BCN registration,
-    which is attempted for every created Bot.
+    eligible. Application Coding templates are natively eligible (and the
+    hand-written form takes the same path). This policy is separate from
+    lifecycle BCN registration, which is attempted for every created Bot.
     """
+    if is_native_service_bot_template(declarative_type):
+        return True
     if has_declared_capabilities(template_config):
-        return can_join_bcn_as_provider(template_config)
+        return can_join_bcn_as_provider(template_config) or can_upgrade_to_service_bot(
+            template_config
+        )
     return declarative_type in LEGACY_BCN_CAPABLE_TEMPLATE_TYPES

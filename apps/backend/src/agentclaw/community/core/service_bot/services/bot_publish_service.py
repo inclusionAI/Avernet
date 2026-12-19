@@ -2,7 +2,7 @@
 import copy
 import threading
 import time
-from typing import Any, Callable, Dict, Optional, TYPE_CHECKING
+from typing import Any, Callable, Dict, Mapping, Optional, TYPE_CHECKING
 
 from agentclaw.community.core.service_bot.repository.models import BotPublishRecord, PublishStatus
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
@@ -13,6 +13,10 @@ from agentclaw.community.core.bot_management.addressing import (
     stable_resource_owner_id,
 )
 from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
+from agentclaw.community.core.bot_management.capabilities import (
+    can_upgrade_to_service_bot,
+    is_native_service_bot_template,
+)
 from agentclaw.community.core.common_config.service import CommonConfigService
 from agentclaw.community.core.devices.models import DeviceBindingStatus
 from agentclaw.community.core.repository.protocols.devices import DeviceBindingRepository
@@ -1532,6 +1536,73 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             return current_ext
         return apply_default_image_to_ext(current_ext)
 
+    def _resolve_upgrade_template_config(
+        self,
+        bot: Mapping[str, Any],
+        owner_id: str,
+    ) -> Mapping[str, Any] | None:
+        """Read the stored template snapshot for the service-conversion gate.
+
+        The Bot row alone may not carry ``template_config``; the template
+        snapshot lives in ``ac_templates.ext`` and is exposed by
+        ``BotService.get_bot``. Reads that fail stay ``None`` (no capability
+        inferred), which keeps the gate fail-closed.
+        """
+        stored = bot.get("template_config")
+        if isinstance(stored, Mapping):
+            return stored
+
+        get_bot = getattr(self._bot_service, "get_bot", None)
+        if not callable(get_bot):
+            return None
+        try:
+            full_bot = get_bot(bot_id=str(bot["bot_id"]), user_id=owner_id)
+        except Exception as error:
+            logger.warning(
+                "[upgrade_bot_to_service] failed to read template snapshot: "
+                "bot_id=%s error_type=%s",
+                bot.get("bot_id"),
+                type(error).__name__,
+            )
+            return None
+        if not isinstance(full_bot, Mapping):
+            return None
+        config = full_bot.get("template_config")
+        return config if isinstance(config, Mapping) else None
+
+    def _assert_service_upgrade_supported(
+        self,
+        bot: Mapping[str, Any],
+        owner_id: str,
+    ) -> None:
+        """Gate legacy ``aicoding`` engine conversion on native/declared capability.
+
+        Application-coding Bots natively support service conversion. Other
+        templates on the legacy ``aicoding`` engine must opt in through the
+        template-factory ``upgrade_service_bot`` capability. Legacy
+        ``personalCoding`` keeps its historical eligibility from the BCN
+        registration bucket. The check runs before Passport/BCN/DB side
+        effects so a refusal leaves the personal Bot untouched. Bots on
+        ``claude_code`` keep their existing eligibility; this method only
+        replaces the unconditional legacy-engine refusal.
+        """
+        active_engine = str(bot.get("active_engine") or "")
+        if active_engine != "aicoding":
+            return
+        template_type = bot.get("template_type")
+        if is_native_service_bot_template(template_type):
+            return
+        if template_type == "personalCoding":
+            return
+        template_config = self._resolve_upgrade_template_config(bot, owner_id)
+        if can_upgrade_to_service_bot(dict(template_config) if template_config else None):
+            return
+        raise BotTypeNotSupportedError(
+            "aicoding type bot cannot be upgraded to service: "
+            f"template does not declare upgrade_service_bot capability, "
+            f"bot_id={bot.get('bot_id')}, template_type={template_type}"
+        )
+
     def _sync_passport_bot_type(self, bot: Dict[str, Any], bot_type: str) -> None:
         """Synchronize one real type transition before local side effects begin."""
         try:
@@ -1580,12 +1651,12 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 f"Bot is already a service bot: bot_id={bot_id}"
             )
 
-        # 4. 检查是否为 aicoding 类型（不支持升级）
-        active_engine = bot.get("active_engine", "")
-        if active_engine == "aicoding":
-            raise BotTypeNotSupportedError(
-                f"aicoding type bot cannot be upgraded to service: bot_id={bot_id}"
-            )
+        # 4. AICoding-runtime Bots: application-coding and legacy personal
+        # coding are natively convertible; other coding templates must opt in
+        # through the template capability. Non-coding Bots keep their existing
+        # eligibility. This gate must precede every side effect.
+        self._assert_service_upgrade_supported(bot, current_owner_id)
+        active_engine = str(bot.get("active_engine") or "")
 
         # The authorization service updates ownership metadata and passport data before
         # BCN, database, restart or publication side effects begin. A failed
