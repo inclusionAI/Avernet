@@ -159,19 +159,19 @@ export function DomainBotSelect({
         <div
           onClick={handleSelectedClick}
           className={cn(
-            'w-full px-3 py-1.5 text-[13px] border border-slate-200 rounded-lg bg-white',
-            'focus:outline-none focus:ring-1 focus:ring-slate-300 focus:border-transparent',
+            'w-full px-3 py-1.5 text-[13px] border border-border rounded-lg bg-background',
+            'focus:outline-none focus:ring-1 focus:ring-ring/40 focus:border-transparent',
             'text-left flex items-center justify-between gap-2 cursor-pointer',
-            'hover:border-slate-300',
-            disabled && 'bg-slate-50 cursor-not-allowed',
+            'hover:border-border',
+            disabled && 'bg-muted cursor-not-allowed',
           )}
         >
           <span className="truncate flex flex-col">
-            <span className="text-slate-700">{selectedBot.bot_name}</span>
+            <span className="text-foreground">{selectedBot.bot_name}</span>
             {(getArchDomain(selectedBot) || getOwnerName(selectedBot)) && (
-              <span className="text-[11px] text-slate-400 flex items-center gap-1">
+              <span className="text-[11px] text-muted-foreground/80 flex items-center gap-1">
                 {getArchDomain(selectedBot) && <span>{getArchDomain(selectedBot)}</span>}
-                {getArchDomain(selectedBot) && getOwnerName(selectedBot) && <span className="text-slate-300">·</span>}
+                {getArchDomain(selectedBot) && getOwnerName(selectedBot) && <span className="text-muted-foreground/80">·</span>}
                 {getOwnerName(selectedBot) && <span>所属者：{getOwnerName(selectedBot)}</span>}
               </span>
             )}
@@ -182,13 +182,13 @@ export function DomainBotSelect({
               variant="ghost"
               size="icon"
               onClick={handleClear}
-              className="h-auto min-h-0 w-auto cursor-pointer rounded border-0 bg-transparent p-0.5 text-slate-400 font-normal shadow-none hover:bg-slate-100 hover:text-slate-600"
+              className="h-auto min-h-0 w-auto cursor-pointer rounded border-0 bg-transparent p-0.5 text-muted-foreground/80 font-normal shadow-none hover:bg-muted hover:text-muted-foreground"
               aria-label="清空选择"
             >
               <X size={12} />
             </Button>
           ) : (
-            <ChevronDown size={14} className="text-slate-400 flex-shrink-0" />
+            <ChevronDown size={14} className="text-muted-foreground/80 flex-shrink-0" />
           )}
         </div>
       )}
@@ -197,13 +197,13 @@ export function DomainBotSelect({
       {(isOpen || !selectedBot) && (
         <div
           className={cn(
-            'w-full flex items-center border border-slate-200 rounded-lg bg-white',
-            'focus-within:ring-1 focus-within:ring-slate-300 focus-within:border-transparent',
-            disabled && 'bg-slate-50',
+            'w-full flex items-center border border-border rounded-lg bg-background',
+            'focus-within:ring-1 focus-within:ring-ring/40 focus-within:border-transparent',
+            disabled && 'bg-muted',
           )}
         >
           {loading ? (
-            <div className="flex-1 px-3 py-1.5 text-[13px] flex items-center gap-1.5 text-slate-400">
+            <div className="flex-1 px-3 py-1.5 text-[13px] flex items-center gap-1.5 text-muted-foreground/80">
               <Loader2 className="w-3 h-3 animate-spin" />
               <span>加载中...</span>
             </div>
@@ -220,23 +220,23 @@ export function DomainBotSelect({
               className={cn(
                 'flex-1 min-w-0 px-3 py-1.5 text-[13px] bg-transparent',
                 'focus:outline-none',
-                'placeholder:text-slate-300',
-                'disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed',
+                'placeholder:text-muted-foreground/80',
+                'disabled:bg-muted disabled:text-muted-foreground/80 disabled:cursor-not-allowed',
               )}
             />
           )}
           <ChevronDown
             size={14}
-            className={cn('text-slate-400 flex-shrink-0 mr-2 transition-transform', isOpen && 'rotate-180')}
+            className={cn('text-muted-foreground/80 flex-shrink-0 mr-2 transition-transform', isOpen && 'rotate-180')}
           />
         </div>
       )}
 
       {/* 下拉选项列表 */}
       {isOpen && !loading && (
-        <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+        <div className="absolute z-50 w-full mt-1 bg-background border border-border rounded-lg shadow-lg max-h-60 overflow-y-auto">
           {filteredOptions.length === 0 ? (
-            <div className="px-3 py-2 text-xs text-slate-400 text-center">
+            <div className="px-3 py-2 text-xs text-muted-foreground/80 text-center">
               {searchText.trim() ? '无匹配结果' : '暂无域架构 Bot'}
             </div>
           ) : (
@@ -250,24 +250,24 @@ export function DomainBotSelect({
                   onClick={() => handleSelect(bot)}
                   disabled={disabled}
                   className={cn(
-                    'h-auto min-h-0 w-full justify-start rounded-none border-0 bg-transparent px-3 py-2 text-left font-normal shadow-none cursor-pointer hover:bg-slate-50 transition-colors',
+                    'h-auto min-h-0 w-full justify-start rounded-none border-0 bg-transparent px-3 py-2 text-left font-normal shadow-none cursor-pointer hover:bg-muted transition-colors',
                     'border-b border-divider last:border-b-0',
-                    value === bot.bot_id && 'bg-lavender-50',
+                    value === bot.bot_id && 'bg-primary/10',
                   )}
                 >
                   <div className="flex flex-col">
                     <span
                       className={cn(
                         'text-[13px]',
-                        value === bot.bot_id ? 'font-medium text-lavender-700' : 'font-medium text-slate-700',
+                        value === bot.bot_id ? 'font-medium text-primary' : 'font-medium text-foreground',
                       )}
                     >
                       {bot.bot_name}
                     </span>
                     {(archDomain || getOwnerName(bot)) && (
-                      <span className="text-[11px] text-slate-400 line-clamp-1 flex items-center gap-1">
+                      <span className="text-[11px] text-muted-foreground/80 line-clamp-1 flex items-center gap-1">
                         {archDomain && <span>{archDomain}</span>}
-                        {archDomain && getOwnerName(bot) && <span className="text-slate-300">·</span>}
+                        {archDomain && getOwnerName(bot) && <span className="text-muted-foreground/80">·</span>}
                         {getOwnerName(bot) && <span>所属者：{getOwnerName(bot)}</span>}
                       </span>
                     )}

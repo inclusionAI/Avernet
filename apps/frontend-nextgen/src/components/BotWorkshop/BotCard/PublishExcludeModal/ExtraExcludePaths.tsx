@@ -48,7 +48,7 @@ export const ExtraExcludePaths: React.FC<ExtraExcludePathsProps> = ({
             key={ruleKey}
             className={cn(
               'flex items-center gap-2 px-3 py-1.5 text-sm',
-              pendingRemove ? 'bg-red-50/60 dark:bg-red-950/20' : 'bg-amber-50 dark:bg-amber-950/30',
+              pendingRemove ? 'bg-destructive/10 dark:bg-red-950/20' : 'bg-warning/10 dark:bg-amber-950/30',
             )}
           >
             <Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -66,7 +66,7 @@ export const ExtraExcludePaths: React.FC<ExtraExcludePathsProps> = ({
             </HintTooltip>
             {pendingRemove ? (
               <>
-                <span className="shrink-0 whitespace-nowrap rounded-full border border-red-200 bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-600 dark:border-red-900 dark:bg-red-950 dark:text-red-300">
+                <span className="shrink-0 whitespace-nowrap rounded-full border border-destructive/30 bg-destructive/15 px-1.5 py-0.5 text-[10px] font-medium text-destructive dark:border-red-900 dark:bg-red-950 dark:text-red-300">
                   将取消排除
                 </span>
                 <HintTooltip label="撤销本次取消，恢复该排除路径的勾选">
@@ -77,7 +77,7 @@ export const ExtraExcludePaths: React.FC<ExtraExcludePathsProps> = ({
                     aria-label="恢复勾选"
                     onClick={() => onRestore(ruleKey)}
                     disabled={disabled}
-                    className="size-6 shrink-0 text-muted-foreground hover:text-green-600"
+                    className="size-6 shrink-0 text-muted-foreground hover:text-success"
                   >
                     <Undo2 className="size-3.5" aria-hidden />
                   </Button>
@@ -87,7 +87,7 @@ export const ExtraExcludePaths: React.FC<ExtraExcludePathsProps> = ({
               <>
                 {saved ? (
                   <HintTooltip label="该路径已落库为排除规则">
-                    <span className="shrink-0 whitespace-nowrap rounded-full border border-amber-200 bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                    <span className="shrink-0 whitespace-nowrap rounded-full border border-warning/40 bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300">
                       已排除
                     </span>
                   </HintTooltip>
@@ -100,7 +100,7 @@ export const ExtraExcludePaths: React.FC<ExtraExcludePathsProps> = ({
                     aria-label="取消排除"
                     onClick={() => onRemove(ruleKey)}
                     disabled={disabled}
-                    className="size-6 shrink-0 text-muted-foreground hover:text-red-500"
+                    className="size-6 shrink-0 text-muted-foreground hover:text-destructive"
                   >
                     <X className="size-3.5" aria-hidden />
                   </Button>

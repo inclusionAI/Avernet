@@ -96,9 +96,9 @@ export function WorkflowSelect({
         onClick={handleToggle}
         disabled={disabled || loading}
         className={cn(
-          'flex h-auto min-h-0 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-slate-200 bg-background px-3 py-1.5 text-left text-[13px] font-normal shadow-none',
-          'focus:border-transparent focus:outline-none focus:ring-1 focus:ring-slate-300 disabled:bg-muted disabled:text-slate-400',
-          isOpen && 'border-transparent ring-1 ring-slate-300',
+          'flex h-auto min-h-0 w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-1.5 text-left text-[13px] font-normal shadow-none',
+          'focus:border-transparent focus:outline-none focus:ring-1 focus:ring-ring/40 disabled:bg-muted disabled:text-muted-foreground/80',
+          isOpen && 'border-transparent ring-1 ring-ring/40',
         )}
       >
         <span className="truncate">
@@ -110,12 +110,12 @@ export function WorkflowSelect({
           ) : selectedTitle ? (
             <span>{selectedTitle}</span>
           ) : (
-            <span className="text-slate-300">{placeholder}</span>
+            <span className="text-muted-foreground/80">{placeholder}</span>
           )}
         </span>
         <ChevronDown
           size={14}
-          className={cn('flex-shrink-0 text-slate-400 transition-transform', isOpen && 'rotate-180')}
+          className={cn('flex-shrink-0 text-muted-foreground/80 transition-transform', isOpen && 'rotate-180')}
         />
       </Button>
       {isOpen && !loading ? (

@@ -23,19 +23,19 @@ export function TaskMultiSelectCard({ data }: { data: TaskCardData }) {
 
   return (
     <div className="p-1 w-full flex justify-start task-loop-card-root">
-      <div className="w-full max-w-[420px] bg-white border border-gray-100 shadow-md rounded-2xl overflow-hidden transition-all duration-500">
+      <div className="w-full max-w-[420px] bg-background border border-border shadow-md rounded-2xl overflow-hidden transition-all duration-500">
         {/* Header */}
-        <div className="px-3.5 pt-3.5 pb-2 border-b border-gray-50">
+        <div className="px-3.5 pt-3.5 pb-2 border-b border-border">
           <div className="flex items-center gap-1">
             <span className="text-xs leading-none">🔀</span>
-            <span className="text-sm font-semibold tracking-tight text-gray-900">多任务选择</span>
+            <span className="text-sm font-semibold tracking-tight text-foreground">多任务选择</span>
           </div>
         </div>
 
         {/* Prompt */}
         {data.prompt ? (
           <div className="px-3.5 pt-2.5">
-            <p className="text-[11px] text-gray-500">{data.prompt}</p>
+            <p className="text-[11px] text-muted-foreground">{data.prompt}</p>
           </div>
         ) : null}
 
@@ -53,21 +53,21 @@ export function TaskMultiSelectCard({ data }: { data: TaskCardData }) {
                 className={cn(
                   'w-full flex justify-start items-center gap-1.5 p-2.5 rounded-xl border transition-all duration-300 text-left h-auto font-normal',
                   isSelected
-                    ? 'border-blue-500 bg-blue-50 disabled:opacity-100'
-                    : 'border-gray-100 bg-white hover:border-blue-200 hover:bg-blue-50/30 hover:scale-[1.02]',
+                    ? 'border-blue-500 bg-primary/10 disabled:opacity-100'
+                    : 'border-border bg-background hover:border-primary/20 hover:bg-primary/5 hover:scale-[1.02]',
                   isDimmed && 'disabled:opacity-40',
                 )}
               >
                 <div
                   className={cn(
                     'flex-shrink-0 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-semibold leading-none',
-                    isSelected ? 'bg-blue-500 text-white' : 'bg-muted text-gray-500',
+                    isSelected ? 'bg-blue-500 text-white' : 'bg-muted text-muted-foreground',
                   )}
                 >
                   {task.index}
                 </div>
-                <span className="text-[11px] text-gray-700 leading-relaxed flex-1">{task.summary}</span>
-                {isSelected ? <Check className="text-blue-500 h-3 w-3" aria-hidden /> : null}
+                <span className="text-[11px] text-foreground leading-relaxed flex-1">{task.summary}</span>
+                {isSelected ? <Check className="text-primary h-3 w-3" aria-hidden /> : null}
               </Button>
             );
           })}

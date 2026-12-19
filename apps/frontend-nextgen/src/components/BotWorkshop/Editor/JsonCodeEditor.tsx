@@ -18,7 +18,7 @@ export function JsonCodeEditor({ value, onChange, editable = true, className }: 
     <div
       // 编辑器固定浅色外观（对齐旧版 EngineConfigDrawer），不随 .dark 翻转
       className={cn(
-        'flex min-h-[440px] flex-1 flex-col overflow-hidden rounded-lg border border-slate-200 bg-white',
+        'flex min-h-[440px] flex-1 flex-col overflow-hidden rounded-lg border border-border bg-background',
         className,
       )}
     >

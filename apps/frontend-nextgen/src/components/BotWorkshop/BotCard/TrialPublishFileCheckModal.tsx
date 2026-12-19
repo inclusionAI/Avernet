@@ -233,7 +233,7 @@ export function TrialPublishFileCheckModal({
 
         {outcome?.kind === 'remind' ? (
           <div className="space-y-3">
-            <div className="rounded-md border border-input bg-background p-2.5 text-xs text-amber-600 dark:text-amber-400">
+            <div className="rounded-md border border-input bg-background p-2.5 text-xs text-warning dark:text-amber-400">
               发布目录文件数量较多（统计范围为该 Bot 的工作区（workspace）目录，超过 {TRIAL_FILE_WARNING_THRESHOLD} 个或存在统计失败的实例），提交后发布耗时可能较长。建议先减少发布目录文件后再重试。
             </div>
             <ul className="max-h-40 space-y-1 overflow-auto text-sm">

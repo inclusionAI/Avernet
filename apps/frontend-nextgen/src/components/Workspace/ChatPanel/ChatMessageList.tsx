@@ -241,7 +241,7 @@ export function ChatMessageList({
         onExplain={readOnly ? undefined : onExplainSelected}
       />
       {interactions.unreadCount > 0 ? (
-        // dmore 回底按钮：38×38 白底圆形图标件（artboard-005/006 Container w38 r-full bg-white），
+        // dmore 回底按钮：38×38 白底圆形图标件（artboard-005/006 Container w38 r-full bg-background），
         // 右下角浮动；unread 计数以徽标角标保留既有 markRead 语义，行为零变更。
         <div className="absolute bottom-4 right-6 z-10">
           <Button

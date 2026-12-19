@@ -13,7 +13,44 @@
 
 const STORAGE_KEY = 'theme';
 
-type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'light' | 'dark';
+
+type ThemeListener = () => void;
+
+const listeners = new Set<ThemeListener>();
+
+function notifyThemeChange(): void {
+  listeners.forEach((listener) => listener());
+}
+
+let storageListenerBound = false;
+
+function ensureStorageListener(): void {
+  if (storageListenerBound || typeof window === 'undefined') return;
+  storageListenerBound = true;
+  // 跨标签页同步：另一标签页切换主题后，本标签页的切换按钮/页面同步刷新。
+  window.addEventListener('storage', (event) => {
+    if (event.key !== STORAGE_KEY) return;
+    if (event.newValue === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+    notifyThemeChange();
+  });
+}
+
+/**
+ * 订阅主题变化（供 useSyncExternalStore / 自定义组件消费）。
+ * 返回取消订阅函数；跨标签页 storage 事件由 initTheme 的全局监听统一分发。
+ */
+export function subscribeTheme(listener: ThemeListener): () => void {
+  listeners.add(listener);
+  ensureStorageListener();
+  return () => {
+    listeners.delete(listener);
+  };
+}
 
 /**
  * 判断当前是否为暗色模式
@@ -39,6 +76,7 @@ export function setDark(dark: boolean): void {
   } catch {
     // localStorage 不可用时静默失败
   }
+  notifyThemeChange();
 }
 
 /**
@@ -65,13 +103,18 @@ export function getTheme(): ThemeMode {
  */
 export function initTheme(): void {
   if (typeof window === 'undefined') return;
+  ensureStorageListener();
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === 'dark') {
       document.documentElement.classList.add('dark');
+    } else {
+      // stored === 'light' 或无记录时不添加 .dark，保持默认亮色。
+      // 显式移除可覆盖宿主/测试环境残留的 .dark，保证默认亮色可预测。
+      document.documentElement.classList.remove('dark');
     }
-    // stored === 'light' 或无记录时不添加 .dark，保持默认亮色
   } catch {
     // localStorage 不可用时保持默认亮色
   }
+  notifyThemeChange();
 }

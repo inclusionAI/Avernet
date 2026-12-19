@@ -43,7 +43,7 @@ function WorkflowDescriptionTooltip({ description }: { description: string }) {
           <span
             onMouseDown={(event) => event.preventDefault()}
             onClick={(event) => event.stopPropagation()}
-            className="flex-shrink-0 rounded p-0.5 text-slate-300 opacity-0 transition-all group-hover/item:opacity-100 hover:bg-slate-100 hover:text-slate-500"
+            className="flex-shrink-0 rounded p-0.5 text-muted-foreground/80 opacity-0 transition-all group-hover/item:opacity-100 hover:bg-muted hover:text-muted-foreground"
             aria-label="查看完整工作流描述"
           >
             <Info size={13} />
@@ -76,9 +76,9 @@ export function WorkflowDropdownPanel({
 }: WorkflowDropdownPanelProps) {
   const workflowRepositoryBaseUrl = getCapabilities().getAgentCodingInternalResources().value.workflowRepositoryBaseUrl;
   return (
-    <div className="absolute z-50 mt-1 flex max-h-80 w-full overflow-hidden rounded-lg border border-slate-200 bg-background shadow-lg">
+    <div className="absolute z-50 mt-1 flex max-h-80 w-full overflow-hidden rounded-lg border border-border bg-background shadow-lg">
       {options.length === 0 ? (
-        <div className="w-full px-3 py-2 text-center text-xs text-slate-400">暂无工作流</div>
+        <div className="w-full px-3 py-2 text-center text-xs text-muted-foreground/80">暂无工作流</div>
       ) : (
         <>
           <div className="w-28 flex-shrink-0 overflow-y-auto border-r border-divider bg-muted/40">
@@ -93,12 +93,12 @@ export function WorkflowDropdownPanel({
                   className={cn(
                     'h-auto min-h-0 w-full cursor-pointer justify-start rounded-none border-0 border-l-2 px-3 py-2 text-left text-[12px] font-normal shadow-none transition-colors',
                     isActive
-                      ? 'border-l-2 border-l-primary bg-background text-slate-900'
+                      ? 'border-l-2 border-l-primary bg-background text-foreground'
                       : 'border-l-2 border-l-transparent hover:bg-muted',
                   )}
                 >
                   <span
-                    className={cn('line-clamp-1', isActive ? 'font-bold text-slate-900' : 'font-medium text-slate-600')}
+                    className={cn('line-clamp-1', isActive ? 'font-bold text-foreground' : 'font-medium text-muted-foreground')}
                   >
                     {group.displayName}
                   </span>
@@ -146,7 +146,7 @@ export function WorkflowDropdownPanel({
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(event) => event.stopPropagation()}
-                            className="flex-shrink-0 rounded p-0.5 text-slate-300 opacity-0 transition-all group-hover/item:opacity-100 hover:bg-slate-100 hover:text-slate-500"
+                            className="flex-shrink-0 rounded p-0.5 text-muted-foreground/80 opacity-0 transition-all group-hover/item:opacity-100 hover:bg-muted hover:text-muted-foreground"
                             title="查看工作流详情"
                           >
                             <ExternalLink size={13} />
@@ -163,7 +163,7 @@ export function WorkflowDropdownPanel({
                 );
               })
             ) : (
-              <div className="px-3 py-4 text-center text-xs text-slate-400">请选择分类</div>
+              <div className="px-3 py-4 text-center text-xs text-muted-foreground/80">请选择分类</div>
             )}
           </div>
         </>

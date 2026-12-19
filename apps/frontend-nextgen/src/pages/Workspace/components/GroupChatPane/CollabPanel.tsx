@@ -29,7 +29,7 @@ function JoinBar({ joining, onJoin, humanName }: { joining: boolean; onJoin: () 
     >
       <div className="min-w-0">
         <p className="m-0 text-[13px] font-semibold leading-[13px] text-foreground">用户暂未加入当前会话</p>
-        <p className="m-0 mt-1.5 text-[11px] leading-4 text-zinc-500">以用户身份加入后，可直接发送消息，参与讨论</p>
+        <p className="m-0 mt-1.5 text-[11px] leading-4 text-muted-foreground">以用户身份加入后，可直接发送消息，参与讨论</p>
       </div>
       <Button
         size="sm"
@@ -62,7 +62,7 @@ function HumanJoinedRow({
         </div>
         <div className="min-w-0">
           <p className="m-0 text-[13px] font-semibold leading-tight text-foreground">{humanName}</p>
-          <p className="m-0 mt-1.5 text-[11px] leading-4 text-zinc-500">
+          <p className="m-0 mt-1.5 text-[11px] leading-4 text-muted-foreground">
             当前为 Bot 视角，{humanName}已加入当前会话；点击右侧“去发言”切换到该身份继续发言。
           </p>
         </div>

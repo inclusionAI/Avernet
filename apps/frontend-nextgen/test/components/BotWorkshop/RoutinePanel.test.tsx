@@ -204,7 +204,7 @@ test('三字段按稿面顺序一行分布，删除红字、卡片有 hover 投�
 
   // 删除按钮红字 + 红 hover 底；编辑保持灰字
   expect(screen.getByRole('button', { name: '删除晨报' }).className).toContain('text-destructive');
-  expect(screen.getByRole('button', { name: '编辑晨报' }).className).toContain('text-zinc-600');
+  expect(screen.getByRole('button', { name: '编辑晨报' }).className).toContain('text-muted-foreground');
 
   // 卡片 hover 浮起
   expect(container.querySelector('section')?.className).toContain('hover:shadow-sm');

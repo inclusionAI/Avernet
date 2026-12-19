@@ -75,7 +75,7 @@ export function AppCodingRepositoryFields(props: AppCodingRepositoryFieldsProps)
 
       {/* 重复仓库地址提示 */}
       {props.duplicateRepoUrls.size > 0 && (
-        <p className="text-[11px] text-red-500">
+        <p className="text-[11px] text-destructive">
           存在重复的仓库地址：{Array.from(props.duplicateRepoUrls).join('、')}，同一 Bot 内不可配置重复仓库
         </p>
       )}

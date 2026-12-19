@@ -6,6 +6,7 @@ import { getCapabilities } from '@/capabilities';
 import { AccountBadge, type AccountUser } from './AccountBadge';
 import { HelpMenu } from './HelpMenu';
 import { LegacyVersionSwitch } from './LegacyVersionSwitch';
+import { ThemeToggle } from './ThemeToggle';
 
 interface SidebarUserFooterProps {
   currentUser?: AccountUser | null;
@@ -29,6 +30,7 @@ export function SidebarUserFooter({ currentUser, onGuideEntryIntent }: SidebarUs
       <div className="flex items-center gap-1">
         <AccountBadge currentUser={currentUser} />
         <span className="ml-auto flex shrink-0 items-center">
+          <ThemeToggle />
           {GuideEntry ? (
             <span className="flex" onClick={onGuideEntryIntent}>
               <GuideEntry />

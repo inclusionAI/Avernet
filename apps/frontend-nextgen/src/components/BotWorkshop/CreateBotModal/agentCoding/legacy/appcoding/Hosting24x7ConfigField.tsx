@@ -29,7 +29,7 @@ export function Hosting24x7ConfigField({
       <label
         className={cn(
           'flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-all',
-          value ? 'bg-[#eff6ff]/70 border-[#bfdbfe]' : 'bg-background border-[#e2e8f0] hover:border-[#cbd5e1]',
+          value ? 'bg-primary/10 border-primary/30' : 'bg-background border-border hover:border-[#cbd5e1]',
           disabled && 'opacity-50 cursor-not-allowed',
         )}
       >
@@ -43,8 +43,8 @@ export function Hosting24x7ConfigField({
           />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="text-xs font-semibold text-slate-600">{label}</div>
-          {description && <p className="text-[11px] text-slate-500 mt-0.5">{description}</p>}
+          <div className="text-xs font-semibold text-muted-foreground">{label}</div>
+          {description && <p className="text-[11px] text-muted-foreground mt-0.5">{description}</p>}
         </div>
       </label>
     </div>

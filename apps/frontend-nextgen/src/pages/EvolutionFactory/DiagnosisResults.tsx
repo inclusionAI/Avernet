@@ -12,9 +12,9 @@ export function DiagnosisResults({ output }: { output: JsonObject }) {
         <span
           className={`shrink-0 rounded px-2 py-0.5 text-xs font-medium ${
             item.type === 'good'
-              ? 'bg-emerald-100 text-emerald-800'
+              ? 'bg-success/15 text-success'
               : item.type === 'bad'
-              ? 'bg-red-50 text-red-700'
+              ? 'bg-destructive/10 text-destructive'
               : 'bg-muted text-muted-foreground'
           }`}
         >

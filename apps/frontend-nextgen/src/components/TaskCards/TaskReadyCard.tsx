@@ -71,9 +71,9 @@ export function TaskReadyCard({ data }: { data: TaskCardData }) {
       <div className="space-y-1" key={fieldName}>
         <div className="flex items-center gap-1 flex-wrap">
           <span className="text-[11px] leading-none">{icon}</span>
-          <span className="text-[11px] font-medium text-gray-700">{label}</span>
+          <span className="text-[11px] font-medium text-foreground">{label}</span>
           {needsConfirm ? (
-            <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-amber-50 text-amber-600 text-[9px] whitespace-nowrap leading-none">
+            <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-warning/10 text-warning text-[9px] whitespace-nowrap leading-none">
               <Lightbulb className="h-2 w-2" aria-hidden /> 推断
             </span>
           ) : null}
@@ -108,16 +108,16 @@ export function TaskReadyCard({ data }: { data: TaskCardData }) {
                 key={idx}
                 className={cn(
                   'flex items-start gap-1 text-[11px]',
-                  needsConfirm && 'bg-amber-50/60 rounded px-1 py-0.5',
+                  needsConfirm && 'bg-warning/10 rounded px-1 py-0.5',
                 )}
               >
-                <span className="text-gray-400 mt-0.5">•</span>
-                <span className="text-gray-600 leading-relaxed">{item}</span>
+                <span className="text-muted-foreground/80 mt-0.5">•</span>
+                <span className="text-muted-foreground leading-relaxed">{item}</span>
               </div>
             ))}
           </div>
         ) : (
-          <div className="ml-4 text-[9px] text-gray-400">无</div>
+          <div className="ml-4 text-[9px] text-muted-foreground/80">无</div>
         )}
       </div>
     );
@@ -132,7 +132,7 @@ export function TaskReadyCard({ data }: { data: TaskCardData }) {
       <div className="space-y-1">
         <div className="flex items-center gap-1 flex-wrap">
           <span className="text-[11px] leading-none">🔗</span>
-          <span className="text-[11px] font-medium text-gray-700">关联资源</span>
+          <span className="text-[11px] font-medium text-foreground">关联资源</span>
           <div className="flex-1" />
           {!autoExecute && !isEditing ? (
             <Button
@@ -166,11 +166,11 @@ export function TaskReadyCard({ data }: { data: TaskCardData }) {
                 href={url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-1 text-[11px] text-blue-600 hover:underline"
+                className="flex items-center gap-1 text-[11px] text-primary hover:underline"
               >
-                <span className="text-gray-400">•</span>
+                <span className="text-muted-foreground/80">•</span>
                 <span className="truncate">{url}</span>
-                <ExternalLink className="h-2 w-2 text-gray-400" aria-hidden />
+                <ExternalLink className="h-2 w-2 text-muted-foreground/80" aria-hidden />
               </a>
             ))}
           </div>
@@ -184,12 +184,12 @@ export function TaskReadyCard({ data }: { data: TaskCardData }) {
 
   return (
     <div className="p-1 w-full flex justify-start task-loop-card-root">
-      <div className="w-full max-w-[420px] bg-white border border-gray-100 shadow-md rounded-2xl overflow-hidden transition-all duration-500">
+      <div className="w-full max-w-[420px] bg-background border border-border shadow-md rounded-2xl overflow-hidden transition-all duration-500">
         {/* Header */}
-        <div className="px-3.5 pt-3.5 pb-2 border-b border-gray-50">
+        <div className="px-3.5 pt-3.5 pb-2 border-b border-border">
           <div className="flex items-center gap-1">
             <span className="text-xs leading-none">📋</span>
-            <span className="text-sm font-semibold tracking-tight text-gray-900">任务已就绪</span>
+            <span className="text-sm font-semibold tracking-tight text-foreground">任务已就绪</span>
           </div>
         </div>
 
@@ -198,9 +198,9 @@ export function TaskReadyCard({ data }: { data: TaskCardData }) {
           {/* Goal */}
           <div className="space-y-1">
             <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-[11px] font-medium text-gray-700">目标</span>
+              <span className="text-[11px] font-medium text-foreground">目标</span>
               {confirmSet.has('goal') ? (
-                <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-amber-50 text-amber-600 text-[9px] whitespace-nowrap leading-none">
+                <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-warning/10 text-warning text-[9px] whitespace-nowrap leading-none">
                   <Lightbulb className="h-2 w-2" aria-hidden /> 推断
                 </span>
               ) : null}
@@ -229,7 +229,7 @@ export function TaskReadyCard({ data }: { data: TaskCardData }) {
                 <EditFieldControls onConfirm={() => confirmEdit('goal', '目标')} onCancel={cancelEdit} />
               </div>
             ) : (
-              <p className="text-xs font-semibold text-gray-900 leading-relaxed">{task.goal || '未设定'}</p>
+              <p className="text-xs font-semibold text-foreground leading-relaxed">{task.goal || '未设定'}</p>
             )}
           </div>
 
@@ -242,7 +242,7 @@ export function TaskReadyCard({ data }: { data: TaskCardData }) {
 
         {/* Hint */}
         <div className="px-3.5 pb-2">
-          <p className="text-[9px] text-gray-400 flex items-center gap-1 leading-none">
+          <p className="text-[9px] text-muted-foreground/80 flex items-center gap-1 leading-none">
             <Lightbulb className="h-2 w-2" aria-hidden />
             {autoExecute ? '评测任务已由服务端自动执行' : '需要修改？直接在对话中告诉我'}
           </p>

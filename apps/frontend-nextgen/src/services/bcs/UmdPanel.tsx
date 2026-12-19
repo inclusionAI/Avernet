@@ -51,7 +51,7 @@ class PanelRenderErrorBoundary extends Component<
     if (this.state.error) {
       return (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-          <h3 className="m-0 text-sm font-semibold text-red-500">副屏渲染异常</h3>
+          <h3 className="m-0 text-sm font-semibold text-destructive">副屏渲染异常</h3>
           <p className="m-0 max-w-md text-xs text-[var(--color-muted)]">
             {this.state.error.message || '远程副屏组件渲染时发生错误。'}
           </p>
@@ -131,7 +131,7 @@ function GenericUmdPanel(props: PanelContentProps): React.ReactElement {
   if (state.error) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-        <h3 className="m-0 text-sm font-semibold text-red-500">副屏组件加载失败</h3>
+        <h3 className="m-0 text-sm font-semibold text-destructive">副屏组件加载失败</h3>
         <p className="m-0 max-w-md text-xs text-[var(--color-muted)]">{state.error}</p>
         <p className="m-0 text-xs text-[var(--color-muted)]">
           {cdn} · 导出 {exportName}

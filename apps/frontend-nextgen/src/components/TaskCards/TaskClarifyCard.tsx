@@ -34,16 +34,16 @@ export function TaskClarifyCard({ data }: { data: TaskCardData }) {
       <div className="space-y-1">
         <div className="flex items-center gap-1 flex-wrap">
           <span className="text-[11px] leading-none">{icon}</span>
-          <span className="text-[11px] font-medium text-gray-700">{label}</span>
+          <span className="text-[11px] font-medium text-foreground">{label}</span>
           {needsConfirm && !isMissing ? (
-            <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-amber-50 text-amber-600 text-[9px] whitespace-nowrap leading-none">
+            <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-warning/10 text-warning text-[9px] whitespace-nowrap leading-none">
               <Lightbulb className="h-2 w-2" aria-hidden /> 推断
             </span>
           ) : null}
         </div>
         {isMissing ? (
-          <div className="ml-4 p-1.5 border border-dashed border-gray-200 rounded-lg bg-muted/50">
-            <span className="text-[9px] text-gray-400">待补充</span>
+          <div className="ml-4 p-1.5 border border-dashed border-border rounded-lg bg-muted/50">
+            <span className="text-[9px] text-muted-foreground/80">待补充</span>
           </div>
         ) : hasItems ? (
           <div className="ml-4 space-y-0.5">
@@ -51,16 +51,16 @@ export function TaskClarifyCard({ data }: { data: TaskCardData }) {
               <div
                 key={idx}
                 className={
-                  'flex items-start gap-1 text-[11px] ' + (needsConfirm ? 'bg-amber-50/60 rounded px-1 py-0.5' : '')
+                  'flex items-start gap-1 text-[11px] ' + (needsConfirm ? 'bg-warning/10 rounded px-1 py-0.5' : '')
                 }
               >
-                <span className="text-gray-400 mt-0.5">•</span>
-                <span className="text-gray-600 leading-relaxed">{item}</span>
+                <span className="text-muted-foreground/80 mt-0.5">•</span>
+                <span className="text-muted-foreground leading-relaxed">{item}</span>
               </div>
             ))}
           </div>
         ) : (
-          <div className="ml-4 text-[9px] text-gray-400">无</div>
+          <div className="ml-4 text-[9px] text-muted-foreground/80">无</div>
         )}
       </div>
     );
@@ -68,12 +68,12 @@ export function TaskClarifyCard({ data }: { data: TaskCardData }) {
 
   return (
     <div className="p-1 w-full flex justify-start task-loop-card-root">
-      <div className="w-full max-w-[420px] bg-white border border-gray-100 shadow-md rounded-2xl overflow-hidden transition-all duration-500">
+      <div className="w-full max-w-[420px] bg-background border border-border shadow-md rounded-2xl overflow-hidden transition-all duration-500">
         {/* Header */}
-        <div className="px-3.5 pt-3.5 pb-2 border-b border-gray-50">
+        <div className="px-3.5 pt-3.5 pb-2 border-b border-border">
           <div className="flex items-center gap-1">
             <span className="text-xs leading-none">📋</span>
-            <span className="text-sm font-semibold tracking-tight text-gray-900">任务澄清</span>
+            <span className="text-sm font-semibold tracking-tight text-foreground">任务澄清</span>
           </div>
         </div>
 
@@ -82,14 +82,14 @@ export function TaskClarifyCard({ data }: { data: TaskCardData }) {
           {/* Goal */}
           <div className="space-y-1">
             <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-[11px] font-medium text-gray-700">目标</span>
+              <span className="text-[11px] font-medium text-foreground">目标</span>
               {confirmSet.has('goal') ? (
-                <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-amber-50 text-amber-600 text-[9px] whitespace-nowrap leading-none">
+                <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded-full bg-warning/10 text-warning text-[9px] whitespace-nowrap leading-none">
                   <Lightbulb className="h-2 w-2" aria-hidden /> 推断
                 </span>
               ) : null}
             </div>
-            <p className="text-xs font-semibold text-gray-900 leading-relaxed">{goal || '未设定'}</p>
+            <p className="text-xs font-semibold text-foreground leading-relaxed">{goal || '未设定'}</p>
           </div>
 
           {/* Four elements */}
@@ -104,19 +104,19 @@ export function TaskClarifyCard({ data }: { data: TaskCardData }) {
         {/* Questions - Plain display, no click */}
         {questions && questions.length > 0 ? (
           <div className="px-3.5 pb-2.5">
-            <div className="bg-blue-50/50 rounded-xl p-2.5 space-y-1.5">
+            <div className="bg-primary/10 rounded-xl p-2.5 space-y-1.5">
               <div className="flex items-center gap-1">
-                <HelpCircle className="text-blue-500 h-3 w-3" aria-hidden />
-                <span className="text-[11px] font-medium text-blue-700">需要你确认以下问题</span>
+                <HelpCircle className="text-primary h-3 w-3" aria-hidden />
+                <span className="text-[11px] font-medium text-primary">需要你确认以下问题</span>
               </div>
               {questions.map((q, idx) => (
-                <div key={idx} className="bg-white rounded-lg p-2 border border-blue-100">
+                <div key={idx} className="bg-background rounded-lg p-2 border border-primary/20">
                   <div className="flex items-start gap-1.5">
-                    <div className="flex-shrink-0 w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-semibold bg-blue-100 text-blue-500 leading-none">
+                    <div className="flex-shrink-0 w-4 h-4 rounded-full flex items-center justify-center text-[9px] font-semibold bg-primary/15 text-primary leading-none">
                       {idx + 1}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-[11px] text-gray-600 leading-relaxed whitespace-pre-wrap break-words">{q}</p>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed whitespace-pre-wrap break-words">{q}</p>
                     </div>
                   </div>
                 </div>
@@ -127,7 +127,7 @@ export function TaskClarifyCard({ data }: { data: TaskCardData }) {
 
         {/* Hint */}
         <div className="px-3.5 pb-2.5">
-          <p className="text-[9px] text-gray-400 flex items-center gap-1 leading-none">
+          <p className="text-[9px] text-muted-foreground/80 flex items-center gap-1 leading-none">
             <Lightbulb className="h-2 w-2" aria-hidden />
             {questions && questions.length > 0 ? '请在对话中回答以上问题' : '直接在对话中补充缺失信息即可'}
           </p>

@@ -107,7 +107,7 @@ export function AgentCodingTemplateCard({ template, selected, disabled, onSelect
       {showWhitelistRibbon ? (
         <span
           aria-label="白名单阶段"
-          className="pointer-events-none absolute bottom-2 -right-6 flex h-[17px] w-[88px] rotate-[-42deg] items-center justify-center border border-amber-300/70 bg-amber-100/95 text-[9px] font-medium leading-none tracking-[0.02em] text-amber-800/85 shadow-[0_-1px_4px_rgba(180,83,9,0.08)]"
+          className="pointer-events-none absolute bottom-2 -right-6 flex h-[17px] w-[88px] rotate-[-42deg] items-center justify-center border border-warning/40 bg-warning/15 text-[9px] font-medium leading-none tracking-[0.02em] text-warning shadow-[0_-1px_4px_rgba(180,83,9,0.08)]"
         >
           白名单
         </span>

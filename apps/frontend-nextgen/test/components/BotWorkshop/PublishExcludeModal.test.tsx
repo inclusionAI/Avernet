@@ -207,7 +207,7 @@ describe('PublishExcludeModal — 树渲染与交互', () => {
     mockTree.draftPaths = new Set(['workspace/logs']);
     cleanup();
     const { container } = setup();
-    expect(container.querySelector('.bg-amber-50')).not.toBeNull();
+    expect(container.querySelector('[class*="bg-warning/10"]')).not.toBeNull();
   });
 
   it('保存链 in-flight（isUpdating）时复选全部禁用', () => {

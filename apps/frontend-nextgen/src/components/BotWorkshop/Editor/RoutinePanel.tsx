@@ -114,7 +114,7 @@ export function RoutinePanel({
         </div>
         <Button
           variant="outline"
-          className="h-8 rounded-[10px] font-normal text-zinc-600"
+          className="h-8 rounded-[10px] font-normal text-muted-foreground"
           disabled={!editable}
           leftIcon={<Plus className="size-3.5" />}
           onClick={() => edit()}

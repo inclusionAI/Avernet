@@ -135,7 +135,7 @@ export function StepOutput({
                   {typeof metric.passed === 'boolean' && (
                     <span
                       className={`rounded px-2 py-1 text-xs ${
-                        metric.passed ? 'bg-emerald-100 text-emerald-800' : 'bg-red-50 text-red-700'
+                        metric.passed ? 'bg-success/15 text-success' : 'bg-destructive/10 text-destructive'
                       }`}
                     >
                       {metric.passed ? '已达标' : '未达标'}

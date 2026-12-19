@@ -66,12 +66,12 @@ export function ArchitectBotConfigField({
 
   return (
     <div className="space-y-1.5">
-      <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
+      <label className="text-xs font-semibold text-muted-foreground flex items-center gap-1">
         {label}
         {required ? (
-          <span className="text-red-500">*</span>
+          <span className="text-destructive">*</span>
         ) : (
-          <span className="text-slate-400 font-normal">（可选）</span>
+          <span className="text-muted-foreground/80 font-normal">（可选）</span>
         )}
       </label>
       <DomainBotSelect
@@ -82,7 +82,7 @@ export function ArchitectBotConfigField({
         onChange={onChange}
         placeholder={placeholder}
       />
-      {description && <p className="text-[11px] leading-relaxed text-slate-400">{description}</p>}
+      {description && <p className="text-[11px] leading-relaxed text-muted-foreground/80">{description}</p>}
     </div>
   );
 }

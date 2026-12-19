@@ -30,13 +30,13 @@ export function ResourceSpecFields({
   const invalid = [cpu, memory, disk].some((value) => !isPositiveIntegerInput(value));
   return (
     <div className="space-y-1.5">
-      <label className="text-xs font-semibold text-slate-600">
-        资源规格<span className="ml-1 font-normal text-slate-400">（可选，正整数；不填走平台默认，填则三项必填）</span>
+      <label className="text-xs font-semibold text-muted-foreground">
+        资源规格<span className="ml-1 font-normal text-muted-foreground/80">（可选，正整数；不填走平台默认，填则三项必填）</span>
       </label>
       <div className="grid grid-cols-3 gap-2">
         {fields.map(([label, value, setter]) => (
           <div key={label} className="space-y-1">
-            <span className="text-[11px] text-slate-500">{label}</span>
+            <span className="text-[11px] text-muted-foreground">{label}</span>
             <Input
               type="text"
               inputMode="numeric"
@@ -45,16 +45,16 @@ export function ResourceSpecFields({
               placeholder={label.startsWith('CPU') ? '如 2' : label.startsWith('Memory') ? '如 4' : '如 50'}
               disabled={disabled}
               className={
-                invalid ? 'border-red-300 focus-visible:ring-red-400' : 'border-slate-200 focus-visible:ring-slate-300'
+                invalid ? 'border-destructive/30 focus-visible:ring-destructive/40' : 'border-border focus-visible:ring-ring/40'
               }
             />
           </div>
         ))}
       </div>
       {invalid ? (
-        <p className="text-[11px] text-red-500">CPU、Memory、Disk 只能填正整数（如 1、2、4），留空将走平台默认。</p>
+        <p className="text-[11px] text-destructive">CPU、Memory、Disk 只能填正整数（如 1、2、4），留空将走平台默认。</p>
       ) : filledCount > 0 && filledCount < 3 ? (
-        <p className="text-[11px] text-red-500">填写资源规格时，CPU、Memory、Disk 三项必须全部填写。</p>
+        <p className="text-[11px] text-destructive">填写资源规格时，CPU、Memory、Disk 三项必须全部填写。</p>
       ) : null}
     </div>
   );
