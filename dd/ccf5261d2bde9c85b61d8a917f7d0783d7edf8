@@ -209,6 +209,10 @@ apps/bcs/crates/services/bcs-dist-store/src/coordination/README.md
   s_c434dfab95b6b7::t_6f1e206dc0af12 62,125-126
 apps/bcs/crates/services/bcs-dist-store/src/task_feed/working_receipt.rs
   s_c434dfab95b6b7::t_6b4f2cf5a5ff4f 117
+apps/bcs/crates/services/bcs-dist-worker/src/recovery/acquisition.rs
+  s_c434dfab95b6b7::t_92c2249393be79 24,29-33,52-53,94-101,225-226,243-244
+apps/bcs/crates/services/bcs-dist-worker/src/recovery/tests.rs
+  s_c434dfab95b6b7::t_92c2249393be79 289-290,295-296
 ---
 {
   "schema_version": "authorship/3.0.0",
@@ -228,6 +232,7 @@ apps/bcs/crates/services/bcs-dist-store/src/task_feed/working_receipt.rs
   "trace_turns": {
     "t_1cc92fd23b9dd8": 6,
     "t_203cf000df3868": 6,
+    "t_2edd94f5408ad5": 8,
     "t_30abd2bf26fd62": 6,
     "t_3bc648d3f44059": 6,
     "t_402a97892af913": 6,
@@ -236,8 +241,10 @@ apps/bcs/crates/services/bcs-dist-store/src/task_feed/working_receipt.rs
     "t_6b4f2cf5a5ff4f": 6,
     "t_6cef0f06aef4da": 6,
     "t_6f1e206dc0af12": 6,
+    "t_7b452b5c70d980": 8,
     "t_7ffa95cb9dab88": 6,
     "t_881bdeb7c18957": 6,
+    "t_92c2249393be79": 8,
     "t_ab8a8b3269060c": 6,
     "t_b718c935c9f112": 6,
     "t_c748eed2712709": 6,
