@@ -139,7 +139,7 @@ impl DistRuntimeControlPort for WorkerRuntime {
             .checked_add(grace)
             .ok_or_else(|| err("drain_budget"))?;
         // This is the first operation: close all new local admissions before I/O.
-        self.state()?.draining = true;
+        self.close_admissions(false)?;
         tracing::info!(node=%self.instance.node, incarnation=%self.instance.incarnation, grace_ms=grace.as_millis(), "Worker drain started");
         // Finish or cancel the existing scan before retrying its in-flight
         // records. A drain must not concurrently resolve the same acquisition.
@@ -150,6 +150,13 @@ impl DistRuntimeControlPort for WorkerRuntime {
                 remaining: self.remaining()?.max(1),
             });
         };
+        match tokio::time::timeout_at(deadline, self.wait_for_visits()).await {
+            Ok(result) => result?,
+            Err(_) => {
+                self.state()?.stopped = true;
+                return Ok(DrainOutcome::DeadlineReached { remaining: self.remaining()?.max(1) });
+            }
+        }
         let _ = timeout(
             deadline
                 .saturating_duration_since(Instant::now())
@@ -234,13 +241,12 @@ impl WorkerRuntime {
     pub async fn quiesce_and_retire(&self, grace: Duration) -> Result<DrainOutcome, RuntimeError> {
         let deadline = Instant::now().checked_add(grace).ok_or_else(|| err("drain_budget"))?;
         let work_until = deadline - self.config.exit_margin.min(grace / 2);
-        {
-            let mut state = self.state()?;
-            state.draining = true;
-            state.quiescing = true;
-        }
+        self.close_admissions(true)?;
         let scan = tokio::time::timeout_at(work_until, self.tick_guard.lock()).await;
         let mut remaining = u64::from(scan.is_err());
+        if let Ok(result) = tokio::time::timeout_at(work_until, self.wait_for_visits()).await {
+            result?;
+        }
         loop {
             let checkpoints = self.state()?.sessions.values()
                 .filter(|session| matches!(session.phase, Phase::Running | Phase::Unknown))
@@ -254,6 +260,8 @@ impl WorkerRuntime {
         {
             let mut state = self.state()?;
             state.stopped = true;
+            remaining += state.outstanding_visits() as u64;
+            state.cold = Default::default();
             state.sessions.clear();
             state.acquisitions.clear();
             state.claims.clear();
@@ -432,7 +440,7 @@ impl WorkerRuntime {
         let state = self.state()?;
         Ok((state.shards.len()
             + state.sessions.len()
-            + state.acquisitions.len()
+            + state.outstanding_visits()
             + state.incoming.len()
             + state.outgoing.len()
             + state.claims.len()) as u64)

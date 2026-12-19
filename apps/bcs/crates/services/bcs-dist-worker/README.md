@@ -80,10 +80,16 @@ uncertain renewal disables new work until a renewal succeeds. An explicit
 readiness probe cannot restore this permission. Session commits and effects
 still require their existing owner fences.
 
-`run` owns independent heartbeat and scan futures, so scanning cannot starve
-renewal. It creates no detached tasks. Manual `tick` is also available for tests
+`run` owns independent heartbeat, scan, timer and cold-wake futures, so a slow
+scan does not serialize renewal or targeted acquisition. It creates no detached
+tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long
 scans. All coordination I/O is bounded by the configured request timeout.
+The scan mutex serializes coordination rounds with each other and with exit.
+Both exit paths close admission before waiting for the scan and independently
+registered [SID visits](src/recovery/flight.rs). Drain can then reconcile
+outstanding writes under their original identity before handoff. An expired
+visit cannot install a Session after the runtime has retired.
 
 A host retiring an entire runtime can call `quiesce_and_retire(grace)`. It
 closes new rounds and ownership scans, gives current checkpoint work a bounded
@@ -218,8 +224,10 @@ scan permits. No pool or recovery quota is enlarged.
 Debug events from `bcs_dist_worker::runtime` and `bcs_dist_worker::recovery`
 report ownership-scan duration and one summary per recovery pass: elapsed time,
 start/end shard cursor, selected shards (including a deferred selection),
-shared-budget deferral, acquisition budget used, local session/acquisition counts
-and readiness. They add no storage reads and contain no Session payloads.
+shared-budget deferral, acquisition budget used, resident and pending counts,
+active visits, cold queue length and readiness. Cold-wake debug events distinguish
+`wake_to_probe_ms`, `acquire_ms`, merged hints, pressure requests, scan IO/rate
+denials and actual retry waits. They add no storage reads and contain no Session payloads.
 A selected shard is not proof that its page was read or a task completed.
 Local session and incoming-handoff capacities reject further admission rather
 than growing without bound. A scan page is retained until its entries have been
@@ -230,14 +238,22 @@ session limit against the store's advertised local capacity (if supplied).
 
 The [recovery prefilter](src/recovery/prefilter.rs) checks at most one physical
 Inbox entry after `consumed`, including from the beginning on a missing checkpoint.
-Quiet historical names neither acquire a Slot nor write a Session. A cold wake
-uses `try_lock`: a busy scan records a bounded retry instead of blocking hot
-turns or authorizing eviction. Pages advance even at capacity. Future cold
+Quiet historical names neither acquire a Slot nor write a Session. The
+[cold-wake loop](src/recovery/cold.rs) can process a different SID while a scan
+is in flight. It shares Discovery IO and rate grants with recovery, so exhausted
+budgets can still defer a wake. A busy scan mutex no longer schedules a retry.
+Pages advance even at capacity. Future cold
 deadlines share one [timer loop](src/recovery/timers.rs); it only signals the SID
 for rechecking. Timer/retry overflow falls back to the existing paginated index.
 A legacy outbox without a matching settlement witness may need one conservative
 replay before the Session can be classified as quiet.
 
+Wake, scan, retry and diagnosis share one local visit per SID. Duplicate wakes
+during a quiet probe request another check. Before [acquisition](src/recovery/acquisition.rs)
+the Worker rechecks the claim and reserves capacity atomically. Only resident
+Sessions and pending acquisitions count toward the configured Session limit.
+Each async completion checks the visit identity before changing local state;
+cancellation gives up the visit without forgetting an uncertain operation.
 Recovery prepares a frozen initial checkpoint before issuing an acquisition.
 Definite preparation/first-attempt failures enter bounded backoff without becoming
 in-flight writes. Unknown attempts retain their original claim and input, even

@@ -397,6 +397,7 @@ impl Fixture {
             dispatch
         });
         let consumer = Arc::new(FaultConsumer {
+            pause_probe: Default::default(),
             inner: inbox.clone(),
             event_driven: AtomicBool::new(false),
             discard_wakes: AtomicBool::new(false),

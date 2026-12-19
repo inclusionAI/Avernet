@@ -84,8 +84,14 @@ wake-enabled path, a Session may yield after 8 confirmed commits without evictio
 After a targeted drain, a waiting Session parks locally until another wake or
 its next deadline. Its execution permit is available to other ready Sessions.
 The wake mailbox is bounded and deduplicated by SID; missed hints are repaired
-by the fair durable active scan, including already-resident Sessions. A cold
-name without work does not take a Slot. Under pressure an actionable cold SID
+by the fair durable active scan, including already-resident Sessions. The
+[event loop](events.rs) submits cold hints to the Runtime's bounded
+[FIFO](../recovery/cold.rs) without holding the processor lock across their
+storage reads. The supervised loop admits new visits as IO slots become free.
+Manual `WorkerProcessor::tick` drives one bounded batch after the hot turn.
+A cold name without work does not take a Slot. Under pressure the Processor
+rechecks capacity and the candidate claim before selecting at most one
+waiting Slot per turn. An actionable cold SID
 may evict a clean waiting Slot only after its recoverable schedule/position is
 confirmed. The wake read uses a single shard key; Inbox reads are targeted,
 nonblocking and retain the original key distribution.
