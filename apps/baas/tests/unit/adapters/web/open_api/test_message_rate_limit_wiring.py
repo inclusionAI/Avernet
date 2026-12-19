@@ -171,6 +171,100 @@ async def test_unauthorized_bot_never_consumes_the_budget() -> None:
     assert admission.calls == []
 
 
+# ── CR fix: bucket key is the canonical delivery bot, not the request alias ──
+
+
+def _whitelisted_record() -> APIKeyRecord:
+    return replace(
+        _api_key_record(), policy=json.dumps({"allowed_bots": ["bot-1:entity-1"]})
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requested_bot_id", "canonical_bot_id"),
+    [
+        ("bot-1:entity-1", "bot-1:entity-1"),
+        ("bot-1:entity-2", "bot-1:entity-1"),
+        ("bot-1:0002", "bot-1:entity-1"),
+        ("bot-1:entity-1 ", "bot-1:entity-1"),
+    ],
+)
+async def test_admission_uses_canonical_bot_id_for_whitelisted_aliases(
+    requested_bot_id: str, canonical_bot_id: str
+) -> None:
+    admission = _RecordingAdmission(MessageRateLimitAdmissionOutcome(allowed=True))
+    request = _json_request("/openapi/v1/messages", {"bot_id": requested_bot_id})
+
+    await enforce_message_rate_limit(
+        request=request,
+        api_key_record=_whitelisted_record(),
+        admission=admission,
+    )
+
+    assert admission.calls == [canonical_bot_id]
+
+
+class _TokenBucketLimiter:
+    """Minimal in-memory bucket that keys solely on the bot_id it is given."""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.policies: list[MessageRateLimitPolicy] = []
+        self._used: dict[str, int] = {}
+
+    async def try_acquire(
+        self, *, bot_id: str, policy: MessageRateLimitPolicy
+    ) -> MessageRateLimitDecision:
+        self.calls.append(bot_id)
+        self.policies.append(policy)
+        used = self._used.get(bot_id, 0)
+        if used >= policy.burst:
+            return MessageRateLimitDecision.reject(
+                retry_after_seconds=1.0, remaining_tokens=0.0
+            )
+        self._used[bot_id] = used + 1
+        return MessageRateLimitDecision.allow(remaining_tokens=policy.burst - used - 1)
+
+    async def close(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_whitelisted_aliases_share_one_bucket_and_hit_canonical_override() -> (
+    None
+):
+    limiter = _TokenBucketLimiter()
+    canonical = "bot-1:entity-1"
+    service = BotMessageRateLimitService(
+        limiter=limiter,
+        resolver=BotMessageRateLimitPolicyResolver(
+            default=MessageRateLimitPolicy(rate=1.0, burst=100),
+            overrides={canonical: MessageRateLimitPolicy(rate=1.0, burst=2)},
+        ),
+    )
+    aliases = ["bot-1:entity-1", "bot-1:entity-2", "bot-1:0002", "bot-1:entity-1 "]
+
+    statuses: list[int | str] = []
+    for alias in aliases:
+        request = _json_request("/openapi/v1/messages", {"bot_id": alias})
+        try:
+            await enforce_message_rate_limit(
+                request=request,
+                api_key_record=_whitelisted_record(),
+                admission=service,
+            )
+            statuses.append("allowed")
+        except HTTPException as exc:
+            statuses.append(exc.status_code)
+
+    # The override (burst=2) only wins if the canonical id is used; with the
+    # request alias the 100-token default would swallow every request.
+    assert statuses == ["allowed", "allowed", 429, 429]
+    assert limiter.calls == [canonical] * 4
+    assert limiter.policies == [MessageRateLimitPolicy(rate=1.0, burst=2)] * 4
+
+
 # ── AC-5: only the two message-delivery routes are guarded ─────────────────
 
 
@@ -229,6 +323,35 @@ def test_app_returns_429_before_dispatch() -> None:
     assert response.status_code == 429
     assert int(response.headers["Retry-After"]) >= 1
     assert response.json()["detail"]["error_code"] == "MESSAGE_RATE_LIMITED"
+
+
+def test_app_alias_requests_are_limited_under_the_canonical_bot_id() -> None:
+    app = FastAPI()
+    app.include_router(message_router.router)
+    record = _whitelisted_record()
+    app.dependency_overrides[validate_api_key] = lambda: record
+    app.dependency_overrides[get_bot_chat_context] = _context
+    admission = _RecordingAdmission(
+        MessageRateLimitAdmissionOutcome(allowed=False, retry_after_seconds=0.1)
+    )
+    app.dependency_overrides[get_bot_message_rate_limit_service] = lambda: admission
+
+    aliases = ["bot-1:entity-1", "bot-1:entity-2", "bot-1:0002", "bot-1:entity-1 "]
+    with TestClient(app) as client:
+        responses = [
+            client.post(
+                "/openapi/v1/messages",
+                json={"bot_id": alias, "message": "hello"},
+            )
+            for alias in aliases
+        ]
+
+    assert [response.status_code for response in responses] == [429, 429, 429, 429]
+    assert all(
+        "bot-1:entity-1" in response.json()["detail"]["message"]
+        for response in responses
+    )
+    assert admission.calls == ["bot-1:entity-1"] * 4
 
 
 # Keep the delivery handlers referenced so signature drift is visible here.

@@ -159,16 +159,20 @@ async def enforce_message_rate_limit(
 
     bot_id = normalize_bot_id(raw_bot_id)
     # Authorization precedes budget consumption on purpose: a caller without a
-    # grant for this bot must not be able to exhaust it.
-    validate_policy(api_key_record, bot_id)
+    # grant for this bot must not be able to exhaust it. The canonical bot_id
+    # returned by validate_policy is the actual delivery target used by the
+    # handler; keying the bucket on anything else lets a whitelisted caller
+    # split one bot's budget by varying an unauthorized entity_id or suffix.
+    canonical_bot_id = validate_policy(api_key_record, bot_id)
 
-    outcome = await admission.admit(bot_id=bot_id)
+    outcome = await admission.admit(bot_id=canonical_bot_id)
     if not outcome.should_reject:
         return
     raise build_rate_limit_http_exception(
         BotRateLimitError(
-            "Too many requests for this bot",
+            f"Too many requests for bot {canonical_bot_id}",
             error_code="MESSAGE_RATE_LIMITED",
+            details={"bot_id": canonical_bot_id},
             retry_after_seconds=max(1, math.ceil(outcome.retry_after_seconds)),
         )
     )
