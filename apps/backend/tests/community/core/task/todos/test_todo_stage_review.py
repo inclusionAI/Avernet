@@ -16,6 +16,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.progress
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
 )
@@ -275,7 +278,7 @@ class _Cancellations:
             kind=TodoProductInteractionKind.STOP_REQUEST,
             actor_id=actor_id,
             actor_name=actor_name,
-            request_message="请停止当前待办执行。",
+            request_message=EXPLICIT_STOP_COMMAND,
             delivery_state=TodoProductInteractionDeliveryState.SENDING,
             product_collet_id=product_collet_id,
             created_at=NOW.isoformat(),
